@@ -339,10 +339,7 @@ images are shared between them, and barriers account for that.
   (every instance, every frame; harmless while no scattered model is
   blended); masked-geometry RT shadows are not visually verified yet; TAA
   history isn't rescaled on exposure change (nor is the cloud history,
-  also pre-exposed); clouds keep a faint static 4-px grid (quarter-res
-  texels through the upsample) and soft vertical step-aliasing bands on
-  mid-distance clouds seen from below (levers in docs/decisions.md:
-  bicubic upsample, blue-noise jitter); TAA smears in motion (eye-height
+  also pre-exposed); TAA smears in motion (eye-height
   ground view at 5 m/s keeps only 48% of the still image's Laplacian
   sharpness); distant rock repeats (not hex-tiled); the Renderer constructor
   leaks partial Vulkan state if it throws; the terrain's detail
