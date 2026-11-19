@@ -82,7 +82,7 @@ foreach(source
     multiscattering_lut.comp sky_view_lut.comp aerial_perspective_lut.comp
     sky_irradiance.comp dfg_lut.comp cull.comp depth_pyramid.comp
     cluster_cull.comp mesh.mesh terrain_select.comp terrain.mesh
-    terrain_normals.comp)
+    terrain_normals.comp cloud_noise.comp weather_map.comp)
   add_shader(${source} ${source})
 endforeach()
 add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})
@@ -97,6 +97,7 @@ add_library(meridian STATIC
     src/cluster.cpp
     src/clusterlod.cpp
     src/model.cpp
+    src/render/renderer_clouds.cpp
     src/render/renderer_frame.cpp
     src/render/renderer_resources.cpp
     src/render/renderer_setup.cpp
