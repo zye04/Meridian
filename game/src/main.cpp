@@ -306,6 +306,10 @@ struct Options {
   std::optional<meridian::Vec3> sunDirection;
   // Scripted runs move the camera at this velocity (m/s), ending at --camera.
   std::optional<meridian::Vec3> cameraVelocity;
+  // And turn at this yaw rate (rad/s), ending at --camera's yaw.
+  float cameraYawRate = 0.0f;
+  // Also saves <capture stem>_NNN.png every this many frames (sequences).
+  int captureSequence = 0;
   std::optional<std::filesystem::path> capturePath;
   // Poly Haven models and Megascans trees to scatter around the start.
   int scatter = 0;
@@ -358,6 +362,10 @@ Options parseOptions(int argc, char **argv) {
           meridian::normalize({number(i), number(i), number(i)});
     } else if (arg == "--camera-velocity") {
       options.cameraVelocity = {number(i), number(i), number(i)};
+    } else if (arg == "--camera-yaw-rate") {
+      options.cameraYawRate = number(i);
+    } else if (arg == "--capture-sequence") {
+      options.captureSequence = static_cast<int>(number(i));
     } else if (arg == "--capture" && i + 1 < argc) {
       options.capturePath = argv[++i];
     } else if (arg == "--windowed") {
@@ -404,22 +412,25 @@ Options parseOptions(int argc, char **argv) {
     } else {
       throw std::runtime_error("unknown option " + arg +
                                " (use --camera x y z yaw pitch, --sun x y z, "
-                               "--camera-velocity x y z, --scatter n, --placement off, "
-                               "--no-occlusion, "
+                               "--camera-velocity x y z, --camera-yaw-rate rad/s, "
+                               "--scatter n, --placement off, --no-occlusion, "
                                "--haze clean|summer|summer-hazy, "
                                "--lod-error px, "
                                "--windowed, "
                                "--weather clear|fair|broken|overcast, --time-scale x, "
                                "--weather-front seconds, --clouds on|off, --dump-weather-map file.png, "
-                               "--capture file.png, --frames n)");
+                               "--capture file.png, --capture-sequence n, --frames n)");
     }
   }
   // Enough frames for temporal accumulation and exposure to settle.
   if ((options.capturePath || options.weatherMapPath) && options.frames == 0) {
     options.frames = 120;
   }
-  if (options.cameraVelocity && options.frames == 0) {
-    throw std::runtime_error("--camera-velocity needs --capture or --frames");
+  if ((options.cameraVelocity || options.cameraYawRate != 0.0f) && options.frames == 0) {
+    throw std::runtime_error("--camera-velocity and --camera-yaw-rate need --capture or --frames");
+  }
+  if (options.captureSequence > 0 && !options.capturePath) {
+    throw std::runtime_error("--capture-sequence needs --capture");
   }
   return options;
 }
@@ -511,6 +522,7 @@ int main(int argc, char **argv) {
     camera.position = camera.position - *options.cameraVelocity *
                                             (kScriptedStep * options.frames);
   }
+  camera.yaw -= options.cameraYawRate * kScriptedStep * static_cast<float>(options.frames);
 
   using Clock = std::chrono::steady_clock;
   auto lastFrame = Clock::now();
@@ -548,8 +560,15 @@ int main(int argc, char **argv) {
     if (options.cameraVelocity) {
       camera.position = camera.position + *options.cameraVelocity * kScriptedStep;
     }
+    camera.yaw += options.cameraYawRate * kScriptedStep;
     if (options.capturePath && totalFrames == options.frames) {
       renderer.requestCapture(*options.capturePath);
+    } else if (options.captureSequence > 0 && totalFrames % options.captureSequence == 0) {
+      char suffix[24];
+      std::snprintf(suffix, sizeof(suffix), "_%03d.png",
+                    totalFrames / options.captureSequence - 1);
+      std::filesystem::path path = *options.capturePath;
+      renderer.requestCapture(path.replace_filename(path.stem().string() + suffix));
     }
     const float frameSeconds = interactive ? deltaSeconds : kScriptedStep;
     gameSeconds += static_cast<double>(frameSeconds) * options.timeScale;
