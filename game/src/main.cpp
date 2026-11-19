@@ -326,6 +326,8 @@ struct Options {
   float timeScale = 1.0f;
   // Blends from the start weather to overcast over this many game seconds.
   std::optional<float> weatherFront;
+  // Saves the weather map after the last frame (debug).
+  std::optional<std::filesystem::path> weatherMapPath;
 };
 
 Options parseOptions(int argc, char **argv) {
@@ -335,6 +337,12 @@ Options parseOptions(int argc, char **argv) {
       throw std::runtime_error("missing value for option");
     }
     return std::stof(argv[i]);
+  };
+  auto text = [&](int &i) {
+    if (++i >= argc) {
+      throw std::runtime_error("missing value for " + std::string(argv[i - 1]));
+    }
+    return std::string(argv[i]);
   };
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
@@ -376,12 +384,16 @@ Options parseOptions(int argc, char **argv) {
       ++i;
     } else if (arg == "--frames") {
       options.frames = static_cast<int>(number(i));
-    } else if (arg == "--weather" && i + 1 < argc) {
-      options.weather = argv[++i];
+    } else if (arg == "--weather") {
+      options.weather = text(i);
+      // Throws on an unknown name, before anything loads.
+      meridian::weatherPreset(options.weather);
     } else if (arg == "--time-scale") {
       options.timeScale = number(i);
     } else if (arg == "--weather-front") {
       options.weatherFront = number(i);
+    } else if (arg == "--dump-weather-map") {
+      options.weatherMapPath = text(i);
     } else {
       throw std::runtime_error("unknown option " + arg +
                                " (use --camera x y z yaw pitch, --sun x y z, "
@@ -391,12 +403,12 @@ Options parseOptions(int argc, char **argv) {
                                "--lod-error px, "
                                "--windowed, "
                                "--weather clear|fair|broken|overcast, --time-scale x, "
-                               "--weather-front seconds, "
+                               "--weather-front seconds, --dump-weather-map file.png, "
                                "--capture file.png, --frames n)");
     }
   }
   // Enough frames for temporal accumulation and exposure to settle.
-  if (options.capturePath && options.frames == 0) {
+  if ((options.capturePath || options.weatherMapPath) && options.frames == 0) {
     options.frames = 120;
   }
   if (options.cameraVelocity && options.frames == 0) {
@@ -551,6 +563,9 @@ int main(int argc, char **argv) {
     }
   }
 
+  if (options.weatherMapPath) {
+    renderer.dumpWeatherMap(*options.weatherMapPath);
+  }
   if (!interactive) {
     std::printf("Rendered %d frames, GPU %.2f ms, %u drawn instances, %u clusters, "
                 "%u triangles, %u terrain nodes, %u dropped by full cull lists, "

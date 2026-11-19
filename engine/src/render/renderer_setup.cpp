@@ -964,6 +964,7 @@ Renderer::Renderer(Window &window) : impl_(std::make_unique<Impl>()) {
   impl_->computeDfgLut();
   impl_->createExposureBuffers();
   impl_->createAtmosphere();
+  impl_->createClouds();
   impl_->createScene();
 
   std::cout << "GPU: " << physical.value().name << "\n";
@@ -986,6 +987,7 @@ Renderer::~Renderer() {
     impl_->destroyBuffer(*buffer);
   }
 
+  impl_->destroyClouds();
   vkDestroyPipeline(dev, impl_->tonemapPipeline, nullptr);
   vkDestroyPipeline(dev, impl_->skyPipeline, nullptr);
   vkDestroyPipeline(dev, impl_->skyIrradiancePipeline, nullptr);
