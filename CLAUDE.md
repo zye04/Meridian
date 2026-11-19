@@ -51,6 +51,7 @@ SECONDS` (blend from the start preset to overcast over that many game
 seconds; the change enters at the front line 60 km upwind and travels
 with the wind). Capture runs print the weather at the camera (coverage,
 type, wind speed and the direction it comes from, gustiness, game time).
+`--clouds off` skips the cloud march and composite (A/B).
 `--dump-weather-map out.png` saves the weather map after the last frame
 (R coverage, G type, B precipitation; row 0 = north) and prints its
 window; two dumps at `--time-scale 0` and `--time-scale 60 --frames 60`
@@ -61,7 +62,7 @@ detail, for A/B). Capture runs print drawn instances, clusters,
 triangles and entries dropped by full cull lists (nonzero = missing
 geometry).
 They also print drawn terrain nodes (2048 triangles each) and `GPU passes:`
-with GPU ms per pass (upload + tlas, terrain select, cull early, weather, atmosphere, scene early, pyramid, cull late, scene late, taa, exposure,
+with GPU ms per pass (upload + tlas, terrain select, cull early, weather, atmosphere, scene early, pyramid, cull late, scene late, clouds, taa, exposure,
 tonemap; they sum to the total). A
 new pass is one `endPass("name")` call in `renderer_frame.cpp`.
 
@@ -75,7 +76,13 @@ overview (3000 m above the ground) `1119 4354 -431 -1.55 -0.35`; across
 the crop's east edge into the mirrored terrain `6500 3500 0 1.57 -0.6`;
 sunset, long ridge shadows across the valleys, `1119 1500 -431 3.14 -0.15
 --sun 0.9 0.05 -0.4`; far horizon from the summit `-359 1408.7 -465 1.57
-0`.
+0`. Clouds (layer 1.8-4.5 km above sea level): fair cumulus from the
+ground `1119 1355.9 -431 -1.55 0.15`; above the layer `1119 6500 -431
+-1.55 -0.25` (pitch -0.1 looks across the weather map's 30 km edge);
+inside the layer (half-resolution march) `1119 3200 -431 -1.55 0`; the
+summit silhouette against clouds `1119 1356 -431 -1.55 0.03`; dusk
+clouds `1119 1355.9 -431 -1.55 0.15 --sun -0.7 0.035 0.7` (sun 2 deg up;
+`-0.05` for just below the horizon).
 `--scatter N` places N random Poly Haven models within 150 m of the start
 (fixed seed; loading 16 models, one a 1.6M-triangle tree, makes Debug
 startup ~60 s); over the scatter: `1119 1362 -431 -1.55 -0.25`. Debug
@@ -128,7 +135,8 @@ engine/src/render/         renderer internals:
   renderer_frame.cpp       per-frame: instance upload, TLAS, GPU culling,
                            all passes in draw()
   renderer_clouds.cpp      cloud noise volumes (at load), weather map
-                           window and pass, dumpWeatherMap
+                           window and pass, dumpWeatherMap, cloud march
+                           targets (quarter/half res) and pass
 engine/src/                model.cpp (glTF), texture.cpp (KTX2),
                            cluster.cpp + clusterlod.cpp (meshoptimizer),
                            terrain.cpp, weather.cpp, window.cpp
@@ -142,7 +150,8 @@ engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            clouds.glsl (tileable noise, weatherMapAt +
                            analytic fallback, layer profiles,
                            cloudDensity), cloud_noise.comp,
-                           weather_map.comp
+                           weather_map.comp, clouds_march.comp,
+                           clouds_composite.frag
 game/src/main.cpp          scene setup, fly camera, CLI options
 tools/cook/                meridian-cook
 tests/                     doctest unit tests
@@ -174,7 +183,11 @@ cull (phase 1: every instance against frustum + pyramid; the newly visible
 go through the cluster cull, and phase 0's queued clusters are retested
 against the new pyramid; writes the per-instance visibility buffer) ->
 late scene pass (load; late lists, then blended instances CPU-sorted back
-to front, mesh.vert) -> TAA resolve
+to front, mesh.vert) -> clouds (clouds_march.comp at quarter
+resolution, half inside the layer or within 250 m of it: luminance with
+haze + transmittance, mean cloud depth; then clouds_composite.frag
+blends it over HDR, bilinear, skipping pixels whose surface is nearer
+than the clouds) -> TAA resolve
 (compute) -> luminance histogram + exposure adaptation (compute) -> AgX
 tonemap into the swapchain. 2 frames in flight; the HDR/depth/LUT/history
 images are shared between them, and barriers account for that.
@@ -218,7 +231,9 @@ images are shared between them, and barriers account for that.
   layout set 0 = the cloud noise and weather map storage images, set 1 =
   bindless. The bindless table also holds the cloud noise volumes as 3D
   views, read through `textures3D[]` (clouds.glsl, same binding), and
-  the weather map; all four stay in GENERAL layout.
+  the weather map; all four stay in GENERAL layout. Cloud march layout:
+  set 0 = atmosphere LUTs, set 1 = bindless, set 2 = scene depth + the
+  march targets (storage and sampled, GENERAL), one set per resolution.
 - Terrain: the heightfield's quadtree is centered on the origin (shifted
   under one sample so level 2's 2 m vertices land on samples); level 0
   nodes are 16 m of 32x32 quads, level 0's LOD range is 80 m, ranges
