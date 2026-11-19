@@ -53,6 +53,13 @@ ending at `--camera`) and compare with the still capture of the same view:
 `magick out.png -colorspace gray -morphology Convolve Laplacian:0 -format
 "%[fx:standard_deviation]\n" info:` (higher = sharper).
 
+Weather: `--weather clear|fair|broken|overcast` (default `fair`),
+`--time-scale X` (game seconds per real second), `--weather-front
+SECONDS` (blend from the start preset to overcast over that many game
+seconds; the change enters at the front line 60 km upwind and travels
+with the wind). Capture runs print the weather at the camera (coverage,
+type, wind speed and the direction it comes from, gustiness, game time).
+
 `--lod-error PX` sets the LOD threshold (default 1 pixel; 0 = full
 detail, for A/B). Capture runs print drawn instances, clusters,
 triangles and entries dropped by full cull lists (nonzero = missing
@@ -112,7 +119,9 @@ engine/include/meridian/   public API: renderer.h (Renderer: uploadMesh,
                            cluster.h (buildClusterLod, LOD cut rule),
                            terrain.h (Heightfield, heightAt, load/save,
                            generateHeightfield, buildHeightPyramid),
-                           window.h, math/{vec3,mat4}.h
+                           weather.h (WeatherState, presets, Weather:
+                           blend, wind integral, history, stateAt;
+                           windVelocityAt), window.h, math/{vec3,mat4}.h
 engine/src/render/         renderer internals:
   gpu_types.h              constants + structs mirroring GLSL layouts
   vulkan_util.*            barriers, shader loading, pipeline builders
@@ -126,12 +135,14 @@ engine/src/render/         renderer internals:
                            all passes in draw()
 engine/src/                model.cpp (glTF), texture.cpp (KTX2),
                            cluster.cpp + clusterlod.cpp (meshoptimizer),
-                           terrain.cpp, window.cpp
+                           terrain.cpp, weather.cpp, window.cpp
 engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            terrain.glsl (heightfield sampling + mirror,
                            quadtree, morph, detail noise),
                            terrain_select.comp, terrain.mesh, terrain.frag
-                           (mesh.frag with TERRAIN), terrain_normals.comp
+                           (mesh.frag with TERRAIN), terrain_normals.comp.
+                           wind.glsl (windVelocity, windOffset, gust),
+                           weather.glsl (weatherAt: history lookup)
 game/src/main.cpp          scene setup, fly camera, CLI options
 tools/cook/                meridian-cook
 tests/                     doctest unit tests
@@ -216,6 +227,16 @@ images are shared between them, and barriers account for that.
   shadows march its height pyramid (`terrainOccludes` in terrain.glsl,
   every surface) besides the TLAS query; terrain fragments start the ray
   on the bilinear heightfield. Pyramid level 0 bounds each bilinear cell.
+- Wind: one global wind, owned by `Weather` (the game updates it with the
+  absolute game time, then calls `Renderer::setWeather` before every
+  `draw`). `WindState` is the 10 m wind (direction it blows toward, xz);
+  other altitudes follow the power-law profile and veer
+  (`windVelocityAt`, wind.glsl `windVelocity`). Anything carried by the
+  wind scrolls by `windOffset` (the time integral of the velocity, never
+  velocity x time, so speed changes don't jump), and computes motion with
+  `scene.wind` and `scene.previousWind`. The weather at a position comes
+  from `Weather::stateAt` / `weatherAt` (the history rule), never from
+  the current state directly.
 - Any struct in `gpu_types.h` marked "must match" mirrors a declaration in
   `shaders/common.glsl`, `post.glsl` or `exposure.glsl`; change both
   together (static_asserts check the sizes).
