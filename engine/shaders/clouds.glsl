@@ -245,35 +245,64 @@ float cloudDensity(vec3 world, float lod) {
 // The cloud shadow map fades into the fallback over this fraction of its
 // half-size at its edges (1.5 km), so its border leaves no line.
 const float kCloudShadowBlend = 0.1;
+// Sun height (sin of the elevation) where the map fades out (to 0 at the
+// lower end, where cloud_shadow.comp stops marching): below it the lines
+// run for hundreds of km through the layer, and the sun is all but set.
+const vec2 kCloudShadowSunFade = vec2(0.005, 0.02);
+// The map serves receivers from sea level up to the layer top within half
+// its size horizontally from the camera; the fallback serves the rest.
+const float kCloudShadowReceiverBottom = 0.0;
 
 // The Beer shadow map's transmittance toward the sun at world (Hillaire's
 // UE4 clouds: R front depth along the light in km from the camera, G mean
-// extinction 1/m, B total optical depth; cloud_shadow.comp), and its
-// weight: 1 inside, fading to 0 at its edges and beyond.
+// extinction 1/m, B total optical depth, A 1 where marched, 0 for lines
+// that serve no receiver; cloud_shadow.comp), and its weight: 1 inside,
+// fading to 0 at its edges across the sun, at half its size horizontally
+// from the camera, and as the sun sets.
 float cloudShadowMap(vec3 world, out float weight) {
     Clouds c = pc.scene.clouds;
     vec3 rel = world - pc.scene.cameraPosition;
     vec2 p = vec2(dot(rel, c.shadowRight), dot(rel, c.shadowUp)) + c.shadowCamera;
-    vec2 inside = 1.0 - abs(p) / (0.5 * c.shadowSize);
-    weight = clamp(min(inside.x, inside.y) / kCloudShadowBlend, 0.0, 1.0);
+    float halfSize = 0.5 * c.shadowSize;
+    vec3 inside = 1.0 - vec3(abs(p), length(rel.xz)) / halfSize;
+    weight = clamp(min(inside.x, min(inside.y, inside.z)) / kCloudShadowBlend, 0.0, 1.0) *
+             smoothstep(kCloudShadowSunFade.x, kCloudShadowSunFade.y, pc.scene.sunDirection.y);
     if (weight <= 0.0) {
         return 1.0;
     }
-    vec3 texel = textureLod(textures[c.shadowMap], p / c.shadowSize + 0.5, 0.0).rgb;
+    vec4 texel = textureLod(textures[c.shadowMap], p / c.shadowSize + 0.5, 0.0);
+    weight *= texel.a;
+    if (weight <= 0.0) {
+        return 1.0;
+    }
+    // Unmarched neighbours are all zero: dividing by the filtered A
+    // averages the marched texels only.
+    texel.rgb /= texel.a;
     float depth = dot(rel, c.shadowForward);
     return exp(-min(texel.b, texel.g * max(0.0, depth - texel.r * 1000.0)));
 }
 
 // Beyond the shadow map: the mean transmittance under the coarse weather,
 // read where the sun ray crosses the middle of the layer (the map inside
-// the weather window, its analytic fallback beyond), covered sky counted
-// as opaque.
+// the weather window, its analytic fallback beyond). Sky with coverage R
+// is cloudy over only part of its area (the shape cut and erosion carve
+// gaps), so it passes 1 - k R: k = 1 - a type^p, fitted to the shadow
+// map's mean transmittance (overcast k = 1, broken 0.93, fair cumulus
+// 0.56; decisions.md). 1 above the layer.
+const vec2 kCloudShadowFallbackFit = vec2(0.53, 3.5); // a, p
+
 float cloudShadowFallback(vec3 world) {
     Clouds c = pc.scene.clouds;
+    float top = max(c.stratusTop, c.cumulusTop);
+    if (world.y >= top) {
+        return 1.0;
+    }
     vec3 sun = pc.scene.sunDirection;
-    float middle = 0.5 * (min(c.stratusBottom, c.cumulusBottom) + max(c.stratusTop, c.cumulusTop));
-    vec2 xz = world.xz + sun.xz * ((middle - world.y) / max(sun.y, 0.01));
-    return 1.0 - weatherMapAt(vec3(xz.x, middle, xz.y)).r;
+    float middle = 0.5 * (min(c.stratusBottom, c.cumulusBottom) + top);
+    vec2 xz = world.xz + sun.xz * ((middle - world.y) / max(sun.y, kCloudShadowSunFade.x));
+    vec4 weather = weatherMapAt(vec3(xz.x, middle, xz.y));
+    float k = 1.0 - kCloudShadowFallbackFit.x * pow(clamp(weather.g, 0.0, 1.0), kCloudShadowFallbackFit.y);
+    return 1.0 - k * weather.r;
 }
 
 // Sun transmittance through the clouds at world (flat, m): the shadow map

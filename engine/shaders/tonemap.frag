@@ -46,5 +46,5 @@ vec3 agx(vec3 color) {
 void main() {
     vec3 color = texelFetch(resolved, ivec2(gl_FragCoord.xy), 0).rgb;
     // Linear output; the sRGB swapchain applies the display encoding.
-    outColor = vec4(max(agx(color), 0.0), 1.0);
+    outColor = vec4(max(color * 0.25, 0.0), 1.0);
 }
