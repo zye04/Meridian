@@ -34,7 +34,7 @@ void checkOrthonormal(const meridian::SunBasis &b, Vec3 sun) {
 } // namespace
 
 TEST_CASE("cloud shadow basis is orthonormal for any sun elevation") {
-  for (float elevation : {90.0f, 45.0f, 2.0f, -5.0f}) {
+  for (float elevation : {90.0f, 45.0f, 2.0f, 0.0f, -5.0f, -90.0f}) {
     for (float azimuth : {0.0f, 90.0f, 135.0f, 180.0f, 270.0f}) {
       CAPTURE(elevation);
       CAPTURE(azimuth);
@@ -57,6 +57,23 @@ TEST_CASE("cloud shadow basis doesn't flip as the sun passes overhead") {
     CHECK(dot(b.up, previous.up) > 0.999f);
     previous = b;
   }
+}
+
+TEST_CASE("cloud shadow basis doesn't spin as the sun crosses the north horizon") {
+  // Along the horizon through due north, then up through it from below:
+  // the sun's paths at dusk and dawn in high latitudes.
+  auto sweep = [](auto sunAtStep, float from, float to) {
+    meridian::SunBasis previous = meridian::cloudShadowBasis(sunAtStep(from));
+    for (float angle = from + 0.5f; angle <= to; angle += 0.5f) {
+      const meridian::SunBasis b = meridian::cloudShadowBasis(sunAtStep(angle));
+      CAPTURE(angle);
+      CHECK(dot(b.right, previous.right) > 0.999f);
+      CHECK(dot(b.up, previous.up) > 0.999f);
+      previous = b;
+    }
+  };
+  sweep([](float azimuth) { return sunAt(0.0f, azimuth); }, -45.0f, 45.0f);
+  sweep([](float elevation) { return sunAt(elevation, 0.0f); }, -10.0f, 10.0f);
 }
 
 TEST_CASE("Beer shadow transmittance matches brute-force optical depth") {
@@ -86,8 +103,15 @@ TEST_CASE("Beer shadow transmittance matches brute-force optical depth") {
   const meridian::BeerShadowTexel texel =
       meridian::beerShadowTexel(samples, kEnvelopeStart, kStep);
 
+  // Ten depths through the column, then two well past it (5 and 8 km),
+  // where only the max optical depth clamp keeps the shadow right.
+  std::vector<float> depths;
   for (int k = 0; k < 10; ++k) {
-    const float depth = kStart - 200.0f + static_cast<float>(k) * 220.0f;
+    depths.push_back(kStart - 200.0f + static_cast<float>(k) * 220.0f);
+  }
+  depths.push_back(5000.0f);
+  depths.push_back(8000.0f);
+  for (float depth : depths) {
     double opticalDepth = 0.0;
     for (float d = 0.0f; d < depth; d += 0.1f) {
       opticalDepth += extinction(d + 0.05f) * 0.1;
@@ -98,5 +122,40 @@ TEST_CASE("Beer shadow transmittance matches brute-force optical depth") {
     // The model's linear optical depth overestimates where the column thins
     // (up to 7% of its total here); in transmittance that stays within 0.05.
     CHECK(std::abs(transmittance - std::exp(-opticalDepth)) <= 0.05);
+  }
+}
+
+TEST_CASE("Beer shadow optical depth matches brute force on a uniform column") {
+  // The case the format represents exactly up to its sampling: one mean
+  // extinction from front to back. Depths run from before the column to
+  // 1.5 km past it, where only the max optical depth clamp holds.
+  constexpr float kStart = 2000.0f;
+  constexpr float kThickness = 1500.0f;
+  constexpr float kExtinction = 0.002f;
+  auto extinction = [&](float depth) {
+    return depth > kStart && depth < kStart + kThickness ? kExtinction : 0.0f;
+  };
+  constexpr int kSteps = 32;
+  constexpr float kEnvelopeStart = kStart - 1000.0f;
+  constexpr float kStep = (kThickness + 1500.0f) / kSteps;
+  std::vector<float> samples(kSteps);
+  for (int i = 0; i < kSteps; ++i) {
+    samples[i] = extinction(kEnvelopeStart + (static_cast<float>(i) + 0.5f) * kStep);
+  }
+  const meridian::BeerShadowTexel texel =
+      meridian::beerShadowTexel(samples, kEnvelopeStart, kStep);
+
+  const double total = kExtinction * kThickness;
+  for (int k = 0; k < 10; ++k) {
+    const float depth = kStart - 200.0f + static_cast<float>(k) * 350.0f;
+    double opticalDepth = 0.0;
+    for (float d = 0.0f; d < depth; d += 0.1f) {
+      opticalDepth += extinction(d + 0.05f) * 0.1;
+    }
+    const double modelled = -std::log(meridian::beerShadowTransmittance(texel, depth));
+    CAPTURE(depth);
+    CAPTURE(opticalDepth);
+    CAPTURE(modelled);
+    CHECK(std::abs(modelled - opticalDepth) <= 0.05 * total);
   }
 }

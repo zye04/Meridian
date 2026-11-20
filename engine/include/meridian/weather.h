@@ -56,9 +56,9 @@ Vec3 windVelocityAt(const WindState &wind, float altitude);
 
 // The cloud shadow map's orthographic frame: forward is the light's travel
 // (-sunDirection), right and up span the map, right x up = sunDirection.
-// Continuous in the sun direction everywhere except due north on the
-// horizon (Frisvad's basis with its one singular direction there), so it
-// doesn't flip or spin as the sun passes overhead.
+// Continuous in the sun direction everywhere except the nadir (Frisvad's
+// basis with its one singular direction there), so it doesn't flip or spin
+// as the sun passes overhead or along the horizon.
 struct SunBasis {
   Vec3 right, up, forward;
 };

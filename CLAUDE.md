@@ -76,8 +76,10 @@ with the wind). Capture runs print the weather at the camera (coverage,
 type, wind speed and the direction it comes from, gustiness, game time).
 `--clouds off` skips the cloud march, composite and cloud shadows (A/B).
 Surfaces (mesh.frag, terrain too) multiply the sun by `cloudShadow` at
-their flat world position: the shadow map within ~13.5 km across the
-sun, blended over 1.5 km into the coverage-based fallback beyond.
+their flat world position: the shadow map within ~13.8 km of the camera
+(horizontally and across the sun), blended over 1.5 km into the
+coverage-based fallback beyond (`1 - k R`, k calibrated per cloud
+type); the map fades out as the sun sets (1.15 to 0.3 degrees).
 `--dump-weather-map out.png` saves the weather map after the last frame
 (R coverage, G type, B precipitation; row 0 = north) and prints its
 window; two dumps at `--time-scale 0` and `--time-scale 60 --frames 60`
@@ -246,7 +248,8 @@ single/double-sided) -> weather (weather_map.comp: 512^2 over 60 km
 around the camera, texel-snapped; then the cloud shadow map,
 cloud_shadow.comp: a Beer shadow map, 1024^2 over 30 km across the sun,
 orthographic along it, texel-snapped in its frame, 32 steps per texel
-across the layer, and cloud_shadow_blur.comp, a bilateral 5x5 of its
+across the layer, only for lines that reach a receiver within ~15 km of
+the camera, and cloud_shadow_blur.comp, a bilateral 5x5 of its
 extinction and optical depth) -> atmosphere LUTs
 (transmittance + multi-scattering only when the Atmosphere changes;
 sky-view, aerial perspective, sky irradiance every frame) -> early scene

@@ -1197,40 +1197,76 @@ Spec: `docs/superpowers/specs/2026-11-19-clouds-weather-design.md`.
   layer envelope (1.8-4.5 km, flat world: the scene is lit in it), 32
   steps at their centers, no jitter (a static map has no history to
   average it): R front depth along the light (km from the camera's
-  plane; fp16 at the 2 degree sun's ~130 km reach keeps ~60 m along the
-  light, ~2 m vertically), G mean extinction from the first to the last
-  cloudy step, B total optical depth; `T(d) = exp(-min(maxOD, meanExt
-  max(0, d - front)))`. `cloud_shadow_blur.comp` blurs G and B with a
+  plane), G mean extinction from the first to the last cloudy step, B
+  total optical depth, A 1 (0: not marched); `T(d) = exp(-min(maxOD,
+  meanExt max(0, d - front)))`. Only lines that reach a receiver the map
+  serves are marched: between sea level and the layer top, within half
+  the map (15.36 km) horizontally from the camera, plus the 3 texels the
+  blur and the bilinear read reach (over the sun's height, as a texel
+  across the sun moves the line's ground track by its size / sin
+  elevation). At low sun most of the map's plane otherwise serves
+  terrain hundreds of km along the sun, through the expensive analytic
+  weather fallback; bounded, the ground footprint stays ~30 km at any
+  elevation. The front depth then stays within ~15 km + 4.5 km / sin
+  elevation: ~145 km at 2 degrees, ~240 km where the map starts fading
+  out (1.15 degrees), where fp16 rounds it to +-62 m along the light
+  (~2 m and ~1 m vertically). Unbounded, the lines reached 400-600 km. `cloud_shadow_blur.comp` blurs G and B with a
   5x5 binomial weighted by front-depth similarity (1 km), so clouds at
   different depths along the light don't mix; front stays the texel's.
   Rejected: exponential shadow maps (over-darken over long distances,
-  the spec's choice). Below 0.3 degrees of sun the map is left clear.
-  The CPU twin (`beerShadowTexel` / `beerShadowTransmittance`) is tested
-  against a brute-force optical depth on a cumulus-like column (soft
-  top, thinning base): transmittance within 0.05 at 10 depths. The
-  linear-optical-depth model overestimates where a column thins (up to
-  7% of its total optical depth on that column), the known cost of the
-  format.
+  the spec's choice). The map's weight fades with the sun,
+  `smoothstep(0.005, 0.02, sun.y)` (0.3 to 1.15 degrees), so map and
+  fallback hand over continuously at dusk; below 0.3 degrees it isn't
+  marched (a hard cut left an unshadowed square inside a darkened
+  fallback, and all shadow vanished in one frame). The CPU twin
+  (`beerShadowTexel` / `beerShadowTransmittance`) is tested against a
+  brute-force optical depth: on a uniform column, optical depth within
+  5% of the column's at 10 depths from before it to 1.5 km past it; on
+  a cumulus-like column (soft top, thinning base), transmittance within
+  0.05 at 10 depths through it and at 5 and 8 km (both fail without
+  the max optical depth clamp). The linear-optical-depth model
+  overestimates where a column thins (up to 7% of its total optical
+  depth on that column), the known cost of the format.
   - Hillaire, Physically Based and Scalable Atmospheres / clouds in Unreal Engine (SIGGRAPH 2020 course; Beer shadow map: front depth, mean extinction, max optical depth): https://blog.selfshadow.com/publications/s2020-shading-course/hillaire/s2020_pbs_hillaire_slides.pdf
   - UE volumetric cloud component (cloud shadow map): https://dev.epicgames.com/documentation/en-us/unreal-engine/volumetric-cloud-component-in-unreal-engine
   - Hillaire, Physically Based Sky, Atmosphere and Cloud Rendering in Frostbite (2016, cloud shadows on the scene from a transmittance map along the sun): https://media.contentapi.ea.com/content/dam/eacom/frostbite/files/s2016_pbs_frostbite_sky_clouds.pdf
 - **Basis (`cloudShadowBasis`, weather.h):** Frisvad's orthonormal basis
   from the sun direction (right x up = sun, forward = the light's
-  travel). It is continuous everywhere except one direction, here due
-  north on the horizon (n.z = -1), so it neither flips nor spins as the
-  sun crosses the zenith (tested: east-to-west through overhead in 0.5
-  degree steps, neighbouring axes within 0.999), and it stays
-  orthonormal at 90, 45, 2 and -5 degrees for any azimuth (tested; a
-  `cross(sun, worldUp)` basis is undefined overhead and flips across it).
+  travel), on the axes cycled (x, y, z) -> (z, x, y) so its one
+  singular direction (n.z = -1) is the nadir, where the sun never lights
+  anything (unpermuted it sat due north on the horizon, where the frame
+  spun at dusk). It neither flips nor spins as the sun crosses the
+  zenith or the north horizon (tested in 0.5 degree steps: east to west
+  through overhead, along the horizon through north, and up through
+  north from -10 to 10 degrees; neighbouring axes within 0.999), and it
+  stays orthonormal at 90, 45, 2, 0, -5 and -90 degrees for any azimuth
+  (tested; a `cross(sun, worldUp)` basis is undefined overhead and flips
+  across it).
   - Frisvad, Building an Orthonormal Basis from a 3D Unit Vector Without Normalization (JGT 2012): https://doi.org/10.1080/2165347X.2012.689606
 - **Use:** `cloudShadow(world)` (clouds.glsl) multiplies the sun at
   every surface (mesh.frag, terrain too: the sun transmittance, so the
   ground bounce term is dimmed as well). The map fades out over the
-  outer 10% of its half-size (1.5 km) into the fallback beyond: the
-  weather coverage (`weatherMapAt`: the map inside its 60 km window,
+  outer 10% of its half-size (1.5 km), across the sun and horizontally
+  from the camera (13.8 to 15.4 km), into the fallback beyond: the
+  weather coverage R (`weatherMapAt`: the map inside its 60 km window,
   the one-octave analytic fallback beyond) where the sun ray crosses
-  the middle of the layer, covered sky counted as opaque, `T = 1 -
-  coverage`; no line at the border on the high oblique view across it.
+  the middle of the layer, `T = 1 - k R` (1 above the layer). k is
+  calibrated, not derived: coverage R = 1 is cloudy over only part of
+  its area (the shape cut and erosion carve gaps), more so for cumulus.
+  Measured on top-down captures at 9 km (map weight 1 on every pixel, 6
+  positions per preset, default 41 degree sun), k = (1 - mean map T) /
+  mean R: overcast 1.00 (T 0.000), broken 0.92 (T 0.41, R 0.64), fair
+  0.54 (T 0.82, R 0.33). Binned by type, k falls steeply only toward
+  pure cumulus (the stratus shape floor fills the gaps below type ~0.8),
+  so `k = 1 - 0.53 type^3.5`; per pixel on those captures it gives mean
+  fallback T 0.820 vs map 0.819 (fair) and 0.417 vs 0.415 (broken),
+  where `1 - R` gave 0.677 and 0.372. Border check, high oblique views
+  (6500 m, pitch -0.25, 4 positions x 4 yaws), mean applied
+  transmittance 15-17.5 km / 11-13.5 km from the camera: fair 0.835
+  with `1 - R`, 1.047 calibrated (per position 0.99-1.17: the cloud
+  pattern, not a bias); overcast 0 on both sides. Ground luminance
+  (aerial perspective off, normalized by the clear view's band ratio):
+  LUMNUMBERS.
   Only the sun is dimmed: no local occlusion of ambient (spec). The
   cloud march's 1.2 km sun march adds the map's optical depth from
   where it ends (unless it left the layer), weighted by the map's fade,

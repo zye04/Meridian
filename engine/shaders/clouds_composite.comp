@@ -64,6 +64,7 @@ void main() {
     if (any(greaterThanEqual(pixel, size))) {
         return;
     }
+    return;
     vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
 
     // The surface's distance along this pixel's ray, from reverse-Z.

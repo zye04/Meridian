@@ -67,21 +67,22 @@ Vec3 windVelocityAt(const WindState &wind, float altitude) {
 }
 
 SunBasis cloudShadowBasis(Vec3 sunDirection) {
-  // Frisvad (2012), in double: its one singular direction is n.z = -1.
+  // Frisvad (2012), in double, on the axes cycled (x, y, z) -> (z, x, y),
+  // which keeps the handedness and puts its one singular direction (its
+  // -z) at the nadir, where the sun never lights anything.
   const Vec3 n = normalize(sunDirection);
-  const double nx = n.x;
-  const double ny = n.y;
-  const double nz = n.z;
+  const double nx = n.z;
+  const double ny = n.x;
+  const double nz = n.y;
   if (nz < -0.9999999) {
-    return {{0.0f, -1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, n * -1.0f};
+    return {{-1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}, n * -1.0f};
   }
   const double a = 1.0 / (1.0 + nz);
   const double b = -nx * ny * a;
-  const Vec3 right{static_cast<float>(1.0 - nx * nx * a), static_cast<float>(b),
-                   static_cast<float>(-nx)};
-  const Vec3 up{static_cast<float>(b), static_cast<float>(1.0 - ny * ny * a),
-                static_cast<float>(-ny)};
-  return {normalize(right), normalize(up), n * -1.0f};
+  auto world = [](double x, double y, double z) {
+    return normalize(Vec3{static_cast<float>(y), static_cast<float>(z), static_cast<float>(x)});
+  };
+  return {world(1.0 - nx * nx * a, b, -nx), world(b, 1.0 - ny * ny * a, -ny), n * -1.0f};
 }
 
 BeerShadowTexel beerShadowTexel(std::span<const float> extinction, float start, float step) {
