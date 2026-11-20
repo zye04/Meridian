@@ -704,7 +704,7 @@ void main() {
     float w = sqrt(slice / kAerialPerspectiveSlices);
     vec4 haze = textureLod(aerialPerspectiveLut,
                            vec3(gl_FragCoord.xy * pc.scene.inverseResolution, w), 0.0);
-
+    luminance = luminance * mix(1.0, haze.a, weight) + haze.rgb * (weight * coverage);
 
     // Emissive is already in physical units (cd/m^2), not relative to the sun.
     vec3 exposed = luminance * pc.scene.sunIlluminance + s.emissive;

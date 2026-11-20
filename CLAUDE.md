@@ -78,8 +78,9 @@ type, wind speed and the direction it comes from, gustiness, game time).
 Surfaces (mesh.frag, terrain too) multiply the sun by `cloudShadow` at
 their flat world position: the shadow map within ~13.8 km of the camera
 (horizontally and across the sun), blended over 1.5 km into the
-coverage-based fallback beyond (`1 - k R`, k calibrated per cloud
-type); the map fades out as the sun sets (1.15 to 0.3 degrees).
+coverage-based fallback beyond (`1 - k R` per crossing, darkened by the
+number of clouds a low sun's ray crosses; calibrated against the map);
+the map fades out as the sun sets (6 to 3 degrees).
 `--dump-weather-map out.png` saves the weather map after the last frame
 (R coverage, G type, B precipitation; row 0 = north) and prints its
 window; two dumps at `--time-scale 0` and `--time-scale 60 --frames 60`

@@ -9,8 +9,9 @@
 // marched across the layer envelope. Per texel: R front depth along the
 // light (km from the camera's plane; the first cloudy step), G mean
 // extinction (1/m) from the front to the last cloudy step, B total optical
-// depth (meridian::beerShadowTexel mirrors this), A 1 (all 0: not marched). cloud_shadow_blur.comp
-// smooths it into the map cloudShadow reads.
+// depth (meridian::beerShadowTexel mirrors this), A 1 (all 0: not
+// marched). cloud_shadow_blur.comp smooths it into the map cloudShadow
+// reads.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 

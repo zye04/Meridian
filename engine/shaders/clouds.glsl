@@ -245,10 +245,12 @@ float cloudDensity(vec3 world, float lod) {
 // The cloud shadow map fades into the fallback over this fraction of its
 // half-size at its edges (1.5 km), so its border leaves no line.
 const float kCloudShadowBlend = 0.1;
-// Sun height (sin of the elevation) where the map fades out (to 0 at the
-// lower end, where cloud_shadow.comp stops marching): below it the lines
-// run for hundreds of km through the layer, and the sun is all but set.
-const vec2 kCloudShadowSunFade = vec2(0.005, 0.02);
+// Sun height (sin of the elevation: 6 to 3 degrees) over which the map
+// fades into the fallback; below it cloud_shadow.comp doesn't march. Lower
+// down, the lines cross over 50 km of layer in 32 steps: the coarse noise
+// mips they need erase the cumulus (the map turns clear) and finer ones
+// alias into blocky self-shadow on the clouds.
+const vec2 kCloudShadowSunFade = vec2(0.0523, 0.1045);
 // The map serves receivers from sea level up to the layer top within half
 // its size horizontally from the camera; the fallback serves the rest.
 const float kCloudShadowReceiverBottom = 0.0;
@@ -282,14 +284,19 @@ float cloudShadowMap(vec3 world, out float weight) {
     return exp(-min(texel.b, texel.g * max(0.0, depth - texel.r * 1000.0)));
 }
 
-// Beyond the shadow map: the mean transmittance under the coarse weather,
-// read where the sun ray crosses the middle of the layer (the map inside
-// the weather window, its analytic fallback beyond). Sky with coverage R
-// is cloudy over only part of its area (the shape cut and erosion carve
-// gaps), so it passes 1 - k R: k = 1 - a type^p, fitted to the shadow
-// map's mean transmittance (overcast k = 1, broken 0.93, fair cumulus
-// 0.56; decisions.md). 1 above the layer.
+// Beyond the shadow map: the mean transmittance under the coarse weather.
+// One crossing of coverage R passes 1 - k R, read where the sun ray
+// crosses the middle of the layer (the weather map inside its window, its
+// analytic fallback beyond); sky with coverage R is cloudy over only part
+// of its area (the shape cut and erosion carve gaps), so k = 1 - a type^p,
+// fitted to the shadow map's mean transmittance (decisions.md). A low sun's
+// ray runs S = layer height / tan(elevation) through the layer and crosses
+// about S / L independent clouds: the rest pass the regional mean, the
+// local state's mean coverage (weatherFromNoise's soft threshold over an
+// about uniform noise), so the fallback darkens with the map toward the
+// horizon. 1 above the layer.
 const vec2 kCloudShadowFallbackFit = vec2(0.53, 3.5); // a, p
+const float kCloudShadowCrossingLength = 5500.0;
 
 float cloudShadowFallback(vec3 world) {
     Clouds c = pc.scene.clouds;
@@ -298,11 +305,18 @@ float cloudShadowFallback(vec3 world) {
         return 1.0;
     }
     vec3 sun = pc.scene.sunDirection;
-    float middle = 0.5 * (min(c.stratusBottom, c.cumulusBottom) + top);
-    vec2 xz = world.xz + sun.xz * ((middle - world.y) / max(sun.y, kCloudShadowSunFade.x));
+    float bottom = max(min(c.stratusBottom, c.cumulusBottom), world.y);
+    float sunHeight = max(sun.y, kCloudShadowSunFade.x);
+    float middle = 0.5 * (bottom + top);
+    vec2 xz = world.xz + sun.xz * ((middle - world.y) / sunHeight);
     vec4 weather = weatherMapAt(vec3(xz.x, middle, xz.y));
     float k = 1.0 - kCloudShadowFallbackFit.x * pow(clamp(weather.g, 0.0, 1.0), kCloudShadowFallbackFit.y);
-    return 1.0 - k * weather.r;
+    float crossings = (top - bottom) * length(sun.xz) / (sunHeight * kCloudShadowCrossingLength);
+    WeatherSample local = weatherAt(pc.scene, vec3(xz.x, 0.0, xz.y));
+    float meanCoverage = clamp(local.coverage * (1.0 + kCoverageEdge) - 0.5 * kCoverageEdge, 0.0, 1.0);
+    float meanK = 1.0 - kCloudShadowFallbackFit.x * pow(clamp(local.type, 0.0, 1.0), kCloudShadowFallbackFit.y);
+    // pow is undefined for 0^0 (overcast at a high sun).
+    return (1.0 - k * weather.r) * pow(max(1.0 - meanK * meanCoverage, 1e-6), max(0.0, crossings - 1.0));
 }
 
 // Sun transmittance through the clouds at world (flat, m): the shadow map
