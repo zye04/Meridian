@@ -66,6 +66,51 @@ Vec3 windVelocityAt(const WindState &wind, float altitude) {
           (wind.direction.x * s + wind.direction.z * c) * speed};
 }
 
+SunBasis cloudShadowBasis(Vec3 sunDirection) {
+  // Frisvad (2012), in double: its one singular direction is n.z = -1.
+  const Vec3 n = normalize(sunDirection);
+  const double nx = n.x;
+  const double ny = n.y;
+  const double nz = n.z;
+  if (nz < -0.9999999) {
+    return {{0.0f, -1.0f, 0.0f}, {-1.0f, 0.0f, 0.0f}, n * -1.0f};
+  }
+  const double a = 1.0 / (1.0 + nz);
+  const double b = -nx * ny * a;
+  const Vec3 right{static_cast<float>(1.0 - nx * nx * a), static_cast<float>(b),
+                   static_cast<float>(-nx)};
+  const Vec3 up{static_cast<float>(b), static_cast<float>(1.0 - ny * ny * a),
+                static_cast<float>(-ny)};
+  return {normalize(right), normalize(up), n * -1.0f};
+}
+
+BeerShadowTexel beerShadowTexel(std::span<const float> extinction, float start, float step) {
+  BeerShadowTexel texel;
+  float back = start;
+  bool found = false;
+  for (size_t i = 0; i < extinction.size(); ++i) {
+    if (extinction[i] <= 0.0f) {
+      continue;
+    }
+    const float near = start + static_cast<float>(i) * step;
+    if (!found) {
+      texel.front = near;
+      found = true;
+    }
+    back = near + step;
+    texel.maxOpticalDepth += extinction[i] * step;
+  }
+  if (found) {
+    texel.meanExtinction = texel.maxOpticalDepth / (back - texel.front);
+  }
+  return texel;
+}
+
+float beerShadowTransmittance(const BeerShadowTexel &texel, float depth) {
+  return std::exp(-std::min(texel.maxOpticalDepth,
+                            texel.meanExtinction * std::max(0.0f, depth - texel.front)));
+}
+
 Weather::Weather(uint32_t seed, const WeatherState &start)
     : seed_(seed), from_(start), target_(start) {
   current_ = stateAtTime(0.0);
