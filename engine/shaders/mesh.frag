@@ -266,7 +266,7 @@ void main() {
 
     // Emissive is already in physical units (cd/m^2), not relative to the sun.
     vec3 exposed = luminance * pc.scene.sunIlluminance + s.emissive;
-    outColor = vec4(exposed * pc.scene.exposure.exposure, coverage);
+    outColor = vec4(min(exposed * pc.scene.exposure.exposure, vec3(kMaxExposedLuminance)), coverage);
 
     vec2 currentUv = inCurrentClip.xy / inCurrentClip.w * 0.5;
     vec2 previousUv = inPreviousClip.xy / inPreviousClip.w * 0.5;
@@ -278,7 +278,9 @@ void main() {
     outDiffuseAlbedo = vec4(sh.diffuseColor, 1.0);
     outSpecularAlbedo = vec4(mix(sh.dfg.xxx, sh.dfg.yyy, sh.f0), 1.0);
     outNormalRoughness = vec4(sh.N, sh.perceptualRoughness);
-    outSunLight = vec4(sunRadiance * pc.scene.sunIlluminance * pc.scene.exposure.exposure, 1.0);
+    outSunLight = vec4(
+        min(sunRadiance * pc.scene.sunIlluminance * pc.scene.exposure.exposure, vec3(kMaxExposedLuminance)),
+        1.0);
 #endif
 #endif
 }
