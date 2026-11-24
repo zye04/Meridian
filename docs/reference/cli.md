@@ -76,7 +76,10 @@ checks. Compare against a raster capture with `--effects pom=0 --bloom 0 0`
 (and `--streamed off` where meadow shows) via `tools/reference-compare.py`.
 Known differences: the reference's terrain is the bilinear heightfield
 (no near detail displacement), blended materials trace as opaque, distant
-trees are their full geometry (the raster's voxels are what is judged).
+trees are their full geometry (the raster's voxels are what is judged),
+and the raster's occlusion approximations (material AO, micro shadow,
+crown visibility, plant base) are left out, as the path tracer sees the
+geometry they stand for.
 `--capture-albedo FILE.pfm` (with `--capture`) also saves the linear
 diffuse albedo the shading used on the same frame (scene attachment 3,
 kept alive for the run by `Renderer::enableAlbedoCapture`; the sky reads
