@@ -391,25 +391,26 @@ void addSunLight(inout Shading sh, float visibility, float surfaceShadow) {
 // Ambient from the sky (clouds included). Diffuse: sky irradiance from
 // above, light bounced off the ground from below. Specular: the sky in the
 // reflected direction with the sky capture's clouds over it, blurred toward
-// the irradiance as roughness grows (until reflections are ray traced).
+// the same sky/ground irradiance mix, taken along R, as roughness grows
+// (until reflections are ray traced).
 void addAmbientLight(inout Shading sh, float occlusion) {
     vec3 skyIrradiance = pc.scene.skyIrradiance.irradiance;
     vec3 groundIrradiance =
         kGroundAlbedo * (sh.sunAtSurface * max(sh.L.y, 0.0) + skyIrradiance);
     vec3 diffuseIrradiance = mix(groundIrradiance, skyIrradiance, sh.N.y * 0.5 + 0.5);
     vec3 R = reflect(-sh.V, sh.N);
-    vec3 roughIrradiance = skyIrradiance;
+    vec3 open = mix(groundIrradiance, skyIrradiance, R.y * 0.5 + 0.5);
+    vec3 roughIrradiance = open;
     if (pc.scene.giMode != 0u) {
         sh.gi = giSample(sh.worldPosition, sh.N);
         diffuseIrradiance = giIrradiance(sh.gi, sh.N, diffuseIrradiance);
-        roughIrradiance = giIrradiance(sh.gi, R, skyIrradiance);
+        roughIrradiance = giIrradiance(sh.gi, R, open);
     }
     vec4 cloudsInR = skyCaptureAt(R);
     // Where the probes see less than the open sky and ground would along R
     // (under a canopy), the sharp sky reflection is occluded as much.
     float skyOcclusion = 1.0;
     if (pc.scene.giMode != 0u) {
-        vec3 open = mix(groundIrradiance, skyIrradiance, R.y * 0.5 + 0.5);
         const vec3 kLuminance = vec3(0.2126, 0.7152, 0.0722);
         skyOcclusion = clamp(dot(roughIrradiance, kLuminance) / max(dot(open, kLuminance), 1e-6),
                              0.0, 1.0);
