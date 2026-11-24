@@ -428,11 +428,16 @@ void Renderer::Impl::destroyCloudTargets() {
 
 // Inside the local layer or within kCloudLayerMargin of it, the march runs
 // at half resolution: clouds fill the view up close, where quarter
-// resolution would blur them.
+// resolution would blur them. Once at half resolution it stays until
+// kCloudLayerDeadband past the margin: the layer follows the weather at the
+// camera, and each switch restarts that resolution's history, so a camera
+// near the edge must not flip with every small change of the bound.
 bool Renderer::Impl::cameraInCloudLayer(Vec3 cameraPosition) const {
   constexpr float kCloudLayerMargin = 250.0f;
-  return cameraPosition.y > cameraCloudLayer[0] - kCloudLayerMargin &&
-         cameraPosition.y < cameraCloudLayer[1] + kCloudLayerMargin;
+  constexpr float kCloudLayerDeadband = 100.0f;
+  const float margin = kCloudLayerMargin + (cloudHistoryResolution == 1 ? kCloudLayerDeadband : 0.0f);
+  return cameraPosition.y > cameraCloudLayer[0] - margin &&
+         cameraPosition.y < cameraCloudLayer[1] + margin;
 }
 
 // After the late scene pass, all compute: the march into this resolution's
