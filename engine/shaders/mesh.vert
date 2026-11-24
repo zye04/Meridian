@@ -19,6 +19,8 @@ void main() {
     // Blended draws set firstInstance to the instance's index; the indexed
     // draw has already added the mesh's vertexOffset to gl_VertexIndex.
     LoadedInstance instance = loadInstance(pc.scene, uint(gl_InstanceIndex));
+    mat4 previousTransform =
+        loadInstanceAt(pc.scene, uint(gl_InstanceIndex), pc.scene.previousCameraPosition).transform;
     MeshInfo mesh = pc.scene.meshes.meshes[instance.meshOrPrototype];
     Vertex vertex = pc.scene.vertices.vertices[gl_VertexIndex];
 
@@ -38,8 +40,10 @@ void main() {
     outCrownVisibility = 1.0;
     outTint = vec3(1.0);
     outStreamFade = instance.fade;
-    // Static geometry for now: only the camera moves between frames.
+    // Static geometry for now: only the camera (and with it a streamed
+    // instance's fade and lift) changes between frames.
+    vec3 previousWorld = (previousTransform * vec4(vertex.position, 1.0)).xyz;
     outCurrentClip = pc.scene.currentViewProjection * displayed;
     outPreviousClip = pc.scene.previousViewProjection *
-                      displayedPosition(pc.scene, world - pc.scene.previousCameraPosition);
+                      displayedPosition(pc.scene, previousWorld - pc.scene.previousCameraPosition);
 }

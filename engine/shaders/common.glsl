@@ -680,13 +680,15 @@ struct LoadedInstance {
 // A streamed instance (a ring id) thins out with distance and shrinks to
 // nothing before it is dropped (streamFade), and sits on the displayed
 // terrain: the raster terrain adds detail noise near the camera, which
-// short plants would sink under. Every user of loadInstance sees the same
-// scale and position, so culling, drawing and motion vectors agree.
-void applyStreaming(SceneBuffer scene, uint ring, inout LoadedInstance loaded) {
+// short plants would sink under. Both follow the distance to `camera`:
+// every user of loadInstance sees the same scale and position, so culling
+// and drawing agree, and motion vectors take the previous frame's from
+// loadInstanceAt at the previous camera.
+void applyStreaming(SceneBuffer scene, uint ring, vec3 camera, inout LoadedInstance loaded) {
     uint tag = scene.streamThresholds.thresholds[ring];
     vec2 layer = scene.streamLayers.layers[tag >> 16u];
     vec3 position = loaded.transform[3].xyz;
-    float distanceToCamera = length(position - scene.cameraPosition);
+    float distanceToCamera = length(position - camera);
     float keep = streamKeepFraction(distanceToCamera, layer.x, layer.y);
     float factor = streamFade(keep, float(tag & 0xFFFFu) / 65536.0);
     loaded.transform[0].xyz *= factor;
@@ -700,7 +702,7 @@ void applyStreaming(SceneBuffer scene, uint ring, inout LoadedInstance loaded) {
     }
 }
 
-LoadedInstance loadInstance(SceneBuffer scene, uint id) {
+LoadedInstance loadInstanceAt(SceneBuffer scene, uint id, vec3 camera) {
     LoadedInstance loaded;
     if (id >= kPlacedBase) {
         uint index = id - kPlacedBase;
@@ -711,7 +713,7 @@ LoadedInstance loadInstance(SceneBuffer scene, uint id) {
         loaded.placed = true;
         loaded.fade = 1.0;
         if (index >= scene.placedCount) {
-            applyStreaming(scene, index - scene.placedCount, loaded);
+            applyStreaming(scene, index - scene.placedCount, camera, loaded);
         }
         return loaded;
     }
@@ -722,6 +724,10 @@ LoadedInstance loadInstance(SceneBuffer scene, uint id) {
     loaded.placed = false;
     loaded.fade = 1.0;
     return loaded;
+}
+
+LoadedInstance loadInstance(SceneBuffer scene, uint id) {
+    return loadInstanceAt(scene, id, scene.cameraPosition);
 }
 
 // The mesh of an instance's BLAS geometry (a ray hit's geometry index):

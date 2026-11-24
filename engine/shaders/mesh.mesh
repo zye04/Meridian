@@ -88,6 +88,8 @@ void main() {
     uvec2 entry = scene.drawLists.entries[pc.drawList * kMaxDrawnClusters +
                                           gl_WorkGroupID.x];
     LoadedInstance instance = loadInstance(scene, entry.x & 0xFFFFFFu);
+    mat4 previousTransform =
+        loadInstanceAt(scene, entry.x & 0xFFFFFFu, scene.previousCameraPosition).transform;
     uint terrainSunCode = entry.x >> 24;
     float terrainSun = terrainSunCode == kTerrainSunPerFragment ? -1.0 : float(terrainSunCode);
     ClusterInfo cluster = scene.clusters.clusters[entry.y];
@@ -141,10 +143,12 @@ void main() {
         float top = mesh.boundsCenter.y + mesh.boundsRadius;
         outHeight[i] = tuft ? clamp(vertex.position.y / max(top, 1e-4), 0.0, 1.0) : 1.0;
         outCrownVisibility[i] = hasCrown ? crownVisibility(crown, vertex.position, vertex.normal) : 1.0;
-        // Static geometry for now: only the camera moves between frames.
+        // Static geometry for now: only the camera (and with it a streamed
+        // instance's fade and lift) changes between frames.
+        vec3 previousWorld = (previousTransform * vec4(vertex.position, 1.0)).xyz;
         outCurrentClip[i] = scene.currentViewProjection * displayed;
         outPreviousClip[i] = scene.previousViewProjection *
-                             displayedPosition(scene, world - scene.previousCameraPosition);
+                             displayedPosition(scene, previousWorld - scene.previousCameraPosition);
     }
     for (uint i = gl_LocalInvocationIndex; i < cluster.triangleCount; i += 32u) {
         uint t = scene.clusterTriangles.triangles[cluster.firstTriangle + i];
