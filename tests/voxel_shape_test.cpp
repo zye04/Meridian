@@ -19,8 +19,23 @@ TEST_CASE("a voxel's quad area is finite and bounded for any view direction") {
 
 TEST_CASE("a voxel's opacity along an axis is that axis's") {
   const float depth[3] = {0.7f, 1.5f, 3.0f};
-  CHECK(voxelViewOpacity(depth, {1.0f, 0.0f, 0.0f}) == doctest::Approx(1.0f - std::exp(-0.7f)));
-  CHECK(voxelViewOpacity(depth, {0.0f, -1.0f, 0.0f}) == doctest::Approx(1.0f - std::exp(-1.5f)));
+  for (const auto &[axis, alignment] : {std::pair{Vec3{0.0f, 1.0f, 0.0f}, 1.0f / 3.0f},
+                                        std::pair{normalize(Vec3{1.0f, 1.0f, 0.0f}), 1.0f},
+                                        std::pair{normalize(Vec3{1.0f, 2.0f, 3.0f}), 0.8f}}) {
+    CHECK(voxelViewOpacity(depth, axis, alignment, {1.0f, 0.0f, 0.0f}) ==
+          doctest::Approx(1.0f - std::exp(-0.7f)));
+    CHECK(voxelViewOpacity(depth, axis, alignment, {0.0f, -1.0f, 0.0f}) ==
+          doctest::Approx(1.0f - std::exp(-1.5f)));
+  }
+}
+
+TEST_CASE("a plane of leaves seen edge-on lets the view through") {
+  // One plane with normal (1, 1, 0) / sqrt 2: the x and y rays cross it,
+  // z runs along it. Along (1, -1, 0) / sqrt 2 the view lies in the plane.
+  const float depth[3] = {1.0f, 1.0f, 0.0f};
+  const Vec3 normal = normalize(Vec3{1.0f, 1.0f, 0.0f});
+  CHECK(voxelViewOpacity(depth, normal, 1.0f, normalize(Vec3{1.0f, -1.0f, 0.0f})) ==
+        doctest::Approx(0.0f));
 }
 
 TEST_CASE("a voxel's covered area along a diagonal matches its uniform medium") {
@@ -30,7 +45,8 @@ TEST_CASE("a voxel's covered area along a diagonal matches its uniform medium") 
   // extinction, from every direction.
   const float depth[3] = {0.01f, 0.01f, 0.01f};
   const Vec3 diagonal = normalize(Vec3{1.0f, 1.0f, 1.0f});
-  const float along = voxelQuadArea({1.0f, 0.0f, 0.0f}, 1.0f) * voxelViewOpacity(depth, {1.0f, 0.0f, 0.0f});
-  const float across = voxelQuadArea(diagonal, 1.0f) * voxelViewOpacity(depth, diagonal);
+  const Vec3 up{0.0f, 1.0f, 0.0f};
+  const float along = voxelQuadArea({1.0f, 0.0f, 0.0f}, 1.0f) * voxelViewOpacity(depth, up, 1.0f / 3.0f, {1.0f, 0.0f, 0.0f});
+  const float across = voxelQuadArea(diagonal, 1.0f) * voxelViewOpacity(depth, up, 1.0f / 3.0f, diagonal);
   CHECK(across == doctest::Approx(along).epsilon(0.01));
 }

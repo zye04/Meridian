@@ -115,11 +115,22 @@ vec3 voxelLobeAxis(uvec4 v) {
 // A cube of edge v seen along unit d (mesh space) covers v^2 S on screen,
 // S = |dx| + |dy| + |dz| (voxelQuadArea, voxel_shape.h, is the CPU mirror),
 // and its mean chord is v / S; its extinction along d blends the axes' by
-// d^2. Opacity along the view over that chord: over many voxels the covered
-// area is the voxels' coverage.
-float voxelViewOpacity(vec3 depths, vec3 d) {
+// d^2, scaled by the leaves' projected area along d over the same blend of
+// it along the axes: the area is the normal lobe's rms |n.d|, sqrt(d^T M d)
+// for its second moment M (|A.d| for one plane, constant for leaves facing
+// every way), so the axes keep their measured depths and a plane of leaves
+// seen edge-on lets the view through instead of drawing as a grazing
+// glint. Opacity along the view over that chord: over many voxels the
+// covered area is the voxels' coverage.
+float voxelViewOpacity(uvec4 voxel, vec3 d) {
+    float a = voxelAlignment(voxel);
+    float rest = 0.5 * (1.0 - a);
+    vec3 axis = voxelLobeAxis(voxel);
+    vec3 axisArea = sqrt(rest + (a - rest) * axis * axis);
+    float along = dot(axis, d);
+    float area = sqrt(rest + (a - rest) * along * along);
     float s = abs(d.x) + abs(d.y) + abs(d.z);
-    return 1.0 - exp(-dot(d * d, depths) / s);
+    return 1.0 - exp(-dot(d * d, voxelDepths(voxel)) * area / (max(dot(d * d, axisArea), 1e-6) * s));
 }
 
 // The optical depth from a voxel's centre out of its model along unit d

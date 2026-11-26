@@ -127,7 +127,7 @@ void main() {
                                                  ? -scene.sunDirection
                                                  : (instance.transform * vec4(local, 1.0)).xyz -
                                                        scene.cameraPosition));
-            float opacity = voxelViewOpacity(voxelDepths(pools.voxels.voxels[slot]), view);
+            float opacity = voxelViewOpacity(pools.voxels.voxels[slot], view);
             // Keyed on where the brick is (lattice origin, edge) and the
             // cluster's seed (firstVertex: the mesh's seed and the cluster's
             // index in its hierarchy), not pool or mesh upload indices, so a
