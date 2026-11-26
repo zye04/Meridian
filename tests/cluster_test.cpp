@@ -937,18 +937,15 @@ TEST_CASE("a short part of a tall model voxelizes no finer than the model's heig
   CHECK(voxels);
 }
 
-TEST_CASE("a solid part thicker than the voxel edge keeps its triangles") {
-  // A 1 m wide, 6 m tall cylinder: as foliage its simplified triangles go to
-  // voxels; as a solid part (bark) it stays triangles, being thicker than
-  // every edge its DAG reaches.
-  static const VoxelMaterial material{};
+// A 1 m wide, 6 m tall wavy cylinder (bark: a smooth one simplifies without
+// error), thicker than every edge its DAG reaches.
+static MeshData thickTrunk() {
   MeshData mesh;
   const uint32_t around = 64, rings = 96;
   for (uint32_t y = 0; y <= rings; ++y) {
     for (uint32_t x = 0; x < around; ++x) {
       const float a = 6.2831853f * float(x) / around, h = 6.0f * float(y) / rings;
       Vertex v;
-      // Wavy, as bark is: a smooth cylinder simplifies without error.
       const float r = 0.5f + 0.02f * std::sin(7.0f * a + 3.0f * h);
       v.position = {r * std::cos(a), h, r * std::sin(a)};
       v.normal = {std::cos(a), 0.0f, std::sin(a)};
@@ -964,17 +961,65 @@ TEST_CASE("a solid part thicker than the voxel edge keeps its triangles") {
     }
   }
   mesh.voxelize = true;
+  return mesh;
+}
+
+TEST_CASE("a solid part thicker than the voxel edge keeps its triangles") {
+  // As foliage the cylinder's simplified triangles go to voxels; as a solid
+  // part (bark) it stays triangles while it can still simplify.
+  static const VoxelMaterial material{};
+  MeshData mesh = thickTrunk();
   const VoxelSource source{{&material, 1}};
-  const auto voxelClusters = [&](const MeshData &m) {
-    size_t n = 0;
-    for (const Cluster &c : buildClusterLod(m, &source).clusters) {
-      n += isVoxel(c);
+  size_t voxels = 0;
+  for (const Cluster &c : buildClusterLod(mesh, &source).clusters) {
+    voxels += isVoxel(c);
+  }
+  CHECK(voxels > 0);
+  // As a solid part its triangle levels are the triangle-only DAG's: only
+  // the final group, which can simplify no further, joins the voxels.
+  mesh.voxelModelHeight = 6.0f;
+  const auto triangles = [](const ClusterLod &lod) {
+    std::pair<size_t, size_t> n{};
+    for (const Cluster &c : lod.clusters) {
+      n.first += !isVoxel(c);
+      n.second += c.triangleCount;
     }
     return n;
   };
-  CHECK(voxelClusters(mesh) > 0);
+  CHECK(triangles(buildClusterLod(mesh, &source)) == triangles(buildClusterLod(mesh)));
+}
+
+TEST_CASE("a solid part that can simplify no further joins the voxels at its own edge") {
+  // The thick cylinder's final group is still thick, but as triangles it
+  // would draw at every distance (voxelizer 16: 42-143 triangles per forest
+  // tree past 1600 m); it joins the voxels at the edge its children's error
+  // rounds up to, and its triangles draw until that edge is the threshold.
+  static const VoxelMaterial material{};
+  MeshData mesh = thickTrunk();
   mesh.voxelModelHeight = 6.0f;
-  CHECK(voxelClusters(mesh) == 0);
+  const VoxelSource source{{&material, 1}};
+  const ClusterLod lod = buildClusterLod(mesh, &source);
+  size_t voxels = 0, terminal = 0;
+  float trianglesError = 0.0f;
+  for (const Cluster &c : lod.clusters) {
+    if (isVoxel(c)) {
+      ++voxels;
+    } else {
+      terminal += c.self.error == FLT_MAX;
+      trianglesError = std::max(trianglesError, c.refined.error);
+    }
+  }
+  CHECK(voxels > 0);
+  CHECK(terminal == 0);
+  // The coarsest triangles now draw out to the edge their error rounds up to.
+  size_t coarsest = 0;
+  for (const Cluster &c : lod.clusters) {
+    if (!isVoxel(c) && c.refined.error == trianglesError) {
+      ++coarsest;
+      CHECK(c.self.error == powerOfTwoAtOrAbove(trianglesError));
+    }
+  }
+  CHECK(coarsest > 0);
 }
 
 TEST_CASE("a solid part's voxel groups keep the errors of their edges") {

@@ -5706,3 +5706,40 @@ cached shadow pages are invalidated.
   111.83/121.77/104.09 vs 111.93/121.72/104.10); its 4.2/255 mean
   difference is per-pixel voxel coverage speckle, 1.9/255 over 8x8 blocks.
 - Open: forests still cost 1.0-1.8 ms over voxelizer 13 (backlog).
+
+## A wood group that can simplify no further joins the voxels (crown lane round 9, 2026-11-26)
+
+- Problem: with voxelizer 16, Part B's CPU cut (selectClustersBvh, 1 px,
+  2560x1440, the placed forest, lone and sapling instances in the frustum,
+  no occlusion) holds 20294201 wood triangles beyond 400 m (400-800 m
+  3949315, 800-1600 m 4660141, 1600+ m 11684745). 12637663 of them (62%)
+  are terminal single-cluster groups: a solid part's final cluster, still
+  thick at its edge, stayed a terminal triangle group (error FLT_MAX) drawn
+  at every distance, 42-143 triangles per tree (Beech_Forest_06 143,
+  Alder Field_01 113, Beech_Forest_05 105). The rest: groups thick at their
+  own edge 4110933, voxel parents whose error is over twice the children's
+  2502606, at most twice 956246, round 8's next-power-of-two case 86753,
+  stuck groups 0. The forest layer's 15 models carry 98% (19882225); the
+  three Field_01 trees 349412 (`.superpowers/crown9/partb9.cpp`,
+  `partb9-16.txt`, in meridian-crown).
+- Choice: a solid group that can simplify no further (stuck, or
+  clodBuild's final cluster) joins the voxels at its edge (the next power
+  of two above its children's error) without the thickness test.
+  Its triangles still draw out to where that edge is the threshold.
+  Voxelizer 17. Tried beside it: the same at twice the edge (later switch);
+  it also delayed final groups that were already thin (alder Field_01
+  trunk at 800 m: 0 triangles / 30 voxels -> 83 / 0) and cut less
+  (8271199), dropped.
+- Measured on the CPU: wood triangles beyond 400 m 20294201 -> 7670346
+  (-62%), wood voxels there 9043563 -> 10461493 (+16%). Left: the three
+  models with no wood root (Beech_Forest_01 5557342, Hornbeam_Forest_02
+  1412169, Alder_Forest_03 318504), held by thick groups and voxel
+  parents at 400-1600 m. The lowest trunk metre at 60 m is unchanged
+  (beech 2545, hornbeam 1817, alder 1332 triangles, no voxels). Nearest
+  change of the 1 px cut per model (`cut1.cpp`, camera level with the
+  centre, four directions, scale 1): Hornbeam_Forest_05 114.9 m (11
+  more Tileable voxels, triangles unchanged), Beech_Forest_08 (7.6 m tall)
+  116.0 m (trunk 70 triangles -> 69 voxels), Alder_Forest_06 and _08
+  232.8 m, Beech_Forest_06 235.1 m, Field_01 beech and hornbeam 462.6 m;
+  11 of 30 models (all saplings among them) never change. Every v17 cache
+  other than the trees' is identical to its v16 one after the header.
