@@ -42,7 +42,7 @@ constexpr size_t kBvhBranching = 8;
 constexpr float kThinVoxelShare = 0.5f;
 // Bump when voxelize's output or the voxel levels' rules change for the same
 // inputs.
-constexpr uint32_t kVoxelizerVersion = 16;
+constexpr uint32_t kVoxelizerVersion = 17;
 // A voxel cluster holds the bricks of one aligned region this many voxels
 // on a side (8^3 bricks at most): fine levels of sparse foliage still fill
 // clusters of tens of bricks (4^3-brick regions averaged 6-11 bricks and
@@ -420,6 +420,13 @@ struct VoxelLevels {
     if (edge < minError) {
       edge = levels.edgeFor(minError, FLT_MAX);
     }
+    // A group that can simplify no further (stuck, or clodBuild's final
+    // cluster) joins the voxels even while thick: as triangles it would draw
+    // at every distance. Its edge rounds its children's error up, so its
+    // triangles draw until that edge is the threshold.
+    if (maxError == FLT_MAX) {
+      return edge;
+    }
     return levels.thick(indices, indexCount, edge) ? 0.0f : edge;
   }
   static void emit(void *context, const unsigned int *indices, size_t indexCount, float edge,
@@ -433,11 +440,9 @@ struct VoxelLevels {
   // Not a primitive count contest: only the voxels a view sees draw
   // (coverage, hidden voxels skipped), every triangle does. The group's
   // error is at least its children's (clodBuild; monotonic, the next
-  // level's twice the edge is over it again). Stuck groups (maxError
-  // FLT_MAX) would draw forever: voxels at once, except a solid part's
-  // group that is still thick (edgeFor above returns 0): in the stuck path
-  // and clodBuild's final single-cluster path it stays a terminal triangle
-  // group (error FLT_MAX), drawn at every distance.
+  // level's twice the edge is over it again). Stuck groups and clodBuild's
+  // final cluster (maxError FLT_MAX) would draw forever: voxels at once,
+  // thick or not.
   float edgeFor(float minError, float maxError) const {
     const float floorEdge = powerOfTwoAtOrBelow(minEdge);
     const float edge = maxError == FLT_MAX
