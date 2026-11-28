@@ -58,7 +58,13 @@ engine/src/render/         renderer internals:
                            submits), Debug check against evaluatePoint;
                            buildPlacedTlas: PrototypeInfo, cell margin;
                            with rayTracing prototype BLAS, TLAS fill
-                           (tlas_fill.comp) + build
+                           (tlas_fill.comp) + build; the forest floor's
+                           (R16) and the far sward's (R8,
+                           TerrainMaterial::swardLayerId, a streamed
+                           layer's table) density per geo texel
+                           (placement.comp PLACEMENT_FOREST, _BYTES) into
+                           bindless textures Terrain.forestTexture /
+                           swardTexture
   renderer_farfield.cpp    far field at setPlacement: prototype templates
                            from the meshes' 1 m voxels (cluster cache),
                            splat of the placed table into world bricks
@@ -125,7 +131,13 @@ engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            mesh.frag, the voxel shaders and reference.comp
                            share; surface.glsl: material and terrain
                            surface evaluation (mesh.frag's and ray hits',
-                           through SurfaceInput); ray_hit.glsl
+                           through SurfaceInput); on the terrain, past the
+                           grass mat, the sward (applySward: the sward
+                           colour by its baked density and the mat's
+                           thinning, the canopy BRDF, clump light, sky
+                           loss and leaf sheen through terrainSpecular,
+                           mesh.frag; the reference tracer reads only the
+                           colour, as Lambert); ray_hit.glsl
                            (traceClosest: TLAS + heightfield hit) and
                            reference.comp, the reference path tracer.
                            wind.glsl (windVelocity, windOffset, gust),

@@ -6526,7 +6526,10 @@ frame, the thing the eye compares: walk120 (`765.2 1009.5 665.1 -0.785
 the sun ahead, behind and to the side, `--haze clean`, with the next two
 entries in place (the sward's sheen gone, its extent from the mat).
 Linear grass target (0.037, 0.058, 0.0104) became (0.0140, 0.0325,
-0.0044). Result with the default haze: sward minus blades OKLCh L
+0.0044). This is the game's grass role colour for everyone, flag or no
+flag: `--far-sward off`, `--effects sward=0` and a terrain without a
+`.geo` still show the new, darker colour wherever the bare grass role
+shows. Result with the default haze: sward minus blades OKLCh L
 -0.07 / -0.06 / -0.02 (ahead / behind / side), hue 114-116 against
 118-124; main's ground there +0.21 / -0.04 / +0.11, hue 100-108.
 `tools/handover.py` in the lane's `.superpowers/ground/` repeats it.
@@ -6572,10 +6575,12 @@ keep rule, so ground between near blades isn't shaded twice):
   area index 2.5, Asner et al. 2003; sky slant by the diffusivity 1.66).
   Each is divided by its mean, the log-normal closed form
   exp(-a/2 + a^2 Var(c)/2) (within 1% of the simulated mean for a <= 6:
-  `.superpowers/ground/tools/sward-stats.py` in the lane worktree), so the
-  clumps only move light. Below ~2 pixels per clump c fades to its mean
-  0.5 and its variance with it, so the faded mean is the resolved one and
-  no noise is read under a pixel. A bent normal from the clump height was
+  `tools/sward-stats.py`), so the clumps only move light. A low sun's slant
+  path is held at that a = 6 (`kSwardMaxOpticalDepth`): at the game's
+  sward depth / NoL reaches 12.5, where the closed form is 20% off and the
+  clump tops would take 34x the mean (8x at 6). Under 10 pixels per clump
+  c fades to its mean 0.5 and its variance with it, gone by 4 (fade
+  bullet below), so the faded mean is the resolved one. A bent normal from the clump height was
   measured instead and dropped: at the blades' proportions it changes
   Lambert by 2% and casts almost no shadow.
 - **Leaf sheen through the canopy:** what a pixel sees is blades of every
@@ -6595,7 +6600,13 @@ keep rule, so ground between near blades isn't shaded twice):
   What remains toward the sun from above is the single-scattering
   canopy's forward darkening (~0.35x Lambert there), stronger than the
   blades show; Hapke's multiple-scattering term at the blades' albedo
-  (0.32) would add only ~30% (`sward-stats.py`). Not fitted further.
+  (0.32) would add only ~30% (`tools/sward-stats.py`). Not fitted further.
+- **Reference tracer:** it reads the sward's colour and roughness 1 and
+  traces them as Lambert, without the canopy BRDF, clumps, sky loss or
+  sheen weight (its rays have no footprint, and it doesn't take
+  `sunShadow`, `occlusion` or `terrainSpecular`), so it can't validate this
+  model, and raster against tracer comparisons over meadows differ by
+  construction.
 - **Sky through the blades:** the sky's mean transmittance into the gaps
   stays (the sun's loss is already in the canopy term), as the blades'
   own occlusion holds it up close; its whole-field mean, so it is the
@@ -6657,7 +6668,11 @@ Lambert -0.07 / -0.04 / -0.01. Sunlit meadow at o4 against 1.jpg's sunlit
 strips (L 0.55-0.60, h 119-121): main 0.60 / h 107, canopy 0.31 / h 147,
 Lambert 0.42 / h 133.
 
-Choice: the canopy light stays the default. This is a first-person game,
+Choice (the user's look call, 2026-11-28, on a sheet of whole frames,
+main | canopy | Lambert at o4, h2 and walk120 toward the sun, lane
+`.superpowers/ground/final/sheet-canopy-choice.jpg`): the canopy light
+stays the default, eye height over the aerial reference; the from-above
+shortfall stays a backlog row. This is a first-person game,
 and at eye height the canopy term is within 0.03 of the blades in every
 direction, while Lambert is 0.15 off and brighter than the blades toward
 the sun, a visible line at the grass fade straight ahead of the player.
