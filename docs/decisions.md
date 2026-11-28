@@ -6578,13 +6578,24 @@ keep rule, so ground between near blades isn't shaded twice):
   no noise is read under a pixel. A bent normal from the clump height was
   measured instead and dropped: at the blades' proportions it changes
   Lambert by 2% and casts almost no shadow.
-- **No plane sheen:** what a pixel sees is blades, whose reflection, gloss
-  included, is the leaf scattering the canopy term holds. The flat
-  layer's F0 0.04 Fresnel at grazing views is grey and independent of
-  the albedo; once the ground took the sward's dark green it was most of
-  what the far meadow sent (hue 113 with it, 120-124 without). The
-  terrain's specular is scaled by 1 - cover (`terrainSpecular`, the leaf
-  path's specular multipliers in mesh.frag).
+- **Leaf sheen through the canopy:** what a pixel sees is blades of every
+  orientation, so roughness 1, and their gloss leaves the canopy as its
+  diffuse light does, as 1 / (mu_s + mu_v), where a plane's goes as
+  1 / (4 mu_s mu_v): the plane's specular is weighted by
+  2 mu_s mu_v / (mu_s + mu_v) (`terrainSpecular`, the leaf path's
+  specular multipliers in mesh.frag), the same overhead and none at
+  grazing views. With the plane's own sheen the far meadow was grey at
+  eye height (hue 113, the F0 0.04 Fresnel independent of the dark green
+  albedo); with none it was too dark from above toward the sun, where the
+  blades are pale with gloss (OKLCh C 0.052 against 0.086 away). Same
+  meadow point, same angle (29 degrees down), blades from 25 m against
+  the sward from 125 m, sward minus blades L toward / away / side: no
+  sheen -0.163 / -0.005 / -0.046, this -0.143 / +0.023 / -0.026; at eye
+  height (walk120) -0.07 / -0.06 / -0.01 became -0.03 / -0.02 / +0.02.
+  What remains toward the sun from above is the single-scattering
+  canopy's forward darkening (~0.35x Lambert there), stronger than the
+  blades show; Hapke's multiple-scattering term at the blades' albedo
+  (0.32) would add only ~30% (`sward-stats.py`). Not fitted further.
 - **Sky through the blades:** the sky's mean transmittance into the gaps
   stays (the sun's loss is already in the canopy term), as the blades'
   own occlusion holds it up close; its whole-field mean, so it is the

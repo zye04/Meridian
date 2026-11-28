@@ -711,14 +711,21 @@ vec2 swardTransmittance(float a, float c, float variance) {
     return vec2(exp(-a * (1.0 - c)), exp(-0.5 * a + 0.5 * a * a * variance));
 }
 
-// The sward's share of the specular the terrain keeps (mesh.frag): what a
-// pixel sees is blades, whose reflection, gloss included, is the leaf
-// scattering the canopy term holds; a flat layer's Fresnel sheen at grazing
-// views is light they don't send.
+// The share of a flat layer's specular the terrain keeps (mesh.frag). What a
+// pixel sees is blades of every orientation (roughness 1), and their gloss
+// leaves the canopy as its diffuse light does, through the blades above:
+// 1 / (mu_s + mu_v) where a plane's goes as 1 / (4 mu_s mu_v), so the plane's
+// specular is weighted by 2 mu_s mu_v / (mu_s + mu_v) (the same overhead,
+// none at grazing views, where a plane's Fresnel sheen would be light the
+// blades don't send).
 float terrainSpecular = 1.0;
 
 void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
-    terrainSpecular = 1.0 - cover;
+    vec3 V = normalize(-surfaceIn.relativePosition);
+    float muS = max(dot(normal, pc.scene.sunDirection), 0.0);
+    float muV = max(dot(normal, V), 0.0);
+    terrainSpecular = mix(1.0, 2.0 * muS * muV / max(muS + muV, 1e-4), cover);
+    s.perceptualRoughness = mix(s.perceptualRoughness, 1.0, cover);
     s.sunShadow *= mix(1.0, swardCanopy(normal), cover);
     // The sky reaches the blades seen through the ones above them: unlike
     // the sun's, whose loss the canopy term already holds, the sky's mean
