@@ -10,7 +10,7 @@
 #include <string>
 #include <string_view>
 
-enum class Haze { Clean, Summer, SummerHazy };
+enum class Haze { Clean, Summer, SummerHazy, Clear };
 
 // Everything the grading panel edits: the colour grade, the sun (azimuth
 // clockwise from north, which is -z; elevation above the horizon), the
@@ -19,7 +19,7 @@ struct Look {
   meridian::Grade grade;
   float sunAzimuthDegrees = 0.0f;
   float sunElevationDegrees = 0.0f;
-  Haze haze = Haze::Summer;
+  Haze haze = Haze::Clear;
   float fovDegrees = 70.0f; // horizontal
   meridian::Bloom bloom;
   meridian::Effects effects;

@@ -6115,3 +6115,49 @@ frames): frame-pair mean |diff| over the far band 1.646 -> 1.461 /255 (p95 2.034
 Debug `--trees` start with open: 0 validation errors, placement and stream checks 0
 mismatches, placement hash 0x4351ec976ea4c926. The 9 m dither pattern (51 points) builds in well under a second;
 napf `--trees` Release launch to 4 frames 86.7 s with it rebuilt, 76.6 s warm (run noise).
+
+## Haze profile against the aerial reference (2026-11-28)
+
+- **Problem:** beside the Chlorophyll aerial 1.jpg, our hill-shaded forest
+  reads blue-grey where the reference's is near black (o4 shaded slope
+  display median 50.9 under the working grade, 77.3 under main's, against
+  33.5).
+- **Premise checked first** (o4 / s1, one launch): the aerial perspective
+  LUT's direct-sun term forced to x1 / x0.5 / x0 takes the o4 shade
+  77 -> 66 -> 45 (default grade): the slab is single-scattered sunlight in
+  the first 0.5-2 km of haze. Our shaded slope is 0.93 km away, the far
+  ridge 2.1 km (heightfield ray cast), so 1.jpg's far / shade ratio of 4.0
+  (its ridge is several km out) is guidance only.
+- **Shadowed inscatter, measured and not kept:** current practice shadows
+  the air per froxel with the shadow maps (Wronski 2014, Hillaire 2015
+  froxel volumetric fog; Hillaire 2020's aerial perspective volume is
+  unshadowed, and Unreal's Sky Atmosphere leaves shadowed air to its
+  separate volumetric fog; epipolar sampling, Yusov 2013, for long shafts).
+  Built as sun visibility per sample in our LUT's integral (terrain
+  shadow-height map x cloud shadow, >= 1 sample / 50 m, the LUT read down
+  to its first 31 m froxel instead of the 2 km one). It moves the shade
+  only 3-5 display values (o4 50.9 -> 48.0, s1 64.3 -> 59.5) because the
+  view ray crosses 1-1.5 km of sunlit air above the valley before the
+  shadowed air at the slope, and it darkens the sunlit o4 far ridge
+  (113.7 -> 95.7) whose ray crosses shadowed air. Recorded on branch
+  `shadowed-haze` (adf4e22); backlog "Shadowed inscatter".
+- **Chosen:** a `clear` preset, the default: `summer`'s boundary layer
+  (same floor, top, fade, scale height, background, g 0.7) with layer AOD
+  0.01 instead of 0.03, ~0.02 over the floor in all. `summer` stays as it
+  was (`--haze summer`). This sits below Ingold 2001's Swiss range (the
+  "Haze as a boundary layer" entry chose its low end as a typical clean
+  day): it is a look decision inside the physical model, the clear air
+  after a front that the reference aerials show, not a new typical day.
+- **Measured** (relief patch, working grade wb7500, display Y' p50, OKLCh
+  of the shaded canopy's p75 band): o4 shade 50.9 -> 37.8 (1.jpg 33.5),
+  C 0.025 -> 0.028, h 240 -> 243 (1.jpg 0.030, 239); the o4 sunlit slope
+  62.4 -> 50.4 with its hue 173 -> 151, 1.jpg's 151: its brightness was
+  veil too (accepted: "nothing lit gets darker" is about surface light);
+  far ridge 113.7 -> 91.3; s1 shade 64.4 -> 58.3; h2 mid forest 61.7 ->
+  52.6. Exposure meters 0.1-0.4 EV brighter.
+- **Rejected:** a stronger forward lobe (Mie g 0.7 -> 0.8): alone -2 on
+  the o4 shade, with the AOD cut a further -0.8; the shade is 55 degrees
+  off the sun, where HG phase changes little.
+- **Remaining gap:** the s1 shade (0.5 km) is not haze: 59.9 at chroma
+  0.053 with the haze's sun at zero. It is sky ambient on the shaded
+  canopy (backlog "Aerial shadows lighter ...: the ambient remainder").
