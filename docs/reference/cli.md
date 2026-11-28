@@ -24,10 +24,10 @@ startup** (explicit `--sun`, `--haze` and `--bloom` still win); capture runs ign
 `--grade FILE` loads a grade file in any run (A/B captures of a tuned
 look). The built-in grade (`kStartingGrade`, main.cpp; decisions.md
 "Starting grade from the tone match") is 7000 K, EV -0.8, offset 0.010,
-contrast 1.4, greens 0 deg x1.2, blues x0.6, highlight chroma 0.6;
+contrast 1.4, greens 0 deg x1.2, blues x0.6, highlight chroma 0 (off);
 the previous look is `--haze summer --grade tools/grades/starting-2026-11-28.json`
 (both flags: the grade file carries no haze; 6504 K, EV 0, no offset,
-greens -10 deg x1.5, highlight chroma 0) for A/B. A grade file's `highlightChroma` (0..1, 0 = AgX as is; G panel
+greens -10 deg x1.5) for A/B. A grade file's `highlightChroma` (0..1, default 0 = AgX as is; G panel
 "highlight chroma") brings display chroma back toward the graded colour's
 own saturation where AgX's shoulder takes it, from display OKLab L 0.55 to
 0.85, hue kept (the clear sky; decisions.md "Highlight chroma through

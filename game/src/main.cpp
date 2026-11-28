@@ -58,8 +58,7 @@ const meridian::Grade kStartingGrade{
     .offset = {0.010f, 0.010f, 0.010f},
     .contrast = 1.4f,
     .greens = {.hueShiftDegrees = 0.0f, .saturation = 1.2f},
-    .blues = {.hueShiftDegrees = 0.0f, .saturation = 0.6f},
-    .highlightChroma = 0.6f};
+    .blues = {.hueShiftDegrees = 0.0f, .saturation = 0.6f}};
 
 // walkOn: the eye follows the ground at eye height, WASD stays horizontal.
 void updateFlyCamera(meridian::Camera &camera, const meridian::Window &window,

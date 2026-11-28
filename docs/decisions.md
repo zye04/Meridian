@@ -6738,8 +6738,14 @@ for aerial shots. Open (backlog): both hand-overs within 0.05.
   0.27/255 mean), score 19.89 / 19.81 / 19.81. The 1:1 horizon crop shows
   no banding (the 65^3 LUT is smooth through the shoulder). Higher sky
   angles (h2 up, L 0.60) barely move: the weight starts at 0.55.
-- **Default 0.6** (in `kStartingGrade`): the strength the proof covered,
-  with every bound held; it takes the horizon sky from 0.016 to 0.039 of
-  5.jpg's 0.062. More (CPU: ~0.05 at 1.0) is a look call for later. The
-  previous look's grade file sets 0, so `--haze summer --grade
-  tools/grades/starting-2026-11-28.json` stays the old image.
+- **Default off (0), the user's choice on 2026-11-28.** Proof at 0.6 on
+  the final code (two launches, 0 validation errors): h2 horizon sky C
+  0.016 -> 0.039 (5.jpg 0.062); cumulus tops 0.005 -> 0.014, white at 1:1
+  with no speckle at the edges; sunset sky 0.022 -> 0.031 with its hue held
+  (72); and the start view's sunlit white wall off-white -> cream, C 0.022
+  -> 0.048 at L 0.884, hue 85: not invented colour but the scene's own warm
+  tint (sunlight x cream albedo x the grade's 7000 K) that AgX's shoulder
+  had whitened, the same mechanism as the sky. Asked with the wall crop,
+  the user chose to merge the control off; its strength is chosen in a
+  later look pass (backlog). At 0 the bake returns AgX's value unchanged
+  (the early return), so main's picture is unchanged.
