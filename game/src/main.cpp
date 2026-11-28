@@ -272,13 +272,21 @@ meridian::DensityRule forestRule() {
 // round-crowned variants only (the closed canopy seen from above), spaced so
 // neighbouring crowns touch. Domes: the closed, dome-crowned ones of those
 // (leaf area index 4.3-4.8, no tiered or lobed crowns).
-enum class ForestPicks { All, Open, Domes };
+// Edge (experiment): the open picks where the forest rule's density is low
+// (its margin toward meadow: the slope and sun-exposure ramps), the
+// forest-grown poles where it is high, the two blended over kEdgeLo..kEdgeHi.
+enum class ForestPicks { All, Open, Domes, Edge };
 struct PickedForest {
   // Crown-weighted mean width of the open picks is ~17 m at scale 1, but the
   // forest rule's density stays under 1 over most of the forest, so the
   // dither spacing has to be about half that for the crowns to meet.
   static constexpr float kFootprint = 9.0f; // m
   static constexpr float kAllFootprint = 6.0f; // m
+  static constexpr float kEdgeLo = 0.5f, kEdgeHi = 0.7f; // forest rule density
+  static constexpr uint32_t kEdgeLayerId = 16;
+  // A parent must be an earlier layer, so both forest layers ramp over the
+  // forest rule through a first layer that places nothing.
+  static constexpr uint32_t kReferenceLayerId = 17;
   struct Pick {
     const char *species, *pack;
     std::initializer_list<const char *> variants;
@@ -308,7 +316,7 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   // broad-crowned tree (26.6 m, 13 m crown); the forest-grown oak is a
   // 4 m wide pole and the maple 8 m wide, so they stay a minority, and the
   // oak never stands alone. Saplings would take canopy slots (3 m tall).
-  std::vector<std::pair<uint32_t, float>> forest, lone, saplings;
+  std::vector<std::pair<uint32_t, float>> forest, edgeForest, lone, saplings;
   // Megascans Trees cooked from Unreal (docs/assets.md) replace the
   // Megaplants when present: beech forests with hornbeam and some alder;
   // alder, hornbeam and the open-grown beech alone; all three species'
@@ -362,15 +370,17 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   };
   if (trees) {
     constexpr std::array<float, 3> kShares{0.6f, 0.25f, 0.15f}; // beech, hornbeam, alder
-    if (forestPicks == ForestPicks::All) {
+    if (forestPicks == ForestPicks::All || forestPicks == ForestPicks::Edge) {
       addUnrealTrees("europeanbeech", "EuropeanBeech", "Forest", kShares[0], forest);
       addUnrealTrees("europeanhornbeam", "EuropeanHornbeam", "Forest", kShares[1], forest);
       addUnrealTrees("blackalder", "BlackAlder", "Forest", kShares[2], forest);
-    } else {
+    }
+    if (forestPicks != ForestPicks::All) {
       const auto &picks =
           forestPicks == ForestPicks::Domes ? PickedForest::kDomes : PickedForest::kOpen;
+      auto &into = forestPicks == ForestPicks::Edge ? edgeForest : forest;
       for (size_t s = 0; s < picks.size(); ++s) {
-        addUnrealTrees(picks[s].species, picks[s].pack, "", kShares[s], forest, picks[s].variants);
+        addUnrealTrees(picks[s].species, picks[s].pack, "", kShares[s], into, picks[s].variants);
       }
     }
     addUnrealTrees("blackalder", "BlackAlder", "Field", 0.5f, lone);
@@ -498,20 +508,44 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   std::vector<PlacementLayer> layers;
   std::optional<PlacementLayer> forestLayer; // a copy: layers grows
   if (!forest.empty()) {
+    const bool poles = forestPicks == ForestPicks::All || forestPicks == ForestPicks::Edge;
+    if (!edgeForest.empty()) {
+      meridian::DensityRule none = forestRule();
+      none.altitudeMin = none.altitudeMax = 1e9f;
+      layers.push_back({PickedForest::kReferenceLayerId, forest, PickedForest::kFootprint, none,
+                        1.0f, 1.0f, Rotation::Yaw, 0.0f});
+      layers.back().farField = farField;
+    }
     layers.push_back({kForestLayerId, forest,
-                      forestPicks == ForestPicks::All ? PickedForest::kAllFootprint
-                                                      : PickedForest::kFootprint,
+                      poles ? PickedForest::kAllFootprint : PickedForest::kFootprint,
                       forestRule(), 0.8f * treeScale,
                       1.2f * treeScale, Rotation::Yaw, 0.3f});
     layers.back().farField = farField;
+    if (!edgeForest.empty()) {
+      // The poles where the forest rule is dense, the open crowns at its margin.
+      const meridian::ParentRamp dense{PickedForest::kReferenceLayerId, forestRule(),
+                                       PickedForest::kEdgeLo, PickedForest::kEdgeHi};
+      layers.back().parent = dense;
+      PlacementLayer edge{PickedForest::kEdgeLayerId, edgeForest, PickedForest::kFootprint,
+                          forestRule(), 0.8f * treeScale, 1.2f * treeScale, Rotation::Yaw, 0.3f};
+      edge.farField = farField;
+      edge.parent = meridian::ParentRamp{PickedForest::kReferenceLayerId, forestRule(),
+                                         PickedForest::kEdgeHi, PickedForest::kEdgeLo};
+      layers.push_back(edge);
+    }
     // Field trees stand on the open pasture the forest leaves.
     PlacementLayer loneTrees{2, lone, 40.0f,
                              {0.0f, 30.0f, -1e9f, 1e9f, 0.3f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
                              0.9f * treeScale, 1.3f * treeScale, Rotation::Yaw, 0.3f};
     loneTrees.farField = farField;
-    loneTrees.parent = meridian::parentRamp(layers.front(), 0.5f, 0.1f);
+    const auto forestIt = std::find_if(layers.begin(), layers.end(), [](const PlacementLayer &l) {
+      return l.id == kForestLayerId;
+    });
+    loneTrees.parent = meridian::parentRamp(*forestIt, 0.5f, 0.1f);
     layers.push_back(loneTrees);
-    forestLayer = layers.front();
+    forestLayer = *std::find_if(layers.begin(), layers.end(), [](const PlacementLayer &l) {
+      return l.id == kForestLayerId;
+    });
   }
   // Under-canopy layers follow the forest's density; without trees they go.
   const auto underForest = [&](PlacementLayer layer, float lo, float hi) {
@@ -1061,10 +1095,10 @@ Options parseOptions(int argc, char **argv) {
       options.loneTree = Options::LoneTree{path, x, std::stof(argv[++i])};
     } else if (arg == "--forest-picks" && i + 1 < argc) {
       const std::string picks = argv[++i];
-      const char *names[] = {"all", "open", "domes"};
+      const char *names[] = {"all", "open", "domes", "edge"};
       const auto it = std::find(std::begin(names), std::end(names), picks);
       if (it == std::end(names)) {
-        throw std::runtime_error("--forest-picks takes all, open or domes");
+        throw std::runtime_error("--forest-picks takes all, open, domes or edge");
       }
       options.forestPicks = static_cast<ForestPicks>(it - std::begin(names));
     } else if (arg == "--tree-palette" && i + 1 < argc) {
