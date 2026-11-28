@@ -8,6 +8,7 @@
 //
 // No implicit derivatives here: the fullscreen pass's pixel quads span
 // unrelated triangles. A shared function that takes one fails the build.
+#define VISIBILITY_RESOLVE
 #define dFdx(x) VISIBILITY_RESOLVE_FORBIDS_dFdx
 #define dFdy(x) VISIBILITY_RESOLVE_FORBIDS_dFdy
 #define dFdxCoarse(x) VISIBILITY_RESOLVE_FORBIDS_dFdxCoarse
