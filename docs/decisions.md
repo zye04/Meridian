@@ -6679,3 +6679,64 @@ the sun, a visible line at the grass fade straight ahead of the player.
 From above Lambert is the better of the two (worst direction 0.07 against
 0.14, nearer 1.jpg), so `--effects canopy=0` stays the documented switch
 for aerial shots. Open (backlog): both hand-overs within 0.05.
+## Highlight chroma through AgX's shoulder (2026-11-28)
+
+- **Problem:** our clear sky displays pale (h2: display OKLab C 0.024 at
+  L 0.86, 5.jpg 0.058 at 0.79). Stage by stage (pre-exposed HDR capture,
+  grade off): the atmosphere is blue (rect chroma at a fixed Y: clean 0.117,
+  clear 0.091, summer 0.076; ozone present), the clouds leave no veil (blue
+  gaps between fair cumulus equal the clear-weather sky), the grade (G4)
+  costs ~10 %, and AgX takes the rest: exposure meters the forest, the
+  horizon sky lands in the shoulder, and AgX's inset and per-channel curve
+  desaturate there (0.091 -> 0.024; 0.029 even 0.7 EV lower).
+- **Practice:** AgX (Sobotka; Filament, Blender) desaturates highlights by
+  design through its inset and per-channel curve, and offers "looks" (a
+  saturation after the curve, "punchy" 1.4) for more; Khronos PBR Neutral
+  keeps base colour, hue and saturation up to a threshold and only
+  compresses above it; ACES 2.0's output transform tone-maps lightness only
+  (Hellwig 2022 JMh) and handles colourfulness in a separate, hue-preserving
+  chroma compression parameterized by the display's peak, then gamut-maps.
+  Per-channel curves (AgX, ACES 1) skew and desaturate; max-RGB or
+  lightness-only curves keep hue but need explicit highlight desaturation.
+- **Where it belongs:** in the display rendering (as in ACES 2.0, chroma
+  handling lives in the output transform, a function of the display's
+  peak), not in the scene-referred look: the scene's colour is right. So
+  the control is defined as "restore toward the graded colour's own
+  saturation, by display lightness": for HDR the same rule applies with the
+  weight's lightness range re-fit to the HDR curve's shoulder (backlog).
+- **Built:** `Grade::highlightChroma` (0 = today's LUT exactly): after AgX,
+  in OKLab, the display chroma is raised toward display L x the graded
+  colour's C / L, weighted by smoothstep(0.55, 0.85) of display L, hue and
+  L kept, bisected to stay inside the display gamut (a channel never goes
+  further out than AgX put it), faded in over display chroma 0.002-0.004
+  (below, the hue is AgX's rounding near white) and capped at 4x, so the
+  LUT is continuous. The raise multiplies the GPU's and CPU's rounding of
+  AgX (~1e-3 near white) with the chroma, so the Debug LUT check allows
+  2e-3 x 4 with it on (measured 0.0075 at 0.6). Neutral cumulus stay
+  neutral (their scene chroma is low); nothing below L 0.55 moves (shade at
+  0.25-0.35, lit crowns ~0.4-0.55); it can never exceed the scene's own
+  saturation, so a sunset horizon is bounded by the sky's real colour. CPU
+  estimate (grade.cpp, the h2 sky's measured HDR colour, G4): C 0.019 ->
+  0.046 / 0.051 / 0.061 at 0.5 / 0.6 / 1.0; cloud white 0.001 -> 0.003;
+  sunset horizon 0.049 -> 0.090.
+- **Variant compared and rejected:** the same inside the curve (AgX's look
+  saturation after the contrast polynomial, weighted by the curve's luma):
+  matching the sky (0.058) takes 2.0 on the CPU and lifts the sunset horizon
+  to 0.139 (not bounded by the scene).
+- **Proof** (main ee101c1: clear haze, G4; 2560x1440 DLAA, 28 views, 0
+  validation errors; base / restore 0.6 / in-curve 2.0; display OKLCh rect
+  means): h2 horizon sky C 0.016 / 0.039 / 0.043 at L 0.877, hue 242 / 243 /
+  241 (5.jpg 0.062 at 0.782, 253); cloud wide blue sky 0.042 / 0.061 /
+  0.067, cumulus tops (L 0.89) 0.005 / 0.013 / 0.014, still white; cloud
+  sunset sky 0.022 / 0.031 / 0.039, hue 72 / 72 / 75: the variant reads as
+  a neon band at the horizon; 10 degree sun at o4 0.010 / 0.022 / 0.022.
+  tools/tone-match.py: shaded forest, lit crowns and meadow at o4, s1, h2
+  unchanged within 0.001-0.002 L / C (the o4 floor, two base runs, differs
+  0.27/255 mean), score 19.89 / 19.81 / 19.81. The 1:1 horizon crop shows
+  no banding (the 65^3 LUT is smooth through the shoulder). Higher sky
+  angles (h2 up, L 0.60) barely move: the weight starts at 0.55.
+- **Default 0.6** (in `kStartingGrade`): the strength the proof covered,
+  with every bound held; it takes the horizon sky from 0.016 to 0.039 of
+  5.jpg's 0.062. More (CPU: ~0.05 at 1.0) is a look call for later. The
+  previous look's grade file sets 0, so `--haze summer --grade
+  tools/grades/starting-2026-11-28.json` stays the old image.

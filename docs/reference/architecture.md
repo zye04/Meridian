@@ -391,9 +391,9 @@ skips it) -> luminance histogram + exposure adaptation (compute; the
 target is mean-to-grey, bounded above by the 95th percentile and below by
 3 EV over an open landscape's meter at the camera's light, the
 open-ground illuminance sky_irradiance.comp writes) -> grade
-LUT bake (grade_lut.comp: grade + AgX into a 65^3 RGBA16F 3D LUT; frame 1
+LUT bake (grade_lut.comp: grade + AgX + highlight chroma into a 65^3 RGBA16F 3D LUT; frame 1
 and after `setGrade`, timed with the tonemap; Debug prints `grade LUT
-check: max diff` against `bakeGradeLut`, which must stay <= 2e-3) ->
+check: max diff` against `bakeGradeLut`, which must stay <= 2e-3, x kHighlightChromaMaxScale (4) with highlight chroma on: the raise multiplies the rounding with the chroma) ->
 tonemap (one trilinear LUT fetch, indexed by the log2 shaper of the
 AgX-inset colour) + +-1 LSB dither into the sRGB swapchain; with a debug
 view, debug_view.frag instead, reading scene attachments 0, 3 and 7 or

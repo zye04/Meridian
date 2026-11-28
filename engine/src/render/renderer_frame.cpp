@@ -87,6 +87,7 @@ GpuGrade toGpu(const Grade &grade) {
   gpu.exposureScale = std::exp2(grade.exposureEv);
   gpu.contrast = grade.contrast;
   gpu.saturation = grade.saturation;
+  gpu.highlightChroma = grade.highlightChroma;
   const std::pair<const HueBand *, float> bands[] = {
       {&grade.greens, kGreensHue},
       {&grade.blues, kBluesHue},
@@ -1934,7 +1935,12 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
         impl_->grade, static_cast<const uint16_t *>(gradeReadback.mapped));
     impl_->destroyBuffer(gradeReadback);
     std::printf("grade LUT check: max diff %g\n", difference);
-    if (!(difference <= 2e-3f)) {
+    // The highlight chroma raise multiplies a display colour's chroma, and
+    // with it the GPU's and CPU's rounding of AgX (~1e-3 near white), by up
+    // to kHighlightChromaMaxScale.
+    const float tolerance =
+        2e-3f * (impl_->grade.highlightChroma > 0.0f ? kHighlightChromaMaxScale : 1.0f);
+    if (!(difference <= tolerance)) {
       throw std::runtime_error("GPU grade LUT differs from the CPU reference");
     }
   }

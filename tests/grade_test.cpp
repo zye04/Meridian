@@ -42,6 +42,17 @@ float oklabHue(Vec3 c) {
   return std::atan2(b, a) * 180.0f / std::numbers::pi_v<float>;
 }
 
+// OKLab lightness and chroma of a linear Rec.709 colour.
+std::pair<float, float> oklabLightnessChroma(Vec3 c) {
+  float l = std::cbrt(0.4122214708f * c.x + 0.5363325363f * c.y + 0.0514459929f * c.z);
+  float m = std::cbrt(0.2119034982f * c.x + 0.6806995451f * c.y + 0.1073969566f * c.z);
+  float s = std::cbrt(0.0883024619f * c.x + 0.2817188376f * c.y + 0.6299787005f * c.z);
+  float lightness = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s;
+  float a = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
+  float b = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
+  return {lightness, std::hypot(a, b)};
+}
+
 float hueDifference(float a, float b) {
   return std::remainder(a - b, 360.0f);
 }
@@ -223,6 +234,7 @@ TEST_CASE("the grade file round-trips every field") {
   grade.greens = {-12.5f, 1.15f};
   grade.blues = {7.0f, 0.6f};
   grade.browns = {30.0f, 1.9f};
+  grade.highlightChroma = 0.65f;
   const meridian::Grade back = meridian::gradeFromJson(meridian::gradeToJson(grade));
   CHECK(back.temperatureKelvin == grade.temperatureKelvin);
   CHECK(back.tint == grade.tint);
@@ -238,6 +250,7 @@ TEST_CASE("the grade file round-trips every field") {
   CHECK(back.blues.saturation == grade.blues.saturation);
   CHECK(back.browns.hueShiftDegrees == grade.browns.hueShiftDegrees);
   CHECK(back.browns.saturation == grade.browns.saturation);
+  CHECK(back.highlightChroma == grade.highlightChroma);
 }
 
 TEST_CASE("a partial grade file keeps the defaults and ignores other keys") {
@@ -265,4 +278,58 @@ TEST_CASE("missing grade keys keep the base and non-finite numbers are rejected"
   CHECK(grade.tint == base.tint);
   CHECK(grade.exposureEv == base.exposureEv);
   CHECK(near(grade.slope, base.slope, 0.0f));
+}
+
+TEST_CASE("highlight chroma 0 is AgX as is") {
+  for (Vec3 c : randomColors(-12.0f, 6.0f)) {
+    CHECK(srgbError(meridian::gradeDisplay(meridian::Grade{}, c), meridian::agxDisplay(c)) <= 0.05f);
+  }
+}
+
+TEST_CASE("highlight chroma keeps hue and spares dark colours") {
+  const meridian::Grade on{.highlightChroma = 1.0f};
+  int raised = 0;
+  for (Vec3 c : randomColors(-6.0f, 6.0f)) {
+    Vec3 before = meridian::gradeDisplay(meridian::Grade{}, c);
+    Vec3 after = meridian::gradeDisplay(on, c);
+    auto [lightness, chroma] = oklabLightnessChroma(before);
+    auto [lightnessAfter, chromaAfter] = oklabLightnessChroma(after);
+    CHECK(std::abs(lightnessAfter - lightness) <= 1e-3f);
+    CHECK(chromaAfter >= chroma - 1e-4f);
+    if (lightness < meridian::kHighlightChromaLightness[0]) {
+      CHECK(near(after, before, 1e-6f));
+    }
+    // The test's OKLab (Ottosson's sRGB matrices) and grade.cpp's (through
+    // Rec.2020 and XYZ) differ slightly, so a pure chroma scale in one reads
+    // as up to ~0.5 degrees of hue in the other.
+    if (chroma > 0.01f) {
+      CHECK(std::abs(hueDifference(oklabHue(after), oklabHue(before))) <= 1.0f);
+    }
+    raised += chromaAfter > chroma + 1e-3f;
+  }
+  CHECK(raised > 100);
+}
+
+TEST_CASE("highlight chroma is monotonic in lightness") {
+  // A clear sky's colour (linear Rec.709) through 12 EV of exposure.
+  const meridian::Grade on{.highlightChroma = 1.0f};
+  float previous = 0.0f;
+  for (float ev = -6.0f; ev <= 6.0f; ev += 0.05f) {
+    float lightness = oklabLightnessChroma(meridian::gradeDisplay(on, Vec3{0.45f, 0.75f, 1.3f} * std::exp2(ev))).first;
+    CHECK(lightness >= previous - 1e-4f);
+    previous = lightness;
+  }
+}
+
+TEST_CASE("highlight chroma keeps the baked LUT finite and in its range") {
+  auto plain = meridian::bakeGradeLut(meridian::Grade{});
+  auto lut = meridian::bakeGradeLut(meridian::Grade{.highlightChroma = 1.0f});
+  for (size_t i = 0; i < lut.size(); ++i) {
+    float top = std::max({plain[i][0], plain[i][1], plain[i][2], 1.0f});
+    for (int c = 0; c < 3; ++c) {
+      CHECK(std::isfinite(lut[i][c]));
+      CHECK(lut[i][c] >= std::min(plain[i][c], 0.0f) - 1e-5f);
+      CHECK(lut[i][c] <= top + 1e-5f);
+    }
+  }
 }

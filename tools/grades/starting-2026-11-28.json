@@ -4,5 +4,6 @@
   "offset": [0, 0, 0],
   "contrast": 1.4,
   "greens": {"hueShiftDegrees": -10, "saturation": 1.5},
-  "blues": {"hueShiftDegrees": 0, "saturation": 1}
+  "blues": {"hueShiftDegrees": 0, "saturation": 1},
+  "highlightChroma": 0
 }

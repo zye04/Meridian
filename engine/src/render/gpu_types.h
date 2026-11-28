@@ -1245,7 +1245,7 @@ struct GpuGrade {
   float exposureScale = 1.0f;
   float contrast = 1.0f;
   float saturation = 1.0f;
-  float pad = 0.0f;
+  float highlightChroma = 0.0f;
   // Greens, blues, browns: centre and half-width (degrees), hue shift
   // (degrees), saturation.
   float bands[3][4] = {};

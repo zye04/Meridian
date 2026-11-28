@@ -61,6 +61,11 @@ constexpr Mat3 kRec709ToRec2020 = inverse(kRec2020ToRec709);
 constexpr Mat3 kAgxInsetToRec709 = inverse(kRec709ToAgxInset);
 
 constexpr float kAgxMinEv = -12.47393f, kAgxMaxEv = 4.026069f;
+// Steps that find the largest in-gamut chroma raise (2^-12 of the raise).
+constexpr int kHighlightChromaBisections = 12;
+// Display chroma over which the raise fades in: below it the hue is AgX's
+// rounding (near white).
+constexpr float kHighlightChromaMinChroma[2] = {0.002f, 0.004f};
 
 constexpr Mat3 kRec2020ToXyz{0.636958048, 0.144616904, 0.168880975,
                              0.262700212, 0.677998072, 0.059301716,
@@ -203,6 +208,65 @@ Vec3 gradeColor(const Grade &grade, Vec3 rec2020) {
                              [](float x) { return x * x * x; }));
 }
 
+namespace {
+
+float smoothstep(float edge0, float edge1, float x) {
+  float t = std::clamp((x - edge0) / (edge1 - edge0), 0.0f, 1.0f);
+  return t * t * (3.0f - 2.0f * t);
+}
+
+float highlightWeight(float lightness) {
+  return smoothstep(kHighlightChromaLightness[0], kHighlightChromaLightness[1], lightness);
+}
+
+Vec3 rec2020ToOklab(Vec3 c) {
+  return apply(kOklabLmsToLab, componentwise(apply(kRec2020ToOklabLms, c),
+                                             [](float x) { return std::cbrt(x); }));
+}
+
+Vec3 oklabToRec2020(Vec3 lab) {
+  return apply(kOklabLmsToRec2020,
+               componentwise(apply(kOklabLabToLms, lab), [](float x) { return x * x * x; }));
+}
+
+// The display colour with its OKLab chroma raised toward the graded
+// colour's saturation (C / L) at the display lightness, hue kept; the
+// raise stops where a channel would leave [0, 1], or go further out than
+// AgX put it (bisection), so the result is continuous in the input.
+Vec3 restoreHighlightChroma(Vec3 display709, Vec3 graded2020, float amount) {
+  Vec3 lab = rec2020ToOklab(apply(kRec709ToRec2020, display709));
+  Vec3 source = rec2020ToOklab(graded2020);
+  float chroma = std::hypot(lab.y, lab.z);
+  float weight = amount * highlightWeight(lab.x) *
+                 smoothstep(kHighlightChromaMinChroma[0], kHighlightChromaMinChroma[1], chroma);
+  if (weight <= 0.0f || source.x <= 1e-6f) {
+    return display709;
+  }
+  Vec3 low3{std::min(display709.x, 0.0f), std::min(display709.y, 0.0f), std::min(display709.z, 0.0f)};
+  Vec3 high3{std::max(display709.x, 1.0f), std::max(display709.y, 1.0f), std::max(display709.z, 1.0f)};
+  auto inside = [&](Vec3 c) {
+    return c.x >= low3.x && c.y >= low3.y && c.z >= low3.z && c.x <= high3.x && c.y <= high3.y &&
+           c.z <= high3.z;
+  };
+  float target = lab.x * std::hypot(source.y, source.z) / source.x;
+  float scale = std::min(1.0f + weight * std::max(target - chroma, 0.0f) / chroma,
+                         kHighlightChromaMaxScale);
+  auto at = [&](float k) {
+    return apply(kRec2020ToRec709, oklabToRec2020({lab.x, lab.y * k, lab.z * k}));
+  };
+  if (inside(at(scale))) {
+    return at(scale);
+  }
+  float low = 1.0f, high = scale;
+  for (int i = 0; i < kHighlightChromaBisections; ++i) {
+    float mid = 0.5f * (low + high);
+    (inside(at(mid)) ? low : high) = mid;
+  }
+  return at(low);
+}
+
+} // namespace
+
 Vec3 agxDisplay(Vec3 rec709) {
   Vec3 v = apply(kRec709ToAgxInset,
                  componentwise(rec709, [](float x) { return std::max(x, 0.0f); }));
@@ -229,6 +293,12 @@ float shaperDecode(float t) {
   return std::exp2(kLutMinEv + t * (kLutMaxEv - kLutMinEv));
 }
 
+Vec3 gradeDisplay(const Grade &grade, Vec3 rec709) {
+  Vec3 graded = gradeColor(grade, apply(kRec709ToRec2020, rec709));
+  Vec3 display = agxDisplay(apply(kRec2020ToRec709, graded));
+  return restoreHighlightChroma(display, graded, grade.highlightChroma);
+}
+
 std::vector<std::array<float, 4>> bakeGradeLut(const Grade &grade) {
   constexpr uint32_t n = kGradeLutSize;
   std::vector<std::array<float, 4>> lut(n * n * n);
@@ -239,8 +309,7 @@ std::vector<std::array<float, 4>> bakeGradeLut(const Grade &grade) {
     for (uint32_t j = 0; j < n; ++j)
       for (uint32_t i = 0; i < n; ++i) {
         Vec3 rec709 = apply(kAgxInsetToRec709, {decode(i), decode(j), decode(k)});
-        Vec3 graded = gradeColor(grade, apply(kRec709ToRec2020, rec709));
-        Vec3 display = agxDisplay(apply(kRec2020ToRec709, graded));
+        Vec3 display = gradeDisplay(grade, rec709);
         lut[i + n * (j + n * k)] = {display.x, display.y, display.z, 1.0f};
       }
   return lut;
@@ -423,7 +492,10 @@ std::string gradeToJson(const Grade &g) {
   appendField(out, "saturation", g.saturation);
   appendBand(out, "greens", g.greens, false);
   appendBand(out, "blues", g.blues, false);
-  appendBand(out, "browns", g.browns, true);
+  appendBand(out, "browns", g.browns, false);
+  out += "  \"highlightChroma\": ";
+  appendNumber(out, g.highlightChroma);
+  out += "\n";
   out += "}\n";
   return out;
 }
@@ -441,6 +513,7 @@ Grade gradeFromJson(std::string_view json, const Grade &base) {
   readBand(json, "greens", g.greens);
   readBand(json, "blues", g.blues);
   readBand(json, "browns", g.browns);
+  readNumber(json, "highlightChroma", g.highlightChroma);
   return g;
 }
 

@@ -36,7 +36,17 @@ struct Grade {
   float contrast = 1.0f;
   float saturation = 1.0f;
   HueBand greens{}, blues{}, browns{};
+  // Display chroma brought back toward the graded colour's own saturation
+  // (OKLab C / L) where AgX's shoulder takes it, weighted by display
+  // lightness (none below kHighlightChromaLightness.x, all from .y), hue
+  // kept: 0 = AgX as is, 1 = the full saturation back.
+  float highlightChroma = 0.0f;
 };
+
+// Display OKLab lightness over which highlightChroma fades in, and the
+// most it multiplies a display colour's chroma (the sky needs ~3x).
+constexpr float kHighlightChromaLightness[2] = {0.55f, 0.85f};
+constexpr float kHighlightChromaMaxScale = 4.0f;
 
 // Row-major Rec.2020 -> Rec.2020 CAT02 adaptation from the (kelvin, tint)
 // white to D65 (the daylight locus at 6504 K, so 6504/0 is exactly identity).
@@ -47,6 +57,9 @@ Vec3 gradeColor(const Grade &grade, Vec3 rec2020);
 // grade_lut.comp's agxDisplay(): scene-linear Rec.709 in, display-linear
 // Rec.709 out (not clamped).
 Vec3 agxDisplay(Vec3 rec709);
+
+// The whole display transform the LUT bakes: grade, AgX, highlight chroma.
+Vec3 gradeDisplay(const Grade &grade, Vec3 rec709);
 
 // The LUT's log2 shaper, over a range past AgX's +4.03 EV clamp so a
 // negative grade exposure can bring highlights back.

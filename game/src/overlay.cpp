@@ -174,6 +174,7 @@ GradePanel::Changes GradePanel::draw() {
   ImGui::SeparatorText("Contrast and saturation");
   slider("contrast", g.contrast, 0.5f, 2.5f, changes.grade);
   slider("saturation", g.saturation, 0.0f, 2.5f, changes.grade);
+  slider("highlight chroma", g.highlightChroma, 0.0f, 1.0f, changes.grade);
   ImGui::SeparatorText("Hue bands");
   band("greens", g.greens);
   band("blues", g.blues);

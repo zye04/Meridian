@@ -25,7 +25,7 @@ layout(buffer_reference, std430) readonly buffer GradeBuffer {
     float exposureScale;
     float contrast;
     float saturation;
-    float pad;
+    float highlightChroma;
     // Per OKLCh band (greens, blues, browns): centre and half-width in
     // degrees, hue shift in degrees, saturation.
     vec4 bands[3];
@@ -72,6 +72,11 @@ const mat3 kOklabLabToLms = mat3(
 const float kAgxMinEv = -12.47393;
 const float kAgxMaxEv = 4.026069;
 const float kPi = 3.14159265358979;
+// grade.h kHighlightChromaLightness, kHighlightChromaMaxScale; grade.cpp the rest.
+const vec2 kHighlightChromaLightness = vec2(0.55, 0.85);
+const int kHighlightChromaBisections = 12;
+const vec2 kHighlightChromaMinChroma = vec2(0.002, 0.004);
+const float kHighlightChromaMaxScale = 4.0;
 const float kDegrees = 180.0 / kPi;
 
 vec3 agxContrast(vec3 x) {
@@ -80,6 +85,10 @@ vec3 agxContrast(vec3 x) {
     vec3 x6 = x4 * x2;
     return -17.86 * x6 * x + 78.01 * x6 - 126.7 * x4 * x + 92.06 * x4 -
            28.72 * x2 * x + 4.361 * x2 - 0.1718 * x + 0.002857;
+}
+
+float highlightWeight(float lightness) {
+    return smoothstep(kHighlightChromaLightness.x, kHighlightChromaLightness.y, lightness);
 }
 
 vec3 agxDisplay(vec3 rec709) {
@@ -117,6 +126,46 @@ vec3 applyBands(vec3 lab) {
     return vec3(lab.x, c * lab.y - s * lab.z, s * lab.y + c * lab.z);
 }
 
+vec3 rec2020ToOklab(vec3 c) { return kOklabLmsToLab * cbrt(kRec2020ToOklabLms * c); }
+
+vec3 oklabToRec2020(vec3 lab) {
+    vec3 lms = kOklabLabToLms * lab;
+    return kOklabLmsToRec2020 * (lms * lms * lms);
+}
+
+
+// grade.cpp restoreHighlightChroma.
+vec3 restoreHighlightChroma(vec3 display709, vec3 graded2020, float amount) {
+    vec3 lab = rec2020ToOklab(kRec709ToRec2020 * display709);
+    vec3 source = rec2020ToOklab(graded2020);
+    float chroma = length(lab.yz);
+    float weight = amount * highlightWeight(lab.x) *
+                   smoothstep(kHighlightChromaMinChroma.x, kHighlightChromaMinChroma.y, chroma);
+    if (weight <= 0.0 || source.x <= 1e-6) {
+        return display709;
+    }
+    vec3 low3 = min(display709, 0.0);
+    vec3 high3 = max(display709, 1.0);
+    float target = lab.x * length(source.yz) / source.x;
+    float scale = min(1.0 + weight * max(target - chroma, 0.0) / chroma, kHighlightChromaMaxScale);
+    vec3 raised = kRec2020ToRec709 * oklabToRec2020(vec3(lab.x, lab.yz * scale));
+    if (all(greaterThanEqual(raised, low3)) && all(lessThanEqual(raised, high3))) {
+        return raised;
+    }
+    float low = 1.0;
+    float high = scale;
+    for (int i = 0; i < kHighlightChromaBisections; ++i) {
+        float mid = 0.5 * (low + high);
+        vec3 c = kRec2020ToRec709 * oklabToRec2020(vec3(lab.x, lab.yz * mid));
+        if (all(greaterThanEqual(c, low3)) && all(lessThanEqual(c, high3))) {
+            low = mid;
+        } else {
+            high = mid;
+        }
+    }
+    return kRec2020ToRec709 * oklabToRec2020(vec3(lab.x, lab.yz * low));
+}
+
 vec3 gradeColor(vec3 rec2020) {
     vec3 c = vec3(dot(grade.whiteBalance[0].xyz, rec2020),
                   dot(grade.whiteBalance[1].xyz, rec2020),
@@ -128,10 +177,7 @@ vec3 gradeColor(vec3 rec2020) {
     float luminance = dot(c, vec3(0.2627, 0.6780, 0.0593));
     c = luminance + (c - luminance) * grade.saturation;
 
-    vec3 lab = kOklabLmsToLab * cbrt(kRec2020ToOklabLms * c);
-    lab = applyBands(lab);
-    vec3 lms = kOklabLabToLms * lab;
-    return kOklabLmsToRec2020 * (lms * lms * lms);
+    return oklabToRec2020(applyBands(rec2020ToOklab(c)));
 }
 
 void main() {
@@ -142,7 +188,8 @@ void main() {
     vec3 t = vec3(id) / float(kGradeLutSize - 1u);
     vec3 inset = exp2(kLutMinEv + t * (kLutMaxEv - kLutMinEv));
     vec3 rec709 = kAgxInsetToRec709 * inset;
-    vec3 display = agxDisplay(kRec2020ToRec709 *
-                              gradeColor(kRec709ToRec2020 * rec709));
+    vec3 graded = gradeColor(kRec709ToRec2020 * rec709);
+    vec3 display = restoreHighlightChroma(agxDisplay(kRec2020ToRec709 * graded), graded,
+                                          grade.highlightChroma);
     imageStore(gradeLutOut, ivec3(id), vec4(display, 1.0));
 }
