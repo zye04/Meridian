@@ -290,7 +290,8 @@ sets the live effect toggles (defaults = normal rendering; for A/B; `gi-clumping
 (default on) sets the terrain's sward past the grass mat (`TerrainMaterial::sward`:
 canopy light, clumps and no plane sheen where the grass mat grows; `sward=0` in
 `--effects` turns it off per view, `canopy=0` only its view-dependent canopy light, leaving
-Lambert); `--no-occlusion` draws everything in the frustum
+Lambert: nearer the blades and 1.jpg from above, so the switch for aerial shots; the
+default canopy light matches the blades at eye height); `--no-occlusion` draws everything in the frustum
 (occlusion culling A/B). Capture runs print drawn instances, clusters,
 triangles and entries dropped by full cull lists (nonzero = missing
 geometry or shadow; the most in any frame of the run, main view plus the

@@ -6656,3 +6656,11 @@ canopy -0.03 / -0.02 / +0.02, Lambert +0.09 / -0.15 / +0.02; from above
 Lambert -0.07 / -0.04 / -0.01. Sunlit meadow at o4 against 1.jpg's sunlit
 strips (L 0.55-0.60, h 119-121): main 0.60 / h 107, canopy 0.31 / h 147,
 Lambert 0.42 / h 133.
+
+Choice: the canopy light stays the default. This is a first-person game,
+and at eye height the canopy term is within 0.03 of the blades in every
+direction, while Lambert is 0.15 off and brighter than the blades toward
+the sun, a visible line at the grass fade straight ahead of the player.
+From above Lambert is the better of the two (worst direction 0.07 against
+0.14, nearer 1.jpg), so `--effects canopy=0` stays the documented switch
+for aerial shots. Open (backlog): both hand-overs within 0.05.
