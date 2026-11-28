@@ -1,8 +1,7 @@
 # DAG Voxel Foliage Implementation Plan
 
-Status: in progress on branch `g1` (pushed). Done: Tasks 0-8, 6a-6c, and
-Task 9's measurements (ledger). Open: the independent delta review of
-ebfc444..7a46bf4 and the Task 9 closeout (docs, merge, issue #1 and #11).
+Status: done: g1 merged to main 2026-11-24 (resume.md "Voxel foliage");
+archived 2026-11-28. Tasks 0-8, 6a-6c and Task 9's measurements (ledger).
 
 ## User decisions (2026-11-24)
 

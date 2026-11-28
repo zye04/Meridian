@@ -372,7 +372,7 @@ Tuned under older conditions (re-check when the area is next touched):
 
 ## Virtualized geometry (GPU-driven phase 3, 2026-11-19)
 
-Design: `docs/superpowers/specs/2026-11-19-virtualized-geometry-design.md`
+Design: `docs/superpowers/archive/specs/2026-11-19-virtualized-geometry-design.md`
 (five slices; differentiators over Nanite: RT that matches the raster,
 foliage that survives simplification).
 
@@ -3082,7 +3082,7 @@ shadow's per-pixel noise; the raster sun shadows that replace the ray
 
 User direction: GI as a screen-space + voxel hybrid without ray tracing,
 the architecture Chlorophyll Engine states. Spec
-`docs/superpowers/specs/2026-11-20-gi-design.md`, behind `--gi
+`docs/superpowers/archive/specs/2026-11-20-gi-design.md`, behind `--gi
 off|probes|hybrid` (default off until the look is accepted).
 
 - **Options weighed:** per-pixel world traces with screen probes and a
@@ -4836,7 +4836,8 @@ peak stays the `TLAS:` line's load peak and the `Far field:` line's peak.
   clusters, 5964036 work items, 3640526 nodes, and the caps cover it +50%
   (work items 8950000, nodes 5460000, voxel clusters 6650000): 0 dropped,
   48.3 ms against main's 47.2, device-local peak 14261 MiB. One cluster per
-  tree across meshes is the far tile tier's job.
+  tree across meshes is the far tile tier's job (the tier is frozen,
+  decisions.md 'Far tile tier frozen'; open).
 - **Paid for by smaller far-field splat slices**: `kFarSliceBytes` 1 GiB
   -> 256 MiB (slices 7/2/1 -> 30/5/1, splat 335 ms, image unchanged within
   repeat-run noise); device-local peak 14671 -> 13874 MiB before the caps,
@@ -4879,7 +4880,7 @@ peak stays the `TLAS:` line's load peak and the `Far field:` line's peak.
   cluster group from triangles to voxels drawn as camera-facing quads lit
   through the leaf model, cast into the sun cascades (entry above), and the
   far field's templates come from the same voxelizer. Spec
-  `specs/2026-11-24-dag-voxel-foliage-design.md`, plan and ledger beside it.
+  `archive/specs/2026-11-24-dag-voxel-foliage-design.md`, plan and ledger in `archive/plans/`.
 - **Measured against main, 1440p** (plan ledger, evidence index): forest
   edge 24.5 ms against 37.1, summit 20.4 / 32.0, overview 22.4 / 25.2,
   interior looking up 18.1 / 21.8, fly-toward 24.4 / 32.9, far horizon 26.0
@@ -4889,7 +4890,8 @@ peak stays the `TLAS:` line's load peak and the `Far field:` line's peak.
 - **Far-field palette, an accepted deviation (user)**: one palette entry
   per mesh slot (`kFarSlots` = 8, reflected and transmitted colour), not
   per-voxel albedo and transmission as the plan's Task 6 said; revisit with
-  the far tile tier.
+  the far tile tier (the tier is frozen, decisions.md 'Far tile tier
+  frozen'; open).
 - **The darker forest is accepted as correct shadowing (user)**: against
   main ray traced (`--shadows rt`) on fly frame 010, OKLCh, g1's residual is
   at most L 0.021, C 0.001, h 1.5 deg per region, while main's raster is
@@ -5572,7 +5574,7 @@ cached shadow pages are invalidated.
   kVoxelPixels) a dropped voxel is a hole the size of a pixel or two, and
   nothing averages it. Partly covered wood cells sit at the base and the
   silhouette: chance that no cube draws in a trunk column (CPU, views along
-  +-x and +-z, `.superpowers/crown6/trunk/trunk.txt` in meridian-crown):
+  +-x and +-z, `.superpowers/archive/meridian-crown/.superpowers/crown6/trunk/trunk.txt`):
   base (lowest 0.5 m) 0.22-0.25 beech, 0.44-0.46 hornbeam, 0.34-0.36
   alder; silhouette 0.30-0.36 / 0.07-0.56 / 0.29-0.57; interior 0.006-0.025.
 - Choice: a voxel without transmission (wood) whose opacity along the view
@@ -5620,7 +5622,7 @@ cached shadow pages are invalidated.
   = 0.5 of the group's voxels there must cover under `kOpaqueVoxelFloor`
   of a face along every axis. Cylinders voxelized in random orientations
   show 0.37-0.41 thin from 1.25 edges across up, 0.45 at 1 edge, 0.51 at
-  0.75 (`.superpowers/crown7/cyl.txt` in meridian-crown), so wood goes to
+  0.75 (`.superpowers/archive/meridian-crown/.superpowers/crown7/cyl.txt`), so wood goes to
   voxels at about 0.8 edges across, under the pixel the edge projects to
   at the switch. A literal; 0.45 would be the one-edge value (director's
   ruling: keep 0.5). It also goes only at an edge its children's error
@@ -5638,7 +5640,7 @@ cached shadow pages are invalidated.
   single-cluster path stays a terminal triangle group drawn at every
   distance.
 - Measured (Release, `Render 2560x1440, display 2560x1440`, main 5b657d1
-  vs this change, `.superpowers/crown7/` in meridian-crown): CPU cut
+  vs this change, `.superpowers/archive/meridian-crown/.superpowers/crown7/`): CPU cut
   (selectClustersBvh, 1 px) wood voxels per tree at 100/200/400 m beech
   196547/36007/5656 -> 176030/32115/5188, hornbeam 27072/10401/2362 ->
   12972/7234/2078, alder 12771/5204/1269 -> 0/3232/1130 (`cut15.txt`);
@@ -5662,7 +5664,7 @@ cached shadow pages are invalidated.
   solid group joined the voxels only at a power-of-two edge between its
   children's error and its simplified error; with none between them it
   waited for a later pass. Replayed from the v15 caches
-  (`.superpowers/crown8/dag.cpp`, REPLAY=1, in meridian-crown): waits hold
+  (`.superpowers/archive/meridian-crown/.superpowers/crown8/dag.cpp`, REPLAY=1): waits hold
   2689 of the 3880 at 400 m, 2324 of them in passes that added no error,
   in chains of up to seven passes (beech: four and five), and held sub-pixel
   wood triangles to 800 m (hornbeam: 410 there, all waiting). Waits only follow
@@ -5696,7 +5698,7 @@ cached shadow pages are invalidated.
   mesh now ends in a 113-triangle final cluster drawn at every distance.
   Beech cook 47.3-47.8 s (v15) vs 47.4-47.9 s, same machine state.
 - GPU (Release, `Render 2560x1440, display 2560x1440`, main de21d6d vs
-  7bda3ff, round 7's poses, `.superpowers/crown8/` in meridian-crown):
+  7bda3ff, round 7's poses, `.superpowers/archive/meridian-crown/.superpowers/crown8/`):
   Part B forest 30.94 / 30.98 -> 29.74 / 29.63 ms (two runs each),
   triangles 15912939 -> 10310916; forest edge 25.27 -> 24.84 ms; overview
   23.29 -> 22.61 / 22.54 ms (voxelizer 13: 27.88, 23.33, 21.01); 0
@@ -6749,3 +6751,98 @@ for aerial shots. Open (backlog): both hand-overs within 0.05.
   the user chose to merge the control off; its strength is chosen in a
   later look pass (backlog). At 0 the bake returns AgX's value unchanged
   (the early return), so main's picture is unchanged.
+
+## Far tile tier frozen: a marched tile costs more than the trees it replaces (2026-11-28)
+
+The far tile tier (spec `docs/superpowers/archive/specs/2026-11-26-far-tile-tier-design.md`, branch
+`far-tier`, frozen at 1deda3b as tag `archive/far-tier`; spec, plan and
+ledger are on the tag) is not merged and not continued. Verdict: delete
+and respecify (assessment `.superpowers/fable-review/reports/2026-11-28-far-tier.md`).
+
+What it built: forest past the heightfield crop. The placement rule runs
+on mirrored coordinates and splats into static far-field bricks (4 m to
+2 km past the crop, 8 m to 6 km, 16 m to 16 km), with no stored instances.
+It also built 1 m / 2 m levels as an A/B (`--far-fine`, off by default),
+the switch "finest built voxel <= 1 px", and per-pixel tile shading
+(per-voxel palette, a 32 m sun march, a sky march, the leaf lobe).
+
+Why it stops. Measured at 2560x1440 DLSS, Release, ledger on the tag:
+- The default switch moves no crop cell to tiles (the 4 m level reaches
+  1 px at about 7.3 km), so it saves nothing inside the crop.
+- Tiles instead of trees cost more: with tiles from about 1.8 km
+  (`--far-switch-px 4`), a1 `GPU 31.91 ms` -> `32.94 ms` (far field
+  10.64 -> 14.54, voxel trees 5.8 -> 4.75, cluster cull 4.16 -> 2.82).
+  With 1 m levels over the whole crop: a1 `GPU 30.15` -> `34.67 ms`,
+  +1413 MiB.
+- What it delivers, forest to the horizon, costs about +11 ms from the
+  air: a1 `GPU 32.00 ms`, far field 10.76 (2331820), against about 21 ms
+  with `--far-extent 0` (20.98 at 37812f2; that comparison crosses two
+  commits). On the 1500 m fly-through route, about 23.7 ms against 10-12 ms.
+- The floor: with no shading at all the far pass is 5.10 ms (box raster
+  plus the view march over about 60k cell boxes). The sky and sun marches
+  add 3.9 ms and the ambient 2.4 ms. Shading once per pixel (the
+  visibility buffer, which lists far tiles as a non-goal) can remove only
+  overdrawn shading. The 5.1 ms stays, against the 1.0 ms far-pass gate.
+- VRAM, default Napf with `--trees`: `Loaded: resident 12033 MiB` against
+  11370 (+663 MiB; the 4 m level alone is 895 MiB over the 15 km crop).
+
+So a tile that is ray-marched through brick volumes three times per pixel
+is the opposite of the reference's lever, where aggregating is what makes
+the far forest cheap. Unique per-cell bricks built at load from the
+placement rule with no per-instance data matched the reference. The cost
+shape did not.
+
+Respec premise (binding on any next far-forest spec): a horizon ring at
+<= 1-1.5 ms GPU at a1 and H1 from the air (2560x1440, DLAA), shown in
+stage 0 by a probe before anything is built. Candidates, all hypotheses:
+a 2.5D canopy shell shaded with the terrain (far-field option B), or tiles
+shaded once into a cached per-tile texture instead of marched per pixel.
+
+Harvest. These pieces stand on their own, are verified on the branch, and
+can be cherry-picked from `archive/far-tier` in this order:
+
+1. Mirrored placement past the crop. These are the placement files of
+   6bd5aed only, not its far-field part:
+   - `engine/include/meridian/placement.h`, `engine/src/placement.cpp`:
+     `int32_t placementFold(int32_t x, int32_t origin, uint32_t spacing, uint32_t size)`.
+   - `engine/shaders/placement.glsl`: `placementFoldAxis`, `placementFold(PlacementField, ivec2)`.
+   - `engine/shaders/placement.comp`, `engine/src/render/renderer_placement.cpp`.
+   - Tests in `tests/placement_test.cpp`: "placementFold is the identity on the crop and mirrors like the heightfield" and "a mirrored point outside the crop reads the rule at its fold".
+2. 67d3fa7: placement mirrors every point past the crop, so the grid's
+   48 m edge strip is forested (`placement.h`, `placement.comp`,
+   `renderer_placement.cpp`, `gpu_types.h` PlacementConstants 136 bytes).
+   Test: "the grid's edge cells forest their strip past the crop". This
+   changes the placement hash (0x212a5bc72625e8fe -> 0x9f383bc0acab499b on
+   the relief scene).
+3. bd2ec08: `placementField` refuses crops over 16 km (fold overflow).
+   Test: "the placement fold's period fits a uint32 sum: crops up to 16 km".
+4. 5c08bd2: `constexpr bool placementMirrors(PlacementKind)` (placement.h)
+   drives placement.comp's `kMirrored` specialization constant: static
+   placement mirrors, streamed placement does not (`vulkan_util.{h,cpp}`
+   for the constant). Test: "static placement forests the strip past the
+   crop, streamed placement does not". Open on it: backlog "Placement
+   mirroring guard defaults open" (carry that row over).
+5. f9af968: `FarFieldGrid::anchorX/anchorZ`, `farAnchorX/farAnchorZ`
+   (farfield.h). The splat measures positions from the anchor cell, so a
+   larger far grid leaves the crop's bricks bit-equal
+   (`farfield_splat.comp`, `farfield.cpp`, `renderer_farfield.cpp`). Test
+   in `tests/farfield_test.cpp`: "A larger far grid anchored at the inner
+   grid splats its cells bit-equal". Needed only once the far grid grows
+   past the placement grid. It applies on top of 6bd5aed's far-grid
+   change, so re-port it rather than cherry-pick it.
+6. 2e9b54e: the far window of the terrain shadow-height map (3072^2 x
+   16 m beside the 2048^2 x 4 m near one):
+   - Code: `kTerrainShadowWindows` (`renderer_terrain_shadow.cpp`), `terrainShadowWindow(scene, far, p)` and `terrainShadowVisibility` (`terrain.glsl`), the `terrainShadowFar*` SceneData fields.
+   - It took 12 ms of per-fragment pyramid marching out of lit far fragments (far pass 18.24 -> 6.43 ms at a1). It matters only where lit surfaces lie past the 8 km near window.
+   - Its open rows: "Far shadow window rebuild in one frame" and "Far terrain-shadow window samples every half texel from 2 m heights".
+7. The measurement method, not code: the tile-vs-voxel table on
+   same-tree pixels (`canopy.py`, lit/shaded by one Otsu threshold on the
+   sun debug view), the shader probe compile-and-capture (`probe.sh`), the
+   hole count by 1 px closing (`holes.py`), and the cell-border profile
+   (`profile.py`). They are in the kit above, not on the tag.
+
+Not harvested: the tile shading (0ca091c pure move, 01e57f2, 08ea239,
+336e429, 892b979, 4772a79; main has since rewritten the voxel shading it
+moved), the fine levels (de862ea), the cross-cell marches and carry
+(31cfa1b, 8263fc7, 2df00e8, 4504403, 7f1b029, 2331820) and the static
+level bands. They belong to the representation the respec replaces.

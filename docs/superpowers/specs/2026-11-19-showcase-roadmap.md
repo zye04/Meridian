@@ -113,8 +113,8 @@ git-ignored; decisions in `docs/decisions.md`).
   placement already cover it). "Done" is judged on a showcase core of about
   4 x 4 km, the 0.5 m relief patch: the benchmark route, the look gates,
   the forest floor and the walk live there, and flying is judged over it.
-  Outside the core the world is backdrop: 2 m terrain and the far tile
-  tier, no near-field quality bar. (Baseline F10's "10M trees over 15
+  Outside the core the world is backdrop: 2 m terrain and a far forest
+  backdrop, no near-field quality bar. (Baseline F10's "10M trees over 15
   km^2" is second hand and 15 km^2 is about 3.9 x 3.9 km; which the author
   meant is unverified and does not change the decision.)
 - Gates: frame time and VRAM, `../resume.md` "Gates".
@@ -123,10 +123,12 @@ Needed for "done" and covered by no spec yet, in the order they land
 (after the g1, measurement, cascade, compression, visibility buffer and
 ambient occlusion work in `../resume.md`):
 
-1. Far tile tier: instance-less aggregates past about 1 km (baseline F4,
-   F22). With flying in, the aerial segment stays gated and the per-tree
-   voxel path cannot meet it (5 ms in the aerial segment on main, 2.5
-   voxel quads per pixel on g1).
+1. Far forest respec: forest past the crop as a horizon ring at <= 1-1.5
+   ms GPU at a1 and H1 from the air, shown by a stage 0 probe before
+   anything is built (decisions.md "Far tile tier frozen"). The marched
+   instance-less tiles (baseline F4, F22) measured false as the way to
+   keep the aerial segment gated: they cost more than the trees they
+   replace.
 2. Wind on trees and grass. It needs the shadow design the Chlorophyll
    author uses (static far cascades plus a small dynamic map near the
    player), so the cascade changes must not close that door, and the

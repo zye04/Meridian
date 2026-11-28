@@ -1,6 +1,7 @@
 # Broadleaf forest floor: Megascans pack, grounded placement, contact
 
-Status: decided in direction (2026-11-24 assessment), sequenced: the cook
+Status: frozen (2026-11-28 close-out; nothing built). Decided in direction
+(2026-11-24 assessment), sequenced: the cook
 (group 1) is independent of the renderer and runs as a cheap lane once
 memory headroom exists (vertex compression lands first, backlog "Cluster
 vertices are 48 B uncompressed", decisions.md "VRAM budget"); placement
@@ -8,7 +9,7 @@ and the contact look (group 2) land after ambient occlusion, because
 rock-to-ground contact is judged through it.
 
 Builds on: `../archive/specs/2026-11-23-geo-channels-causal-placement-design.md` (the
-terrain lane, merged to main on 2026-11-24). Related drafts: `2026-11-21-gtao-design.md` (G2),
+terrain lane, merged to main on 2026-11-24). Related drafts: `../archive/specs/2026-11-21-gtao-design.md` (G2),
 `2026-11-21-materials-fidelity-design.md` (G12). Research:
 `research/2026-11-23-terrain-pcg-deep-research.md` (RVT, channels).
 
@@ -115,7 +116,7 @@ No water surface: streambeds stay dry (backlog row).
    cliff feet. If instance-level dependence costs too much, the fallback
    is a density channel the cook writes from the rock layer's CPU
    reference (`evaluatePoint`) before placement.
-7. **Contact shadowing.** GTAO (spec `2026-11-21-gtao-design.md`) lands as
+7. **Contact shadowing.** GTAO (spec `../archive/specs/2026-11-21-gtao-design.md`, superseded) lands as
    part of this work: creases and rock bases darkened by ambient
    occlusion. Its three open decisions get answered when this stage
    starts.

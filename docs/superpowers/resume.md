@@ -77,15 +77,26 @@ busy"); measure with `tools/band-contrast.sh` plus a squint pair. Ours
 is soft at pixel size (o4 2 / 6 px 5.5 / 7.3 against 10.1 / 11.2) and
 equal at crown size.
 
-## Branches (2026-11-28 evening; all pushed unless noted)
+## Branches (2026-11-28 close-out; all pushed)
 
 | Branch | Worktree | State |
 |---|---|---|
-| `main` fc2874d | `../meridian-main` | all look lanes merged and closed today: leaf light B, haze clear and the new default look, interior ambient (910e5a1), crown light pair (a107db9), far ground (7dc219e), highlight chroma off (fc2874d). The main checkout stays on `g1` |
-| `visibility-buffer` | `../meridian-vb` | stages 1-2 rebased onto fc2874d, NOT merged (2026-11-28). With `--visibility off` the picture is exact (`--placement off` 0.0000 at six views; trees on at the main-vs-main floor), but the flag-off cost is above the floor after the rebase onto the crown light pair: voxel trees 11.39 / 11.43 -> 12.31 ms at the overview and 9.91 / 9.96 -> 10.70 ms at s1, scene early 3.08 -> 3.48 ms at the leaf view. Suspect: the crown fill port in voxel_shading.glsl (per-voxel weight gate / cascade struct copy). Next: off = main within 0.1 ms at six views, then the fix check (midpoint review and pre-read in `.superpowers/fable-review/reviewers/visibility-buffer-midpoint-review-2026-11-28.md`), then merge flag-off. Gates done on 3b8654c. Stage 3 (voxels) not started |
-| `far-tier` 1deda3b | `../meridian-far` | far tile tier per `specs/2026-11-26-far-tile-tier-design.md` (on that branch); waits for the user's verdict and the visibility buffer; no merge |
-| Parked or recorded, not on main | | `far-cell-occlusion` (parked); `shadowed-haze` adf4e22 (recorded experiment); `voxel-leaf-sun` (patch `reuse/voxel-leaf-sun-experiment.patch` in `../meridian-crownlight`); `pt-targets` 8078d10 (tracer split switch, `../meridian-light`); local scratch `forest-edge` 8dec7ae, `tone-int` f6197a6 |
-| Older | see Workspace | `crown-fill` 505eb84 (superseded by the merged pair), `scene-broadleaf`, `crown-light`, `voxel-crown-9`, `fix-light-temporal`, `canopy-backlit`, `vb-stage0`, `trees-domes`; detail in `.superpowers/fable-review/handover-2026-11-27-midday.md`. Merged lane branches (`pt-targets` aside, `port-b-look`, `palette-light1`, `clear-haze`, `look-default`, `fix-leaf-phase`, `voxel-bricks`, `far-ground`, `interior-ambient`, `sky-chroma`) are closed; prune on the user's word |
+| `main` 1464302 | `../meridian-main` | all look lanes of 2026-11-28 merged and closed: leaf light B, haze clear and the new default look, interior ambient (910e5a1), crown light pair (a107db9), far ground (7dc219e), highlight chroma off (fc2874d). The main checkout stays on `g1` (merged) until the director moves it to `main` |
+| `visibility-buffer` | `../meridian-vb` | stages 1-2 rebased onto fc2874d, NOT merged. With `--visibility off` the picture is exact; the vb lane is working on the flag-off cost (backlog Now row "Visibility buffer stages 1-2: flag-off cost above the floor"). Next: off = main within 0.1 ms at six views, the fix check (midpoint review in `.superpowers/fable-review/reviewers/visibility-buffer-midpoint-review-2026-11-28.md`), then merge flag-off. Stage 3 (voxels) not started |
+| `far-tier` | none | frozen as tag `archive/far-tier` (1deda3b), not merged: tiles cost more than trees; respecify (decisions.md "Far tile tier frozen"). Spec, plan and ledger copied to `archive/{specs,plans}/` |
+
+<!-- PLACEHOLDER (director): visibility-buffer outcome of the close-out. -->
+
+Every other branch was tagged `archive/<name>` at its tip on 2026-11-28
+(merged ones are in main) and its worktree's `.superpowers/` notes copied
+to `.superpowers/archive/meridian-<name>/` in the main checkout; the
+branches and worktrees go once the user says "delete approved" (floor
+report, `.superpowers/fable-review/reports/2026-11-28-floor.md`). Recorded
+experiments among them: `far-cell-occlusion` (parked), `shadowed-haze`,
+`voxel-leaf-sun` (patch in
+`.superpowers/archive/meridian-crownlight/.superpowers/crownlight/reuse/`),
+`pt-targets` (tracer split switch), `forest-edge`, `tone-int`,
+`clouds-25d`, `ground2`, `ground2-cliffs`.
 
 Run-to-run floor with placement on: 0.2-0.6/255; only `--placement off`
 is exact. Lane report shape: see CLAUDE.md.
@@ -106,10 +117,10 @@ is exact. Lane report shape: see CLAUDE.md.
 - User questions: tree assets with broad forest-grown crowns;
   `--forest-picks open`.
 - Later (unchanged): bark material lane; far wood triangle cost; AO
-  respecified on the resolve; forest floor; far tile tier verdict; wind on
+  respecified on the resolve; forest floor; far forest respec (horizon ring <= 1-1.5 ms, stage 0 first); wind on
   trees and grass; frame pacing, HDR output, final grade; water; sound.
 
-Ceremony by size: structural changes (visibility buffer, far tile tier,
+Ceremony by size: structural changes (visibility buffer, far forest,
 wind) get a spec and a plan; everything else gets a backlog row, the
 change and a decisions.md entry. Spec status values: draft, decided,
 in progress, done. Unverified on main: long Debug run, route gates, 1 %
@@ -128,16 +139,18 @@ Measured on the benchmark route, 2560x1440 native DLAA, GI on:
   the `TLAS:` and `Far field:` lines' peaks; device-local, at the showcase
   views, printed by every capture run; every spec states its VRAM delta.
   Main at d8440c4 loads the default scene (`--trees`) at 11370 MiB
-  resident; `far-tier` loads it at 12033 MiB (255 MiB under the gate).
+  resident.
 - VRAM figures predate vertex compression; the next GPU lane updates them
   from its `Loaded: resident` line.
 - "Done" is judged by the user's eye on a showcase core of about 4 x 4 km
   (the 0.5 m relief patch), flying included; the world stays 15 x 15 km
-  with 2 m terrain and the far tile tier as backdrop.
+  with 2 m terrain and a far forest backdrop (to be respecified).
+
+<!-- PLACEHOLDER (director): the Motion lane's motion figures on main (route average, heaviest segment, 1 % lows at 2560x1440 DLAA, GI on). -->
 
 ## Voxel foliage (G1, merged 2026-11-24)
 
-Plan, ledger and decisions: `plans/2026-11-24-dag-voxel-foliage.md` and its
+Plan, ledger and decisions: `archive/plans/2026-11-24-dag-voxel-foliage.md` and its
 ledger; decisions.md "Voxels inside the cluster DAG", "Voxel-look" entries,
 "Caster LOD of one texel in every cascade". The user's bar: voxels are not
 noticeable in gameplay; the switch cannot be pointed at on foot or in
@@ -163,13 +176,11 @@ placement").
 
 - Worktrees: `git worktree list` (table above names the live ones; remove
   one once its branch is merged).
-- Parked branches (unmerged, on origin; finish or drop when the area comes up):
-  - `clouds-25d`, `clouds-25d-mip`: paused 2.5D clouds (volumetric kept).
-  - origin only: `ground2` (natural terrain transitions WIP),
-    `ground2-cliffs` (non-repeating cliffs WIP); both wait for the forest
-    floor work to decide them.
-- Archive tags `archive/*` hold merged or superseded branches (`git tag -l
-  'archive/*'`; `git checkout archive/<name>` to read one).
+- Archive tags `archive/*` hold every parked, superseded or frozen branch
+  (`git tag -l 'archive/*'`; `git checkout archive/<name>` to read one),
+  among them `archive/clouds-25d`, `archive/clouds-25d-mip` (paused 2.5D
+  clouds; volumetric kept), `archive/ground2` (natural terrain transitions
+  WIP), `archive/ground2-cliffs` (non-repeating cliffs WIP).
 - Old lane notes and tools from removed worktrees: `.superpowers/archive/<worktree>/`
   in the main checkout (git-ignored).
 - Board: https://github.com/users/zye04/projects/1 (issues #1-#13, #16-#32).
@@ -193,6 +204,15 @@ views into `--capture-views`. Verify every hash a lane quotes with git.
 Lanes are started from `.superpowers/fable-review/prompts/*.md` (main
 checkout, git-ignored) and report by a report file plus a message. Reviews
 go to a lane window that did not write the code. Never Fable.
+
+Close mode (2026-11-28):
+
+- Limit open goals, not lanes.
+- A goal is closed when the user has played it in motion and accepted it.
+- Every parked branch gets a verdict at session end: finish, freeze under
+  an archive tag, or delete.
+- Motion performance before look work.
+- Motion figures, never still captures alone.
 
 The user's rules:
 

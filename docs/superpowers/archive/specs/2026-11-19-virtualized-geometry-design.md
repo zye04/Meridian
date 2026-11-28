@@ -1,6 +1,6 @@
 # Virtualized geometry (GPU-driven phase 3) — design
 
-**Status:** slice 1 done on main (6af0c51..f1ccccd); slice 5's hierarchical traversal done in M2a Task 7 (`docs/superpowers/archive/plans/2026-11-19-forests.md`); slices 2-4 and slice 5's compression and streaming are deferred, see `docs/backlog.md`.
+**Status:** done (archived 2026-11-28): slice 1 on main (6af0c51..f1ccccd); slice 5's hierarchical traversal in M2a Task 7 (`docs/superpowers/archive/plans/2026-11-19-forests.md`). Slices 2-4 and slice 5's compression and streaming are not built: backlog rows "RT on clusters", "Cluster compression and streaming", "Leaves vanish at distance" (Frozen).
 
 ## Intent
 

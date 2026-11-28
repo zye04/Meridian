@@ -29,7 +29,7 @@ was trusted. Inputs to our A/Bs, never decisions on their own.
    report says K for DLAA (NVIDIA's default, cheaper, steadier). Not
    overturned yet: K's forward smear was measured. Resolved by A/B 1
    below.
-2. **GTAO spec** (`specs/2026-11-21-gtao-design.md`, attachment 7):
+2. **GTAO spec** (`archive/specs/2026-11-21-gtao-design.md`, attachment 7):
    report argues visibility-bitmask AO and a visibility buffer first.
    Speculative; belongs to the GTAO decision the user hasn't made.
 3. None of the report's other recommendations contradict a logged

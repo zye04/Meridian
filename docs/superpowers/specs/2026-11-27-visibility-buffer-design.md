@@ -2,7 +2,8 @@
 
 Status: decided (director, 2026-11-27; technical calls delegated by the
 user). Stage 0 is a premise measurement with a go/no-go; nothing is built
-before it reports. No plan yet.
+before it reports. Plan: `../plans/2026-11-27-visibility-buffer.md` on branch
+`visibility-buffer` (stages 1-2 built, not merged, 2026-11-28).
 
 Decision behind it: decisions.md "Visibility buffer is unconditional"
 (2026-11-24). Resume step 5. Reference: Chlorophyll baseline F17 (the

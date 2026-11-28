@@ -1,6 +1,6 @@
 # Chlorophyll parity programme: design
 
-Status: active programme (2026-11-24 review): its pillars and gaps are tracked on the GitHub board and in `2026-11-21-look-gap-audit.md`. Inputs:
+Status: frozen (2026-11-28 close-out: resume.md and the backlog's Now section set the order of work). Was the active programme (2026-11-24 review): its pillars and gaps are tracked on the GitHub board and in `2026-11-21-look-gap-audit.md`. Inputs:
 `2026-11-21-look-gap-audit.md` (gaps G1-G11 with evidence),
 `2026-11-21-chlorophyll-baseline.md` (graded facts, frame inferences,
 Meridian capabilities, cross-check), research reports

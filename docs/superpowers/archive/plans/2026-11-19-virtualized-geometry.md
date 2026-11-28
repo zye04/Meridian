@@ -1,6 +1,6 @@
 # Virtualized geometry slice 1 (cluster LOD raster) Implementation Plan
 
-**Status:** slice 1 done on main (6af0c51..f1ccccd); slice 5's hierarchical traversal done in M2a Task 7 (`docs/superpowers/archive/plans/2026-11-19-forests.md`); slices 2-4 and slice 5's compression and streaming are deferred, see `docs/backlog.md`.
+**Status:** done (archived 2026-11-28): slice 1 on main (6af0c51..f1ccccd); slice 5's hierarchical traversal in M2a Task 7 (`docs/superpowers/archive/plans/2026-11-19-forests.md`). Slices 2-4 and slice 5's compression and streaming are not built: backlog rows "RT on clusters", "Cluster compression and streaming", "Leaves vanish at distance" (Frozen).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -10,7 +10,7 @@
 
 **Tech Stack:** C++20, Vulkan 1.3 + VK_EXT_mesh_shader, GLSL (glslc), meshoptimizer v1.0, doctest.
 
-**Spec:** `docs/superpowers/specs/2026-11-19-virtualized-geometry-design.md`
+**Spec:** `docs/superpowers/archive/specs/2026-11-19-virtualized-geometry-design.md`
 
 ## Global Constraints
 

@@ -1,6 +1,8 @@
 # Chlorophyll Engine baseline: facts, frame inferences, Meridian capabilities, cross-check
 
-Status: draft for the gap brainstorm (2026-11-21). Inputs: everything known
+Status: frozen (2026-11-28 close-out: unread until its area opens; an input
+document, its F-facts cited by backlog rows). Written as a draft for the gap
+brainstorm (2026-11-21). Inputs: everything known
 about the Chlorophyll Engine (CE) so far, the five reference frames
 (`assets/reference/chlorophyll/*.png`, `assets/reference/target-meadow.png`,
 git-ignored), Meridian's capabilities on main (3f91f33), and the look-gap

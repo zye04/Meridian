@@ -1,7 +1,8 @@
 # Materials and texture fidelity (Pillar 1: G6, G12)
 
-Status: approved (leaf geometry decided 2026-11-22, implemented
-2026-11-23; D3-D6 decided 2026-11-23)
+Status: frozen (2026-11-28 close-out). Approved; leaf geometry decided
+2026-11-22, implemented 2026-11-23; D3-D6 decided 2026-11-23; the rest is
+Pillar 1 content, not started
 Date: 2026-11-21, revised 2026-11-23
 Programme: `2026-11-21-chlorophyll-parity-programme-design.md` (Pillar 1)
 Audit: `2026-11-21-look-gap-audit.md` (G6, G12; leaf geometry also

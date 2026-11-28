@@ -1,6 +1,7 @@
 # Look-gap audit: Meridian vs the Chlorophyll Engine (2026-11-21)
 
-Status: open. This is the source list for the next lighting/look work. Each
+Status: frozen (2026-11-28 close-out: every gap keeps a row in docs/backlog.md,
+Frozen section). Was the source list for the next lighting/look work. Each
 gap below gets a spec or a lane when it is picked up; mark it there and
 here. Nothing on this list is to be dropped silently: resolve it, or move it
 to `docs/backlog.md` with a reason.

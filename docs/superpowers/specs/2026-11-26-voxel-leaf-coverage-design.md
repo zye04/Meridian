@@ -1,15 +1,15 @@
 # Voxel leaf coverage and look — design
 
-Status: in progress. Stages 0, 1 and 2 done (leaves take
-`area-pixel-phase`, wood keeps the hash with its floor; stage 2 waits for
-its fix check before merge); stages 3 to 5 not started.
+Status: frozen (2026-11-28 close-out). Stages 0, 1 and 2 done and on main
+(leaves take `area-pixel-phase`, wood keeps the hash with its floor; stage 2
+merged as 8be2e9d); stages 3 to 5 not started.
 
 Covers the backlog rows "G1 Distant forests read as grey speckle", "Terrain
 shows through crowns more than in the reference", "Trunk holes below half
 coverage", "Far-crown white specks are grazing-view specular", "Visible
 step at the 0.125 -> 0.25 m voxel level" and "Leaf and wood meshes of one
 model choose voxel levels independently". Continues
-`2026-11-24-dag-voxel-foliage-design.md`, whose acceptance criterion 1 ("no
+`../archive/specs/2026-11-24-dag-voxel-foliage-design.md`, whose acceptance criterion 1 ("no
 noticeable voxelization at any distance") is not met and whose section 5
 left the coverage question open between two candidates, of which only the
 first was ever built.
@@ -185,10 +185,10 @@ view's rule and nothing else.
 
 Views, Release, 2560x1440, each through the GPU lock:
 
-- Near set: the crown lane's lone trees (`../meridian-crown/.superpowers/
+- Near set: the crown lane's lone trees (`.superpowers/archive/meridian-crown/.superpowers/
   crown8/views.txt`: beech 60, 130, 150, 170 m; hornbeam 120, 140, 160 m),
   the alder at 60 m, and the small beech trunk of round 9b at 116 m
-  (instance and camera in `../meridian-crown/.superpowers/crown9/`).
+  (instance and camera in `.superpowers/archive/meridian-crown/.superpowers/crown9/`).
   Reference: the same pose with `--voxel-lod near` (triangles, same light).
 - Far set: Part B, forest edge, overview. There is no clean triangle
   reference (`--voxel-lod off` overflows the lists); the path tracer
@@ -289,5 +289,5 @@ coverage rule changes what is left of it.
 `engine/include/meridian/voxel_shape.h`, `cluster.h`, `voxelize.h`;
 decisions.md "Voxels inside the cluster DAG", "Opaque wood voxels at half
 coverage always draw", "Voxel colour prefilter: tried, no effect", "Voxel
-switch distance floor"; `2026-11-24-dag-voxel-foliage-design.md` sections
+switch distance floor"; `../archive/specs/2026-11-24-dag-voxel-foliage-design.md` sections
 4, 5 and Acceptance.

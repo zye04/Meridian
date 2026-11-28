@@ -446,7 +446,7 @@ M MiB)` once at the first draw, after everything loaded: the VRAM gate's
 resident figure. `--far-field off` draws
 every tree as clusters instead of distant forest cells as voxels (A/B).
 `--voxel-lod on|off|near` (default on): the voxel levels of tree models' cluster
-DAGs (spec `2026-11-24-dag-voxel-foliage-design.md`; models with a foliage
+DAGs (spec `archive/specs/2026-11-24-dag-voxel-foliage-design.md`; models with a foliage
 mesh over 4 m tall) replace their triangles where the LOD cut picks them,
 rasterized as ~1 px quads (architecture.md, Frame); off keeps the triangles
 at every distance in every view, cascades included (A/B; slower: the
@@ -524,7 +524,7 @@ replica) and the first build's ms.
 the fallback for weaker GPUs, where crown sky visibility is the only canopy
 occlusion of ambient): `probes`
 lights the ambient term from global-illumination probes (spec
-`docs/superpowers/specs/2026-11-20-gi-design.md`): a camera-centred
+`docs/superpowers/archive/specs/2026-11-20-gi-design.md`): a camera-centred
 clipmap (5 levels, 2-32 m columns, 48^2 columns x 8 slices above the
 terrain under each column), traced in compute against the heightfield
 pyramid (`terrainRayDistance`) and, with `--trees`, the far-field voxels;
