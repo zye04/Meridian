@@ -6749,3 +6749,21 @@ for aerial shots. Open (backlog): both hand-overs within 0.05.
   the user chose to merge the control off; its strength is chosen in a
   later look pass (backlog). At 0 the bake returns AgX's value unchanged
   (the early return), so main's picture is unchanged.
+## Cascade taps: implicit LOD in the forward shaders (visibility buffer, 2026-11-28)
+
+- **Choice:** `cascadeFiltered` (lighting.glsl) samples the cascades with
+  `texture()` in every forward shader, as main always did; only the
+  visibility resolve (`VISIBILITY_RESOLVE`, where implicit LOD is
+  forbidden) takes `textureLod(..., 0.0)`. The shadow maps have one mip,
+  so both return the same texel.
+- **Why:** plan T1 had moved the taps to `textureLod` everywhere. On this
+  driver that cost the voxel trees pass +0.8 to +1.0 ms at the aerial
+  views (overview 11.20-11.54 -> 12.29 / 12.35 ms, s1 10.61-10.65 ->
+  11.62 / 11.57; the SPIR-V of voxel_instance.frag differed from main only
+  in the 8 Dref samples, implicit -> explicit). Back to `texture()`:
+  11.46 / 11.48 and 10.63 / 10.65, picture equal to main at
+  `--placement off` (0.0000, six views). Cause inside the driver not
+  identified (likely the explicit-LOD compare path or its scheduling in
+  the voxel fragment's divergent sun branch).
+- Proof: `.superpowers/vb/gap/` on the branch (2560x1440 DLSS, main
+  1464302, 0 validation errors).

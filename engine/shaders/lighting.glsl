@@ -127,6 +127,12 @@ bool cascadeCoords(uint i, vec3 relative, vec3 normal, out vec3 coords) {
 // hardware bilinear 2x2 compare.
 layout(set = 1, binding = 1) uniform sampler2DShadow shadowMaps[];
 
+#ifdef VISIBILITY_RESOLVE
+#define cascadeTap(map, coords) textureLod(shadowMaps[nonuniformEXT(map)], coords, 0.0)
+#else
+#define cascadeTap(map, coords) texture(shadowMaps[nonuniformEXT(map)], coords)
+#endif
+
 // 3x3 tent from 4 bilinear compare taps (Castano 2013, The Witness; the
 // weights are the tent's integrals over each tap's footprint).
 float cascadeFiltered(uint i, vec3 coords) {
@@ -144,10 +150,10 @@ float cascadeFiltered(uint i, vec3 coords) {
     vec2 w1 = 1.0 + 2.0 * f;
     vec2 o0 = ((2.0 - f) / w0 - 1.0) / size;
     vec2 o1 = (f / w1 + 1.0) / size;
-    float sum = w0.x * w0.y * textureLod(shadowMaps[nonuniformEXT(map)], vec3(base + vec2(o0.x, o0.y), receiverDepth), 0.0) +
-                w1.x * w0.y * textureLod(shadowMaps[nonuniformEXT(map)], vec3(base + vec2(o1.x, o0.y), receiverDepth), 0.0) +
-                w0.x * w1.y * textureLod(shadowMaps[nonuniformEXT(map)], vec3(base + vec2(o0.x, o1.y), receiverDepth), 0.0) +
-                w1.x * w1.y * textureLod(shadowMaps[nonuniformEXT(map)], vec3(base + vec2(o1.x, o1.y), receiverDepth), 0.0);
+    float sum = w0.x * w0.y * cascadeTap(map, vec3(base + vec2(o0.x, o0.y), receiverDepth)) +
+                w1.x * w0.y * cascadeTap(map, vec3(base + vec2(o1.x, o0.y), receiverDepth)) +
+                w0.x * w1.y * cascadeTap(map, vec3(base + vec2(o0.x, o1.y), receiverDepth)) +
+                w1.x * w1.y * cascadeTap(map, vec3(base + vec2(o1.x, o1.y), receiverDepth));
     return sum / 16.0;
 }
 
