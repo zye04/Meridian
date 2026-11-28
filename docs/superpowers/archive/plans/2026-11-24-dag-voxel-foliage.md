@@ -70,7 +70,7 @@ Findings from the last runs (ledger has details):
 
 **Tech Stack:** C++20, Vulkan 1.3 mesh shaders, GLSL, meshoptimizer (latest release) + vendored `clusterlod.h` fork, Basis Universal transcoder (CPU RGBA decode), doctest.
 
-**Spec:** `docs/superpowers/specs/2026-11-24-dag-voxel-foliage-design.md`
+**Spec:** `docs/superpowers/archive/specs/2026-11-24-dag-voxel-foliage-design.md`
 
 ## Global Constraints
 

@@ -1,6 +1,6 @@
 // Vendored from meshoptimizer v1.3 (commit 9e1f07b159d3cb777f1c67ed31fc11fd117986f4),
 // demo/clusterlod.h, MIT licence (header below). Modified for the voxel levels
-// of the cluster DAG: docs/superpowers/specs/2026-11-24-dag-voxel-foliage-design.md.
+// of the cluster DAG: docs/superpowers/archive/specs/2026-11-24-dag-voxel-foliage-design.md.
 // Update it with meshoptimizer.
 /**
  * clusterlod - a small "library"/example built on top of meshoptimizer to generate cluster LOD hierarchies

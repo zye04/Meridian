@@ -87,9 +87,10 @@ equal at crown size.
 
 <!-- PLACEHOLDER (director): visibility-buffer outcome of the close-out. -->
 
-Every other branch was tagged `archive/<name>` at its tip on 2026-11-28
-(merged ones are in main) and its worktree's `.superpowers/` notes copied
-to `.superpowers/archive/meridian-<name>/` in the main checkout; the
+Every other unmerged branch was tagged `archive/<name>` at its tip on
+2026-11-28 (merged branches are in main and have no tag), and the
+`.superpowers/` notes of every worktree to be removed were copied to
+`.superpowers/archive/meridian-<name>/` in the main checkout; the
 branches and worktrees go once the user says "delete approved" (floor
 report, `.superpowers/fable-review/reports/2026-11-28-floor.md`). Recorded
 experiments among them: `far-cell-occlusion` (parked), `shadowed-haze`,

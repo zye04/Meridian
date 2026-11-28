@@ -1,4 +1,4 @@
-# SDD ledger — plan: docs/superpowers/plans/2026-11-24-dag-voxel-foliage.md
+# SDD ledger — plan: docs/superpowers/archive/plans/2026-11-24-dag-voxel-foliage.md
 
 Branch g1 (main checkout), started from 69cf591 + spec/plan commits.
 

@@ -6839,7 +6839,8 @@ can be cherry-picked from `archive/far-tier` in this order:
    same-tree pixels (`canopy.py`, lit/shaded by one Otsu threshold on the
    sun debug view), the shader probe compile-and-capture (`probe.sh`), the
    hole count by 1 px closing (`holes.py`), and the cell-border profile
-   (`profile.py`). They are in the kit above, not on the tag.
+   (`profile.py`). They are in the main checkout's
+   `.superpowers/archive/meridian-far/.superpowers/far/` (git-ignored), not on the tag.
 
 Not harvested: the tile shading (0ca091c pure move, 01e57f2, 08ea239,
 336e429, 892b979, 4772a79; main has since rewritten the voxel shading it

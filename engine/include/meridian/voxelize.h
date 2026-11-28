@@ -1,7 +1,7 @@
 #pragma once
 
 // CPU voxelization of foliage for the voxel levels of the cluster DAG
-// (docs/superpowers/specs/2026-11-24-dag-voxel-foliage-design.md). A
+// (docs/superpowers/archive/specs/2026-11-24-dag-voxel-foliage-design.md). A
 // surface voxelization: per axis, rays on a kVoxelRaysPerSide^2 grid per
 // voxel face (Loubet and Neyret 2017) record which voxels they cross a
 // triangle in; the blocked fraction along an axis gives the voxel's optical
