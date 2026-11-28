@@ -1,4 +1,4 @@
-# Resume here (entry point; updated 2026-11-28 midday)
+# Resume here (entry point; updated 2026-11-28 evening)
 
 Read this file first, ask the open questions below, and update the file
 before ending the session. It holds current truth only: open questions,
@@ -8,9 +8,9 @@ history lives in git (`git log -- docs/superpowers/resume.md`) and in
 
 ## Open questions for the user
 
-At most three, each answered in chat (the user opens no documents); the
-agent writes the answer into the spec or here. Images are in the main
-checkout under `.superpowers/fable-review/img/` (git-ignored).
+Two, each answered in chat (the user opens no documents); the agent writes
+the answer into the spec or here. Images are in the main checkout under
+`.superpowers/fable-review/img/` (git-ignored).
 
 1. Tree assets: the canopy from the air reads soft because the interior
    trees' crowns are small; a placement rule cannot give broad tops
@@ -20,9 +20,12 @@ checkout under `.superpowers/fable-review/img/` (git-ignored).
    could not drive its GUI). The one-tree premise test is still free.
 2. `--forest-picks open` as the aerial-shot mode? Better from the air (s1
    28.26 -> 23.44 ms, separate round crowns), but closed and darker at eye
-   height (22.57 -> 27.13 ms): a flag, not a default. Voxel coverage mode
-   (hash against area-pixel-phase, ~2x) stays a look call; asked with the
-   whole-frame sheets.
+   height (22.57 -> 27.13 ms): a flag, not a default.
+
+User's look calls of 2026-11-28: far ground uses the canopy shading by
+default (Lambert = `--effects canopy=0`, for aerial shots); highlight
+chroma stays off by default (at 0.6 the start view's white wall goes
+cream; strength chosen later in a look pass).
 
 Decided 2026-11-28: merge after a clean independent review; look changes
 land on the director's judgment when they measure closer to the references
@@ -37,71 +40,74 @@ same-scene reference. The earlier "crowns 3x darker in the tracer" was an
 exposure mismatch (raster 120 frames EV 12.59, tracer 30 frames EV 13.66);
 at equal EV, linear, raster / tracer is 1.10 on the near canopy at o4.
 Capture rule for any raster / tracer pair: same `--frames` warm-up on both
-sides, quote both `EV` lines. Measured causes of the remaining gaps (each
-by capture, not by reading text; six text-born causes were wrong):
+sides, quote both `EV` lines. Where it stands (each measured by capture;
+six text-born causes were wrong):
 
-- Soft crowns from the air: cascade maps (1.57 m texels at 420 m) cannot
-  shadow voxel crowns; the sun leaks onto shade sides (1.88x the tracer)
-  and ambient is 0.41x. `--shadows rt` fixes it at +21.8 ms; cascade 3 at
-  4096 spikes in motion. Lanes: `voxel-shadow-lookup`, `crown-light-pair`.
-- Leaf-scale contrast at 2 px (ours 6.4, tracer 9.6, 1.jpg 10.1) is a
-  lighting gap, not geometry: the per-leaf sun is filtered away.
-  Experiment `voxel-leaf-sun` follows the crown pair.
-- Blue shade is haze in-scatter in the first 2 km (its amount, not a
-  missing shadow term). The forest interior had been lit by that veil: the
-  raster's sky light under canopy is 0.74 of the tracer's (probes see the
-  canopy as a uniform medium). Lane `interior-ambient`.
-- Pale sky is AgX shoulder desaturation (linear C 0.091 -> display 0.024).
-  Lane `sky-chroma` (`Grade::highlightChroma`).
-- Far ground is flat past the blade fade (120 m); the placeholder mud, soil
-  and clover roles show through; it needs canopy shading that depends on
-  the view. Lane `far-ground`.
+- Crown light pair on main: voxel sun lookup at the voxel's centre and the
+  crown fill (leaf voxels only, strength 2.0 is a fit above the
+  single-scatter bound). o4 near canopy vs tracer: tops 0.77, shade 1.48
+  (was 1.88), gaps 1.30, ring 1.79; the tops' ambient is short (0.38 with
+  the fill off) for a reason not identified. The triangle tier leaks at
+  ~330 m; cascade 3 at 4096 cures it but spikes in motion.
+- Leaf-scale contrast at 2 px: ours 6.9, tracer 9.6, 1.jpg 10.1. The
+  per-voxel sun pattern experiment closed (mean kept, 2 px 6.4 -> 6.7,
+  frame-pair +13 %); it needs sub-voxel information.
+- Interior sky light was 0.74 of the tracer's; GI canopy clumping (Omega
+  0.71 from the prototypes' bakes) brought walk360 ambient to 1.02. Left:
+  sunlit openings 0.82 (probe spacing), GI bounce excess (the foliage hit's
+  sun, 1.84x), the leaf light's canopy term on top of the probes.
+- Blue shade was the amount of haze in-scatter (the `clear` preset); the
+  pale sky is AgX shoulder desaturation (highlight chroma, off by default).
+- Far ground: the sward carries canopy light and clumps past the grass mat;
+  eye-height hand-over within 0.03 of the blades. From above toward the sun
+  it is 0.14 under the blades; structure at 200-500 m is not matched.
 - Not levers: larger voxels, per-brick occlusion (12-18 % from the air),
   forest picks by edge, shadowed haze (backlog records each).
 
-Default look on main (ee101c1): haze `clear` plus grade G4 (7000 K, EV
--0.8, offset 0.010, contrast 1.4, greens 0 deg x1.2, blues x0.6). The
-previous look: `--haze summer --grade tools/grades/starting-2026-11-28.json`.
-Re-run `tools/tone-match.py` once after the crown fill and interior
-ambient land, for the final grade.
+Default look on main (fc2874d): haze `clear` plus grade G4 (7000 K, EV
+-0.8, offset 0.010, contrast 1.4, greens 0 deg x1.2, blues x0.6),
+highlight chroma 0. Switches that restore earlier behaviour:
+`--haze summer --grade tools/grades/starting-2026-11-28.json` (previous
+look), `--tree-palette none`, `--leaf-light off`, `--effects
+gi-clumping=1`, `--voxel-shadow-offset on` (the lookup's offset),
+`--crown-fill off`, `--effects canopy=0` / `sward=0` (far ground).
 
 User's criterion: forms read as solid at every distance ("structure, not
 busy"); measure with `tools/band-contrast.sh` plus a squint pair. Ours
 is soft at pixel size (o4 2 / 6 px 5.5 / 7.3 against 10.1 / 11.2) and
 equal at crown size.
 
-## Branches (2026-11-28 midday; all pushed unless noted)
+## Branches (2026-11-28 evening; all pushed unless noted)
 
 | Branch | Worktree | State |
 |---|---|---|
-| `main` ee101c1 | `../meridian-main` | leaf light B, haze `clear`, palette light1 and the new default look landed today, each reviewed. The main checkout stays on `g1` |
-| `voxel-shadow-lookup` f3ec373 + `crown-light-pair` 36b11b0 | `../meridian-crownlight` | lane `pt`. Review-clean bar a doc-fix commit and the off-cost figure (`reviewers/crown-fill-2-review`); fix check, then merge both. Next: `voxel-leaf-sun` experiment (stability gates first), re-fit the fill strength after interior-ambient |
-| `far-ground` f34e176, def64c2, 4beb453 | `../meridian-ground` | crawl gate and hand-over passed; final proof and one launch under the new default, then review and merge |
-| `interior-ambient` | `../meridian-fix` | premise measured (sky through canopy 0.74x); building the clumping correction on probe rays; then review and merge. Parked beside it: `far-cell-occlusion` |
-| `sky-chroma` | `../meridian-haze` | CPU side done (`Grade::highlightChroma`); rebase onto ee101c1 and a 2-launch proof; the default value is set with the grade |
-| `visibility-buffer` d926392 (tag `vb-pre-rebase` 2ff92cd) | `../meridian-vb` | midpoint review fixes done, off = main exact, sync clean; gates rerun paused until the GPU is free; then rebase onto main, gates, fix check, merge stages 1-2 (flag off), stage 3 after |
+| `main` fc2874d | `../meridian-main` | all look lanes merged and closed today: leaf light B, haze clear and the new default look, interior ambient (910e5a1), crown light pair (a107db9), far ground (7dc219e), highlight chroma off (fc2874d). The main checkout stays on `g1` |
+| `visibility-buffer` | `../meridian-vb` | stages 1-2 rebased onto fc2874d, gates rerun and fix check in progress at the time of writing; see the director log for the outcome. Then merge stages 1-2 flag-off; stage 3 (voxels) not started |
 | `far-tier` 1deda3b | `../meridian-far` | far tile tier per `specs/2026-11-26-far-tile-tier-design.md` (on that branch); waits for the user's verdict and the visibility buffer; no merge |
-| Closed | | `pt-targets`, `port-b-look`, `palette-light1`, `clear-haze`, `look-default`, `fix-leaf-phase`, `voxel-bricks` (merged or finished; the forest-edge picks run found no gain); `shadowed-haze` kept as a recorded experiment (backlog); `far-light`, `trees-dense` closed earlier |
-| `crown-fill` 505eb84 and older (`scene-broadleaf`, `crown-light`, `voxel-crown-9`, `fix-light-temporal`, `canopy-backlit`, `vb-stage0`, `trees-domes`) | see Workspace | held or parked; detail in `.superpowers/fable-review/handover-2026-11-27-midday.md` |
+| Parked or recorded, not on main | | `far-cell-occlusion` (parked); `shadowed-haze` adf4e22 (recorded experiment); `voxel-leaf-sun` (patch `reuse/voxel-leaf-sun-experiment.patch` in `../meridian-crownlight`); `pt-targets` 8078d10 (tracer split switch, `../meridian-light`); local scratch `forest-edge` 8dec7ae, `tone-int` f6197a6 |
+| Older | see Workspace | `crown-fill` 505eb84 (superseded by the merged pair), `scene-broadleaf`, `crown-light`, `voxel-crown-9`, `fix-light-temporal`, `canopy-backlit`, `vb-stage0`, `trees-domes`; detail in `.superpowers/fable-review/handover-2026-11-27-midday.md`. Merged lane branches (`pt-targets` aside, `port-b-look`, `palette-light1`, `clear-haze`, `look-default`, `fix-leaf-phase`, `voxel-bricks`, `far-ground`, `interior-ambient`, `sky-chroma`) are closed; prune on the user's word |
 
 Run-to-run floor with placement on: 0.2-0.6/255; only `--placement off`
 is exact. Lane report shape: see CLAUDE.md.
 
-## Ordered next steps (updated 2026-11-28 midday)
+## For the next session (not started; the user wants to brainstorm first)
 
-1. Merge the crown light pair (after its fix check), then `far-ground`,
-   then `sky-chroma`.
-2. `interior-ambient`; then re-fit the crown fill strength and re-run
-   `tools/tone-match.py` once for the final grade.
-3. Visibility buffer: gates, fix check, merge stages 1-2 (flag off); stage
-   3 (voxels) after.
-4. `voxel-leaf-sun` verdict; then `far-cell-occlusion`.
-5. For the user by eye, whole frames beside the references: tree assets
-   with broad forest-grown crowns; `--forest-picks open` as the aerial
-   mode; voxel coverage mode.
-6. Later (unchanged): bark material lane; far wood triangle cost; AO
-   respecified on the resolve; forest floor; far tile tier verdict; wind on
-   trees and grass; frame pacing, HDR output, final grade; water; sound.
+- Leaf-scale sun on voxel crowns (2 px contrast 6.9 against the tracer's
+  9.6 and 1.jpg's 10.1; needs sub-voxel information).
+- Crown tops' ambient short for an unidentified reason (fill 2.0 is a fit).
+- GI bounce excess (the foliage hit's sun; premise in the backlog).
+- Far-cell occlusion; probe spacing (sunlit openings 0.82).
+- Far sward from above (0.14 under the blades); far ground structure at
+  200-500 m (terrain relief).
+- Highlight chroma default (sky against warm whites).
+- Final tone pass with `tools/tone-match.py`.
+- Visibility buffer stage 3 and filtered coverage.
+- Motion-gate thresholds under the new look.
+- User questions: tree assets with broad forest-grown crowns;
+  `--forest-picks open`.
+- Later (unchanged): bark material lane; far wood triangle cost; AO
+  respecified on the resolve; forest floor; far tile tier verdict; wind on
+  trees and grass; frame pacing, HDR output, final grade; water; sound.
 
 Ceremony by size: structural changes (visibility buffer, far tile tier,
 wind) get a spec and a plan; everything else gets a backlog row, the
@@ -138,7 +144,7 @@ noticeable in gameplay; the switch cannot be pointed at on foot or in
 flight. Known gaps are backlog rows (crown coverage at the overview, hidden
 cut, thin structure).
 
-## State of main (ee101c1)
+## State of main (fc2874d)
 
 Native 1440p; DLSS Super Resolution DLAA default (own stable TAA =
 fallback, Ray Reconstruction an A/B); raster cascaded sun shadows default;
@@ -147,7 +153,8 @@ Trees under `--trees`; voxel levels inside the trees' cluster DAGs (G1),
 casting into sun cascades 0-3, far field from the same voxelizer; volumetric
 clouds; valley-anchored haze; geo channels and causal placement;
 crown-specular and foliage specular antialiasing (on by default); leaf
-light B and the new default look (see "The lighting target"); the
+light B, the crown light pair, GI canopy clumping, far sward canopy light
+and the new default look (see "The lighting target"); the
 visibility buffer design (spec only). Parity route baseline 27.9 fps with
 the causal forest (accepted; backlog "Forest render cost after causal
 placement").
