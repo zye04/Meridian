@@ -6439,10 +6439,12 @@ sky light through the canopy's gaps), same view and tracer, ambient / tracer:
 | 2.0 (kept) | 0.95 | 0.87 | 1.01 | 0.94 |
 
 The clumping lifted the shaded sides and the gaps (0.62 -> 0.74, 0.72 ->
-0.93) and hardly the tops (0.35 -> 0.38): what the tops miss is not sky light
-through gaps but light scattered next to the sunlit surface, so the strength
-stays at 2.0 instead of falling to the single-scatter bound (~1.2), and with
-it the gaps sit at the tracer's (1.01).
+0.93) and hardly the tops (0.35 -> 0.38). The strength is kept at 2.0 as a
+fit above the single-scatter bound (~1.2; the fill still stands in for light
+beyond scattered sun, below), with the gaps at the tracer's (1.01). Why the
+tops' ambient is short with the fill off is not identified: clumping fixes
+sky through gaps under the canopy and says nothing about sky the probes
+cannot place at a crown's surface, or about multiple scattering (backlog).
 
 What the strength means (crown-fill-2 review): the fill per channel is
 min(2 e^-d w^2 / (1 - p w), R) / pi x E x beam, w = R + T. In green (w ~
@@ -6459,10 +6461,11 @@ as sun. In cloud or hill shadow it goes with the sun, and the crown falls
 back to the 0.35x ambient there, where real sky light would stay. Fitted at
 one view, sun and weather (o4, light1, all picks).
 
-Low fixes (crown-fill-2 re-review): the weight is evaluated once per voxel
-in voxel_instance.mesh and a voxel with weight 0 skips the fill (reading the
-cascade fields in place per fragment had raised the on-cost at start to
-+0.6 ms of voxel trees); start voxel trees 4.45 / 4.24 ms on against 4.22 /
+Low fixes (crown-fill-2 re-review): the weight is computed once per voxel in
+voxel_instance.mesh as a gate (a voxel with weight 0 gets no fill and skips
+its work) and evaluated per fragment in voxel_instance.frag for its value
+(reading the cascade fields in place per fragment without the gate had
+raised the on-cost at start to +0.6 ms of voxel trees); start voxel trees 4.45 / 4.24 ms on against 4.22 /
 4.30 off (within the repeat spread), o4 9.80 against 8.98 (+0.82 ms, every
 voxel there past ~270 m). The weight is 0 with `--shadows rt`. mesh.mesh
 includes crown.glsl; its instructions are main's (the SPIR-V's id bound
