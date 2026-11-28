@@ -49,8 +49,8 @@ Docs, read on demand:
   chat: an agent that needs a decision asks at most three questions, each
   with options, a recommendation and, for a look question, a side-by-side
   image path, then writes the answer into the spec. Spec status values:
-  draft, decided, in progress, done. Structural changes (visibility
-  buffer, far tile tier, wind) get a spec and a plan; everything else gets
+  draft, decided, in progress, done, frozen. Structural changes (visibility
+  buffer, far forest, wind) get a spec and a plan; everything else gets
   a backlog row, the change and a decisions.md entry.
 - Every lane report ends with the same five parts, numbers at 2560x1440:
   done, measured, look (image paths), needs from the user, next. It also

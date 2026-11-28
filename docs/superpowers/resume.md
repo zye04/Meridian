@@ -85,7 +85,13 @@ equal at crown size.
 | `visibility-buffer` | `../meridian-vb` | stages 1-2 rebased onto fc2874d, NOT merged. With `--visibility off` the picture is exact; the vb lane is working on the flag-off cost (backlog Now row "Visibility buffer stages 1-2: flag-off cost above the floor"). Next: off = main within 0.1 ms at six views, the fix check (midpoint review in `.superpowers/fable-review/reviewers/visibility-buffer-midpoint-review-2026-11-28.md`), then merge flag-off. Stage 3 (voxels) not started |
 | `far-tier` | none | frozen as tag `archive/far-tier` (1deda3b), not merged: tiles cost more than trees; respecify (decisions.md "Far tile tier frozen"). Spec, plan and ledger copied to `archive/{specs,plans}/` |
 
-<!-- PLACEHOLDER (director): visibility-buffer outcome of the close-out. -->
+Visibility buffer, close-out of 2026-11-28: the flag-off voxel-trees gap
+(+0.8 to +1.0 ms at the overview and s1) was the cascade shadow taps moved
+from `texture()` to `textureLod(, 0)` in every shader; dbd5026 restores
+implicit LOD in the forward shaders (overview 11.46 / 11.48 against main
+11.20-11.54, picture 0.0000 with `--placement off`). The leaf-view scene
+early gap did not reproduce. In independent review; merge flag-off after a
+clean review and a rebase onto this commit.
 
 Every other unmerged branch was tagged `archive/<name>` at its tip on
 2026-11-28 (merged branches are in main and have no tag), and the
@@ -124,7 +130,7 @@ is exact. Lane report shape: see CLAUDE.md.
 Ceremony by size: structural changes (visibility buffer, far forest,
 wind) get a spec and a plan; everything else gets a backlog row, the
 change and a decisions.md entry. Spec status values: draft, decided,
-in progress, done. Unverified on main: long Debug run, route gates, 1 %
+in progress, done, frozen. Unverified on main: long Debug run, route gates, 1 %
 lows (backlog).
 
 ## Gates
@@ -147,7 +153,31 @@ Measured on the benchmark route, 2560x1440 native DLAA, GI on:
   (the 0.5 m relief patch), flying included; the world stays 15 x 15 km
   with 2 m terrain and a far forest backdrop (to be respecified).
 
-<!-- PLACEHOLDER (director): the Motion lane's motion figures on main (route average, heaviest segment, 1 % lows at 2560x1440 DLAA, GI on). -->
+## Motion performance (measured 2026-11-28 on main 1464302)
+
+Release, `Render 2560x1440`, DLAA, GI on; report with every command and raw
+line: `.superpowers/fable-review/reports/2026-11-28-motion.md` (main
+checkout, git-ignored).
+
+- Parity route with `--trees`: 29.63 ms average (33.7 fps), heaviest
+  segment aerial 41.13 ms, 1 % lows 15.5-28.5 fps. Every gate fails.
+- The same route without `--trees`: 8.99 ms (111 fps), 1 % low 74 fps. The
+  trees cost about 20.6 ms; the cut to the gate comes from the tree passes.
+- GPU-bound everywhere: CPU 0.3-0.5 ms.
+- At user speeds (fly 30 m/s, walk 1.4, sprint 150, turn 1.5 rad/s) moving
+  costs 0-1 ms more than still at the same poses. Cascade re-renders peak
+  at 14.9-40.7 ms in single frames and pull the 1 % lows down. The parity
+  route's 250-490 m/s hops overstate motion.
+- scene early (8.5 ms route mean): 17-24M triangles at 3.69M pixels.
+  voxel trees (6.1 ms): 0.35-0.46 ms per million quads, 12-25M quads at
+  4-8x depth complexity. voxel bricks (5.6 ms, 21.7 at the high aerial
+  view): one workgroup per voxel cluster (3.64M clusters at 2.3 voxels
+  each); of the 21.6 ms there, 11 ms is the per-cluster terrain sun march
+  past the shadow-height map's 4.1 km and 8.5 ms is listing work on idle
+  lanes.
+- In progress on branch `motion-perf` (`../meridian-motion`): cluster
+  packing in voxel_bricks.comp (picture exact), then the far window of the
+  terrain shadow-height map harvested from `archive/far-tier`.
 
 ## Voxel foliage (G1, merged 2026-11-24)
 
