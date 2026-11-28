@@ -720,6 +720,8 @@ void Renderer::Impl::readCounters(FrameData &frame) {
     drawnVoxelQuads += std::min(counters->voxelQuads[phase][0], kMaxVoxelQuads);
   }
   drawnVoxelArea = counters->voxelArea / 16.0;
+  std::printf("probe: brick-occluded quads p0 %u of %u, p1 %u of %u\n", counters->voxelQuads[0][1],
+              counters->voxelQuads[0][0], counters->voxelQuads[1][1], counters->voxelQuads[1][0]);
   drawnSubpixelVoxels = counters->voxelSubpixel;
   visitedBvhNodes = counters->bvhNodes;
   drawnClusters = 0;

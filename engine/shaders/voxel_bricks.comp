@@ -29,6 +29,7 @@ shared uint keptCount;
 shared uint keptFirst;
 shared uint keptPool[64];
 shared VoxelBrick keptBrick[64];
+shared uint keptOccluded[64];
 shared uint quadCount;
 shared uint threadQuads[64];
 shared uint quadFirst;
@@ -107,6 +108,21 @@ void main() {
                 uint k = atomicAdd(keptCount, 1u);
                 keptPool[k] = pool;
                 keptBrick[k] = brick;
+                // Probe: would a per-brick occlusion test hide it (phase 0:
+                // last frame's pyramid and view; phase 1: this frame's)?
+                bool hidden = false;
+                if (occlusionEnabled()) {
+                    if (phase == 0u) {
+                        hidden = cull.previousPyramid != 0u &&
+                                 occluded(displayedSphere(relative + scene.cameraPosition -
+                                                              scene.previousCameraPosition,
+                                                          radius),
+                                          scene.previousView);
+                    } else {
+                        hidden = occluded(sphere, scene.view);
+                    }
+                }
+                keptOccluded[k] = hidden ? 1u : 0u;
             }
         }
         barrier();
@@ -118,7 +134,7 @@ void main() {
         // brick (a bit per brick), then one reservation for the batch.
         uint kept = keptCount;
         uvec2 drawnMask = uvec2(0u);
-        uint area = 0u, subpixel = 0u;
+        uint area = 0u, subpixel = 0u, probeHidden = 0u;
         for (uint k = 0u; k < kept; ++k) {
             VoxelBrick brick = keptBrick[k];
             if (!voxelPresent(brick, i)) {
@@ -153,10 +169,14 @@ void main() {
                 pixels *= voxelAreaFraction(opacity, pixels);
             }
             drawnMask[k >> 5] |= 1u << (k & 31u);
+            probeHidden += keptOccluded[k];
             area += uint(min(pixels, 65536.0) * 16.0 + 0.5);
             subpixel += pixels < 1.0 ? 1u : 0u;
         }
         atomicAdd(areaSum, area);
+        if (probeHidden > 0u) {
+            atomicAdd(cull.counters.counters[kCounterVoxelQuads + list + 1u], probeHidden);
+        }
         atomicAdd(subpixelSum, subpixel);
         threadQuads[i] = bitCount(drawnMask.x) + bitCount(drawnMask.y);
         barrier();
