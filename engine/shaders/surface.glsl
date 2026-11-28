@@ -670,9 +670,15 @@ vec3 parallaxHit(TerrainLayer layer, vec3 normal, vec3 dpdx, vec3 dpdy, float de
 // c p(b) / (mu_s + mu_v) times Lambert's radiance, p the leaves' area phase
 // function (sphere average 1; b the scattering angle, pi = straight back to
 // the sun), c making its hemispherical reflectance Lambert's under an
-// overhead sun (sward-stats.py: c = 0.859 + 0.84 x transmission within
-// 0.2%). Looking toward the sun shows the blades' shaded sides (~0.3x),
-// with the sun behind the brightly lit ones (~2.8x).
+// overhead sun (tools/sward-stats.py: c = 0.859 + 0.84 x transmission
+// within 0.2%). Looking toward the sun shows the blades' shaded sides
+// (~0.3x), with the sun behind the brightly lit ones (~2.8x). For dark
+// canopies: its hemispherical reflectance is at most 4 c x albedo, so a
+// sward colour above ~0.3 would reflect more than it receives.
+const vec2 kSwardCanopyFit = vec2(0.859, 0.84); // c = x + y * transmission
+// mu_s and mu_v floor: keeps 1 / (mu_s + mu_v) finite at the terminator and
+// at grazing views (the canopy term is then at most ~20x Lambert).
+const float kSwardMinCosine = 0.05;
 float swardPhase(float b, float transmission) {
     float back = sin(b) - b * cos(b);
     float forward = sin(b) + (kPi - b) * cos(b); // the same at pi - b
@@ -682,11 +688,12 @@ float swardPhase(float b, float transmission) {
 float swardCanopy(vec3 normal) {
     vec3 L = pc.scene.sunDirection;
     vec3 V = normalize(-surfaceIn.relativePosition);
-    float muS = max(dot(normal, L), 0.05);
-    float muV = max(dot(normal, V), 0.05);
+    float muS = max(dot(normal, L), kSwardMinCosine);
+    float muV = max(dot(normal, V), kSwardMinCosine);
     float b = acos(clamp(-dot(L, V), -1.0, 1.0));
     float transmission = pc.scene.terrain.swardTransmission;
-    return (0.859 + 0.84 * transmission) * swardPhase(b, transmission) / (muS + muV);
+    return (kSwardCanopyFit.x + kSwardCanopyFit.y * transmission) * swardPhase(b, transmission) /
+           (muS + muV);
 }
 
 // c in 0..1 says how near the surface seen at the pixel is to a
@@ -701,10 +708,22 @@ float swardCanopy(vec3 normal) {
 // ~3), and its variance with it: the pattern is gone well before the
 // jitter can make it crawl, and the mean stays the resolved one.
 // kSwardFieldVariance is c's variance and its mean 0.5 (value noise of
-// uniform hashes): .superpowers/ground/tools/sward-stats.py, which also
-// checks the log-normal mean below to under 1% for a <= 6.
+// uniform hashes): tools/sward-stats.py, which also checks the log-normal
+// mean below to under 1% for a <= 6.
 const float kSwardFieldVariance = 0.02395;
 const float kSkyDiffusivity = 1.66;
+// The largest optical depth down to the gaps the log-normal mean is checked
+// for (within 1%). A low sun's slant path would go past it (depth / NoL up
+// to 12.5 with the game's sward), where the mean is unverified and the
+// ratio gives clump tops ~80x: past this the gaps are dark anyway, so the
+// sun's path is held at it.
+const float kSwardMaxOpticalDepth = 6.0;
+// The clump field: two octaves' weights (as rotatedFbm) and their seeds.
+const vec2 kSwardOctaves = vec2(0.6, 0.4);
+const uint kSwardSeed = 60u;
+// Footprint (m per pixel) over the clump width where the clumps start to fade
+// (10 pixels per clump) and where they are gone (4 pixels).
+const vec2 kSwardFade = vec2(0.1, 0.25);
 
 // exp(-a (1 - c)) over c of variance `variance` around 0.5, and its mean.
 vec2 swardTransmittance(float a, float c, float variance) {
@@ -735,17 +754,19 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     float skyMean = swardTransmittance(depth * kSkyDiffusivity, 0.5, kSwardFieldVariance).y;
     s.occlusion *= mix(1.0, skyMean, cover);
     float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
-    float resolved = 1.0 - smoothstep(0.1, 0.25, footprint / pc.scene.terrain.swardClumpSize);
+    float resolved = 1.0 - smoothstep(kSwardFade.x, kSwardFade.y,
+                                      footprint / pc.scene.terrain.swardClumpSize);
     if (resolved <= 0.0) {
         return;
     }
     float scale = round(kNoiseCell / pc.scene.terrain.swardClumpSize);
     vec2 r = vec2(p.x + p.y, p.y - p.x);
-    float c = 0.6 * groundNoise(p, scale, 60u) + 0.4 * groundNoise(r, scale, 61u);
+    float c = kSwardOctaves.x * groundNoise(p, scale, kSwardSeed) +
+              kSwardOctaves.y * groundNoise(r, scale, kSwardSeed + 1u);
     c = mix(0.5, c, resolved);
     float variance = kSwardFieldVariance * resolved * resolved;
-    float NoL = max(dot(normal, pc.scene.sunDirection), 0.1);
-    vec2 sun = swardTransmittance(depth / NoL, c, variance);
+    float NoL = max(dot(normal, pc.scene.sunDirection), kSwardMinCosine);
+    vec2 sun = swardTransmittance(min(depth / NoL, kSwardMaxOpticalDepth), c, variance);
     vec2 sky = swardTransmittance(depth * kSkyDiffusivity, c, variance);
     s.sunShadow *= mix(1.0, sun.x / sun.y, cover);
     s.occlusion *= mix(1.0, sky.x / sky.y, cover);

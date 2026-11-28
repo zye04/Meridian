@@ -466,6 +466,9 @@ void Renderer::setTerrainMaterial(const TerrainMaterial &material) {
   terrain.swardCoverScale = material.sward.clumpsPerArea * 0.25f * std::numbers::pi_v<float> *
                             material.sward.clumpSize * material.sward.clumpSize;
   terrain.snowLine = material.snowLine;
+  if (material.sward.depth > 0.0f && !(material.sward.clumpSize > 0.0f)) {
+    throw std::runtime_error("terrain material: a sward needs a clump size above 0");
+  }
   terrain.swardClumpSize = material.sward.clumpSize;
   terrain.swardDepth = material.sward.depth;
   terrain.swardExtinction = material.sward.extinction;

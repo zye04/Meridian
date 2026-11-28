@@ -110,7 +110,10 @@ struct TerrainLayer {
 // `depth` deeper under the blades (surface.glsl applySward). The clumps
 // move light around and keep the mean. Off while depth is 0.
 struct Sward {
-  Vec3 color{0.0f, 0.0f, 0.0f}; // linear albedo the sward shows from afar
+  // Linear albedo the sward shows from afar. The canopy light is for dark
+  // canopies (real swards, ~0.01-0.05): its reflectance reaches up to
+  // ~3.4x the colour, more than it receives above ~0.3.
+  Vec3 color{0.0f, 0.0f, 0.0f};
   float clumpSize = 0.0f; // m, the clumps' width
   float depth = 0.0f;     // m, the clumps' height above the gaps
   // Light lost per meter down through the blades (Beer-Lambert): leaf
