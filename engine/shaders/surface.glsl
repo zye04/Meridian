@@ -726,7 +726,7 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     float muV = max(dot(normal, V), 0.0);
     terrainSpecular = mix(1.0, 2.0 * muS * muV / max(muS + muV, 1e-4), cover);
     s.perceptualRoughness = mix(s.perceptualRoughness, 1.0, cover);
-    s.sunShadow *= mix(1.0, swardCanopy(normal), cover);
+    s.sunShadow *= mix(1.0, swardCanopy(normal), cover * pc.scene.terrain.swardCanopy);
     // The sky reaches the blades seen through the ones above them: unlike
     // the sun's, whose loss the canopy term already holds, the sky's mean
     // loss stays, as the blades' own occlusion holds it up close. Its mean

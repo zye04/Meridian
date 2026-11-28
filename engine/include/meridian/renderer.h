@@ -227,6 +227,7 @@ struct Effects {
   bool parallaxSelfShadow = true; // the sun's shadow inside the parallax relief
   bool terrainDetail = false;     // procedural relief on the two finest terrain levels (A/B)
   bool sward = true;              // the terrain's sward (TerrainMaterial::sward)
+  bool swardCanopy = true;        // the sward's view-dependent canopy light (off = Lambert)
   bool microShadows = true;
   float microShadowStrength = 1.0f; // 0..1
   bool contactShadows = true;       // off skips the pass

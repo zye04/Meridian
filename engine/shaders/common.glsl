@@ -400,6 +400,8 @@ struct Terrain {
     float swardFullDistance;
     float swardColor[3];
     float swardCoverScale;
+    float swardCanopy;
+    float swardPad[3];
 };
 
 // Must match GpuWind in C++; functions in wind.glsl. The 10 m wind (direction

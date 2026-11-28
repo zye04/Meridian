@@ -6643,3 +6643,16 @@ as before. VRAM: R8 at geo resolution, +4 MB on the relief patch
 wetness channel and soil by the slope band only (narrower: it fixes two
 roles one by one, clover stays, and it reads a channel the mat itself
 doesn't).
+
+## Far sward: canopy light on or Lambert (2026-11-28)
+
+`--effects canopy=0` turns off only the sward's view-dependent canopy
+light (Lambert with the sward's colour, cover, clumps and leaf sheen), so
+either can be the default. Measured, sward minus blades OKLCh L, relief
+terrain, new default look (`.superpowers/ground/final/table-lambert.txt`
+in the lane worktree): eye height (walk120, toward / behind / side)
+canopy -0.03 / -0.02 / +0.02, Lambert +0.09 / -0.15 / +0.02; from above
+(29 degrees down, toward / away / side) canopy -0.14 / +0.02 / -0.03,
+Lambert -0.07 / -0.04 / -0.01. Sunlit meadow at o4 against 1.jpg's sunlit
+strips (L 0.55-0.60, h 119-121): main 0.60 / h 107, canopy 0.31 / h 147,
+Lambert 0.42 / h 133.

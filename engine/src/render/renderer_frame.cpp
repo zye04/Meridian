@@ -981,6 +981,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   if (!effects.sward) {
     scene.terrain.swardDepth = 0.0f;
   }
+  scene.terrain.swardCanopy = effects.swardCanopy ? 1.0f : 0.0f;
   scene.microShadowStrength = effects.microShadows ? effects.microShadowStrength : 0.0f;
   scene.contactLengthScale = effects.contactLength;
   scene.cutoutMipBias = effects.cutoutMipBias;

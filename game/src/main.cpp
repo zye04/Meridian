@@ -786,7 +786,7 @@ meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
 }
 
 // "pom=0,micro=0,contact=0": comma-separated name=value over the defaults.
-// Names: pom, pom-depth, pom-shadow, terrain-detail, sward, micro, micro-strength, contact,
+// Names: pom, pom-depth, pom-shadow, terrain-detail, sward, canopy, micro, micro-strength, contact,
 // contact-length, bloom (on/off are 0/1).
 meridian::Effects parseEffects(const std::string &text) {
   meridian::Effects e;
@@ -807,6 +807,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "pom-shadow") e.parallaxSelfShadow = value != 0.0f;
     else if (name == "terrain-detail") e.terrainDetail = value != 0.0f;
     else if (name == "sward") e.sward = value != 0.0f;
+    else if (name == "canopy") e.swardCanopy = value != 0.0f;
     else if (name == "micro") e.microShadows = value != 0.0f;
     else if (name == "micro-strength") e.microShadowStrength = value;
     else if (name == "contact") e.contactShadows = value != 0.0f;
