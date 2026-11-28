@@ -116,6 +116,55 @@ float gradeLutDifference(const Grade &grade, const uint16_t *rgba) {
   return worst;
 }
 
+// The GPU LUT with the highlight chroma raise on, against the CPU reference,
+// in the raise's own terms. Where the reference doesn't raise (it equals the
+// strength-0 bake), the strength-0 tolerance (kGradeLutTolerance, linear).
+// Where it does (display OKLab L >= kHighlightChromaLightness[0]): L kept to
+// kRaiseOklabTolerance, and outside the chroma fade-in band, OKLab (a, b) to
+// that times (2k - 1), k = the raise's chroma scale: AgX's rounding of a, b
+// is scaled by k, and k itself moves with the rounding of C by at most
+// (k - 1) times it. Inside the band the gain is the fade's slope (unbounded
+// by k), so only L is compared there. Returns false on a failure.
+constexpr float kGradeLutTolerance = 2e-3f;
+// kGradeLutTolerance in OKLab units where the raise acts (L >= 0.55):
+// dL / dY = 1 / (3 L^2) <= 1.1 there.
+constexpr float kRaiseOklabTolerance = 2.2e-3f;
+
+bool gradeLutRaiseCheck(const Grade &grade, const uint16_t *rgba) {
+  Grade plainGrade = grade;
+  plainGrade.highlightChroma = 0.0f;
+  const std::vector<std::array<float, 4>> plain = bakeGradeLut(plainGrade);
+  const std::vector<std::array<float, 4>> raised = bakeGradeLut(grade);
+  float worstUnraised = 0.0f, worstL = 0.0f, worstAb = 0.0f;
+  for (size_t i = 0; i < raised.size(); ++i) {
+    const Vec3 gpu{halfToFloat(rgba[i * 4]), halfToFloat(rgba[i * 4 + 1]),
+                   halfToFloat(rgba[i * 4 + 2])};
+    const Vec3 cpu{raised[i][0], raised[i][1], raised[i][2]};
+    const Vec3 cpuPlain{plain[i][0], plain[i][1], plain[i][2]};
+    if (cpu.x == cpuPlain.x && cpu.y == cpuPlain.y && cpu.z == cpuPlain.z) {
+      const float d = std::max({std::abs(gpu.x - cpu.x), std::abs(gpu.y - cpu.y),
+                                std::abs(gpu.z - cpu.z)});
+      worstUnraised = std::isnan(d) ? d : std::max(worstUnraised, d);
+      continue;
+    }
+    const Vec3 labGpu = rec709ToOklab(gpu), labCpu = rec709ToOklab(cpu);
+    const Vec3 labPlain = rec709ToOklab(cpuPlain);
+    const float dL = std::abs(labGpu.x - labCpu.x);
+    worstL = std::isnan(dL) ? dL : std::max(worstL, dL);
+    const float plainChroma = std::hypot(labPlain.y, labPlain.z);
+    if (plainChroma >= kHighlightChromaMinChroma[1]) {
+      const float k = std::hypot(labCpu.y, labCpu.z) / plainChroma;
+      const float ratio = std::hypot(labGpu.y - labCpu.y, labGpu.z - labCpu.z) /
+                          (kRaiseOklabTolerance * (2.0f * k - 1.0f));
+      worstAb = std::isnan(ratio) ? ratio : std::max(worstAb, ratio);
+    }
+  }
+  std::printf("grade LUT raise check: unraised max diff %g, raised L max diff %g, "
+              "raised (a, b) max diff %g of its bound\n",
+              worstUnraised, worstL, worstAb);
+  return worstUnraised <= kGradeLutTolerance && worstL <= kRaiseOklabTolerance && worstAb <= 1.0f;
+}
+
 // A list's need in one frame: its largest phase, queue or bucket.
 void accumulateNeed(CullNeed &need, const DrawCounters &c) {
   for (uint32_t phase = 0; phase < 2; ++phase) {
@@ -1697,7 +1746,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   // --- Tonemap pass: resolved HDR -> swapchain image, through the grade
   // LUT, which is rebaked first when the grade changed.
 
-  Buffer gradeReadback;
+  Buffer gradeReadback, gradeReadbackPlain;
   if (impl_->gradeDirty) {
     // The LUT and its parameters are shared by both frames in flight: the
     // previous frame's tonemap and bake must be done with them.
@@ -1709,33 +1758,32 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                   VK_ACCESS_2_TRANSFER_WRITE_BIT |
                       VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    const GpuGrade gpuGrade = toGpu(impl_->grade);
-    vkCmdUpdateBuffer(cmd, impl_->gradeBuffer.buffer, 0, sizeof(gpuGrade),
-                      &gpuGrade);
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
-                  VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-
-    const GradeConstants gradeConstants{impl_->gradeBuffer.address};
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                      impl_->gradeLutPipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
-                            impl_->gradeLayout, 0, 1, &postSet, 0, nullptr);
-    vkCmdPushConstants(cmd, impl_->gradeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                       sizeof(gradeConstants), &gradeConstants);
-    constexpr uint32_t kGroups = (kGradeLutSize + 3) / 4;
-    vkCmdDispatch(cmd, kGroups, kGroups, kGroups);
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                      VK_PIPELINE_STAGE_2_COPY_BIT,
-                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
-                      VK_ACCESS_2_TRANSFER_READ_BIT);
-    impl_->gradeDirty = false;
-
-    if (kEnableValidation) {
-      gradeReadback = impl_->createBuffer(
+    auto bake = [&](const Grade &grade) {
+      const GpuGrade gpuGrade = toGpu(grade);
+      vkCmdUpdateBuffer(cmd, impl_->gradeBuffer.buffer, 0, sizeof(gpuGrade),
+                        &gpuGrade);
+      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+      const GradeConstants gradeConstants{impl_->gradeBuffer.address};
+      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                        impl_->gradeLutPipeline);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                              impl_->gradeLayout, 0, 1, &postSet, 0, nullptr);
+      vkCmdPushConstants(cmd, impl_->gradeLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                         sizeof(gradeConstants), &gradeConstants);
+      constexpr uint32_t kGroups = (kGradeLutSize + 3) / 4;
+      vkCmdDispatch(cmd, kGroups, kGroups, kGroups);
+      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
+                        VK_PIPELINE_STAGE_2_COPY_BIT,
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                        VK_ACCESS_2_TRANSFER_READ_BIT);
+    };
+    auto readBack = [&](Buffer &readback) {
+      readback = impl_->createBuffer(
           VkDeviceSize{kGradeLutSize} * kGradeLutSize * kGradeLutSize * 8,
           VK_BUFFER_USAGE_TRANSFER_DST_BIT,
           VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
@@ -1744,7 +1792,24 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
       region.imageExtent = {kGradeLutSize, kGradeLutSize, kGradeLutSize};
       vkCmdCopyImageToBuffer(cmd, impl_->gradeLut.image, VK_IMAGE_LAYOUT_GENERAL,
-                             gradeReadback.buffer, 1, &region);
+                             readback.buffer, 1, &region);
+    };
+    if (kEnableValidation && impl_->grade.highlightChroma > 0.0f) {
+      // Debug: the strength-0 bake first, so the grade and AgX keep their
+      // tight check whatever the raise does; then the real bake over it.
+      Grade plain = impl_->grade;
+      plain.highlightChroma = 0.0f;
+      bake(plain);
+      readBack(gradeReadbackPlain);
+      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_TRANSFER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                    VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    }
+    bake(impl_->grade);
+    impl_->gradeDirty = false;
+    if (kEnableValidation) {
+      readBack(gradeReadback);
     }
   }
 
@@ -1931,16 +1996,29 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     check(vmaInvalidateAllocation(impl_->allocator, gradeReadback.allocation, 0,
                                   VK_WHOLE_SIZE),
           "vmaInvalidateAllocation");
-    const float difference = gradeLutDifference(
-        impl_->grade, static_cast<const uint16_t *>(gradeReadback.mapped));
+    bool passed = true;
+    if (gradeReadbackPlain.buffer != VK_NULL_HANDLE) {
+      check(vmaInvalidateAllocation(impl_->allocator, gradeReadbackPlain.allocation, 0,
+                                    VK_WHOLE_SIZE),
+            "vmaInvalidateAllocation");
+      Grade plain = impl_->grade;
+      plain.highlightChroma = 0.0f;
+      const float difference = gradeLutDifference(
+          plain, static_cast<const uint16_t *>(gradeReadbackPlain.mapped));
+      impl_->destroyBuffer(gradeReadbackPlain);
+      std::printf("grade LUT check (highlight chroma 0): max diff %g\n", difference);
+      passed = difference <= kGradeLutTolerance;
+      passed = gradeLutRaiseCheck(impl_->grade,
+                                  static_cast<const uint16_t *>(gradeReadback.mapped)) &&
+               passed;
+    } else {
+      const float difference = gradeLutDifference(
+          impl_->grade, static_cast<const uint16_t *>(gradeReadback.mapped));
+      std::printf("grade LUT check: max diff %g\n", difference);
+      passed = difference <= kGradeLutTolerance;
+    }
     impl_->destroyBuffer(gradeReadback);
-    std::printf("grade LUT check: max diff %g\n", difference);
-    // The highlight chroma raise multiplies a display colour's chroma, and
-    // with it the GPU's and CPU's rounding of AgX (~1e-3 near white), by up
-    // to kHighlightChromaMaxScale.
-    const float tolerance =
-        2e-3f * (impl_->grade.highlightChroma > 0.0f ? kHighlightChromaMaxScale : 1.0f);
-    if (!(difference <= tolerance)) {
+    if (!passed) {
       throw std::runtime_error("GPU grade LUT differs from the CPU reference");
     }
   }

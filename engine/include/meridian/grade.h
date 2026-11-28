@@ -43,10 +43,16 @@ struct Grade {
   float highlightChroma = 0.0f;
 };
 
-// Display OKLab lightness over which highlightChroma fades in, and the
+// Display OKLab lightness and chroma over which highlightChroma fades in
+// (below that chroma a near-white's hue is mostly AgX's rounding), and the
 // most it multiplies a display colour's chroma (the sky needs ~3x).
 constexpr float kHighlightChromaLightness[2] = {0.55f, 0.85f};
+constexpr float kHighlightChromaMinChroma[2] = {0.004f, 0.008f};
 constexpr float kHighlightChromaMaxScale = 4.0f;
+
+// OKLab of a linear Rec.709 colour, as the grade computes it (through
+// Rec.2020); for checks of the LUT.
+Vec3 rec709ToOklab(Vec3 rec709);
 
 // Row-major Rec.2020 -> Rec.2020 CAT02 adaptation from the (kelvin, tint)
 // white to D65 (the daylight locus at 6504 K, so 6504/0 is exactly identity).

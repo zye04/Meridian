@@ -63,9 +63,6 @@ constexpr Mat3 kAgxInsetToRec709 = inverse(kRec709ToAgxInset);
 constexpr float kAgxMinEv = -12.47393f, kAgxMaxEv = 4.026069f;
 // Steps that find the largest in-gamut chroma raise (2^-12 of the raise).
 constexpr int kHighlightChromaBisections = 12;
-// Display chroma over which the raise fades in: below it the hue is AgX's
-// rounding (near white).
-constexpr float kHighlightChromaMinChroma[2] = {0.002f, 0.004f};
 
 constexpr Mat3 kRec2020ToXyz{0.636958048, 0.144616904, 0.168880975,
                              0.262700212, 0.677998072, 0.059301716,
@@ -266,6 +263,8 @@ Vec3 restoreHighlightChroma(Vec3 display709, Vec3 graded2020, float amount) {
 }
 
 } // namespace
+
+Vec3 rec709ToOklab(Vec3 rec709) { return rec2020ToOklab(apply(kRec709ToRec2020, rec709)); }
 
 Vec3 agxDisplay(Vec3 rec709) {
   Vec3 v = apply(kRec709ToAgxInset,

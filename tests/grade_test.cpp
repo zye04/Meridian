@@ -280,10 +280,20 @@ TEST_CASE("missing grade keys keep the base and non-finite numbers are rejected"
   CHECK(near(grade.slope, base.slope, 0.0f));
 }
 
-TEST_CASE("highlight chroma 0 is AgX as is") {
+TEST_CASE("highlight chroma 0 is the plain transform exactly") {
+  const meridian::Grade warm{.temperatureKelvin = 7000.0f, .contrast = 1.4f};
+  meridian::Grade warmOff = warm;
+  warmOff.highlightChroma = 0.0f;
+  meridian::Grade warmOn = warm;
+  warmOn.highlightChroma = 1e-6f;
+  int moved = 0;
   for (Vec3 c : randomColors(-12.0f, 6.0f)) {
-    CHECK(srgbError(meridian::gradeDisplay(meridian::Grade{}, c), meridian::agxDisplay(c)) <= 0.05f);
+    Vec3 off = meridian::gradeDisplay(warmOff, c);
+    // The strength-0 path returns AgX's own value: the raise is not applied.
+    CHECK(near(off, meridian::gradeDisplay(warm, c), 0.0f));
+    moved += !near(off, meridian::gradeDisplay(warmOn, c), 0.0f);
   }
+  CHECK(moved > 0); // the comparison can see a raise
 }
 
 TEST_CASE("highlight chroma keeps hue and spares dark colours") {
@@ -310,15 +320,52 @@ TEST_CASE("highlight chroma keeps hue and spares dark colours") {
   CHECK(raised > 100);
 }
 
-TEST_CASE("highlight chroma is monotonic in lightness") {
-  // A clear sky's colour (linear Rec.709) through 12 EV of exposure.
-  const meridian::Grade on{.highlightChroma = 1.0f};
-  float previous = 0.0f;
-  for (float ev = -6.0f; ev <= 6.0f; ev += 0.05f) {
-    float lightness = oklabLightnessChroma(meridian::gradeDisplay(on, Vec3{0.45f, 0.75f, 1.3f} * std::exp2(ev))).first;
-    CHECK(lightness >= previous - 1e-4f);
-    previous = lightness;
+TEST_CASE("highlight chroma is monotonic in strength and stops at its cap") {
+  for (Vec3 c : randomColors(-2.0f, 6.0f)) {
+    float chroma[4];
+    const float strengths[4] = {0.0f, 0.3f, 0.6f, 1.0f};
+    for (int i = 0; i < 4; ++i) {
+      chroma[i] = oklabLightnessChroma(
+                      meridian::gradeDisplay(meridian::Grade{.highlightChroma = strengths[i]}, c))
+                      .second;
+    }
+    for (int i = 1; i < 4; ++i) {
+      CHECK(chroma[i] >= chroma[i - 1] - 1e-4f);
+    }
+    // The cap, with the tests' OKLab (slightly unlike the grade's) allowed 1%.
+    CHECK(chroma[3] <= meridian::kHighlightChromaMaxScale * chroma[0] * 1.01f + 1e-4f);
   }
+}
+
+TEST_CASE("highlight chroma is continuous across its chroma fade-in") {
+  // A bright near-white whose tint grows in small steps: its display chroma
+  // crosses the fade-in band. The output may move faster than AgX's (the
+  // fade's slope times the distance to the target, ~1.5 / 0.004 x 0.05 ~ 19)
+  // but never jumps.
+  const meridian::Grade on{.highlightChroma = 1.0f};
+  Vec3 previousPlain{}, previousOn{};
+  float worstPlainStep = 0.0f, worstStep = 0.0f;
+  bool crossed = false;
+  for (int i = 0; i <= 4000; ++i) {
+    float t = 0.1f * static_cast<float>(i) / 4000.0f;
+    Vec3 c = Vec3{1.0f + 4.0f * t, 1.0f + t, 1.0f - 3.0f * t} * 2.0f; // display L ~0.9
+    Vec3 plain = meridian::gradeDisplay(meridian::Grade{}, c);
+    Vec3 raised = meridian::gradeDisplay(on, c);
+    float chroma = oklabLightnessChroma(plain).second;
+    crossed |= chroma > meridian::kHighlightChromaMinChroma[1];
+    if (i > 0) {
+      auto step = [](Vec3 a, Vec3 b) {
+        return std::max({std::abs(a.x - b.x), std::abs(a.y - b.y), std::abs(a.z - b.z)});
+      };
+      worstPlainStep = std::max(worstPlainStep, step(plain, previousPlain));
+      worstStep = std::max(worstStep, step(raised, previousOn));
+    }
+    previousPlain = plain;
+    previousOn = raised;
+  }
+  std::printf("highlight chroma fade-in sweep: worst step %.6f, AgX's %.6f\n", worstStep, worstPlainStep);
+  CHECK(crossed);
+  CHECK(worstStep <= 25.0f * worstPlainStep);
 }
 
 TEST_CASE("highlight chroma keeps the baked LUT finite and in its range") {

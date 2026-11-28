@@ -6708,11 +6708,14 @@ for aerial shots. Open (backlog): both hand-overs within 0.05.
   in OKLab, the display chroma is raised toward display L x the graded
   colour's C / L, weighted by smoothstep(0.55, 0.85) of display L, hue and
   L kept, bisected to stay inside the display gamut (a channel never goes
-  further out than AgX put it), faded in over display chroma 0.002-0.004
-  (below, the hue is AgX's rounding near white) and capped at 4x, so the
-  LUT is continuous. The raise multiplies the GPU's and CPU's rounding of
-  AgX (~1e-3 near white) with the chroma, so the Debug LUT check allows
-  2e-3 x 4 with it on (measured 0.0075 at 0.6). Neutral cumulus stay
+  further out than AgX put it), faded in over display chroma 0.004-0.008
+  (below, a near-white's hue is mostly AgX's rounding; review F3: 0.002-0.004
+  amplified that rounding on tinted whites) and capped at 4x, so the LUT is
+  continuous. Debug checks the strength-0 bake at the old 2e-3, then the
+  raised bake in the raise's own terms (renderer_frame.cpp
+  `gradeLutRaiseCheck`: OKLab L kept, and outside the fade-in (a, b) within
+  2.2e-3 x (2k - 1), k the chroma scale, since the raise scales AgX's
+  rounding by k and k moves with the rounding of C). Neutral cumulus stay
   neutral (their scene chroma is low); nothing below L 0.55 moves (shade at
   0.25-0.35, lit crowns ~0.4-0.55); it can never exceed the scene's own
   saturation, so a sunset horizon is bounded by the sky's real colour. CPU
