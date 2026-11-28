@@ -1398,8 +1398,9 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   properties.pNext = &accelerationProperties;
   vkGetPhysicalDeviceProperties2(physical.value().physical_device, &properties);
   // The voxel passes' dispatches stay within the limits checked here: one
-  // voxel_bricks.comp workgroup per voxel cluster, one voxel_instance.mesh
-  // workgroup per 64 voxel quads.
+  // voxel_bricks.comp workgroup per voxel cluster at most (one per 64 since
+  // the clusters are packed), one voxel_instance.mesh workgroup per 64
+  // voxel quads.
   static_assert(kMaxVoxelInstances <= kMaxWorkItems);
   static_assert((kMaxVoxelQuads + 63) / 64 <= kMaxDrawnClusters);
   if (meshProperties.maxMeshWorkGroupCount[0] < kMaxDrawnClusters ||

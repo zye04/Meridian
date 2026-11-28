@@ -178,7 +178,7 @@ void accumulateNeed(CullNeed &need, const DrawCounters &c) {
     for (const auto &tasks : c.meshTasks[phase]) {
       need.drawnClusters = std::max(need.drawnClusters, tasks[0]);
     }
-    need.voxelClusters = std::max(need.voxelClusters, c.voxelDispatch[phase][0]);
+    need.voxelClusters = std::max(need.voxelClusters, c.voxelClusters[phase]);
     need.voxelQuads = std::max(need.voxelQuads, c.voxelQuads[phase][0]);
   }
   need.terrainNodes = std::max(need.terrainNodes, c.terrainNodes);
@@ -332,7 +332,8 @@ void Renderer::Impl::cullInstances(VkCommandBuffer cmd, const FrameData &frame,
 }
 
 // The voxel clusters cluster_cull.comp listed in this phase become bricks
-// and voxels to draw (voxel_bricks.comp, one workgroup per cluster); for a
+// and voxels to draw (voxel_bricks.comp, one workgroup per
+// kVoxelClustersPerGroup clusters); for a
 // cascade, seen from the sun.
 void Renderer::Impl::expandVoxelBricks(VkCommandBuffer cmd, const FrameData &frame,
                                        uint32_t phase, const ShadowCull *shadow) {
@@ -793,7 +794,7 @@ void Renderer::Impl::readCounters(FrameData &frame) {
   drawnVoxelBricks = 0;
   drawnVoxelQuads = 0;
   for (uint32_t phase = 0; phase < 2; ++phase) {
-    drawnVoxelTrees += std::min(counters->voxelDispatch[phase][0], kMaxVoxelInstances);
+    drawnVoxelTrees += std::min(counters->voxelClusters[phase], kMaxVoxelInstances);
     drawnVoxelBricks += counters->voxelBricks[phase];
     drawnVoxelQuads += std::min(counters->voxelQuads[phase][0], kMaxVoxelQuads);
   }

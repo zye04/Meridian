@@ -801,8 +801,9 @@ struct DrawCounters {
   // workgroup per cell (x counts the far cells drawn).
   uint32_t farTasks[3];
   uint32_t pad2;
-  // Per phase: voxel_bricks.comp's dispatch (x = voxel trees, one
-  // workgroup each); per phase and list (0: trees past the switch band, 1:
+  // Per phase: voxel_bricks.comp's dispatch (x = workgroups, one per
+  // kVoxelClustersPerGroup voxel clusters, voxel_lod.glsl); per phase and
+  // list (0: trees past the switch band, 1:
   // in it, drawn with the dither discard) voxel_instance.mesh's task
   // arguments (one workgroup per 64 voxels); the bricks listed per phase,
   // the voxels per phase and list; then the entries dropped from full lists.
@@ -815,8 +816,10 @@ struct DrawCounters {
   // under one pixel (voxel_bricks.comp; both phases).
   uint32_t voxelArea;
   uint32_t voxelSubpixel;
+  // Per phase: the voxel clusters listed (voxel trees).
+  uint32_t voxelClusters[2];
 };
-static_assert(sizeof(DrawCounters) == (56 + 8 * kBvhDepths + 27) * 4);
+static_assert(sizeof(DrawCounters) == (56 + 8 * kBvhDepths + 29) * 4);
 // The shaders index DrawCounters as a uint array (cull.glsl,
 // terrain_select.comp).
 static_assert(offsetof(DrawCounters, meshTasks) == 6 * 4);
@@ -840,6 +843,7 @@ static_assert(offsetof(DrawCounters, voxelBricks) == 170 * 4);
 static_assert(offsetof(DrawCounters, voxelQuads) == 172 * 4);
 static_assert(offsetof(DrawCounters, voxelDrops) == 176 * 4);
 static_assert(offsetof(DrawCounters, voxelArea) == 177 * 4);
+static_assert(offsetof(DrawCounters, voxelClusters) == 179 * 4);
 
 // Must match InstanceData in common.glsl.
 struct InstanceData {

@@ -10,10 +10,11 @@
 #extension GL_EXT_buffer_reference : require
 
 // DrawCounters words (gpu_types.h): per phase voxel_bricks.comp's dispatch
-// (x = voxel clusters), per phase and list (only list phase * 2 is used)
-// voxel_instance.mesh's task arguments (one group per 64 voxels), 3 uints
-// each, the brick counts per phase and the voxel counts per list, then the
-// drops.
+// (x = workgroups, one per kVoxelClustersPerGroup voxel clusters), per
+// phase and list (only list phase * 2 is used) voxel_instance.mesh's task
+// arguments (one group per 64 voxels), 3 uints each, the brick counts per
+// phase and the voxel counts per list, the drops, the quads' area and
+// sub-pixel count, then the voxel clusters listed per phase.
 const uint kCounterVoxelDispatch = 152u;
 const uint kCounterVoxelTasks = 158u;
 const uint kCounterVoxelBricks = 170u;
@@ -21,6 +22,10 @@ const uint kCounterVoxelQuads = 172u;
 const uint kCounterVoxelDrops = 176u;
 const uint kCounterVoxelArea = 177u;
 const uint kCounterVoxelSubpixel = 178u;
+const uint kCounterVoxelClusters = 179u;
+
+// Voxel clusters per voxel_bricks.comp workgroup (at most its 64 lanes).
+const uint kVoxelClustersPerGroup = 64u;
 
 // Must match gpu_types.h.
 const uint kMaxVoxelInstances = 6650000u;

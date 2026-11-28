@@ -6,10 +6,12 @@
 #include "terrain.glsl"
 #include "voxel_lod.glsl"
 
-// One workgroup per voxel cluster cluster_cull.comp listed in this phase:
-// its voxels that draw are listed for voxel_instance.mesh (cluster entry |
-// terrain sun << 31, pool brick << 6 | voxel), 64 per workgroup, one
-// reservation per 64 bricks. Bricks outside the frustum are skipped. A
+// Up to kVoxelClustersPerGroup voxel clusters cluster_cull.comp listed in
+// this phase per workgroup (far trees' clusters hold a few voxels each, so
+// one workgroup per cluster left most lanes idle): their voxels that draw
+// are listed for voxel_instance.mesh (cluster entry | terrain sun << 31,
+// pool brick << 6 | voxel), one reservation per 64 bricks of the group's
+// clusters taken together. Bricks outside the frustum are skipped. A
 // voxel of opacity f along the view (coverage) draws, unless the model
 // hides it from the camera (kVoxelHiddenDepth), by the main view's rule
 // (voxel_lod.glsl): a leaf voxel's shrunk quad on its share of the jitter
@@ -17,17 +19,29 @@
 // instance, brick and voxel is below f (stable, so a still view never boils;
 // keyed on the brick's lattice place, edge and the cluster's seed, not its
 // pool index) or, of an opaque part, f reaches kOpaqueVoxelFloor. The
-// terrain's sun visibility is marched once from the cluster's centre (as
-// cluster_cull.comp does per small cluster; a voxel cluster spans one
-// region). Foliage bricks are sparse (about one drawn voxel each at the
-// forest overview): listing bricks first cost more than the voxels. The
-// cluster passed the cluster cull's frustum and occlusion tests.
+// terrain's sun visibility is marched once from each cluster's centre, one
+// lane per cluster (as cluster_cull.comp does per small cluster; a voxel
+// cluster spans one region). Foliage bricks are sparse (about one drawn
+// voxel each at the forest overview): listing bricks first cost more than
+// the voxels. The clusters passed the cluster cull's frustum and occlusion
+// tests.
 
 layout(local_size_x = 64) in;
 
+// The group's clusters: entry, sun bit, transform, scale, lattice edge,
+// seed, first pool brick and first brick in the group's brick sequence.
+shared uvec2 clusterEntry[64];
+shared uint clusterSun[64];
+shared mat4 clusterTransform[64];
+shared float clusterScale[64];
+shared float clusterEdge[64];
+shared uint clusterSeed[64];
+shared uint clusterPool[64];
+shared uint clusterStart[64];
+shared uint groupBricks;
 shared uint keptCount;
-shared uint keptFirst;
 shared uint keptPool[64];
+shared uint keptCluster[64];
 shared uint quadCount;
 shared uint threadQuads[64];
 shared uint quadFirst;
@@ -70,40 +84,77 @@ uint reserve(uint counter, uint capacity, uint count, out uint first) {
 void main() {
     SceneBuffer scene = cull.scene;
     uint phase = cull.phase & 1u;
-    uint clusterEntry = phase * kMaxVoxelInstances + gl_WorkGroupID.x;
-    uvec2 entry = scene.voxelInstances.entries[clusterEntry];
-    LoadedInstance instance = loadInstance(scene, entry.x);
-    ClusterInfo cluster = scene.clusters.clusters[entry.y];
-    VoxelPoolBuffer pools = scene.voxelPools;
-    float v = cluster.voxelEdge;
-    float radius = 0.8660254 * 4.0 * v * instance.scale;
-    mat3 toLocal = transpose(mat3(instance.transform));
     uint list = phase * 2u;
     uint quadBase = voxelQuadListStart(list);
     uint i = gl_LocalInvocationIndex;
-    if (i == 0u) {
+    uint first = gl_WorkGroupID.x * kVoxelClustersPerGroup;
+    uint listed = min(cull.counters.counters[kCounterVoxelClusters + phase], kMaxVoxelInstances);
+    uint count = min(listed - min(first, listed), kVoxelClustersPerGroup);
+
+    // One lane per cluster: its data, its sun bit and its brick count, then
+    // an exclusive scan of the counts places its bricks in the group's
+    // sequence.
+    uint bricks = 0u;
+    if (i < count) {
+        uint index = phase * kMaxVoxelInstances + first + i;
+        uvec2 entry = scene.voxelInstances.entries[index];
+        LoadedInstance instance = loadInstance(scene, entry.x);
+        ClusterInfo cluster = scene.clusters.clusters[entry.y];
         vec3 world = (instance.transform * vec4(cluster.boundsCenter, 1.0)).xyz;
         // A cascade needs no lighting, only where the voxels block the sun.
-        keptFirst = scene.shadowView != 0u ? 1u : terrainSun(world, entry.y, entry.x);
+        clusterSun[i] = scene.shadowView != 0u ? 1u : terrainSun(world, entry.y, entry.x);
+        clusterEntry[i] = uvec2(index, entry.x);
+        clusterTransform[i] = instance.transform;
+        clusterScale[i] = instance.scale;
+        clusterEdge[i] = cluster.voxelEdge;
+        clusterSeed[i] = cluster.firstVertex;
+        clusterPool[i] = cluster.firstTriangle;
+        bricks = cluster.triangleCount;
+    }
+    threadQuads[i] = bricks;
+    if (i == 0u) {
         areaSum = 0u;
         subpixelSum = 0u;
     }
     barrier();
-    uint sun = keptFirst << 31;
+    for (uint d = 1u; d < 64u; d <<= 1u) {
+        uint add = i >= d ? threadQuads[i - d] : 0u;
+        barrier();
+        threadQuads[i] += add;
+        barrier();
+    }
+    clusterStart[i] = threadQuads[i] - bricks;
+    if (i == 63u) {
+        groupBricks = threadQuads[i];
+    }
+    barrier();
+    uint total = groupBricks;
 
-    for (uint base = 0u; base < cluster.triangleCount; base += 64u) {
+    for (uint base = 0u; base < total; base += 64u) {
         if (i == 0u) {
             keptCount = 0u;
         }
         barrier();
-        if (base + i < cluster.triangleCount) {
-            uint pool = cluster.firstTriangle + base + i;
-            VoxelBrick brick = pools.bricks.bricks[pool];
+        uint b = base + i;
+        if (b < total) {
+            // The last cluster starting at or before brick b.
+            uint c = 0u;
+            for (uint step = 32u; step > 0u; step >>= 1u) {
+                if (c + step < count && clusterStart[c + step] <= b) {
+                    c += step;
+                }
+            }
+            float v = clusterEdge[c];
+            uint pool = clusterPool[c] + b - clusterStart[c];
+            VoxelBrick brick = scene.voxelPools.bricks.bricks[pool];
             vec3 local = (vec3(brick.originX, brick.originY, brick.originZ) + 2.0) * v;
-            vec3 relative = (instance.transform * vec4(local, 1.0)).xyz - scene.cameraPosition;
+            vec3 relative = (clusterTransform[c] * vec4(local, 1.0)).xyz - scene.cameraPosition;
+            float radius = 0.8660254 * 4.0 * v * clusterScale[c];
             vec4 sphere = displayedSphere(relative, radius);
             if (inFrustum(sphere.xyz, sphere.w)) {
-                keptPool[atomicAdd(keptCount, 1u)] = pool;
+                uint k = atomicAdd(keptCount, 1u);
+                keptPool[k] = pool;
+                keptCluster[k] = c;
             }
         }
         barrier();
@@ -118,27 +169,31 @@ void main() {
         uint area = 0u, subpixel = 0u;
         for (uint k = 0u; k < kept; ++k) {
             uint pool = keptPool[k];
-            VoxelBrick brick = pools.bricks.bricks[pool];
+            VoxelBrick brick = scene.voxelPools.bricks.bricks[pool];
             if (!voxelPresent(brick, i)) {
                 continue;
             }
+            uint c = keptCluster[k];
+            mat4 transform = clusterTransform[c];
+            float v = clusterEdge[c];
             uint slot = voxelSlot(brick, i);
             vec3 local = (vec3(voxelCoords(brick, i)) + 0.5) * v;
+            mat3 toLocal = transpose(mat3(transform));
             // A cascade looks along the sun (orthographic).
             vec3 view = normalize(toLocal * (scene.shadowView != 0u
                                                  ? -scene.sunDirection
-                                                 : (instance.transform * vec4(local, 1.0)).xyz -
+                                                 : (transform * vec4(local, 1.0)).xyz -
                                                        scene.cameraPosition));
-            uvec4 packedVoxel = pools.voxels.voxels[slot];
+            uvec4 packedVoxel = scene.voxelPools.voxels.voxels[slot];
             float opacity = voxelViewOpacity(voxelDepths(packedVoxel), view);
-            uvec3 hash = voxelHash(entry.x, brick, v, cluster.firstVertex, i);
-            vec3 relative = (instance.transform * vec4(local, 1.0)).xyz - scene.cameraPosition;
+            uvec3 hash = voxelHash(clusterEntry[c].y, brick, v, clusterSeed[c], i);
+            vec3 relative = (transform * vec4(local, 1.0)).xyz - scene.cameraPosition;
             // voxel_instance.mesh's full quad, in pixels.
-            float pixels = voxelQuadPixels(scene, relative, view, v * instance.scale);
+            float pixels = voxelQuadPixels(scene, relative, view, v * clusterScale[c]);
             bool whole = voxelDrawsWhole(scene.voxelCoverage, scene.shadowView != 0u, packedVoxel);
             if ((whole ? voxelDraws(packedVoxel, opacity, voxelUnit(hash.x))
                        : voxelShrunkDraws(scene.voxelCoverage, opacity, pixels, hash.z, voxelUnit(hash.x))) &&
-                voxelBoxDepth(pools.axis.words[slot], -view) < kVoxelHiddenDepth) {
+                voxelBoxDepth(scene.voxelPools.axis.words[slot], -view) < kVoxelHiddenDepth) {
                 drawnMask[k >> 5] |= 1u << (k & 31u);
                 if (!whole) {
                     pixels *= voxelAreaFraction(opacity, pixels);
@@ -149,30 +204,33 @@ void main() {
         }
         atomicAdd(areaSum, area);
         atomicAdd(subpixelSum, subpixel);
-        threadQuads[i] = bitCount(drawnMask.x) + bitCount(drawnMask.y);
+        uint own = bitCount(drawnMask.x) + bitCount(drawnMask.y);
+        threadQuads[i] = own;
         barrier();
-        if (i == 0u) {
-            uint total = 0u;
-            for (uint t = 0u; t < 64u; ++t) {
-                uint n = threadQuads[t];
-                threadQuads[t] = total;
-                total += n;
-            }
+        for (uint d = 1u; d < 64u; d <<= 1u) {
+            uint add = i >= d ? threadQuads[i - d] : 0u;
+            barrier();
+            threadQuads[i] += add;
+            barrier();
+        }
+        uint inclusive = threadQuads[i];
+        if (i == 63u) {
             quadCount = 0u;
-            if (total > 0u) {
-                quadCount = reserve(kCounterVoxelQuads + list, kMaxVoxelQuads, total, quadFirst);
+            if (inclusive > 0u) {
+                quadCount = reserve(kCounterVoxelQuads + list, kMaxVoxelQuads, inclusive, quadFirst);
                 uint end = quadFirst + quadCount;
                 atomicMax(cull.counters.counters[kCounterVoxelTasks + list * 3u], (end + 63u) / 64u);
             }
         }
         barrier();
-        uint slot = threadQuads[i];
+        uint slot = inclusive - own;
         for (uint w = 0u; w < 2u; ++w) {
             while (drawnMask[w] != 0u && slot < quadCount) {
                 uint k = w * 32u + uint(findLSB(drawnMask[w]));
                 drawnMask[w] &= drawnMask[w] - 1u;
+                uint c = keptCluster[k];
                 scene.voxelInstances.entries[quadBase + quadFirst + slot++] =
-                    uvec2(clusterEntry | sun, keptPool[k] << 6 | i);
+                    uvec2(clusterEntry[c].x | clusterSun[c] << 31, keptPool[k] << 6 | i);
             }
         }
         barrier();

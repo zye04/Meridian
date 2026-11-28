@@ -57,17 +57,20 @@ uint terrainSunCode(MeshInfo mesh, vec3 world, float radius, uint clusterIndex,
     return terrainOccludes(cull.scene, origin, direction, kShadowRayLength) ? 0u : 1u;
 }
 
-// A voxel cluster: (instance, cluster) in the phase's voxel list, one
-// voxel_bricks.comp workgroup each.
+// A voxel cluster: (instance, cluster) in the phase's voxel list; every
+// kVoxelClustersPerGroup of them add a voxel_bricks.comp workgroup.
 void drawVoxels(uint instanceIndex, uint clusterIndex) {
     uint phase = min(cull.phase, 1u);
-    uint counter = kCounterVoxelDispatch + phase * 3u;
+    uint counter = kCounterVoxelClusters + phase;
     uint slot = atomicAdd(cull.counters.counters[counter], 1u);
     if (slot >= kMaxVoxelInstances) {
         atomicAdd(cull.counters.counters[counter], uint(-1));
         atomicAdd(cull.counters.counters[kCounterVoxelDrops], 1u);
         atomicAdd(cull.counters.counters[kCounterOverflow], 1u);
         return;
+    }
+    if (slot % kVoxelClustersPerGroup == 0u) {
+        atomicAdd(cull.counters.counters[kCounterVoxelDispatch + phase * 3u], 1u);
     }
     cull.scene.voxelInstances.entries[phase * kMaxVoxelInstances + slot] =
         uvec2(instanceIndex, clusterIndex);
