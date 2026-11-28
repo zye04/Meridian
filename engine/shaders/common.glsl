@@ -713,6 +713,11 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint crownFillPad1;
 };
 
+// Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the
+// normal offset in texels, and the 3x3 tent's half width in texels.
+const float kShadowNormalOffset = 1.5;
+const float kShadowTentHalfWidth = 1.5;
+
 bool isLeafMesh(SceneBuffer scene, MeshInfo mesh) {
     return scene.materials.materials[mesh.materialIndex].diffuseTransmission > 0.0;
 }

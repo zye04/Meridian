@@ -14,6 +14,7 @@ layout(early_fragment_tests) in;
 #define CROWN_FILL
 #include "lighting.glsl"
 #include "voxel_lod.glsl"
+#include "crown.glsl"
 #include "debug_id.glsl"
 
 // A voxel of a voxel cluster (voxel_instance.mesh draws it as a
@@ -184,7 +185,7 @@ void main() {
     // packed in info.y above the terrain sun bit (voxel_instance.mesh).
     vec2 crown = unpackHalf2x16(inInfo.y & ~1u);
     if (crown.x >= 0.0) {
-        addCrownFill(sh, albedo, transmitted, crown.x, crown.y, fillBeam * crownFillWeight(relative));
+        addCrownFill(sh, albedo, transmitted, crown.x, crown.y, fillBeam * crownFillWeight(scene, relative));
     }
     float hazeTransmittance;
     vec3 luminance = applyAerialPerspective(sh.diffuseLight + sh.specularLight, relative, 1.0,

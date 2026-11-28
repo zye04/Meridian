@@ -1,10 +1,10 @@
 #ifndef CROWN_GLSL
 #define CROWN_GLSL
 
-// The crown ellipsoid for leaf voxels (voxel_instance.mesh): the same
-// medium as mesh.mesh's crownVisibility, which keeps its own copy so the
-// triangle pipelines stay as they were (the crown fill is voxels only,
-// decisions.md "Crown fill").
+// The crown ellipsoid, shared by mesh.mesh (crown sky visibility) and
+// voxel_instance.mesh (the crown fill's depth and escape; voxels only,
+// decisions.md "Crown fill"). Uncalled functions compile away: mesh.mesh's
+// SPIR-V is the same as with its own copy.
 // Tree crowns get no sky inside: leaves deep in the crown see the sky through
 // the leaves around them. The crown is the ellipsoid inscribed in the mesh's
 // bounding box, a uniform leaf medium; the visibility is its transmittance
@@ -47,6 +47,34 @@ float crownSunDepth(MeshInfo mesh, vec3 position, vec3 sun) {
     vec3 halfExtent = max(vec3(mesh.halfExtentX, mesh.halfExtentY, mesh.halfExtentZ), vec3(1e-3));
     vec3 q = (position - mesh.boundsCenter) / halfExtent;
     return kCrownDensity * crownExit(q, normalize(sun / halfExtent));
+}
+
+// Leaf voxels only, and only where the cascades are too coarse for leaves:
+// near crowns are triangles with real shadows (0.1 m texels at the
+// triangle/voxel switch), and a fill on every triangle pipeline cost 1.1 ms
+// at eye height even switched off. The weight follows the cascades' filter
+// footprint at the receiver (the normal offset and the tent's half width, at
+// the texel of the cascade a receiver that far sits in, its geometric middle
+// so it is continuous across cascade boundaries): 0 in ray-traced mode, where
+// the shadows resolve leaves; 0 while the footprint is
+// under a leaf cluster (~68 m, past the hornbeam's 40-60 m switch band, so
+// no tier difference at the switch), 1 once it passes a crown's parts
+// (~270 m).
+const float kCrownFillLeafCluster = 0.5;  // m
+const float kCrownFillCrownPart = 2.0;    // m
+// Every cascade has the same texel per metre of radius; a receiver at d sits
+// in one of radius d to 4d, whose geometric middle is 2d.
+const float kCascadeRadiusPerDistance = 2.0;
+float crownFillWeight(SceneBuffer scene, vec3 relative) {
+    if (scene.shadowMode != 0u) {
+        return 0.0;
+    }
+    // Read in place: a copy of the cascade struct costs (cascadeCoords).
+    float texelPerMetre = scene.sunShadows.cascades[0].texel / scene.sunShadows.cascades[0].radius;
+    float footprint = (kShadowNormalOffset + kShadowTentHalfWidth) * kCascadeRadiusPerDistance * texelPerMetre *
+                      length(relative);
+    return clamp(log2(footprint / kCrownFillLeafCluster) / log2(kCrownFillCrownPart / kCrownFillLeafCluster),
+                 0.0, 1.0);
 }
 
 #endif

@@ -185,8 +185,7 @@ leaf mesh's bounding box, `MeshInfo` half extents, along three rays up and
 outward), ambient only, same strength scale, and only with GI off (the
 probes trace the canopy themselves; both would occlude it twice); a placed
 tree's bark uses its leaf mesh's crown. Leaf voxels get the same crown
-(crown.glsl, a copy of mesh.mesh's so the triangle pipelines stay unchanged)
-for the crown fill, once per voxel from voxel_instance.mesh: the depth toward
+(crown.glsl, which mesh.mesh includes too) for the crown fill, once per voxel from voxel_instance.mesh: the depth toward
 the sun at the voxel centre and the sky visibility by the voxel's lobe axis,
 packed as half2 into the flat info's y above its terrain-sun bit, so the
 voxel quads export nothing more (lighting.glsl `addCrownFill`, compiled only

@@ -80,7 +80,8 @@ void main() {
         center.xy += u * (fullHalf - halfSize);
     }
     vec2 crown = vec2(-1.0, 1.0);
-    if (scene.crownFill != 0u && !cascade) {
+    // Fill weight 0 (near the camera, or ray-traced shadows): no fill, no work.
+    if (scene.crownFill != 0u && !cascade && crownFillWeight(scene, relative) > 0.0) {
         MeshInfo mesh = scene.meshes.meshes[cluster.mesh];
         if (mesh.halfExtentY >= kCrownMinHalfHeight && isLeafMesh(scene, mesh)) {
             vec3 meshSun = normalize(transpose(mat3(instance.transform)) * scene.sunDirection);

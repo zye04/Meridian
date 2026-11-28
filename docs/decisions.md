@@ -6396,7 +6396,8 @@ fill is weighted by the cascades' filter footprint at the voxel
 (`crownFillWeight`, the same continuous footprint as the crown-sun
 experiment: normal offset + tent half width at the texel of the cascade's
 geometric middle): 0 while it is under a leaf cluster (0.5 m, ~68 m), 1 past
-a crown's parts (2 m, ~270 m). The hornbeam's triangle/voxel switch band is
+a crown's parts (2 m, ~270 m); 0 with `--shadows rt`, whose shadows resolve
+leaves (the leak the fill pairs with is not there). The hornbeam's triangle/voxel switch band is
 40-60 m, so both tiers get no fill at the switch.
 
 Calibration (o4 near canopy, light1, all picks, 2560x1440, 120 frames, EV
@@ -6427,6 +6428,22 @@ the horizon) - nothing traced; F7 (output budget) - no new output slot; F8
 (hard rt edge) - the fill follows the leaf's own visibility, as the direct sun
 does.
 
+Re-fit with the GI canopy clumping (main 910e5a1, which restores the probes'
+sky light through the canopy's gaps), same view and tracer, ambient / tracer:
+
+| `kCrownFillStrength` | tops | shade sides | gaps | ring |
+|---|---|---|---|---|
+| off | 0.38 | 0.74 | 0.93 | 0.75 |
+| 1.0 | 0.67 | 0.80 | 0.97 | 0.85 |
+| 1.5 | 0.81 | 0.83 | 0.99 | 0.89 |
+| 2.0 (kept) | 0.95 | 0.87 | 1.01 | 0.94 |
+
+The clumping lifted the shaded sides and the gaps (0.62 -> 0.74, 0.72 ->
+0.93) and hardly the tops (0.35 -> 0.38): what the tops miss is not sky light
+through gaps but light scattered next to the sunlit surface, so the strength
+stays at 2.0 instead of falling to the single-scatter bound (~1.2), and with
+it the gaps sit at the tracer's (1.01).
+
 What the strength means (crown-fill-2 review): the fill per channel is
 min(2 e^-d w^2 / (1 - p w), R) / pi x E x beam, w = R + T. In green (w ~
 0.6, R ~ 0.29) the uncapped term is 0.95 e^-d at p = 0.4 and 1.67 e^-d at p
@@ -6441,6 +6458,18 @@ fitted to the tracer's whole missing ambient (sky + indirect, the tops'
 as sun. In cloud or hill shadow it goes with the sun, and the crown falls
 back to the 0.35x ambient there, where real sky light would stay. Fitted at
 one view, sun and weather (o4, light1, all picks).
+
+Low fixes (crown-fill-2 re-review): the weight is evaluated once per voxel
+in voxel_instance.mesh and a voxel with weight 0 skips the fill (reading the
+cascade fields in place per fragment had raised the on-cost at start to
++0.6 ms of voxel trees); start voxel trees 4.45 / 4.24 ms on against 4.22 /
+4.30 off (within the repeat spread), o4 9.80 against 8.98 (+0.82 ms, every
+voxel there past ~270 m). The weight is 0 with `--shadows rt`. mesh.mesh
+includes crown.glsl; its instructions are main's (the SPIR-V's id bound
+differs, 0 instruction lines after id renumbering), the triangle fragment
+shaders byte-identical. Low sun (15 degrees) pair against main: o4 0.11/255,
+start 0.47 (low) and 1.17 (default sun)/255, no band; Debug `--trees` at o4
+0 validation errors, all checks 0 mismatches.
 
 Checks of the voxel-only fill (2560x1440 Release, 120 frames, both sides the
 same EV): scene early at start 8.19 / 8.16 ms main, 8.17 / 8.15 fill on,
