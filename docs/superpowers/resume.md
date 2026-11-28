@@ -82,7 +82,7 @@ equal at crown size.
 | Branch | Worktree | State |
 |---|---|---|
 | `main` 1464302 | `../meridian-main` | all look lanes of 2026-11-28 merged and closed: leaf light B, haze clear and the new default look, interior ambient (910e5a1), crown light pair (a107db9), far ground (7dc219e), highlight chroma off (fc2874d). The main checkout stays on `g1` (merged) until the director moves it to `main` |
-| `visibility-buffer` | `../meridian-vb` | stages 1-2 plus the flag-off cost fix (58aead0), rebased onto main a15e03d, NOT merged. With `--visibility off` the picture is exact and the cost is main's (backlog Now row "Visibility buffer stages 1-2: flag-off cost above the floor"). Next: the fix check (midpoint review in `.superpowers/fable-review/reviewers/visibility-buffer-midpoint-review-2026-11-28.md`), then merge flag-off. Stage 3 (voxels) not started |
+| `visibility-buffer` | `../meridian-vb` | stages 1-2 plus the flag-off cost fix (58aead0), rebased onto main a15e03d, NOT merged. With `--visibility off` the picture is exact and the cost is main's (next: backlog Now row "Visibility buffer stage 3: voxel quads through the buffer"). Next: the fix check (midpoint review in `.superpowers/fable-review/reviewers/visibility-buffer-midpoint-review-2026-11-28.md`), then merge flag-off. Stage 3 (voxels) not started |
 | `far-tier` | none | frozen as tag `archive/far-tier` (1deda3b), not merged: tiles cost more than trees; respecify (decisions.md "Far tile tier frozen"). Spec, plan and ledger copied to `archive/{specs,plans}/` |
 
 Visibility buffer, close-out of 2026-11-28: the flag-off voxel-trees gap

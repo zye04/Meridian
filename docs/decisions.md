@@ -6863,5 +6863,35 @@ level bands. They belong to the representation the respec replaces.
   `--placement off` (0.0000, six views). Cause inside the driver not
   identified (likely the explicit-LOD compare path or its scheduling in
   the voxel fragment's divergent sun branch).
-- Proof: `.superpowers/vb/gap/` on the branch (2560x1440 DLSS, main
-  1464302, 0 validation errors).
+- Proof: `.superpowers/vb/gap/` in the vb worktree, after its removal
+  `.superpowers/archive/meridian-vb/.superpowers/vb/gap/` (2560x1440 DLSS,
+  main 1464302, 0 validation errors).
+
+## Visibility buffer off: main's picture, not main's code (2026-11-28)
+
+With `--visibility off` (the default) the branch draws main's picture
+(`--placement off` 0.0000 at six views against main) through the same
+passes, pipelines, attachments and descriptor sets, with no new allocation
+(the id image and the resolve's objects exist only when on). Three
+differences stay on the off path by design (midpoint review F4,
+`.superpowers/fable-review/reviewers/visibility-buffer-midpoint-review-2026-11-28.md`):
+
+- **F4a:** forward mesh.frag samples its materials with `textureGrad` from
+  coarse derivatives (`surfaceIn.uvDx/uvDy`, surface.glsl `sampleTexture`,
+  `terrainNormal`), so that the resolve can pass analytic gradients to the
+  same functions. Picture-neutral at the six views; scene early is 0.6-0.9 ms
+  *cheaper* than main at the forest edge and the far horizon (edge
+  12.12-12.26 ms against 12.90-13.11, horizon 12.57-12.98 against
+  13.24-13.33; main 1464302, before and after the cascade fix). That the
+  gradient sampling is the saving is a hypothesis.
+- **F4b:** `precise` on the forward cluster positions (cluster_vertex.glsl),
+  so the resolve rebuilds the rasterized position bit for bit. It forbids
+  FMA contraction; picture-neutral where measured.
+- **F4c:** `TRANSFER_SRC` usage on the motion and sun light images on every
+  run (renderer_setup.cpp), for `--capture-guides`. Same memory; any
+  compression effect not measured.
+
+The cascade taps were a fourth difference until the entry above restored
+main's `texture()`. Open on the on path only, not flag-off concerns: F7
+(the resolve's per-pixel work), F11 (id bit budget, informational), F12
+(what stage 3 needs).
