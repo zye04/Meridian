@@ -1,6 +1,6 @@
 # Visibility Buffer Implementation Plan
 
-Status: in progress (stage 3: T10 done 2026-12-01, T11 next). Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
+Status: in progress (stage 3: T10 done 2026-12-01; T11 gated 2026-12-01, o4 look open, Step 1b not run; T12 next after the review). Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
 (9e3f0c6); stopped before T5 for the director. Notes from doing them:
 - T2 put forward back to bit-exact with main at `--placement off`; the
   0.169/255 start-view "textureGrad gap" T1 measured was T1's own
@@ -312,13 +312,14 @@ Not run by the implementer. The director dispatches an independent reviewer over
 
 ### Task 11: Stage 3 gates
 
-- [ ] **Step 1:** Repeat Task 8 Steps 1-8 in full, with o4 (`-1090.3 1254.6 1245.4 0.2 -0.24`) added to the views. Expected: as there, and now the overview gains at least 4.0 ms. Voxel pixels gate tighter than triangles (director, 2026-11-28): they shade flat at the voxel centre with no barycentrics, so on equals off within the placement floor (on minus off at most the floor at overview, s1 and o4; exact at `--placement off`).
+- [x] **Step 1:** Repeat Task 8 Steps 1-8 in full, with o4 (`-1090.3 1254.6 1245.4 0.2 -0.24`) added to the views. Expected: as there, and now the overview gains at least 4.0 ms. Voxel pixels gate tighter than triangles (director, 2026-11-28): they shade flat at the voxel centre with no barycentrics, so on equals off within the placement floor (on minus off at most the floor at overview, s1 and o4; exact at `--placement off`).
 - [ ] **Step 1b: o4 baseline.** o4 has no stage 0 data: on the stage 0 build (`vb-stage0` 9c79d1f) capture o4 with `--debug-view lod` (coverage, `.superpowers/vb0/coverage.py`) and with `MERIDIAN_VB0_STRIP_VOXELS=ON` (the geometry floor), and add both to the research file's stage 0 tables.
-- [ ] **Step 2: Voxel switch seam.**
+- [x] **Step 2: Voxel switch seam.**
   - Find the 27 m beech from `--scatter 100` (`1115.47 1366.85 -429.72 1.223 0`, cli.md) with `--debug-view lod`, then step the camera back along −forward until its crown draws blue, as voxels. That is about 150 m (decisions.md "lone beech at 150 m"); record the pose.
   - At that pose capture `--voxel-near 1000` (triangles) and the default (voxels), each with `--visibility off` and `on`, and measure the crown crop with `tools/region-luminance.py` (linear `.pfm` captures).
   - Expected: tri/vox ratio on within 0.01 of off.
-- [ ] **Step 3: Commit** the ledger section "Stage 3 gates".
+- [x] **Step 3: Commit** the ledger section "Stage 3 gates".
+- Result (research file "Stage 3 gates"): every bar met except o4's look, on minus off 0.7032 against a 0.3959 floor, bisected to stage 2's triangle resolve (on vs main-on 0.3954); open, with the reviewer. Overview 29.39 -> 20.50 ms, route 33.7 -> 45.6 fps, seam tri/vox 1.1964 off, 1.1955 on. Step 1b not run.
 
 ---
 
