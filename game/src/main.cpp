@@ -861,6 +861,7 @@ struct Options {
   std::optional<std::filesystem::path> capturePath;
   // The linear diffuse albedo of the --capture frame (.pfm), for the albedo audit.
   std::optional<std::filesystem::path> albedoCapturePath;
+  std::optional<std::string> guidesCapturePrefix;
   // Poly Haven models and Megascans trees to scatter around the start.
   int scatter = 0;
   // Forests, lone trees and rocks over the terrain (placeScenery).
@@ -882,6 +883,7 @@ struct Options {
   bool gi = true;
   // Trees past the mid switch as prototype voxels; off keeps their clusters (A/B).
   meridian::VoxelLod voxelLod = meridian::VoxelLod::On;
+  bool visibilityBuffer = false;
   // Instances nearer than this keep their triangles in the main view.
   float voxelNear = 0.0f;
   meridian::VoxelCoverage voxelCoverage = meridian::VoxelCoverage::AreaPixelPhase;
@@ -1039,6 +1041,8 @@ Options parseOptions(int argc, char **argv) {
       options.captureSequence = static_cast<int>(number(i));
     } else if (arg == "--capture-albedo" && i + 1 < argc) {
       options.albedoCapturePath = argv[++i];
+    } else if (arg == "--capture-guides" && i + 1 < argc) {
+      options.guidesCapturePrefix = argv[++i];
     } else if (arg == "--capture" && i + 1 < argc) {
       options.capturePath = argv[++i];
     } else if (arg == "--capture-views" && i + 2 < argc) {
@@ -1222,6 +1226,12 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--gi takes off or probes");
       }
       options.gi = mode == "probes";
+    } else if (arg == "--visibility" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "on" && mode != "off") {
+        throw std::runtime_error("--visibility takes off or on");
+      }
+      options.visibilityBuffer = mode == "on";
     } else if (arg == "--voxel-lod" && i + 1 < argc) {
       const std::string mode = argv[++i];
       if (mode != "on" && mode != "off" && mode != "near") {
@@ -1329,7 +1339,7 @@ Options parseOptions(int argc, char **argv) {
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
                                "--scatter n, --placement off, --tree-palette name|none, --forest-picks all|open|domes, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
-                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --voxel-near m, "
+                               "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --leaf-light off|on|gi-weighted, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
@@ -1340,7 +1350,7 @@ Options parseOptions(int argc, char **argv) {
                                "--debug-filter solo-instance|solo-material|hide-instance|hide-material frame, "
                                "--weather clear|fair|broken|overcast, --time-scale x, "
                                "--weather-front seconds, --clouds on|off, --dump-weather-map file.png, "
-                               "--capture file.png|file.pfm, --capture-albedo file.pfm, --capture-sequence n, "
+                               "--capture file.png|file.pfm, --capture-albedo file.pfm, --capture-guides prefix, --capture-sequence n, "
                                "--capture-views file dir, "
                                "--frames n)");
     }
@@ -1377,11 +1387,15 @@ Options parseOptions(int argc, char **argv) {
   if (options.albedoCapturePath && !options.capturePath) {
     throw std::runtime_error("--capture-albedo needs --capture");
   }
+  if (options.guidesCapturePrefix && !options.capturePath) {
+    throw std::runtime_error("--capture-guides needs --capture");
+  }
   if (options.referenceSamples > 0 &&
       (!options.capturePath || options.benchmarkSeconds > 0.0f || options.captureSequence > 0 ||
-       options.cameraVelocity || options.cameraAngularVelocity || options.albedoCapturePath)) {
+       options.cameraVelocity || options.cameraAngularVelocity || options.albedoCapturePath ||
+       options.guidesCapturePrefix)) {
     throw std::runtime_error("--reference needs --capture, without --benchmark, "
-                             "--capture-sequence, --capture-albedo or camera velocities "
+                             "--capture-sequence, --capture-albedo, --capture-guides or camera velocities "
                              "(the reference's albedo: --reference-mode albedo)");
   }
   // The reference traces display pixels, while the haze froxels it reads are
@@ -1595,10 +1609,11 @@ int main(int argc, char **argv) {
   renderer.setDebugView(options.debugView);
   Report report(argc, argv);
   renderer.setGiMode(options.gi ? meridian::GiMode::Probes : meridian::GiMode::Off);
-  if (options.albedoCapturePath) {
+  if (options.albedoCapturePath || options.guidesCapturePrefix) {
     renderer.enableAlbedoCapture();
   }
   renderer.setVoxelLod(options.voxelLod);
+  renderer.setVisibilityBuffer(options.visibilityBuffer);
   renderer.setVoxelNear(options.voxelNear);
   renderer.setVoxelCoverage(options.voxelCoverage);
   renderer.setFoliageSpecularAa(options.foliageSpecularAa);
@@ -1895,6 +1910,7 @@ int main(int argc, char **argv) {
     filterPick.reset();
     renderer.setDebugFilter({});
     viewStart = totalFrames;
+    renderer.resetVisibilityResolveStats();
     std::printf("View %zu/%zu: %s\n", viewIndex + 1, views.size(), view.name.c_str());
     std::fflush(stdout);
   };
@@ -1929,6 +1945,12 @@ int main(int argc, char **argv) {
     const meridian::Renderer::StreamStats stream = renderer.streamStats();
     std::printf("streamed: %u layers, window %ux%u, ring %u slots, %u live\n", stream.layers,
                 stream.window, stream.window, stream.ringInstances, stream.live);
+    const meridian::Renderer::VisibilityResolveStats resolve = renderer.visibilityResolveStats();
+    if (resolve.resolvedPixels > 0) {
+      std::printf("resolve: %u pixels, %u clamped > 1e-3 (%.2e; every 16th frame)\n",
+                  resolve.resolvedPixels, resolve.clampedPixels,
+                  double(resolve.clampedPixels) / resolve.resolvedPixels);
+    }
     std::printf("GPU passes:");
     const char *separator = " ";
     for (const meridian::PassTime &pass : renderer.gpuPassTimes()) {
@@ -2067,6 +2089,14 @@ int main(int argc, char **argv) {
       renderer.requestCapture(*options.capturePath);
       if (options.albedoCapturePath) {
         renderer.requestCapture(*options.albedoCapturePath, meridian::CaptureSource::DiffuseAlbedo);
+      }
+      if (options.guidesCapturePrefix) {
+        const std::string &prefix = *options.guidesCapturePrefix;
+        renderer.requestCapture(prefix + "-diffuse.pfm", meridian::CaptureSource::DiffuseAlbedo);
+        renderer.requestCapture(prefix + "-motion.pfm", meridian::CaptureSource::Motion);
+        renderer.requestCapture(prefix + "-specular.pfm", meridian::CaptureSource::SpecularAlbedo);
+        renderer.requestCapture(prefix + "-normal.pfm", meridian::CaptureSource::NormalRoughness);
+        renderer.requestCapture(prefix + "-sun.pfm", meridian::CaptureSource::SunLight);
       }
     } else if (options.captureSequence > 0 && totalFrames % options.captureSequence == 0) {
       char suffix[24];

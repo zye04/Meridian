@@ -47,9 +47,10 @@ namespace {
 
 // Portable Float Map: RGB float, rows bottom to top; a negative scale means
 // little-endian, which the host is.
+// `channels` per texel in `texels`; missing ones of RGB are written as 0.
 template <typename Texel, typename ToFloat>
 bool savePfm(const std::filesystem::path &path, VkExtent2D extent,
-             const Texel *rgba, ToFloat toFloat) {
+             const Texel *texels, ToFloat toFloat, uint32_t channels = 4) {
   std::FILE *file = std::fopen(path.c_str(), "wb");
   if (!file) {
     return false;
@@ -59,7 +60,8 @@ bool savePfm(const std::filesystem::path &path, VkExtent2D extent,
   for (uint32_t y = extent.height; y-- > 0;) {
     for (uint32_t x = 0; x < extent.width; ++x) {
       for (uint32_t c = 0; c < 3; ++c) {
-        row[x * 3 + c] = toFloat(rgba[(size_t{y} * extent.width + x) * 4 + c]);
+        row[x * 3 + c] =
+            c < channels ? toFloat(texels[(size_t{y} * extent.width + x) * channels + c]) : 0.0f;
       }
     }
     std::fwrite(row.data(), sizeof(float), row.size(), file);
@@ -631,6 +633,17 @@ void Renderer::setOcclusionCulling(bool enabled) {
 
 void Renderer::setVoxelFarShadows(bool enabled) { impl_->voxelFarShadows = enabled; }
 void Renderer::setVoxelLod(VoxelLod mode) { impl_->voxelLod = mode; }
+void Renderer::setVisibilityBuffer(bool on) {
+  if (on == impl_->visibilityBuffer) {
+    return;
+  }
+  check(vkDeviceWaitIdle(impl_->device.device), "vkDeviceWaitIdle");
+  impl_->visibilityBuffer = on;
+  impl_->destroySwapchain();
+  impl_->createSwapchain();
+  impl_->destroyScenePipelines();
+  impl_->createScenePipelines(impl_->debugPipelines);
+}
 void Renderer::setVoxelNear(float meters) { impl_->voxelNear = meters; }
 void Renderer::setVoxelCoverage(VoxelCoverage rule) { impl_->voxelCoverage = rule; }
 void Renderer::setLeafLight(LeafLight mode) { impl_->leafLight = static_cast<uint32_t>(mode); }
@@ -732,7 +745,9 @@ void Renderer::setWeather(const Weather &weather) {
 void Renderer::setCloudsEnabled(bool enabled) { impl_->cloudsEnabled = enabled; }
 
 void Renderer::requestCapture(const std::filesystem::path &path, CaptureSource source) {
-  (source == CaptureSource::Display ? impl_->capturePath : impl_->albedoCapturePath) = path;
+  (source == CaptureSource::Display
+       ? impl_->capturePath
+       : impl_->attachmentCapturePaths[static_cast<size_t>(source) - 1]) = path;
 }
 
 uint32_t Renderer::validationErrorCount() const { return validationErrors; }
@@ -1287,9 +1302,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     colorTargets.insert(colorTargets.end(),
                         {impl_->specularAlbedo.image, impl_->normalRoughness.image});
   }
-  for (const Image *debug : {&impl_->debugId, &impl_->debugAlbedo}) {
-    if (debug->image != VK_NULL_HANDLE) {
-      colorTargets.push_back(debug->image);
+  for (const Image *extra : {&impl_->debugId, &impl_->debugAlbedo, &impl_->visibilityId}) {
+    if (extra->image != VK_NULL_HANDLE) {
+      colorTargets.push_back(extra->image);
     }
   }
   if (impl_->debugLight.buffer != VK_NULL_HANDLE) {
@@ -1377,7 +1392,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     return attachment;
   };
   // Null unless a debug view or the report is on (debugTargetsWanted).
-  VkRenderingAttachmentInfo debugIdAttachment = guideAttachment(impl_->debugId);
+  // Attachment 7: the debug id with the debug set, else the visibility id
+  // when the visibility buffer is on; both cleared to 0 (kind none).
+  const bool visibility = impl_->visibilityActive();
+  VkRenderingAttachmentInfo debugIdAttachment =
+      guideAttachment(visibility ? impl_->visibilityId : impl_->debugId);
   debugIdAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
   const VkRenderingAttachmentInfo sceneAttachments[] = {
       hdrAttachment,
@@ -1389,16 +1408,16 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       guideAttachment(impl_->normalRoughness),
       sunLightAttachment,
       debugIdAttachment};
-  // Attachment 7 only with the debug pipeline set.
-  sceneRendering.colorAttachmentCount =
-      impl_->debugPipelines ? std::size(sceneAttachments) : std::size(sceneAttachments) - 1;
+  sceneRendering.colorAttachmentCount = impl_->debugPipelines || visibility
+                                            ? std::size(sceneAttachments)
+                                            : std::size(sceneAttachments) - 1;
   sceneRendering.pColorAttachments = sceneAttachments;
   sceneRendering.pDepthAttachment = &depthAttachment;
 
   // Two phases (occlusion culling): first what was visible last frame, then,
   // tested against a depth pyramid of that, whatever has become visible.
-  auto beginScene = [&] {
-    vkCmdBeginRendering(cmd, &sceneRendering);
+  auto beginScene = [&](const VkRenderingInfo &rendering) {
+    vkCmdBeginRendering(cmd, &rendering);
     const VkDescriptorSet sceneSets[] = {impl_->atmosphereSet, impl_->materialSet};
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             impl_->sceneLayout, 0, 2, sceneSets, 0, nullptr);
@@ -1411,7 +1430,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   // The GPU-culled cluster draw lists, one mesh workgroup per cluster:
   // opaque or alpha-masked (the masked ones twice: the depth prepass
   // carries the alpha test, the shading pass tests depth EQUAL), each
-  // single- and double-sided.
+  // single- and double-sided. With the visibility buffer each list is drawn
+  // once, depth and id only (the masked ones with the alpha test).
   auto drawCulled = [&](uint32_t phase, bool masked, bool prepass) {
     for (uint32_t bucket = masked ? 2 : 0; bucket < (masked ? kDrawBuckets : 2);
          ++bucket) {
@@ -1421,9 +1441,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0,
                          sizeof(listPush), &listPush);
       vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                        !masked ? impl_->meshPipeline
-                        : prepass ? impl_->maskedDepthPipeline
-                                  : impl_->maskedMeshPipeline);
+                        visibility ? (masked ? impl_->visibilityMaskedPipeline
+                                             : impl_->visibilityPipeline)
+                        : !masked  ? impl_->meshPipeline
+                        : prepass  ? impl_->maskedDepthPipeline
+                                   : impl_->maskedMeshPipeline);
       vkCmdSetCullMode(cmd, doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
       impl_->dispatch.cmdDrawMeshTasksIndirectEXT(
           cmd, impl_->drawCounters.buffer,
@@ -1455,13 +1477,15 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                        &scenePush);
   };
 
-  beginScene();
+  beginScene(sceneRendering);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->skyPipeline);
   vkCmdDraw(cmd, 3, 1, 0, 0);
   drawCulled(0, true, true);
   impl_->drawTerrain(cmd);
   drawCulled(0, false, false);
-  drawCulled(0, true, false);
+  if (!visibility) {
+    drawCulled(0, true, false);
+  }
   endPass("scene early");
   drawVoxelTrees(0);
   endPass("voxel trees");
@@ -1500,13 +1524,62 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
   depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
   sceneRendering.pColorAttachments = lateAttachments;
-  beginScene();
+  beginScene(sceneRendering);
   drawCulled(1, true, true);
   drawCulled(1, false, false);
-  drawCulled(1, true, false);
+  if (!visibility) {
+    drawCulled(1, true, false);
+  }
   endPass("scene late");
   drawVoxelTrees(1);
   endPass("voxel trees late");
+
+  // The visibility resolve: shade every pixel whose id names a cluster
+  // triangle, once, into attachments 0-6; then the blended surfaces over it.
+  if (visibility) {
+    vkCmdEndRendering(cmd);
+    transitionImage(cmd, {impl_->visibilityId.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    VkRenderingInfo resolveRendering = sceneRendering;
+    resolveRendering.colorAttachmentCount = 7;
+    resolveRendering.pDepthAttachment = nullptr;
+    vkCmdBeginRendering(cmd, &resolveRendering);
+    const VkDescriptorSet resolveSets[] = {impl_->atmosphereSet, impl_->materialSet,
+                                           impl_->visibilitySet};
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->resolveLayout, 0, 3,
+                            resolveSets, 0, nullptr);
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vkCmdPushConstants(cmd, impl_->resolveLayout, kScenePushStages, 0, sizeof(scenePush),
+                       &scenePush);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->resolvePipeline);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdEndRendering(cmd);
+    endPass("resolve");
+    // The resolve's counters are read on the host (visibilityResolveStats).
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+    // The blended rendering loads and tests the depth the late rendering wrote.
+    memoryBarrier(cmd, kDepthStages, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, kDepthStages,
+                  VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+    VkRenderingInfo blendedRendering = sceneRendering;
+    blendedRendering.colorAttachmentCount = 7;
+    beginScene(blendedRendering);
+  }
 
   // Blended last, back to front, from the CPU: each surface must composite
   // over everything behind it, and there are few of them.
@@ -1547,7 +1620,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   // mask in GENERAL and depth in SHADER_READ_ONLY.
   const bool clouds = impl_->cloudsEnabled;
   for (size_t i = 0; i < colorTargets.size(); ++i) {
-    if (colorTargets[i] == impl_->hdr.image) {
+    // The visibility id is already read-only (the resolve sampled it).
+    if (colorTargets[i] == impl_->hdr.image ||
+        (visibility && colorTargets[i] == impl_->visibilityId.image)) {
       continue;
     }
     const bool written = clouds && i < 3;
@@ -1879,21 +1954,40 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
   impl_->slotPassCount[frameSlot] = passCount;
 
-  // The diffuse albedo is in SHADER_READ_ONLY since the scene pass ended;
-  // the next frame starts it from UNDEFINED, so it isn't transitioned back.
-  Buffer albedoBuffer;
-  const bool albedoCapturing =
-      impl_->albedoCapturePath.has_value() && impl_->diffuseAlbedo.image != VK_NULL_HANDLE;
-  if (impl_->albedoCapturePath && !albedoCapturing) {
-    std::fprintf(stderr, "Albedo capture failed: no albedo target (enableAlbedoCapture)\n");
-    impl_->albedoCapturePath.reset();
-  }
-  if (albedoCapturing) {
-    albedoBuffer = impl_->createBuffer(
-        VkDeviceSize{renderExtent.width} * renderExtent.height * 4,
+  // The scene attachments are in SHADER_READ_ONLY since the scene pass
+  // ended; the next frame starts them from UNDEFINED, so they aren't
+  // transitioned back.
+  struct AttachmentCapture {
+    const Image *image;
+    uint32_t channels;
+    bool half;
+    Buffer buffer;
+  };
+  std::array<AttachmentCapture, kAttachmentCaptures> attachmentCaptures = {{
+      {&impl_->diffuseAlbedo, 4, false, {}},
+      {&impl_->motion, 2, true, {}},
+      {&impl_->specularAlbedo, 4, false, {}},
+      {&impl_->normalRoughness, 4, true, {}},
+      {&impl_->sunLight, 4, true, {}},
+  }};
+  for (size_t i = 0; i < kAttachmentCaptures; ++i) {
+    std::optional<std::filesystem::path> &path = impl_->attachmentCapturePaths[i];
+    AttachmentCapture &capture = attachmentCaptures[i];
+    if (!path) {
+      continue;
+    }
+    if (capture.image->image == VK_NULL_HANDLE) {
+      std::fprintf(stderr, "Capture failed: %s: that target doesn't exist in this run\n",
+                   path->c_str());
+      path.reset();
+      continue;
+    }
+    capture.buffer = impl_->createBuffer(
+        VkDeviceSize{renderExtent.width} * renderExtent.height * capture.channels *
+            (capture.half ? 2 : 1),
         VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-    transitionImage(cmd, {impl_->diffuseAlbedo.image, VK_IMAGE_ASPECT_COLOR_BIT,
+    transitionImage(cmd, {capture.image->image, VK_IMAGE_ASPECT_COLOR_BIT,
                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                           VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0,
@@ -1901,9 +1995,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     VkBufferImageCopy region{};
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.imageExtent = {renderExtent.width, renderExtent.height, 1};
-    vkCmdCopyImageToBuffer(cmd, impl_->diffuseAlbedo.image,
-                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, albedoBuffer.buffer, 1,
-                           &region);
+    vkCmdCopyImageToBuffer(cmd, capture.image->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                           capture.buffer.buffer, 1, &region);
   }
 
   // Optional capture: copy the finished frame into a CPU-readable buffer.
@@ -1956,7 +2049,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                           VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                           VK_PIPELINE_STAGE_2_NONE, 0});
   }
-  if (gradeReadback.buffer != VK_NULL_HANDLE || albedoCapturing || capturing) {
+  const bool attachmentCapturing =
+      std::any_of(attachmentCaptures.begin(), attachmentCaptures.end(),
+                  [](const AttachmentCapture &c) { return c.buffer.buffer != VK_NULL_HANDLE; });
+  if (gradeReadback.buffer != VK_NULL_HANDLE || attachmentCapturing || capturing) {
     // A fence wait alone doesn't make device writes visible to the host.
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
@@ -2023,18 +2119,27 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     }
   }
 
-  if (albedoCapturing) {
+  for (size_t i = 0; i < kAttachmentCaptures; ++i) {
+    AttachmentCapture &capture = attachmentCaptures[i];
+    if (capture.buffer.buffer == VK_NULL_HANDLE) {
+      continue;
+    }
+    std::optional<std::filesystem::path> &path = impl_->attachmentCapturePaths[i];
     check(vkWaitForFences(dev, 1, &frame.renderFence, VK_TRUE, UINT64_MAX),
           "vkWaitForFences");
-    check(vmaInvalidateAllocation(impl_->allocator, albedoBuffer.allocation, 0, VK_WHOLE_SIZE),
+    check(vmaInvalidateAllocation(impl_->allocator, capture.buffer.allocation, 0, VK_WHOLE_SIZE),
           "vmaInvalidateAllocation");
-    if (!savePfm(*impl_->albedoCapturePath, renderExtent,
-                 static_cast<const uint8_t *>(albedoBuffer.mapped),
-                 [](uint8_t v) { return v / 255.0f; })) {
-      std::fprintf(stderr, "Capture failed: %s\n", impl_->albedoCapturePath->c_str());
+    const bool saved =
+        capture.half
+            ? savePfm(*path, renderExtent, static_cast<const uint16_t *>(capture.buffer.mapped),
+                      halfToFloat, capture.channels)
+            : savePfm(*path, renderExtent, static_cast<const uint8_t *>(capture.buffer.mapped),
+                      [](uint8_t v) { return v / 255.0f; }, capture.channels);
+    if (!saved) {
+      std::fprintf(stderr, "Capture failed: %s\n", path->c_str());
     }
-    impl_->destroyBuffer(albedoBuffer);
-    impl_->albedoCapturePath.reset();
+    impl_->destroyBuffer(capture.buffer);
+    path.reset();
   }
 
   if (capturing) {

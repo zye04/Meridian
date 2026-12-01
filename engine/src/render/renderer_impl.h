@@ -209,6 +209,9 @@ struct Renderer::Impl {
   VkPipeline meshPipeline = VK_NULL_HANDLE;
   VkPipeline maskedMeshPipeline = VK_NULL_HANDLE;
   VkPipeline maskedDepthPipeline = VK_NULL_HANDLE;
+  // The visibility buffer's cluster pipelines (id + depth): opaque, masked.
+  VkPipeline visibilityPipeline = VK_NULL_HANDLE;
+  VkPipeline visibilityMaskedPipeline = VK_NULL_HANDLE;
   VkPipeline blendedMeshPipeline = VK_NULL_HANDLE;
   VkPipelineLayout cullLayout = VK_NULL_HANDLE;
   VkPipeline cellCullPipeline = VK_NULL_HANDLE;
@@ -558,7 +561,8 @@ struct Renderer::Impl {
   std::vector<MeshFarVoxels> meshFarVoxels;
 
   std::optional<std::filesystem::path> capturePath;
-  std::optional<std::filesystem::path> albedoCapturePath;
+  // Per CaptureSource after Display.
+  std::array<std::optional<std::filesystem::path>, kAttachmentCaptures> attachmentCapturePaths;
   bool albedoCapture = false;
 
   void createSwapchain();
@@ -716,6 +720,22 @@ struct Renderer::Impl {
   // The scene pipelines in use are the debug set (createScenePipelines).
   bool debugPipelines = false;
   Image debugId;
+  // setVisibilityBuffer; the id target exists while it is on. The debug set
+  // stays forward, so the visibility path is active only outside it.
+  bool visibilityBuffer = false;
+  Image visibilityId;
+  bool visibilityActive() const { return visibilityBuffer && !debugPipelines; }
+  // The resolve (renderer_visibility.cpp), with the targets while on:
+  // set 2 = the id target and the stats counters (resolved, clamped pixels
+  // on every 16th frame, over the run).
+  VkDescriptorSetLayout visibilitySetLayout = VK_NULL_HANDLE;
+  VkDescriptorPool visibilityPool = VK_NULL_HANDLE;
+  VkDescriptorSet visibilitySet = VK_NULL_HANDLE;
+  VkPipelineLayout resolveLayout = VK_NULL_HANDLE;
+  VkPipeline resolvePipeline = VK_NULL_HANDLE;
+  Buffer resolveStats;
+  void createVisibilityResolve();
+  void destroyVisibilityResolve();
   // Scene attachment 3 when no diffuse albedo target exists (GI off, no RR).
   Image debugAlbedo;
   // Per global cluster index: its DAG level, 4 per uint (debug_view.frag).

@@ -205,6 +205,17 @@ VIEW` prints per-region mean albedo against approximate physical ranges
 and, for single-material rects, a source texture (materials spec D6).
 A `.pfm` capture path writes the linear HDR image the tonemap reads
 (the upscaler's output, pre-exposed) instead, for luminance ratios.
+`--capture-guides PREFIX` (with `--capture`) saves the scene attachments
+as the frame left them, render-sized, as `PREFIX-{diffuse,motion,specular,
+normal,sun}.pfm` (motion in r, g; specular albedo and normal + roughness
+exist only under `--rr on`, otherwise that file fails with a message;
+sun is pre-exposed). `python3 -I tools/pfm-diff.py A.pfm B.pfm` prints the
+per-channel mean and max |a - b| (exit 1 on a size mismatch or NaN/Inf).
+Under `--rr on` two runs differ even with `--placement off` (0.60/255 on
+the image; the pre-exposed sun buffer by ~0.4%, diffuse, specular, normal
+and motion exact), so compare the sun buffer against a floor run.
+`python3 -I tools/white-dots.py A.png [X0 Y0 X1 Y1]` counts leaf sparkle:
+pixels with OKLab L > 0.85 per 1e4 px (decisions.md "Foliage specular AA").
 
 ## Motion gates
 
@@ -320,9 +331,11 @@ area A px = D x the render's pixels, S% under 1 px` line follows: the quads'
 screen area, depth complexity and sub-pixel share), `bvh nodes N` (cluster group BVH nodes the
 traversal visited), `placed N`
 (placed instances), and `GPU passes:`
-with GPU ms per pass (upload + tlas, terrain shadow (the shadow-height map, 0 unless the sun turned or the camera moved 1 km), sun shadows, terrain select, stream (only with a streamed layer), cull cells, cull early, traverse, cull clusters, voxel bricks (voxel_bricks.comp, the main view's phase 0), far shadow (the map slice, 0 unless the sun moved), atmosphere, weather, gi probes + gi ground (unless `--gi off`), scene early, voxel trees, far field, pyramid, cull late (phase 1's cull up to the cluster cull), voxel bricks late (its voxel_bricks.comp and the counter readback), scene late, voxel trees late, blended, clouds, gi albedo (unless `--gi off`), contact shadows, aa (the upscaler), bloom, exposure,
+with GPU ms per pass (upload + tlas, terrain shadow (the shadow-height map, 0 unless the sun turned or the camera moved 1 km), sun shadows, terrain select, stream (only with a streamed layer), cull cells, cull early, traverse, cull clusters, voxel bricks (voxel_bricks.comp, the main view's phase 0), far shadow (the map slice, 0 unless the sun moved), atmosphere, weather, gi probes + gi ground (unless `--gi off`), scene early, voxel trees, far field, pyramid, cull late (phase 1's cull up to the cluster cull), voxel bricks late (its voxel_bricks.comp and the counter readback), scene late, voxel trees late, resolve (only with `--visibility on`), blended, clouds, gi albedo (unless `--gi off`), contact shadows, aa (the upscaler), bloom, exposure,
 tonemap, overlay when a panel is open; they sum to the total). A
-new pass is one `endPass("name")` call in `renderer_frame.cpp`.
+new pass is one `endPass("name")` call in `renderer_frame.cpp`. Since 4f316ce "cull clusters" and
+"cull late" no longer include the voxel bricks: to compare with figures from before it, sum each
+pair (cull clusters + voxel bricks, cull late + voxel bricks late).
 
 ## Views, trees, scatter, placement layers, far field, GI and shadow modes
 
@@ -445,6 +458,15 @@ Every run prints `Loaded: resident N MiB device memory allocated (all heaps
 M MiB)` once at the first draw, after everything loaded: the VRAM gate's
 resident figure. `--far-field off` draws
 every tree as clusters instead of distant forest cells as voxels (A/B).
+`--visibility off|on` (default off; spec
+`2026-11-27-visibility-buffer-design.md`, plan stage 2): the cluster lists
+draw depth and a visibility id (scene attachment 7, RG32UI, +28 MiB at
+1440p) instead of shading; the masked lists are drawn once, with the alpha
+test (no depth pre-pass, no depth-EQUAL pass); terrain, the far field and
+voxel quads stay forward and write id 0. A launch flag (it recreates the
+targets); debug views use the forward debug set as before. Capture runs print
+`resolve: N pixels, M clamped > 1e-3` per view (counters reset when a view starts, sampled every
+16th frame): pixels whose barycentrics needed clamping, the resolve against the rasterizer.
 `--voxel-lod on|off|near` (default on): the voxel levels of tree models' cluster
 DAGs (spec `archive/specs/2026-11-24-dag-voxel-foliage-design.md`; models with a foliage
 mesh over 4 m tall) replace their triangles where the LOD cut picks them,

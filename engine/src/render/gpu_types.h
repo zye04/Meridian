@@ -2,6 +2,7 @@
 // GLSL declarations in engine/shaders; change both together.
 #pragma once
 
+#include <meridian/cluster.h>
 #include <meridian/farfield.h>
 #include <meridian/placement.h>
 #include <meridian/renderer.h>
@@ -42,6 +43,8 @@ constexpr VkFormat kTransparencyMaskFormat = VK_FORMAT_R8_UNORM;
 constexpr VkFormat kSunLightFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 // Scene attachment 7, debug_id.glsl: kind | instance, cluster, distance, material.
 constexpr VkFormat kDebugIdFormat = VK_FORMAT_R32G32B32A32_UINT;
+// Scene attachment 7 with the visibility buffer (visibility.h).
+constexpr VkFormat kVisibilityIdFormat = VK_FORMAT_R32G32_UINT;
 // Ray Reconstruction guides: diffuse and specular albedo, world normal +
 // perceptual roughness.
 constexpr VkFormat kAlbedoFormat = VK_FORMAT_R8G8B8A8_UNORM;
@@ -1071,6 +1074,12 @@ constexpr uint32_t kMaxVoxelInstances = 6650000;
 // (decisions.md "Leaf voxels draw shrunk quads on their jitter phases"):
 // the fly-toward, 37245138 under area-pixel-phase.
 constexpr uint32_t kMaxVoxelQuads = 55870000;
+// The visibility id's bit budget (visibility.h): instance 24 bits, cluster
+// 26, triangle 7, a voxel's index in its phase list 26.
+static_assert(kMaxInstanceId < (1u << 24));
+static_assert(kMaxClusterIndex <= (1u << 26));
+static_assert(kMaxVoxelQuads <= (1u << 26));
+static_assert(kMaxClusterTriangles <= (1u << 7));
 // A voxel cluster's brick (VoxelBrickRef with the first voxel rebased into
 // the voxel pool): voxel i is present when bit i of occupied is set, at
 // firstVoxel + the present voxels below it.

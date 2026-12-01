@@ -6847,3 +6847,51 @@ Not harvested: the tile shading (0ca091c pure move, 01e57f2, 08ea239,
 moved), the fine levels (de862ea), the cross-cell marches and carry
 (31cfa1b, 8263fc7, 2df00e8, 4504403, 7f1b029, 2331820) and the static
 level bands. They belong to the representation the respec replaces.
+## Cascade taps: implicit LOD in the forward shaders (visibility buffer, 2026-11-28)
+
+- **Choice:** `cascadeFiltered` (lighting.glsl) samples the cascades with
+  `texture()` in every forward shader, as main always did; only the
+  visibility resolve (`VISIBILITY_RESOLVE`, where implicit LOD is
+  forbidden) takes `textureLod(..., 0.0)`. The shadow maps have one mip,
+  so both return the same texel.
+- **Why:** plan T1 had moved the taps to `textureLod` everywhere. On this
+  driver that cost the voxel trees pass +0.8 to +1.0 ms at the aerial
+  views (overview 11.20-11.54 -> 12.29 / 12.35 ms, s1 10.61-10.65 ->
+  11.62 / 11.57; the SPIR-V of voxel_instance.frag differed from main only
+  in the 8 Dref samples, implicit -> explicit). Back to `texture()`:
+  11.46 / 11.48 and 10.63 / 10.65, picture equal to main at
+  `--placement off` (0.0000, six views). Cause inside the driver not
+  identified (likely the explicit-LOD compare path or its scheduling in
+  the voxel fragment's divergent sun branch).
+- Proof: `.superpowers/vb/gap/` in the vb worktree, after its removal
+  `.superpowers/archive/meridian-vb/.superpowers/vb/gap/` (2560x1440 DLSS,
+  main 1464302, 0 validation errors).
+
+## Visibility buffer off: main's picture, not main's code (2026-11-28)
+
+With `--visibility off` (the default) the branch draws main's picture
+(`--placement off` 0.0000 at six views against main) through the same
+passes, pipelines, attachments and descriptor sets, with no new allocation
+(the id image and the resolve's objects exist only when on). Three
+differences stay on the off path by design (midpoint review F4,
+`.superpowers/fable-review/reviewers/visibility-buffer-midpoint-review-2026-11-28.md`):
+
+- **F4a:** forward mesh.frag samples its materials with `textureGrad` from
+  coarse derivatives (`surfaceIn.uvDx/uvDy`, surface.glsl `sampleTexture`,
+  `terrainNormal`), so that the resolve can pass analytic gradients to the
+  same functions. Picture-neutral at the six views; scene early is 0.6-0.9 ms
+  *cheaper* than main at the forest edge and the far horizon (edge
+  12.12-12.26 ms against 12.90-13.11, horizon 12.57-12.98 against
+  13.24-13.33; main 1464302, before and after the cascade fix). That the
+  gradient sampling is the saving is a hypothesis.
+- **F4b:** `precise` on the forward cluster positions (cluster_vertex.glsl),
+  so the resolve rebuilds the rasterized position bit for bit. It forbids
+  FMA contraction; picture-neutral where measured.
+- **F4c:** `TRANSFER_SRC` usage on the motion and sun light images on every
+  run (renderer_setup.cpp), for `--capture-guides`. Same memory; any
+  compression effect not measured.
+
+The cascade taps were a fourth difference until the entry above restored
+main's `texture()`. Open on the on path only, not flag-off concerns: F7
+(the resolve's per-pixel work), F11 (id bit budget, informational), F12
+(what stage 3 needs).

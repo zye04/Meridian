@@ -151,9 +151,12 @@ enum class GiMode { Off, Probes };
 enum class VoxelLod { Off, On };
 
 // What requestCapture saves: the displayed frame (PNG, or the linear HDR
-// image the tonemap read for a .pfm path), or the linear diffuse albedo the
-// shading used (render-sized .pfm; needs enableAlbedoCapture).
-enum class CaptureSource { Display, DiffuseAlbedo };
+// image the tonemap read for a .pfm path), or a scene attachment as the
+// frame left it (render-sized .pfm): the diffuse albedo (needs
+// enableAlbedoCapture), motion (r, g), specular albedo and normal +
+// roughness (only when the upscaler wants guides), the sun light.
+enum class CaptureSource { Display, DiffuseAlbedo, Motion, SpecularAlbedo, NormalRoughness, SunLight };
+constexpr size_t kAttachmentCaptures = 5;
 
 enum class TerrainRole { Grass, Clover, Mud, Soil, ForestPath, ForestFloor, Gravel, Scree, Rock, Count };
 constexpr int kMaxTerrainLayers = 16;
@@ -457,6 +460,22 @@ public:
   // triangles where the LOD cut picks them; off keeps the triangles at every
   // distance (an A/B: what the voxels stand in for).
   void setVoxelLod(VoxelLod mode);
+  // Off by default (until it is the only path): cluster lists draw depth and
+  // a visibility id (scene attachment 7), shaded once per pixel by a
+  // fullscreen resolve. Recreates the targets and scene pipelines when it
+  // changes, which resets temporal history: call before the first frame.
+  void setVisibilityBuffer(bool on);
+  // The resolve's pixels on every 16th frame since the targets were made or
+  // the last reset, and how many needed their barycentrics clamped by more
+  // than 1e-3 (the rasterizer and the resolve disagreeing on a triangle).
+  // Zero when off. 32-bit: a 2560x1440 view wraps after ~18k frames.
+  struct VisibilityResolveStats {
+    uint32_t resolvedPixels = 0;
+    uint32_t clampedPixels = 0;
+  };
+  VisibilityResolveStats visibilityResolveStats() const;
+  // Zeroes the counters (waits for the device): a capture view's own figures.
+  void resetVisibilityResolveStats();
   // With voxel LOD on, the main view keeps the triangles of instances whose
   // origin is within this many meters of the camera (0, the default: voxels
   // wherever the LOD cut picks them); the cascades keep their voxel casters.
