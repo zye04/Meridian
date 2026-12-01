@@ -359,10 +359,13 @@ signals (`readCounters`; `drainStatistics` reads the frames still in
 flight at the end of a capture run): last-frame statistics, and the run's
 most drops and per-list need, main view and cascades) ->
 late scene pass (load; late lists (masked depth, opaque, masked shaded), the late voxel clusters, then blended instances CPU-sorted back
-to front, mesh.vert). With `--visibility on` the cluster lists write only depth and the id
-(attachment 7, visibility.frag), masked lists in one draw, and the late pass ends before the
-blended instances: resolve (visibility_resolve.frag, fullscreen, no depth: shades every
-cluster-triangle pixel once into attachments 0, 1, 3-6; per-view clamp counters) -> blended
+to front, mesh.vert). With `--visibility on` the cluster lists and both phases' voxel quads
+(voxel_instance_visibility.mesh, the voxel's list index and phase per primitive) write only
+depth and the id (attachment 7, visibility.frag), masked lists in one draw, and the late pass
+ends before the blended instances: resolve (visibility_resolve.frag, fullscreen, no depth:
+shades every cluster-triangle and voxel pixel once into attachments 0, 1, 3-6; a voxel is
+rebuilt from its phase's voxel list, which stays intact until then, and shaded flat at its
+centre with its crown fill computed there; per-view clamp counters) -> blended
 (its own rendering on the same depth, after a depth barrier) -> clouds (clouds_march.comp at quarter
 resolution, half inside the layer or within 250 m of it, each texel's ray
 offset within the texel's central half per frame (R2 sequence): luminance with

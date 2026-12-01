@@ -42,6 +42,28 @@ VoxelQuad loadVoxelQuad(SceneBuffer scene, uint list, uint index) {
     return q;
 }
 
+// The voxel's (instance, terrain sun | crown, axis word, cluster): with crown
+// fill on a leaf voxel, y above the terrain sun bit holds
+// packHalf2x16(the crown's optical depth toward the sun, its sky visibility
+// by the voxel's lobe axis), depth -1 without fill. Once per voxel:
+// voxel_instance.mesh forward, the visibility resolve per pixel from the id.
+// Needs crown.glsl.
+uvec4 voxelShadingInfo(SceneBuffer scene, VoxelQuad q, bool cascade) {
+    vec2 crown = vec2(-1.0, 1.0);
+    // Fill weight 0 (near the camera, or ray-traced shadows): no fill, no work.
+    if (scene.crownFill != 0u && !cascade && crownFillWeight(scene, q.relative) > 0.0) {
+        MeshInfo mesh = scene.meshes.meshes[q.cluster.mesh];
+        if (mesh.halfExtentY >= kCrownMinHalfHeight && isLeafMesh(scene, mesh)) {
+            vec3 meshSun = normalize(transpose(mat3(q.instance.transform)) * scene.sunDirection);
+            crown = vec2(crownSunDepth(mesh, q.local, meshSun),
+                         crownVisibility(mesh, q.local, voxelLobeAxis(q.packed)));
+        }
+    }
+    uvec4 info = q.info;
+    info.y = (packHalf2x16(crown) & ~1u) | info.y;
+    return info;
+}
+
 // The shading needs lighting.glsl; the mesh shader includes only the quad.
 #ifdef LIGHTING_GLSL
 // |N1 - N2|^2 between neighbouring voxels' lobe axes, for specular AA: a

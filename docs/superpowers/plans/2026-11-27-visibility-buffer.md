@@ -1,6 +1,6 @@
 # Visibility Buffer Implementation Plan
 
-Status: in progress. Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
+Status: in progress (stage 3: T10 done 2026-12-01, T11 next). Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
 (9e3f0c6); stopped before T5 for the director. Notes from doing them:
 - T2 put forward back to bit-exact with main at `--placement off`; the
   0.169/255 start-view "textureGrad gap" T1 measured was T1's own
@@ -305,10 +305,10 @@ Not run by the implementer. The director dispatches an independent reviewer over
 - Consumes: `loadVoxelQuad`, `shadeVoxelPixel` (Task 2); `packVoxel` (Task 4).
 - Premise check before Step 1: the phase-0 voxel list must still hold this frame's entries when the resolve runs. The late expansion writes phase 1's region (`voxelQuadListStart(2)`); the cascades write theirs before the main view (architecture.md "sun shadows"). Confirm by reading `expandVoxelBricks` and the cascade path, and record the line numbers in the commit message.
 
-- [ ] **Step 1:** Implement.
-- [ ] **Step 2: Debug capture at the overview, `--visibility on`.** Expected: 0 validation errors.
-- [ ] **Step 3: Quick look at the overview and s1.** Expected: below floor + 0.3/255 (off twice for the floor).
-- [ ] **Step 4: Commit** (`Visibility buffer: voxel quads`)
+- [x] **Step 1:** Implement. The forward fragment shader serves as the voxel id writer (`visibility.frag`, location 15 per primitive), so no `voxel_visibility.frag`; `voxel_instance_vt.frag` was a CMake variant of voxel_instance.frag, removed with its `VISIBILITY_TARGET` blocks. The crown fill's inputs moved from the mesh shader into `voxelShadingInfo` (voxel_shading.glsl), which the resolve calls per pixel from the id.
+- [x] **Step 2: Debug capture at the overview, `--visibility on`.** 20 frames: `0 validation errors`, 0 dropped.
+- [x] **Step 3: Quick look at the overview and s1.** Floor (off twice) overview 0.4001, s1 0.3501; on minus off overview 0.4004 / 0.3991, s1 0.3497 / 0.3498. GPU overview 28.43 / 28.65 -> 20.49 / 20.52 ms (voxel trees 11.41 / 11.49 -> 3.21 / 3.19, resolve 1.67), s1 25.30 / 25.18 -> 18.30 / 18.35.
+- [x] **Step 4: Commit** (`Visibility buffer: voxel quads`)
 
 ### Task 11: Stage 3 gates
 

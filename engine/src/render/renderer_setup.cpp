@@ -1081,11 +1081,17 @@ void Renderer::Impl::createScenePipelines(bool debugId) {
   meshDesc.fragmentShader = debugId ? "voxel_debug.frag" : visibility ? "voxel_vt.frag" : "voxel.frag";
   voxelPipeline = createGraphicsPipeline(dev, meshDesc);
   // Voxel clusters: one camera-facing quad per voxel.
-  meshDesc.meshShader = debugId ? "voxel_instance_debug.mesh" : "voxel_instance.mesh";
+  // With the visibility buffer: depth and the voxel's id only, shaded in the
+  // resolve.
+  meshDesc.meshShader = debugId      ? "voxel_instance_debug.mesh"
+                        : visibility ? "voxel_instance_visibility.mesh"
+                                     : "voxel_instance.mesh";
   meshDesc.fragmentShader = debugId     ? "voxel_instance_debug.frag"
-                            : visibility ? "voxel_instance_vt.frag"
+                            : visibility ? "visibility.frag"
                                          : "voxel_instance.frag";
+  meshDesc.colorWriteMaskBits = visibility ? 1u << 7 : ~0u;
   voxelInstancePipeline = createGraphicsPipeline(dev, meshDesc);
+  meshDesc.colorWriteMaskBits = ~0u;
   skyPipeline = createGraphicsPipeline(dev, {.vertexShader = "sky.vert",
                                              .fragmentShader =
                                                  debugId ? "sky_debug.frag" : "sky.frag",

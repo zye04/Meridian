@@ -1,7 +1,9 @@
 #version 460
 // The visibility buffer's resolve: one fullscreen pass after the late scene
 // lists that shades each pixel whose id (scene attachment 7) names a cluster
-// triangle, once, with the forward path's functions (cluster_shading.glsl).
+// triangle or a voxel, once, with the forward path's functions
+// (cluster_shading.glsl, voxel_shading.glsl). A voxel shades flat at its
+// centre, as forward: its quad is rebuilt from the phase's voxel list.
 // The triangle is rebuilt from its three vertices with the mesh shader's own
 // function (cluster_vertex.glsl), its perspective-correct barycentrics and
 // their screen derivatives from visibility.glsl.
@@ -21,6 +23,7 @@
 #include "atmosphere.glsl"
 #include "material.glsl"
 #include "terrain.glsl"
+#define CROWN_FILL
 #include "lighting.glsl"
 #include "farfield.glsl"
 #include "cluster_vertex.glsl"
@@ -28,6 +31,9 @@
 #define SURFACE_FRAGMENT
 #include "surface.glsl"
 #include "cluster_shading.glsl"
+#include "voxel_lod.glsl"
+#include "crown.glsl"
+#include "voxel_shading.glsl"
 
 layout(set = 2, binding = 0) uniform usampler2D visibilityIds;
 // Barycentrics that needed clamping, counted on every 16th frame: the
@@ -49,10 +55,22 @@ const uint kStatsEveryFrames = 16u;
 
 void main() {
     uvec2 id = texelFetch(visibilityIds, ivec2(gl_FragCoord.xy), 0).xy;
-    if (visibilityKind(id) != kVisibilityClusterTriangle) {
+    uint kind = visibilityKind(id);
+    SceneBuffer scene = pc.scene;
+    if (kind == kVisibilityVoxel) {
+        VoxelQuad q = loadVoxelQuad(scene, visibilityVoxelPhase(id) * 2u, visibilityVoxelIndex(id));
+        SceneOutputs o = shadeVoxelPixel(q.relative, q.packed, voxelShadingInfo(scene, q, false));
+        outColor = o.color;
+        outMotion = o.motion;
+        outDiffuseAlbedo = o.diffuseAlbedo;
+        outSpecularAlbedo = o.specularAlbedo;
+        outNormalRoughness = o.normalRoughness;
+        outSunLight = o.sunLight;
+        return;
+    }
+    if (kind != kVisibilityClusterTriangle) {
         discard;
     }
-    SceneBuffer scene = pc.scene;
     ClusterContext c =
         loadClusterContext(scene, visibilityInstance(id), visibilityCluster(id));
     uint packed = scene.clusterTriangles.triangles[c.cluster.firstTriangle + visibilityTriangle(id)];
