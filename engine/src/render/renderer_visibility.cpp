@@ -1,6 +1,8 @@
 #include "renderer_impl.h"
 
+#include <cstdlib>
 #include <cstring>
+#include <iostream>
 
 namespace meridian {
 
@@ -176,7 +178,14 @@ void Renderer::Impl::ensureVoxelTestLayout() {
                                    VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
                                        VMA_ALLOCATION_CREATE_MAPPED_BIT);
   std::memset(voxelScatterStats.mapped, 0, 8 * sizeof(uint32_t));
-  voxelScatterPipeline = createComputePipeline(dev, "voxel_scatter.comp", voxelTestLayout);
+  const char *variant = std::getenv("MERIDIAN_VOXEL_SCATTER_READ_FIRST");
+  voxelScatterPipeline = createComputePipeline(
+      dev, variant && variant[0] == '1' ? "voxel_scatter_read_first.comp" : "voxel_scatter.comp",
+      voxelTestLayout);
+  std::cout << "Voxel scatter shader: "
+            << (variant && variant[0] == '1' ? "read first (load, then atomic max if greater)"
+                                              : "atomic max only")
+            << "\n";
 }
 
 void Renderer::Impl::createVoxelTestTargets() {
