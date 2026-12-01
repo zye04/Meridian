@@ -77,12 +77,14 @@ busy"); measure with `tools/band-contrast.sh` plus a squint pair. Ours
 is soft at pixel size (o4 2 / 6 px 5.5 / 7.3 against 10.1 / 11.2) and
 equal at crown size.
 
-## Branches (2026-11-28 close-out; all pushed)
+## Branches (2026-12-01; all pushed)
 
 | Branch | Worktree | State |
 |---|---|---|
-| `main` 1464302 | `../meridian-main` | all look lanes of 2026-11-28 merged and closed: leaf light B, haze clear and the new default look, interior ambient (910e5a1), crown light pair (a107db9), far ground (7dc219e), highlight chroma off (fc2874d). The main checkout stays on `g1` (merged) until the director moves it to `main` |
+| `main` (visibility buffer merged flag-off 2026-12-01, ff4d394; parity route with `--trees` 34.5 fps, 29.02 ms, one run) | `../meridian-main` | all look lanes of 2026-11-28 merged and closed: leaf light B, haze clear and the new default look, interior ambient (910e5a1), crown light pair (a107db9), far ground (7dc219e), highlight chroma off (fc2874d). The main checkout stays on `g1` (merged) until the director moves it to `main` |
 | `visibility-buffer` | `../meridian-vb` | stages 1-2 plus the flag-off cost fix (58aead0), merged into main flag-off on 2026-12-01 (default `--visibility off`; second interleaved pair of 2026-12-01: frame main / branch 28.92 / 28.68 overview, 30.57 / 29.80 edge, 34.44 / 32.25 horizon; voxel trees edge 5.10 / 5.52, inside main's own span; `--placement off` picture 0.0000 at five views, 0.1184 at the first view, the order effect; VRAM equal, resident 11370 MiB). With `--visibility off` the picture is exact and the cost is main's (next: backlog Now row "Visibility buffer stage 3: voxel quads through the buffer"). Stage 3 (voxels) not started; with the flag on, voxel trees read 14.13 against 11.23 ms at the overview in one run, to settle before any flag-on measurement |
+| `motion-perf` | `../meridian-motion` | WIP 963e063, do not merge: cluster packing made the route slower (29.63 -> 34.11 ms) |
+| `voxel-scatter-test` | `../meridian-scatter` | throwaway premise test from ff4d394 (2026-12-01): compute raster of the voxel quads with a depth read before any work, against a depth-only hardware control; kill at 3.8 ms at aerial-low; report `.superpowers/fable-review/reports/2026-12-01-scatter-test.md` in the main checkout; never merges |
 | `far-tier` | none | frozen as tag `archive/far-tier` (1deda3b), not merged: tiles cost more than trees; respecify (decisions.md "Far tile tier frozen"). Spec, plan and ledger copied to `archive/{specs,plans}/` |
 
 Visibility buffer, close-out of 2026-11-28: the flag-off voxel-trees gap
@@ -98,7 +100,7 @@ Every other unmerged branch was tagged `archive/<name>` at its tip on
 2026-11-28 (merged branches are in main and have no tag), and the
 `.superpowers/` notes of every worktree to be removed were copied to
 `.superpowers/archive/meridian-<name>/` in the main checkout; the
-branches and worktrees go once the user says "delete approved" (floor
+branches and worktrees were removed on 2026-12-01 on the user's "delete approved" (18 worktrees, 51 local and 41 origin branches; 49 `archive/*` tags kept, local and origin; left: `main`, `visibility-buffer`, `motion-perf`, `g1` in the main checkout, `voxel-scatter-test`; floor
 report, `.superpowers/fable-review/reports/2026-11-28-floor.md`). Recorded
 experiments among them: `far-cell-occlusion` (parked), `shadowed-haze`,
 `voxel-leaf-sun` (patch in
