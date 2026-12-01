@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include "overlay.h"
 #include "perf_overlay.h"
 #include "report.h"
@@ -1173,6 +1174,10 @@ Options parseOptions(int argc, char **argv) {
       options.scoreForestPath = argv[++i];
     } else if (arg == "--trees") {
       options.trees = true;
+    } else if (arg == "--voxel-scatter") {
+      setenv("MERIDIAN_VOXEL_TEST", "scatter", 1);
+    } else if (arg == "--voxel-flat") {
+      setenv("MERIDIAN_VOXEL_TEST", "flat", 1);
     } else if (arg == "--scatter") {
       options.scatter = static_cast<int>(number(i));
     } else if (arg == "--placement" && i + 1 < argc &&

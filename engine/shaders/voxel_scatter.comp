@@ -1,0 +1,86 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_shader_image_int64 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#include "common.glsl"
+#include "voxel_lod.glsl"
+#include "voxel_shading.glsl"
+
+// Throwaway premise test (voxel-scatter-test): voxel_instance.mesh's quads
+// rasterized in compute, pixel centres, early depth read, 64-bit atomic max.
+layout(local_size_x = 64) in;
+layout(set = 0, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 0, binding = 1, r64ui) uniform u64image2D scatterImage;
+layout(set = 0, binding = 2) buffer Stats { uint s[]; } stats;
+
+const int kCap = 16;
+
+void main() {
+    SceneBuffer scene = pc.scene;
+    uint list = pc.drawList;
+    uint count = min(scene.drawCounters.counters[kCounterVoxelQuads + list], kMaxVoxelQuads);
+    uint index = gl_GlobalInvocationID.x;
+    uint rejected = 0u, capped = 0u, drawn = 0u;
+    if (index < count) {
+        VoxelQuad q = loadVoxelQuad(scene, list, index);
+        LoadedInstance instance = q.instance;
+        vec3 relative = q.relative;
+        float v = q.cluster.voxelEdge;
+        vec3 view = normalize(transpose(mat3(instance.transform)) * relative);
+        float spread = abs(view.x) + abs(view.y) + abs(view.z);
+        vec4 center = scene.viewProjection * displayedPosition(scene, relative);
+        vec2 halfSize = 0.5 * v * instance.scale * sqrt(spread) * abs(scene.projectionScale);
+        uvec4 packed = q.packed;
+        if (!voxelDrawsWhole(scene.voxelCoverage, false, packed)) {
+            float f = voxelViewOpacity(voxelDepths(packed), view);
+            vec2 fullHalf = halfSize;
+            halfSize *= sqrt(voxelAreaFraction(f, voxelQuadPixels(scene, relative, view, v * instance.scale)));
+            uint place = voxelHash(q.clusterEntry.x, q.brick, v, q.cluster.firstVertex, q.i).y;
+            vec2 u = vec2(place & 0xFFFFu, place >> 16) * (2.0 / 65535.0) - 1.0;
+            center.xy += u * (fullHalf - halfSize);
+        }
+        float depth = center.z / center.w;
+        if (center.w > 0.0 && depth >= 0.0 && depth <= 1.0) {
+            vec2 extent = vec2(textureSize(sceneDepth, 0));
+            // Window coordinates of the quad's corners, snapped to the
+            // rasterizer's 1/256 sub-pixel grid; pixel centres inside with
+            // the top-left rule (left/top edges in, right/bottom out).
+            vec2 lo = ((center.xy - halfSize) / center.w * 0.5 + 0.5) * extent;
+            vec2 hi = ((center.xy + halfSize) / center.w * 0.5 + 0.5) * extent;
+            lo = round(lo * 256.0) / 256.0;
+            hi = round(hi * 256.0) / 256.0;
+            ivec2 p0 = ivec2(ceil(lo - 0.5));
+            ivec2 p1 = ivec2(ceil(hi - 0.5)) - 1;
+            p0 = max(p0, ivec2(0));
+            p1 = min(p1, ivec2(extent) - 1);
+            if (any(greaterThan(p1 - p0 + 1, ivec2(kCap)))) {
+                capped = 1u;
+                p1 = min(p1, p0 + kCap - 1);
+            }
+            uint64_t value = (uint64_t(floatBitsToUint(depth)) << 32) | uint64_t(index + 1u);
+            bool any = false, won = false;
+            for (int y = p0.y; y <= p1.y; ++y) {
+                for (int x = p0.x; x <= p1.x; ++x) {
+                    any = true;
+                    if (depth >= texelFetch(sceneDepth, ivec2(x, y), 0).r) {
+                        won = true;
+                        imageAtomicMax(scatterImage, ivec2(x, y), value);
+                    }
+                }
+            }
+            rejected = any && !won ? 1u : 0u;
+            drawn = any ? 1u : 0u;
+        }
+    }
+    uint r = subgroupAdd(rejected), c = subgroupAdd(capped), d = subgroupAdd(drawn);
+    if (subgroupElect()) {
+        uint base = (list >> 1) * 4u;
+        atomicAdd(stats.s[base + 1u], r);
+        atomicAdd(stats.s[base + 2u], c);
+        atomicAdd(stats.s[base + 3u], d);
+        if (gl_GlobalInvocationID.x == 0u) {
+            stats.s[base] = count;
+        }
+    }
+}

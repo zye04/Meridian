@@ -125,4 +125,99 @@ void Renderer::resetVisibilityResolveStats() {
         "vmaFlushAllocation");
 }
 
+// Throwaway premise test (voxel-scatter-test branch): set 0 = scene depth,
+// the 64-bit scatter target, stats; push constants as the scene's.
+void Renderer::Impl::ensureVoxelTestLayout() {
+  if (voxelTestSetLayout != VK_NULL_HANDLE) {
+    return;
+  }
+  VkDevice dev = device.device;
+  VkDescriptorSetLayoutBinding bindings[3]{};
+  const VkDescriptorType types[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                    VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+  for (uint32_t b = 0; b < 3; ++b) {
+    bindings[b].binding = b;
+    bindings[b].descriptorType = types[b];
+    bindings[b].descriptorCount = 1;
+    bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+  }
+  VkDescriptorSetLayoutCreateInfo layoutInfo{};
+  layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+  layoutInfo.bindingCount = 3;
+  layoutInfo.pBindings = bindings;
+  check(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &voxelTestSetLayout),
+        "vkCreateDescriptorSetLayout");
+  const VkDescriptorPoolSize poolSizes[] = {{types[0], 1}, {types[1], 1}, {types[2], 1}};
+  VkDescriptorPoolCreateInfo poolInfo{};
+  poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  poolInfo.maxSets = 1;
+  poolInfo.poolSizeCount = 3;
+  poolInfo.pPoolSizes = poolSizes;
+  check(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &voxelTestPool), "vkCreateDescriptorPool");
+  VkDescriptorSetAllocateInfo alloc{};
+  alloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  alloc.descriptorPool = voxelTestPool;
+  alloc.descriptorSetCount = 1;
+  alloc.pSetLayouts = &voxelTestSetLayout;
+  check(vkAllocateDescriptorSets(dev, &alloc, &voxelTestSet), "vkAllocateDescriptorSets");
+  VkPushConstantRange pushRange{kScenePushStages, 0, sizeof(PushConstants)};
+  VkPipelineLayoutCreateInfo pipelineLayoutInfo{};
+  pipelineLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  pipelineLayoutInfo.setLayoutCount = 1;
+  pipelineLayoutInfo.pSetLayouts = &voxelTestSetLayout;
+  pipelineLayoutInfo.pushConstantRangeCount = 1;
+  pipelineLayoutInfo.pPushConstantRanges = &pushRange;
+  check(vkCreatePipelineLayout(dev, &pipelineLayoutInfo, nullptr, &voxelTestLayout),
+        "vkCreatePipelineLayout");
+  voxelScatterStats = createBuffer(8 * sizeof(uint32_t),
+                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                       VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                   VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
+                                       VMA_ALLOCATION_CREATE_MAPPED_BIT);
+  std::memset(voxelScatterStats.mapped, 0, 8 * sizeof(uint32_t));
+  voxelScatterPipeline = createComputePipeline(dev, "voxel_scatter.comp", voxelTestLayout);
+}
+
+void Renderer::Impl::createVoxelTestTargets() {
+  if (voxelTest != 2) {
+    return;
+  }
+  ensureVoxelTestLayout();
+  voxelScatterImage = createRenderImage(VK_FORMAT_R64_UINT,
+                                        VK_IMAGE_USAGE_STORAGE_BIT |
+                                            VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                        VK_IMAGE_ASPECT_COLOR_BIT);
+  submitNow([&](VkCommandBuffer cmd) {
+    transitionImage(cmd, {voxelScatterImage.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
+                          VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                          VK_ACCESS_2_TRANSFER_WRITE_BIT});
+    const VkClearColorValue zero{};
+    const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    vkCmdClearColorImage(cmd, voxelScatterImage.image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1,
+                         &range);
+  });
+  const VkDescriptorImageInfo depthInfo{nearestSampler, depth.view,
+                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  const VkDescriptorImageInfo scatterInfo{VK_NULL_HANDLE, voxelScatterImage.view,
+                                          VK_IMAGE_LAYOUT_GENERAL};
+  const VkDescriptorBufferInfo statsInfo{voxelScatterStats.buffer, 0, VK_WHOLE_SIZE};
+  VkWriteDescriptorSet writes[3]{};
+  const VkDescriptorType types[] = {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+                                    VK_DESCRIPTOR_TYPE_STORAGE_IMAGE,
+                                    VK_DESCRIPTOR_TYPE_STORAGE_BUFFER};
+  for (uint32_t b = 0; b < 3; ++b) {
+    writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[b].dstSet = voxelTestSet;
+    writes[b].dstBinding = b;
+    writes[b].descriptorCount = 1;
+    writes[b].descriptorType = types[b];
+  }
+  writes[0].pImageInfo = &depthInfo;
+  writes[1].pImageInfo = &scatterInfo;
+  writes[2].pBufferInfo = &statsInfo;
+  vkUpdateDescriptorSets(device.device, 3, writes, 0, nullptr);
+}
+
 } // namespace meridian

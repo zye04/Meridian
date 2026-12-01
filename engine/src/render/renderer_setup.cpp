@@ -9,6 +9,8 @@
 
 #include <bit>
 #include <cmath>
+#include <cstdlib>
+#include <string>
 #include <iostream>
 #include <stdexcept>
 
@@ -98,6 +100,7 @@ void Renderer::Impl::createSwapchain() {
                                      VK_IMAGE_ASPECT_COLOR_BIT);
     createVisibilityResolve();
   }
+  createVoxelTestTargets();
   const VkDescriptorImageInfo contactInfos[3] = {
       {nearestSampler, depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
       {nearestSampler, sunLight.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -373,6 +376,9 @@ void Renderer::Impl::destroySwapchain() {
   destroyImage(sunLight);
   destroyVisibilityResolve();
   destroyImage(visibilityId);
+  if (voxelScatterImage.image != VK_NULL_HANDLE) {
+    destroyImage(voxelScatterImage);
+  }
   destroyImage(transparencyMask);
   destroyImage(motion);
   destroyImage(hdr);
@@ -1086,6 +1092,22 @@ void Renderer::Impl::createScenePipelines(bool debugId) {
                             : visibility ? "voxel_instance_vt.frag"
                                          : "voxel_instance.frag";
   voxelInstancePipeline = createGraphicsPipeline(dev, meshDesc);
+  if (voxelTest == 1) {
+    PipelineDesc flatDesc = meshDesc;
+    flatDesc.meshShader = "voxel_instance.mesh";
+    flatDesc.fragmentShader = "voxel_flat.frag";
+    flatDesc.colorWriteMaskBits = 0x3u;
+    voxelFlatPipeline = createGraphicsPipeline(dev, flatDesc);
+  } else if (voxelTest == 2) {
+    ensureVoxelTestLayout();
+    voxelScatterResolvePipeline =
+        createGraphicsPipeline(dev, {.vertexShader = "fullscreen.vert",
+                                     .fragmentShader = "voxel_scatter_resolve.frag",
+                                     .layout = voxelTestLayout,
+                                     .colorFormats = sceneFormats,
+                                     .depthFormat = kDepthFormat,
+                                     .colorWriteMaskBits = 0x3u});
+  }
   skyPipeline = createGraphicsPipeline(dev, {.vertexShader = "sky.vert",
                                              .fragmentShader =
                                                  debugId ? "sky_debug.frag" : "sky.frag",
@@ -1100,6 +1122,7 @@ void Renderer::Impl::destroyScenePipelines() {
   for (VkPipeline *pipeline :
        {&skyPipeline, &meshPipeline, &maskedMeshPipeline, &maskedDepthPipeline,
         &blendedMeshPipeline, &terrainPipeline, &voxelPipeline, &voxelInstancePipeline,
+        &voxelFlatPipeline, &voxelScatterResolvePipeline,
         &visibilityPipeline, &visibilityMaskedPipeline}) {
     vkDestroyPipeline(device.device, *pipeline, nullptr);
     *pipeline = VK_NULL_HANDLE;
@@ -1280,6 +1303,17 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   features.shaderStorageImageExtendedFormats = VK_TRUE;
   // The debug shader variants' light split is a fragment shader store.
   features.fragmentStoresAndAtomics = VK_TRUE;
+  if (const char *test = std::getenv("MERIDIAN_VOXEL_TEST")) {
+    impl_->voxelTest = std::string(test) == "scatter" ? 2 : std::string(test) == "flat" ? 1 : 0;
+  }
+  // The scatter test's 64-bit image atomics (VK_EXT_shader_image_atomic_int64).
+  VkPhysicalDeviceShaderImageAtomicInt64FeaturesEXT imageInt64Features{};
+  imageInt64Features.sType =
+      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_IMAGE_ATOMIC_INT64_FEATURES_EXT;
+  imageInt64Features.shaderImageInt64Atomics = VK_TRUE;
+  if (impl_->voxelTest == 2) {
+    features.shaderInt64 = VK_TRUE;
+  }
 
   VkPhysicalDeviceVulkan12Features features12{};
   features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
@@ -1332,8 +1366,13 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT;
   unusedFeatures.dynamicRenderingUnusedAttachments = VK_TRUE;
 
+  vkb::PhysicalDeviceSelector selector{impl_->instance};
+  if (impl_->voxelTest == 2) {
+    selector.add_required_extension(VK_EXT_SHADER_IMAGE_ATOMIC_INT64_EXTENSION_NAME)
+        .add_required_extension_features(imageInt64Features);
+  }
   auto physical =
-      vkb::PhysicalDeviceSelector{impl_->instance}
+      selector
           .set_minimum_version(1, 3)
           .set_required_features(features)
           .set_required_features_12(features12)
@@ -1356,6 +1395,12 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   if (!physical) {
     throw std::runtime_error(physical.error().message());
   }
+  std::cout << "Voxel test mode " << impl_->voxelTest
+            << (impl_->voxelTest == 2
+                    ? " (scatter: VK_EXT_shader_image_atomic_int64, shaderImageInt64Atomics "
+                      "required and found, R64_UINT storage image)"
+                    : impl_->voxelTest == 1 ? " (flat hardware control)" : " (off)")
+            << "\n";
   if (provider) {
     for (const char *extension : provider->deviceExtensions(
              impl_->instance.instance, physical.value().physical_device)) {
@@ -1474,6 +1519,16 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
 Renderer::~Renderer() {
   VkDevice dev = impl_->device.device;
   vkDeviceWaitIdle(dev);
+  if (impl_->voxelScatterStats.buffer != VK_NULL_HANDLE) {
+    vmaInvalidateAllocation(impl_->allocator, impl_->voxelScatterStats.allocation, 0,
+                            VK_WHOLE_SIZE);
+    const auto *s = static_cast<const uint32_t *>(impl_->voxelScatterStats.mapped);
+    for (uint32_t phase = 0; phase < 2; ++phase) {
+      std::cout << "Voxel scatter last frame, phase " << phase << ": listed " << s[phase * 4]
+                << ", with pixels " << s[phase * 4 + 3] << ", fully rejected by the early depth read "
+                << s[phase * 4 + 1] << ", at the 16 px footprint cap " << s[phase * 4 + 2] << "\n";
+    }
+  }
 
   ImGui_ImplVulkan_Shutdown();
   ImGui_ImplGlfw_Shutdown();

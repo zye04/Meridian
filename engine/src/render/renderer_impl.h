@@ -403,6 +403,19 @@ struct Renderer::Impl {
   VkPipeline voxelPipeline = VK_NULL_HANDLE;
   VkPipeline voxelInstancePipeline = VK_NULL_HANDLE;
   VkPipeline voxelBricksPipeline = VK_NULL_HANDLE;
+  // Throwaway premise test (MERIDIAN_VOXEL_TEST: 1 flat, 2 scatter).
+  int voxelTest = 0;
+  Image voxelScatterImage;
+  Buffer voxelScatterStats;
+  VkDescriptorSetLayout voxelTestSetLayout = VK_NULL_HANDLE;
+  VkDescriptorPool voxelTestPool = VK_NULL_HANDLE;
+  VkDescriptorSet voxelTestSet = VK_NULL_HANDLE;
+  VkPipelineLayout voxelTestLayout = VK_NULL_HANDLE;
+  VkPipeline voxelFlatPipeline = VK_NULL_HANDLE;
+  VkPipeline voxelScatterPipeline = VK_NULL_HANDLE;
+  VkPipeline voxelScatterResolvePipeline = VK_NULL_HANDLE;
+  void ensureVoxelTestLayout();
+  void createVoxelTestTargets();
   VkPipeline farShadowCasterPipeline = VK_NULL_HANDLE;
   // Voxel clusters' quads into a cascade (voxel_instance.mesh, depth only).
   VkPipeline voxelShadowCasterPipeline = VK_NULL_HANDLE;

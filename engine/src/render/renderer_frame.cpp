@@ -1338,6 +1338,13 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                         VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
                             VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT});
 
+  if (impl_->voxelScatterStats.buffer != VK_NULL_HANDLE) {
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
+                  VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    vkCmdFillBuffer(cmd, impl_->voxelScatterStats.buffer, 0, VK_WHOLE_SIZE, 0);
+  }
+
   VkRenderingAttachmentInfo hdrAttachment{};
   hdrAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
   hdrAttachment.imageView = impl_->hdr.view;
@@ -1464,7 +1471,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       return;
     }
     vkCmdSetCullMode(cmd, VK_CULL_MODE_NONE);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->voxelInstancePipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                      impl_->voxelTest == 1 ? impl_->voxelFlatPipeline
+                                            : impl_->voxelInstancePipeline);
     PushConstants listPush = scenePush;
     listPush.drawList = phase * 2;
     vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0, sizeof(listPush),
@@ -1477,6 +1486,73 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                        &scenePush);
   };
 
+  // Throwaway premise test: the voxel quads scattered in compute against the
+  // depth so far, then resolved into depth (and two constant attachments).
+  VkRenderingAttachmentInfo loadAttachments[std::size(sceneAttachments)];
+  std::copy(std::begin(sceneAttachments), std::end(sceneAttachments), loadAttachments);
+  for (VkRenderingAttachmentInfo &attachment : loadAttachments) {
+    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+  }
+  VkRenderingAttachmentInfo loadDepth = depthAttachment;
+  loadDepth.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+  VkRenderingInfo loadRendering = sceneRendering;
+  loadRendering.pColorAttachments = loadAttachments;
+  loadRendering.pDepthAttachment = &loadDepth;
+  auto scatterVoxelTrees = [&](uint32_t phase) {
+    if (impl_->voxelInstanceList.buffer == VK_NULL_HANDLE) {
+      return;
+    }
+    vkCmdEndRendering(cmd);
+    transitionImage(cmd, {impl_->depth.image, VK_IMAGE_ASPECT_DEPTH_BIT,
+                          VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, kDepthStages,
+                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_CLEAR_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    PushConstants listPush = scenePush;
+    listPush.drawList = phase * 2;
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->voxelScatterPipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->voxelTestLayout, 0, 1,
+                            &impl_->voxelTestSet, 0, nullptr);
+    vkCmdPushConstants(cmd, impl_->voxelTestLayout, kScenePushStages, 0, sizeof(listPush),
+                       &listPush);
+    vkCmdDispatchIndirect(cmd, impl_->drawCounters.buffer,
+                          offsetof(DrawCounters, voxelTasks) +
+                              listPush.drawList * sizeof(DrawCounters::voxelTasks[0][0]));
+    endPass(phase == 0 ? "voxel scatter" : "voxel scatter late");
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    transitionImage(cmd, {impl_->depth.image, VK_IMAGE_ASPECT_DEPTH_BIT,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                          VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 0, kDepthStages,
+                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                              VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT});
+    vkCmdBeginRendering(cmd, &loadRendering);
+    vkCmdSetViewport(cmd, 0, 1, &viewport);
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->voxelScatterResolvePipeline);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->voxelTestLayout, 0, 1,
+                            &impl_->voxelTestSet, 0, nullptr);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+    vkCmdEndRendering(cmd);
+    endPass(phase == 0 ? "voxel resolve" : "voxel resolve late");
+    beginScene(loadRendering);
+  };
+  auto voxelTrees = [&](uint32_t phase) {
+    if (impl_->voxelTest == 2) {
+      scatterVoxelTrees(phase);
+    } else {
+      drawVoxelTrees(phase);
+      endPass(phase == 0 ? "voxel trees" : "voxel trees late");
+    }
+  };
+
   beginScene(sceneRendering);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->skyPipeline);
   vkCmdDraw(cmd, 3, 1, 0, 0);
@@ -1487,8 +1563,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     drawCulled(0, true, false);
   }
   endPass("scene early");
-  drawVoxelTrees(0);
-  endPass("voxel trees");
+  voxelTrees(0);
   impl_->drawFarField(cmd);
   vkCmdEndRendering(cmd);
   endPass("far field");
@@ -1531,8 +1606,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     drawCulled(1, true, false);
   }
   endPass("scene late");
-  drawVoxelTrees(1);
-  endPass("voxel trees late");
+  voxelTrees(1);
 
   // The visibility resolve: shade every pixel whose id names a cluster
   // triangle, once, into attachments 0-6; then the blended surfaces over it.
