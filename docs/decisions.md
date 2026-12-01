@@ -6895,3 +6895,62 @@ The cascade taps were a fourth difference until the entry above restored
 main's `texture()`. Open on the on path only, not flag-off concerns: F7
 (the resolve's per-pixel work), F11 (id bit budget, informational), F12
 (what stage 3 needs).
+
+## Voxel quads: hardware raster stays, shading moves to the resolve; compute scatter rejected (2026-12-01)
+
+Question: how to draw 12-25M tree voxels per frame so that hidden voxels
+cost almost nothing. Two read-only studies came first (the main checkout's
+`.superpowers/fable-review/reports/2026-12-01-epic-voxels.md` and
+`2026-12-01-web-voxels.md`, git-ignored).
+
+What Unreal 5.9 does (read from its source, nothing run, no code copied):
+Nanite's voxel clusters are drawn last, in compute, one workgroup per
+cluster and one thread per 4x4x4 brick; every pixel of a brick's screen
+rect is tested against the 64-bit visibility buffer before a short DDA
+through the brick mask, the hit is written with a 64-bit atomic max, and
+shading happens once per pixel from the id. Coverage is baked offline:
+the builder prunes the lowest-coverage voxels until the count matches the
+coverage sum, so every runtime voxel is a solid cube with no stochastic
+term. The `r.Voxel.Method` code (three brick methods) is a non-shipping
+benchmark on the depth buffer, not the foliage path. Against our rules:
+Unreal shades at the ray hit, which moves with jitter, and forces TSR's
+thin-geometry detection on with Nanite Foliage; a port would shade at the
+voxel centre.
+
+Premise test (branch `voxel-scatter-test`, tip c982c42, throwaway, never
+merges; report `.superpowers/fable-review/reports/2026-12-01-scatter-test.md`
+with every command and raw line): Release, 2560x1440 DLAA, `--trees`, two
+runs each, the 120th frame of a capture.
+
+| voxel pass, early + late, ms | aerial-low (24.9M quads) | forest edge (16.7M) |
+|---|---|---|
+| main | 11.56 / 11.65 | 5.86 / 5.82 |
+| same mesh-shader quads, constant-colour fragment shader | 3.17 / 3.17 | 2.90 / 2.91 |
+| compute scatter + depth resolve | 90.34 / 89.47 | 61.72 / 60.80 |
+
+- The compute scatter (one thread per listed voxel, the quad's pixel-centre
+  footprint, a depth read before a 64-bit `imageAtomicMax` into an R64_UINT
+  image) reproduces the hardware coverage (26 and 10 pixels of 3.69M
+  differ) and is about 8x slower than today's pass. Kill line was 3.8 ms.
+  A read-before-atomic variant changed nothing (88.44 ms), and at the edge
+  93 % of voxels die at their first depth read while the pass still costs
+  56 ms, so the cost is the per-voxel setup in this dispatch, not atomics.
+  The cause was not found (no profiler run). Rejected as built; reopen only
+  with a profile that explains the 25x per-voxel gap to the mesh shader.
+- The control is the finding: the same quads without shading cost 0.13 ms
+  per million. 8.4 ms of 11.6 at aerial-low and 2.8 of 5.8 at the edge are
+  fragment shading plus the per-voxel shading inputs (the crown fill; the
+  driver may drop that work when no varying is read, so the two are not
+  separated). This corrects the 2026-11-28 motion report's "cost per quad,
+  not per fragment", which came from `--lod-error 2` changing count and
+  area together, and it lowers the geometry floor the visibility buffer
+  research projected (4.93 ms at the overview) to 3.2 ms.
+
+Decision: keep the mesh-shader quads and take them through the visibility
+buffer (plan `2026-11-27-visibility-buffer.md` Task 10): an id per
+primitive, shading once per pixel in the resolve at the voxel centre. The
+resolve's cost for voxel pixels is not measured yet; Task 11 gates it.
+Not adopted now, kept as candidates: voxels drawn after the triangles with
+a front-to-back cluster order; Unreal's offline coverage collapse in place
+of the runtime coverage hash (fewer voxels, deterministic; a look change
+and a cook change, so it needs its own spec).
