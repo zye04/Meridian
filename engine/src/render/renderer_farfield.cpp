@@ -908,6 +908,18 @@ void Renderer::buildForestPatches(std::span<const Prototype> prototypes,
         }
       }
       templates[prototype] = makePatchTemplate(grids);
+      // The trees' voxels take their prototype's tint at shading
+      // (voxel_shading.glsl), as the GPU stores it (8 bits over 0..2).
+      Vec3 tint = prototypes[prototype].tint;
+      for (float *c : {&tint.x, &tint.y, &tint.z}) {
+        *c = std::lround(std::clamp(*c * 0.5f, 0.0f, 1.0f) * 255.0f) * (2.0f / 255.0f);
+      }
+      for (PatchTemplateVoxel &v : templates[prototype].voxels) {
+        v.voxel.albedo = {v.voxel.albedo.x * tint.x, v.voxel.albedo.y * tint.y,
+                          v.voxel.albedo.z * tint.z};
+        v.voxel.transmission = {v.voxel.transmission.x * tint.x, v.voxel.transmission.y * tint.y,
+                                v.voxel.transmission.z * tint.z};
+      }
     }
     ++farLayers;
   }

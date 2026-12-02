@@ -53,7 +53,19 @@ uvec4 voxelShadingInfo(SceneBuffer scene, VoxelQuad q, bool cascade) {
     // Fill weight 0 (near the camera, or ray-traced shadows): no fill, no work.
     if (scene.crownFill != 0u && !cascade && crownFillWeight(scene, q.relative) > 0.0) {
         MeshInfo mesh = scene.meshes.meshes[q.cluster.mesh];
-        if (mesh.halfExtentY >= kCrownMinHalfHeight && isLeafMesh(scene, mesh)) {
+        if (q.clusterEntry.x == kPatchInstance) {
+            // A forest patch has no crown shape of its own: the optical
+            // depths out of the patch along the axes (its axis word) stand in,
+            // toward the sun and up the three directions crownVisibility
+            // takes, outward by the lobe axis.
+            vec3 axis = voxelLobeAxis(q.packed);
+            vec2 outward = dot(axis.xz, axis.xz) > 1e-6 ? normalize(axis.xz) : vec2(0.0);
+            float up = voxelBoxDepth(q.info.z, vec3(0.0, 1.0, 0.0));
+            float steep = voxelBoxDepth(q.info.z, normalize(vec3(outward.x, 1.0, outward.y)));
+            float low = voxelBoxDepth(q.info.z, normalize(vec3(outward.x, 0.3, outward.y)));
+            crown = vec2(voxelBoxDepth(q.info.z, scene.sunDirection),
+                         (exp(-up) + exp(-steep) + exp(-low)) / 3.0);
+        } else if (mesh.halfExtentY >= kCrownMinHalfHeight && isLeafMesh(scene, mesh)) {
             vec3 meshSun = normalize(transpose(mat3(q.instance.transform)) * scene.sunDirection);
             crown = vec2(crownSunDepth(mesh, q.local, meshSun),
                          crownVisibility(mesh, q.local, voxelLobeAxis(q.packed)));
