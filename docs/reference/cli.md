@@ -406,6 +406,8 @@ Fly it: `flock /tmp/meridian-gpu.lock ./build-release/game/game --trees --look c
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.
+`--sward-tint R G B` (each 0..4, default 1 1 1) multiplies only the far meadow's colour
+(the sward past the blades and the grass ground layer), not the blades.
 `--lone-tree PATH X Z` (test view): one model from `assets/` (e.g.
 `source/megascans/europeanhornbeam/SM_EuropeanHornbeam_Field_01/SM_EuropeanHornbeam_Field_01.gltf`)
 on the ground at (X, Z), unrotated at scale 1, 5 cm into the soil; with

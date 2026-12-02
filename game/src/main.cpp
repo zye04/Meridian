@@ -116,6 +116,9 @@ constexpr meridian::Vec3 kGrassMatAlbedo = {0.1849f, 0.1989f, 0.0667f};
 constexpr meridian::Vec3 kGrassTint = {1.15f, 1.9f, 0.95f};
 // --grass-tint: kGrassTint unless the command line replaces it (look A/B).
 meridian::Vec3 gGrassTint = kGrassTint;
+// --sward-tint: multiplies the far meadow's colour (the sward and the grass
+// ground under it) but not the blades (look A/B).
+meridian::Vec3 gSwardTint = {1.0f, 1.0f, 1.0f};
 // --forest-footprint: the forest layer's spacing at full density, m; 0 = the
 // picks' own (PickedForest).
 float gForestFootprint = 0.0f;
@@ -128,9 +131,9 @@ float gForestFootprint = 0.0f;
 constexpr meridian::Vec3 kGrassMatShade = {0.066f, 0.086f, 0.069f};
 
 meridian::Vec3 grassMatColor() {
-  return {kGrassMatShade.x * gGrassTint.x * kGrassMatAlbedo.x,
-          kGrassMatShade.y * gGrassTint.y * kGrassMatAlbedo.y,
-          kGrassMatShade.z * gGrassTint.z * kGrassMatAlbedo.z};
+  return {gSwardTint.x * kGrassMatShade.x * gGrassTint.x * kGrassMatAlbedo.x,
+          gSwardTint.y * kGrassMatShade.y * gGrassTint.y * kGrassMatAlbedo.y,
+          gSwardTint.z * kGrassMatShade.z * gGrassTint.z * kGrassMatAlbedo.z};
 }
 
 // Loads one cooked ground texture set from assets/terrain/<id>/, its base
@@ -1200,6 +1203,14 @@ Options parseOptions(int argc, char **argv) {
       if (!(gForestFootprint >= 1.0f && gForestFootprint <= 64.0f)) {
         throw std::runtime_error("--forest-footprint takes meters in 1..64");
       }
+    } else if (arg == "--sward-tint" && i + 3 < argc) {
+      gSwardTint = {std::stof(argv[i + 1]), std::stof(argv[i + 2]), std::stof(argv[i + 3])};
+      i += 3;
+      for (const float c : {gSwardTint.x, gSwardTint.y, gSwardTint.z}) {
+        if (!(c >= 0.0f && c <= 4.0f)) {
+          throw std::runtime_error("--sward-tint takes three multipliers in 0..4");
+        }
+      }
     } else if (arg == "--grass-tint" && i + 3 < argc) {
       gGrassTint = {std::stof(argv[i + 1]), std::stof(argv[i + 2]), std::stof(argv[i + 3])};
       i += 3;
@@ -1414,7 +1425,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --leaf-light off|on|gi-weighted, "

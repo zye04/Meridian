@@ -7153,3 +7153,23 @@ the built-in tint; the flag stays for A/B.
   -> 5.80M); most of the walk is trees not yet at their coarsest level.
   Chlorophyll's far trees are patch proxies past that point, which is what
   the forest patch spec tests next.
+
+## The far meadow from the air (look lane, 2026-12-02)
+
+From the air our open ground is a dark, bluish, flat green where the
+reference's meadow is the brightest and yellowest thing in the frame. Napf
+clearings, n3 (camera 230 m up, sun 30 degrees side-on), a lit meadow rect at
+~1 km, display OKLCh: ours L 0.420 C 0.038 h 148, 1.jpg's meadow L 0.556
+C 0.086 h 120. The sward's own colour (`grassMatColor`) is L 0.293 C 0.064
+h 132, so from the air it gains 16 degrees of blue and loses 40 % of its
+chroma (in-scatter and sky light over a dark surface); at eye height (e4)
+the near meadow shows h 129 C 0.101, as fresh as his. One control each at
+n3: canopy BRDF off (`canopy=0`) L 0.416 h 149, no change at a side sun;
+sward off (`sward=0`) L 0.484 C 0.031 h 146, brighter and greyer.
+`--sward-tint R G B` multiplies the far meadow's colour only (not the
+blades): 1.8 1.5 0.8 gives L 0.450 C 0.049 h 137, 2.4 1.9 0.8 gives L 0.470
+C 0.055 h 133, and the e4 near meadow stays h 128-129. This lets the
+far ground be brighter than the blades it was matched to at eye height
+("Far ground matched to the blades"), a look choice for the aerial view;
+A/B flag, default 1 1 1.
+
