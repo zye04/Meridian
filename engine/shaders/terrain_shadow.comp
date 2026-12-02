@@ -10,8 +10,9 @@
 // tanE, i.e. max(H(k) + a_k tanE) - a tanE: a running max, scanned in
 // parallel. One workgroup per line (a row of the map); the line runs from
 // the farthest occluder that can still matter upstream of the window, every
-// kUpstreamStep m, then through the window every half texel (the
-// heightfield's spacing), storing every second sample.
+// kUpstreamStep m, then through the window every half texel (2 m, the
+// heightfield's spacing, in the near window; 8 m in the far one), storing
+// every second sample.
 
 layout(local_size_x = 256) in;
 

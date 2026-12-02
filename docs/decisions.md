@@ -6963,11 +6963,18 @@ and a cook change, so it needs its own spec).
   the sun bit fixed to lit: 10.61 ms). The near window covers +-4.1 km, so
   far voxel clusters marched the height pyramid. At overview, s1 and o4
   the march is 0.0-0.35 ms.
-- Choice: the far tile tier lane's far window (2e9b54e on `archive/far-tier`,
-  "Far pass cost: a far window of the terrain shadow-height map" above),
-  taken as it was: 3072^2 texels of 16 m, 49 km, rebuilt when the camera
-  moves 4 km or the sun turns; `terrainShadowVisibility` reads near, else
-  far, else marches, for every caller. +72 MiB device-local.
+- Choice: the far tile tier lane's far window (2e9b54e on `archive/far-tier`;
+  "Far tile tier frozen" item 6 above), taken as it was: 3072^2 texels of
+  16 m, 49 km, rebuilt when the camera moves 4 km or the sun turns;
+  `terrainShadowVisibility` reads near, else far, else marches, for every
+  caller. +72 MiB device-local (3072^2 x 8 B), allocated on the first
+  frame, after the `Loaded: resident` line, which so far counts neither
+  window.
+- Review fix: the archive commit stored the sun every frame, so a sun
+  turning under 0.02 degrees a frame never rebuilt, and a near-only
+  rebuild gave the near window (whose axes the far one is read through)
+  a newer sun than the far texels. Both windows are now built for the
+  stored sun, which changes only on a turn past 0.02 degrees.
 - Result: high aerial view voxel bricks 21.64 -> 13.20 ms, frame 49.63 ->
   39.83 ms; overview, s1, o4 unchanged. Parity route `--visibility on`
   (bench-route.py with hops excluded): route 20.15 -> 19.91 ms, aerial

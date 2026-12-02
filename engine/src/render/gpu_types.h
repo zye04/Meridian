@@ -674,6 +674,8 @@ static_assert(offsetof(SceneData, voxelShadowOffset) == 2784);
 static_assert(offsetof(SceneData, crownFill) == 2788);
 static_assert(offsetof(SceneData, terrainShadowFarTexels) == 2800);
 static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 2808);
+static_assert(offsetof(SceneData, terrainShadowFarTexel) == 2816);
+static_assert(offsetof(SceneData, terrainShadowFarSize) == 2820);
 static_assert(sizeof(SceneData) == 2832);
 
 // Must match MeshInfo in common.glsl.

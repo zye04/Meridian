@@ -231,8 +231,8 @@ around the camera, plus a far window of 3072^2 texels of 16 m (49 km,
 every far-field receiver; rebuilt when the camera moves 4 km), receivers
 reading the near one, else the far one, else marching the pyramid;
 texel-snapped in the sun's frame; one 256-thread
-workgroup per line toward the sun, bilinear heights every 2 m through the
-window and every 4 m upstream as far as the terrain's relief over tan(sun
+workgroup per line toward the sun, bilinear heights every half texel
+through the window (2 m near, 8 m far) and every 4 m upstream as far as the terrain's relief over tan(sun
 elevation) (at most 20 km), a parallel prefix max of H + a tanE storing
 per texel the height h above which the sun gets through and the distance
 to the occluder) ->

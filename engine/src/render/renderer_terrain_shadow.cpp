@@ -13,8 +13,9 @@ namespace {
 // whose samples the lines step through. The far window: 49 km of 16 m
 // texels, so receivers out to the far field's edge (its cells, the terrain;
 // up to ~18 km per axis from a camera in the crop) read a texel instead of
-// marching the pyramid per pixel (12 ms of the far pass at a1); from 4 km a
-// 16 m texel is a few pixels.
+// marching the pyramid per pixel (a far voxel cluster's sun bit: 11 ms of
+// voxel bricks at the high aerial view); from 4 km a 16 m texel is a few
+// pixels.
 struct TerrainShadowWindowSpec {
   uint32_t size;
   float texel;
@@ -76,11 +77,20 @@ void Renderer::Impl::updateTerrainShadow(Vec3 sun, Vec3 cameraPosition,
     terrainShadowPipeline =
         createComputePipeline(device.device, "terrain_shadow.comp", terrainShadowLayout);
   }
-  // The window's axes: away from the sun, and across it.
-  const float alongX = -sun.x / horizontal, alongZ = -sun.z / horizontal;
-  const float acrossX = -alongZ, acrossZ = alongX;
+  // Both windows are built for the stored sun, updated only when it turns
+  // past kRebuildAngle, so a slow turn accumulates into a rebuild and a
+  // near-only rebuild keeps the axes the far window was built with (the far
+  // window is read through the near one's).
   const bool sunTurned =
       !terrainShadowValid || length(cross(sun, terrainShadowSun)) > std::sin(kRebuildAngle);
+  if (sunTurned) {
+    terrainShadowSun = sun;
+  }
+  const Vec3 builtSun = terrainShadowSun;
+  const float builtHorizontal = std::sqrt(builtSun.x * builtSun.x + builtSun.z * builtSun.z);
+  // The window's axes: away from the sun, and across it.
+  const float alongX = -builtSun.x / builtHorizontal, alongZ = -builtSun.z / builtHorizontal;
+  const float acrossX = -alongZ, acrossZ = alongX;
   for (uint32_t w = 0; w < 2; ++w) {
     const TerrainShadowWindowSpec &spec = kTerrainShadowWindows[w];
     TerrainShadowConstants &built = terrainShadowBuild[w];
@@ -105,14 +115,13 @@ void Renderer::Impl::updateTerrainShadow(Vec3 sun, Vec3 cameraPosition,
       built.across[1] = acrossZ;
       built.texel = spec.texel;
       built.size = spec.size;
-      built.tanE = sun.y / horizontal;
+      built.tanE = builtSun.y / builtHorizontal;
       built.maxLength = static_cast<float>(kShadowRayLength);
       terrainShadowPending[w] = true;
     }
     // Each frame's scene buffer (the terrain) is the one the build reads.
     built.scene = sceneAddress;
   }
-  terrainShadowSun = sun;
   terrainShadowValid = true;
   const TerrainShadowConstants &nearBuild = terrainShadowBuild[0];
   const TerrainShadowConstants &farBuild = terrainShadowBuild[1];
@@ -133,7 +142,7 @@ void Renderer::Impl::updateTerrainShadow(Vec3 sun, Vec3 cameraPosition,
   scene.terrainShadowFarSize = farBuild.size;
   // The occluder line's height change across the sun disk's diameter, per
   // meter of horizontal occluder distance.
-  const float cosE = horizontal / length(sun);
+  const float cosE = builtHorizontal;
   scene.terrainShadowPenumbra = 2.0f * std::tan(scene.sunAngularRadius) / (cosE * cosE);
 }
 
