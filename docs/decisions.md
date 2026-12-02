@@ -7226,3 +7226,58 @@ the whole of the grass, forest-edge, forest-interior and aerial 1% lows
   view (voxel bricks ~20 ms every frame) and cascade re-renders while
   walking (cascade 0 every ~2.7 s at 1.5 m/s, 9-12 ms at the forest edge
   and interior, 4.6 ms on the meadow).
+
+## Sun cascades scroll (lows lane, 2026-12-02)
+
+With hops out of the route rows, the 1% lows in user motion were the sun
+cascades: cascade i re-renders whole once the camera passes 0.125 R_i
+(2.5 m for cascade 0), 9.6 ms for cascade 0 alone at the forest edge
+(`--shadow-refresh`, the other cascades held), though about 5% of its
+texels are new. Premise, same view: cascade 0 culled and scissored to a
+10% strip, 1.32 ms.
+
+- **Prior art:** Unreal's virtual shadow map clipmaps pan by whole pages
+  and keep cached pages with an address offset (`PageAddressOffset`,
+  `VSM_NEXT_FLAG_KEEP_PAGE`, VirtualShadowMapCacheManager.cpp); only new
+  pages render, and a level is invalidated whole when its depth centre
+  leaves a guardband. Chlorophyll: "semi static (VSM like)" shadows.
+  Insomniac's CSM scrolling (2012, already cited above) is the same idea
+  for a cascade.
+- **Choice (`--shadow-scroll on`, default off):** each axis of a cascade
+  moves by whole texels once the camera passes half the margin along it;
+  the kept texels go through a scratch D32 image (a copy may not overlap
+  itself) to their shifted place, and the entering column and row are
+  rendered with the cull planes and scissor of the strip; the render area
+  is cleared first (the strip still holds the depths from before the
+  shift). The depth box is a halfSize deeper on both sides, so the window
+  follows the camera that far along the sun before a full render; each
+  render places its centre at the camera's depth with the same box and
+  mapping (`atCameraDepth`), so the casters' draw distances are measured
+  from near the camera. Only cascades whose window corner (sqrt(2)
+  halfSize) lies inside the shortest draw distance of a static placed
+  layer scroll (ferns at 150 m: cascades 0-1), and they draw casters at
+  any distance: kept texels then never depend on where they were rendered
+  from. Cascades 2-4 keep the whole re-render. +16 MiB (the scratch, only
+  with the flag).
+- **Picture:** forest edge, end frame of a capture in motion against the
+  same with the flag off, `--trees --visibility on`: sprint 5 m/s (600
+  frames, 50 m) 0.3815/255 against an off/off floor of 0.3810; fly 30 m/s
+  (300 frames, 150 m) 0.3704 against 0.3704. Before the strip was cleared
+  the fly was 0.966 (stale nearer depths: extra shadow on sunlit leaves);
+  the whole-render variant on the scrolled windows was 0.3698, which
+  cleared the depth box.
+- **Cost, straight routes from the forest edge (30 s benchmark, on / off):**
+  sprint 5 m/s sun_shadows mean 0.06 / 0.19 ms, p99 1.10 / 7.85, frames
+  over 1 ms 21 / 47, 1% low 42.3 / 37.0 fps; fly 30 m/s mean 0.30 / 0.67,
+  p99 6.60 / 7.65, max 15.61 / 18.98, frames over 1 ms 75 / 244, 1% low
+  33.9 / 32.7.
+- **Parity route** (`--visibility on`, two runs each, on / off; hops out):
+  forest-edge 1% low 50.0, 46.6 / 40.1, 40.4 fps; forest-interior 43.8,
+  44.4 / 41.2, 40.3; route 56.7, 56.7 / 56.6, 56.4 fps average and 26.6,
+  26.0 / 25.7, 26.5 low (the route low is the aerial end view); route all
+  52.6, 52.4 / 51.8, 51.7. The walk segments' lows were cascade 0 and 1
+  re-renders; the average does not move.
+- **Default off** until the user has played it; open: a deeper depth box
+  for cascades 0-1 and a world-locked rule for draw-distance casters so
+  cascades 2-4 scroll too (backlog "Sun cascades re-render together in
+  motion").

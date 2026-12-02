@@ -90,4 +90,50 @@ bool needsRecenter(uint32_t i, const CascadeWindow &rendered, const LightBasis &
          std::abs(dot(offset, basis.d)) > limit;
 }
 
+void widenDepth(CascadeWindow &window) {
+  window.depthNear = std::min(window.depthNear + window.halfSize, kShadowRayLength);
+  window.depthFar += window.halfSize;
+}
+
+CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
+                            DVec3 camera) {
+  const DVec3 offset = camera - rendered.center;
+  CascadeScroll scroll;
+  if (std::abs(dot(offset, basis.d)) > rendered.halfSize) {
+    scroll.full = true;
+    return scroll;
+  }
+  const double limit = 0.5 * (cascadeHalfSize(i) - cascadeRadius(i));
+  const auto shift = [&](DVec3 axis) -> int32_t {
+    if (std::abs(dot(offset, axis)) <= limit) {
+      return 0;
+    }
+    const double target = snapDown(dot(camera, axis), rendered.texel);
+    return static_cast<int32_t>(
+        std::llround((target - dot(rendered.center, axis)) / rendered.texel));
+  };
+  scroll.du = shift(basis.u);
+  scroll.dv = shift(basis.v);
+  const int32_t half = static_cast<int32_t>(kShadowMapSize / 2);
+  scroll.full = std::abs(scroll.du) >= half || std::abs(scroll.dv) >= half;
+  return scroll;
+}
+
+CascadeWindow atCameraDepth(const CascadeWindow &window, const LightBasis &basis, DVec3 camera) {
+  const double shift = dot(camera - window.center, basis.d);
+  CascadeWindow moved = window;
+  moved.center = window.center + basis.d * shift;
+  moved.depthNear = window.depthNear + shift;
+  moved.depthFar = window.depthFar - shift;
+  return moved;
+}
+
+CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
+                             CascadeScroll scroll) {
+  CascadeWindow window = rendered;
+  window.center = rendered.center + basis.u * (scroll.du * rendered.texel) +
+                  basis.v * (scroll.dv * rendered.texel);
+  return window;
+}
+
 } // namespace meridian

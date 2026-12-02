@@ -65,4 +65,29 @@ std::array<std::array<float, 4>, 6> cascadePlanes(const CascadeWindow &window,
 bool needsRecenter(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
                    DVec3 camera);
 
+// Shadow scroll: a cached cascade moves by whole texels along u and v, so the
+// texels it keeps stay exact and only the strip that enters is rendered.
+// Its depth box is a halfSize deeper on both sides (widenDepth), so it can
+// follow the camera along the sun that far before a full render.
+void widenDepth(CascadeWindow &window);
+
+struct CascadeScroll {
+  bool full = false;  // the depth box or the shift is too far: render it whole
+  int32_t du = 0;     // texels the window moves along u and v
+  int32_t dv = 0;
+};
+
+// Each axis moves only once the camera leaves half the margin along it (as
+// needsRecenter), to the camera's snapped texel.
+CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
+                            DVec3 camera);
+
+// The same box and depth mapping, its center moved along the sun to the
+// camera's depth: the casters' draw distances are measured from the center,
+// which a widened depth box would otherwise let drift a halfSize away.
+CascadeWindow atCameraDepth(const CascadeWindow &window, const LightBasis &basis, DVec3 camera);
+
+CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
+                             CascadeScroll scroll);
+
 } // namespace meridian

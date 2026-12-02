@@ -601,3 +601,13 @@ cloud shadow, contact shadows and the far path stay. Capture runs print
 the run: the re-render hitch). `--shadow-refresh` re-renders all five
 cascades every frame (normally only when the camera or sun moves), to
 measure their cost and cull list need in the averaged frames.
+`--shadow-scroll on|off` (default off): a moving cascade keeps its texels,
+shifted by whole texels through a scratch copy, and renders only the
+column and row that enter, culled to them; each axis moves once the
+camera passes half the margin along it. Only cascades whose window
+corner (sqrt(2) halfSize) lies within the shortest draw distance of a
+static placed layer scroll (cascades 0-1 with ferns at 150 m), and they
+draw their casters at any distance, so kept texels never depend on
+where they were rendered from; their depth box is a halfSize deeper on
+both sides (a full render once the camera drifts that far along the
+sun). Decisions.md "Sun cascades scroll".

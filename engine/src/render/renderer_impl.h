@@ -167,7 +167,15 @@ struct Renderer::Impl {
   std::array<CascadeWindow, kShadowCascades> shadowWindows;
   std::array<bool, kShadowCascades> shadowRendered = {};
   std::array<bool, kShadowCascades> shadowPlanned = {};
-  std::array<std::array<Buffer, kShadowCascades>, kFramesInFlight> shadowScenes;
+  // Shadow scroll: a planned cascade with strips keeps its texels moved by
+  // shadowShift and renders only its strips (at most two: a column and a
+  // row); with none it renders whole. Each render has its own scene copy.
+  bool shadowScroll = false;
+  Image shadowScratch;
+  std::array<uint32_t, kShadowCascades> shadowStrips = {};
+  std::array<std::array<VkRect2D, 2>, kShadowCascades> shadowStripAreas = {};
+  std::array<VkOffset2D, kShadowCascades> shadowShift = {};
+  std::array<std::array<Buffer, 2 * kShadowCascades>, kFramesInFlight> shadowScenes;
   LightBasis shadowBasis;
   Vec3 shadowSun;
   bool shadowStale = true;
@@ -362,6 +370,8 @@ struct Renderer::Impl {
   Buffer prototypeMeshTable;
   std::vector<AccelerationStructure> prototypeBlas;
   float cellDrawDistance = 0.0f;
+  // The shortest draw distance of a layer the cascades draw (0: none has one).
+  float shadowCasterDistance = 0.0f;
   float cellMargin = 0.0f;
   // Far field (renderer_farfield.cpp): per level the brick columns and
   // voxel pools, FarCell per cell, the canopy top pyramid, the albedo
@@ -713,6 +723,7 @@ struct Renderer::Impl {
   void destroySunShadows();
   void planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 camera, Vec3 sunDirection);
   void recordSunShadows(VkCommandBuffer cmd, const FrameData &frame);
+  void shiftShadowMap(VkCommandBuffer cmd, uint32_t i);
   // Debug views and the pixel pick (renderer_debug.cpp). Everything here but
   // the CPU tables exists only while debugTargetsWanted().
   DebugView debugView = DebugView::None;

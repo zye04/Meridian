@@ -240,7 +240,9 @@ sun shadows (raster, the default; renderer_shadows.cpp: 5 cascades, 20 * 4^i m
 around the camera, 2048^2 D32 each, texel-snapped on a fixed light-space
 grid; a cascade re-renders only when the camera's offset from its centre
 passes half its margin, or on the first frame, a sun change or an
-instance change; each re-render runs the cell cull -> cull -> traverse ->
+instance change (with `--shadow-scroll on`, cascades 0-1 instead shift
+their texels by whole texels, scratch copy and back, and render only the
+entering column and row with LOAD, culled and scissored to them); each re-render runs the cell cull -> cull -> traverse ->
 cluster cull chain on a copy of SceneData with `shadowView` set (light
 box planes, no curvature, orthographic LOD of 1 texel, no occlusion, no
 visibility writes, no streamed layers, no far switch,

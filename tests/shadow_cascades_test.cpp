@@ -178,3 +178,60 @@ TEST_CASE("cascadeWindow depthNear") {
   CHECK(w.depthNear == doctest::Approx(expected).epsilon(1e-6));
   CHECK(cascadeWindow(1, b, {0, 5000, 0}, 0.0, sun).depthNear == 0.0);
 }
+
+TEST_CASE("scroll moves only the axis past the margin, onto the snapped grid") {
+  const Vec3 sun = kSuns[0];
+  const LightBasis b = lightBasis(sun);
+  for (uint32_t i = 0; i < kShadowCascades; ++i) {
+    const CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun);
+    const double margin = cascadeHalfSize(i) - cascadeRadius(i);
+    const CascadeScroll still = cascadeScroll(i, w, b, w.center + b.u * (0.49 * margin));
+    CHECK_FALSE(still.full);
+    CHECK(still.du == 0);
+    CHECK(still.dv == 0);
+
+    const DVec3 camera = w.center + b.u * (0.51 * margin) + b.v * (0.3 * margin);
+    const CascadeScroll s = cascadeScroll(i, w, b, camera);
+    CHECK_FALSE(s.full);
+    CHECK(s.du == static_cast<int32_t>(std::floor(0.51 * margin / w.texel)));
+    CHECK(s.dv == 0);
+    // The scrolled window lands on the grid a full render at this camera uses.
+    const CascadeWindow scrolled = scrolledWindow(w, b, s);
+    const CascadeWindow fresh = windowFor(i, b, camera, sun);
+    CHECK(dot(scrolled.center, b.u) == doctest::Approx(dot(fresh.center, b.u)).epsilon(1e-12));
+    CHECK(dot(scrolled.center, b.v) == doctest::Approx(dot(w.center, b.v)).epsilon(1e-12));
+    CHECK(dot(scrolled.center, b.d) == doctest::Approx(dot(w.center, b.d)).epsilon(1e-12));
+    CHECK_FALSE(needsRecenter(i, scrolled, b, camera));
+  }
+}
+
+TEST_CASE("scroll renders whole past the widened depth or half the map") {
+  const Vec3 sun = kSuns[0];
+  const LightBasis b = lightBasis(sun);
+  CascadeWindow w = windowFor(0, b, {0, 1300, 0}, sun);
+  const double depthFar = w.depthFar;
+  widenDepth(w);
+  CHECK(w.depthFar == doctest::Approx(depthFar + w.halfSize));
+  CHECK_FALSE(cascadeScroll(0, w, b, w.center + b.d * (0.99 * w.halfSize)).full);
+  CHECK(cascadeScroll(0, w, b, w.center + b.d * (1.01 * w.halfSize)).full);
+  CHECK(cascadeScroll(0, w, b, w.center + b.v * (1.01 * w.halfSize)).full);
+  CHECK_FALSE(cascadeScroll(0, w, b, w.center + b.v * (0.99 * w.halfSize)).full);
+}
+
+TEST_CASE("atCameraDepth keeps the box and its depth mapping") {
+  const Vec3 sun = kSuns[0];
+  const LightBasis b = lightBasis(sun);
+  CascadeWindow w = windowFor(1, b, {0, 1300, 0}, sun);
+  widenDepth(w);
+  const DVec3 camera = w.center + b.d * (0.7 * w.halfSize) + b.u * 3.0;
+  const CascadeWindow m = atCameraDepth(w, b, camera);
+  CHECK(dot(m.center - camera, b.d) == doctest::Approx(0.0).epsilon(1e-9));
+  const Mat4 pw = cascadeProjection(w, b), pm = cascadeProjection(m, b);
+  for (double s : {-0.9, 0.0, 0.9}) {
+    const DVec3 p = point(w, b, s, -s, 0.3 * s * w.halfSize);
+    const Clip a = project(pw, p - w.center), c = project(pm, p - m.center);
+    CHECK(c.x == doctest::Approx(a.x).epsilon(1e-5));
+    CHECK(c.y == doctest::Approx(a.y).epsilon(1e-5));
+    CHECK(c.z == doctest::Approx(a.z).epsilon(1e-5));
+  }
+}

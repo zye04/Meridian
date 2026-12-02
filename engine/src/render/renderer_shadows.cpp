@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <limits>
 
 namespace meridian {
 namespace {
@@ -35,6 +36,19 @@ void Renderer::setRayTracing(bool enabled) {
 
 void Renderer::setShadowRefresh(bool refresh) { impl_->shadowRefresh = refresh; }
 
+void Renderer::setShadowScroll(bool scroll) {
+  impl_->shadowScroll = scroll;
+  // The windows' depth boxes differ between the modes.
+  impl_->shadowStale = true;
+  if (scroll && impl_->shadowScratch.image == VK_NULL_HANDLE) {
+    impl_->shadowScratch = impl_->createImage(
+        VK_FORMAT_D32_SFLOAT, {kShadowMapSize, kShadowMapSize, 1},
+        VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT |
+            VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT,
+        VK_IMAGE_ASPECT_DEPTH_BIT);
+  }
+}
+
 uint32_t Renderer::sunShadowRenderCount() const { return impl_->shadowRenderCount; }
 
 float Renderer::sunShadowMaxMs() const { return impl_->shadowMaxMs; }
@@ -47,7 +61,9 @@ void Renderer::Impl::createSunShadows() {
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
     shadowMaps[i] = createImage(VK_FORMAT_D32_SFLOAT, {kShadowMapSize, kShadowMapSize, 1},
                                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-                                    VK_IMAGE_USAGE_SAMPLED_BIT,
+                                    VK_IMAGE_USAGE_SAMPLED_BIT |
+                                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                    VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                                 VK_IMAGE_ASPECT_DEPTH_BIT);
     shadowTextures[i] = static_cast<uint32_t>(textures.size());
     textures.emplace_back();
@@ -105,6 +121,9 @@ void Renderer::Impl::destroySunShadows() {
   for (Image &image : shadowMaps) {
     destroyImage(image);
   }
+  if (shadowScratch.image != VK_NULL_HANDLE) {
+    destroyImage(shadowScratch);
+  }
 }
 
 // Every cascade that needs it is rendered this frame, so each one always
@@ -132,23 +151,75 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
   toFloat3(out.v, shadowBasis.v);
   toFloat3(out.d, shadowBasis.d);
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    const bool recenter =
-        full || !shadowRendered[i] || needsRecenter(i, shadowWindows[i], shadowBasis, eye);
+    // A cascade scrolls only if its kept texels can't depend on where they
+    // were rendered from: with no caster's draw distance cutting through
+    // its window, which then draws its casters at any distance.
+    const bool scrolling =
+        shadowScroll && (shadowCasterDistance == 0.0f ||
+                         std::sqrt(2.0) * cascadeHalfSize(i) <= shadowCasterDistance);
+    bool recenter = full || !shadowRendered[i];
+    CascadeScroll scroll;
+    if (!recenter && scrolling) {
+      scroll = cascadeScroll(i, shadowWindows[i], shadowBasis, eye);
+      recenter = scroll.full;
+    } else if (!recenter) {
+      recenter = needsRecenter(i, shadowWindows[i], shadowBasis, eye);
+    }
+    const bool scrolls = !recenter && (scroll.du != 0 || scroll.dv != 0);
+    shadowStrips[i] = 0;
     // --shadow-refresh re-renders every cascade in its current window.
-    if (recenter || shadowRefresh) {
+    if (recenter || scrolls || shadowRefresh) {
       if (recenter) {
         shadowWindows[i] = cascadeWindow(i, shadowBasis, eye, shadowCasterTop, sunDirection);
+        if (scrolling) {
+          widenDepth(shadowWindows[i]);
+        }
+      } else if (scrolls && !shadowRefresh) {
+        shadowWindows[i] = scrolledWindow(shadowWindows[i], shadowBasis, scroll);
+        shadowShift[i] = {scroll.du, scroll.dv};
+        // The texels that enter: a column for du and a row for dv (without
+        // the column), counted from the map's -u, -v corner.
+        const int32_t size = static_cast<int32_t>(kShadowMapSize);
+        const auto span = [size](int32_t shift) {
+          return shift > 0 ? std::pair{size - shift, size} : std::pair{0, -shift};
+        };
+        int32_t x0 = 0, x1 = size;
+        if (scroll.du != 0) {
+          const auto [a, b] = span(scroll.du);
+          shadowStripAreas[i][shadowStrips[i]++] = {
+              {a, 0}, {static_cast<uint32_t>(b - a), kShadowMapSize}};
+          x0 = scroll.du > 0 ? 0 : b;
+          x1 = scroll.du > 0 ? a : size;
+        }
+        if (scroll.dv != 0) {
+          const auto [a, b] = span(scroll.dv);
+          shadowStripAreas[i][shadowStrips[i]++] = {
+              {x0, a}, {static_cast<uint32_t>(x1 - x0), static_cast<uint32_t>(b - a)}};
+        }
+      } else if (scrolls) {
+        shadowWindows[i] = scrolledWindow(shadowWindows[i], shadowBasis, scroll);
       }
       shadowRendered[i] = true;
       shadowPlanned[i] = true;
       ++shadowRenderCount;
-
-      const CascadeWindow &window = shadowWindows[i];
+    }
+    for (uint32_t r = 0; shadowPlanned[i] && r < std::max(shadowStrips[i], 1u); ++r) {
+      const CascadeWindow window =
+          scrolling ? atCameraDepth(shadowWindows[i], shadowBasis, eye) : shadowWindows[i];
       SceneData copy = scene;
       copy.cameraPosition = {static_cast<float>(window.center.x),
                              static_cast<float>(window.center.y),
                              static_cast<float>(window.center.z)};
-      const auto planes = cascadePlanes(window, shadowBasis);
+      auto planes = cascadePlanes(window, shadowBasis);
+      if (shadowStrips[i] > 0) {
+        // Cull to the strip, a texel wider each side (the scissor clips).
+        const VkRect2D &area = shadowStripAreas[i][r];
+        const double t = window.texel, h = window.halfSize;
+        planes[0][3] = static_cast<float>(h - (area.offset.x - 1) * t);
+        planes[1][3] = static_cast<float>((area.offset.x + area.extent.width + 1) * t - h);
+        planes[2][3] = static_cast<float>(h - (area.offset.y - 1) * t);
+        planes[3][3] = static_cast<float>((area.offset.y + area.extent.height + 1) * t - h);
+      }
       for (size_t p = 0; p < 6; ++p) {
         std::copy(planes[p].begin(), planes[p].end(), copy.frustumPlanes[p]);
       }
@@ -165,8 +236,10 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
       // (decisions.md "Caster LOD of one texel in every cascade").
       copy.lodErrorPixels = 1.0f;
       copy.shadowDrawMargin =
-          static_cast<float>(0.5 * (cascadeHalfSize(i) - cascadeRadius(i)) * std::sqrt(3.0));
-      Buffer &buffer = shadowScenes[frameSlot][i];
+          scrolling ? std::numeric_limits<float>::max()
+                    : static_cast<float>(0.5 * (cascadeHalfSize(i) - cascadeRadius(i)) *
+                                         std::sqrt(3.0));
+      Buffer &buffer = shadowScenes[frameSlot][2 * i + r];
       std::memcpy(buffer.mapped, &copy, sizeof(copy));
       check(vmaFlushAllocation(allocator, buffer.allocation, 0, VK_WHOLE_SIZE),
             "vmaFlushAllocation");
@@ -190,83 +263,108 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
   VkViewport viewport{};
   viewport.width = viewport.height = static_cast<float>(kShadowMapSize);
   viewport.maxDepth = 1.0f;
-  const VkRect2D scissor{{0, 0}, extent};
+  const VkRect2D whole{{0, 0}, extent};
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
     if (!shadowPlanned[i]) {
       continue;
     }
-    const Buffer &sceneBuffer = shadowScenes[frameSlot][i];
-    resetDrawCounters(cmd, shadowCounters);
-    const ShadowCull cull{sceneBuffer.address, &shadowCounters};
-    cullCells(cmd, frame, 1, &cull);
-    cullInstances(cmd, frame, 1, &cull);
-    traverseClusters(cmd, frame, 1, &cull);
-    cullClusters(cmd, frame, 1, &cull);
-    expandVoxelBricks(cmd, frame, 1, &cull);
-    readBackCounters(cmd, frame, shadowCounters, 1 + i);
+    const bool strips = shadowStrips[i] > 0;
+    if (strips) {
+      shiftShadowMap(cmd, i);
+    }
+    for (uint32_t r = 0; r < std::max(shadowStrips[i], 1u); ++r) {
+      const VkRect2D scissor = strips ? shadowStripAreas[i][r] : whole;
+      const Buffer &sceneBuffer = shadowScenes[frameSlot][2 * i + r];
+      resetDrawCounters(cmd, shadowCounters);
+      const ShadowCull cull{sceneBuffer.address, &shadowCounters};
+      cullCells(cmd, frame, 1, &cull);
+      cullInstances(cmd, frame, 1, &cull);
+      traverseClusters(cmd, frame, 1, &cull);
+      cullClusters(cmd, frame, 1, &cull);
+      expandVoxelBricks(cmd, frame, 1, &cull);
+      if (r == 0) {
+        readBackCounters(cmd, frame, shadowCounters, 1 + i);
+      }
 
-    // Contents are cleared, so the old layout is discarded; earlier frames'
-    // reads of the map finish first.
-    transitionImage(cmd, {shadowMaps[i].image, VK_IMAGE_ASPECT_DEPTH_BIT,
-                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
-                          VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
-                              VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT});
-    VkRenderingAttachmentInfo depthAttachment{};
-    depthAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    depthAttachment.imageView = shadowMaps[i].view;
-    depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
-    depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-    depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-    depthAttachment.clearValue.depthStencil = {0.0f, 0};
-    VkRenderingInfo rendering{};
-    rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
-    rendering.renderArea = scissor;
-    rendering.layerCount = 1;
-    rendering.pDepthAttachment = &depthAttachment;
-    vkCmdBeginRendering(cmd, &rendering);
-    const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sceneLayout, 0, 2, sets, 0,
-                            nullptr);
-    vkCmdSetViewport(cmd, 0, 1, &viewport);
-    vkCmdSetScissor(cmd, 0, 1, &scissor);
-    vkCmdSetDepthBias(cmd, kShadowDepthBiasConstant, 0.0f, kShadowDepthBiasSlope);
-    for (uint32_t bucket = 0; bucket < kDrawBuckets; ++bucket) {
-      PushConstants push;
-      push.sceneBuffer = sceneBuffer.address;
-      push.drawList = bucket;
-      vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                        bucket >= 2 ? shadowMaskedPipeline : shadowPipeline);
-      dispatch.cmdDrawMeshTasksIndirectEXT(
-          cmd, shadowCounters.buffer,
-          offsetof(DrawCounters, meshTasks) + bucket * sizeof(DrawCounters::meshTasks[0][0]), 1,
-          sizeof(DrawCounters::meshTasks[0][0]));
+      if (!strips) {
+        // Contents are cleared, so the old layout is discarded; earlier frames'
+        // reads of the map finish first.
+        transitionImage(cmd, {shadowMaps[i].image, VK_IMAGE_ASPECT_DEPTH_BIT,
+                              VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
+                              VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+                              VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                                  VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                              VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT});
+      }
+      VkRenderingAttachmentInfo depthAttachment{};
+      depthAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+      depthAttachment.imageView = shadowMaps[i].view;
+      depthAttachment.imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL;
+      // Clears the render area only: the whole map, or a strip, whose texels
+      // still hold the depths from before the shift.
+      depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+      depthAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+      depthAttachment.clearValue.depthStencil = {0.0f, 0};
+      VkRenderingInfo rendering{};
+      rendering.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
+      rendering.renderArea = scissor;
+      rendering.layerCount = 1;
+      rendering.pDepthAttachment = &depthAttachment;
+      vkCmdBeginRendering(cmd, &rendering);
+      const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sceneLayout, 0, 2, sets, 0,
+                              nullptr);
+      vkCmdSetViewport(cmd, 0, 1, &viewport);
+      vkCmdSetScissor(cmd, 0, 1, &scissor);
+      vkCmdSetDepthBias(cmd, kShadowDepthBiasConstant, 0.0f, kShadowDepthBiasSlope);
+      for (uint32_t bucket = 0; bucket < kDrawBuckets; ++bucket) {
+        PushConstants push;
+        push.sceneBuffer = sceneBuffer.address;
+        push.drawList = bucket;
+        vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                          bucket >= 2 ? shadowMaskedPipeline : shadowPipeline);
+        dispatch.cmdDrawMeshTasksIndirectEXT(
+            cmd, shadowCounters.buffer,
+            offsetof(DrawCounters, meshTasks) + bucket * sizeof(DrawCounters::meshTasks[0][0]), 1,
+            sizeof(DrawCounters::meshTasks[0][0]));
+      }
+      if (voxelInstanceList.buffer != VK_NULL_HANDLE) {
+        // The voxel clusters' quads, facing the sun (list 2: phase 1's).
+        PushConstants push;
+        push.sceneBuffer = sceneBuffer.address;
+        push.drawList = 2;
+        vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxelShadowCasterPipeline);
+        dispatch.cmdDrawMeshTasksIndirectEXT(
+            cmd, shadowCounters.buffer,
+            offsetof(DrawCounters, voxelTasks) + 2 * sizeof(DrawCounters::voxelTasks[0][0]), 1,
+            sizeof(DrawCounters::voxelTasks[0][0]));
+      }
+      if (i + 1 == kShadowCascades && farFieldInfo.buffer != VK_NULL_HANDLE) {
+        // The coarsest cascade's trees cast as their far cells' voxels.
+        PushConstants push;
+        push.sceneBuffer = sceneBuffer.address;
+        vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, farShadowCasterPipeline);
+        dispatch.cmdDrawMeshTasksIndirectEXT(cmd, shadowCounters.buffer,
+                                             offsetof(DrawCounters, farTasks), 1,
+                                             sizeof(DrawCounters::farTasks));
+      }
+      vkCmdEndRendering(cmd);
+      // The voxel quad list is scratch shared with the next render and the
+      // main view, whose culls rewrite it.
+      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+      if (r + 1 < shadowStrips[i]) {
+        memoryBarrier(cmd, VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                      VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT,
+                      VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
+      }
     }
-    if (voxelInstanceList.buffer != VK_NULL_HANDLE) {
-      // The voxel clusters' quads, facing the sun (list 2: phase 1's).
-      PushConstants push;
-      push.sceneBuffer = sceneBuffer.address;
-      push.drawList = 2;
-      vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxelShadowCasterPipeline);
-      dispatch.cmdDrawMeshTasksIndirectEXT(
-          cmd, shadowCounters.buffer,
-          offsetof(DrawCounters, voxelTasks) + 2 * sizeof(DrawCounters::voxelTasks[0][0]), 1,
-          sizeof(DrawCounters::voxelTasks[0][0]));
-    }
-    if (i + 1 == kShadowCascades && farFieldInfo.buffer != VK_NULL_HANDLE) {
-      // The coarsest cascade's trees cast as their far cells' voxels.
-      PushConstants push;
-      push.sceneBuffer = sceneBuffer.address;
-      vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, farShadowCasterPipeline);
-      dispatch.cmdDrawMeshTasksIndirectEXT(cmd, shadowCounters.buffer,
-                                           offsetof(DrawCounters, farTasks), 1,
-                                           sizeof(DrawCounters::farTasks));
-    }
-    vkCmdEndRendering(cmd);
     transitionImage(cmd, {shadowMaps[i].image, VK_IMAGE_ASPECT_DEPTH_BIT,
                           VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -274,11 +372,49 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
                           VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
                           VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
-    // The voxel quad list is scratch shared with the next cascade and the
-    // main view, whose culls rewrite it.
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
   }
+}
+
+// Moves cascade i's kept texels by -shadowShift through the scratch image
+// (a copy may not overlap itself) and leaves the map ready to draw into.
+void Renderer::Impl::shiftShadowMap(VkCommandBuffer cmd, uint32_t i) {
+  const VkImage map = shadowMaps[i].image;
+  const VkImage scratch = shadowScratch.image;
+  const VkOffset2D shift = shadowShift[i];
+  const VkPipelineStageFlags2 reads =
+      VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+  transitionImage(cmd, {map, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, reads, 0,
+                        VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
+  transitionImage(cmd, {scratch, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, 0,
+                        VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+  VkImageCopy region{};
+  region.srcSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
+  region.dstSubresource = region.srcSubresource;
+  region.srcOffset = {std::max(shift.x, 0), std::max(shift.y, 0), 0};
+  region.dstOffset = {std::max(-shift.x, 0), std::max(-shift.y, 0), 0};
+  region.extent = {kShadowMapSize - static_cast<uint32_t>(std::abs(shift.x)),
+                   kShadowMapSize - static_cast<uint32_t>(std::abs(shift.y)), 1};
+  vkCmdCopyImage(cmd, map, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, scratch,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+  transitionImage(cmd, {scratch, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COPY_BIT,
+                        VK_ACCESS_2_TRANSFER_READ_BIT});
+  transitionImage(cmd, {map, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT, 0,
+                        VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+  region.srcOffset = region.dstOffset;
+  vkCmdCopyImage(cmd, scratch, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, map,
+                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+  transitionImage(cmd, {map, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                        VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                        VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT |
+                            VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
+                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
+                            VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT});
 }
 
 } // namespace meridian

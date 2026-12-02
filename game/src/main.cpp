@@ -956,6 +956,7 @@ struct Options {
   meridian::Renderer::CrownFill crownFill = meridian::Renderer::CrownFill::On;
   bool occlusion = true;
   bool shadowRefresh = false;
+  bool shadowScroll = false;
   // Raster cascades; rt (one TLAS ray per pixel) is an A/B.
   meridian::ShadowMode shadows = meridian::ShadowMode::Raster;
   std::optional<meridian::Bloom> bloom;
@@ -1147,6 +1148,12 @@ Options parseOptions(int argc, char **argv) {
       }
     } else if (arg == "--shadow-refresh") {
       options.shadowRefresh = true;
+    } else if (arg == "--shadow-scroll" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "on" && mode != "off") {
+        throw std::runtime_error("--shadow-scroll takes off or on");
+      }
+      options.shadowScroll = mode == "on";
     } else if (arg == "--no-occlusion") {
       options.occlusion = false;
     } else if (arg == "--lod-error") {
@@ -1711,6 +1718,7 @@ int main(int argc, char **argv) {
   renderer.setRayTracing(options.shadows == meridian::ShadowMode::Rt ||
                          options.referenceSamples > 0);
   renderer.setShadowRefresh(options.shadowRefresh);
+  renderer.setShadowScroll(options.shadowScroll);
   renderer.setVoxelFarShadows(options.voxelFarShadows);
   renderer.setDebugView(options.debugView);
   Report report(argc, argv);

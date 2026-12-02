@@ -444,6 +444,9 @@ public:
   // Re-render every cascade every frame (measures the cascades' cost and
   // list need; normally they re-render only when the camera or sun moves).
   void setShadowRefresh(bool refresh);
+  // Moving cascades keep their texels shifted by whole texels and render only
+  // the strip that enters, instead of the whole map (off by default).
+  void setShadowScroll(bool scroll);
   // The slowest sun shadows pass over the run, in ms.
   float sunShadowMaxMs() const;
 
