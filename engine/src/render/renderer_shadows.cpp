@@ -54,12 +54,26 @@ uint32_t Renderer::sunShadowStripCount() const { return impl_->shadowStripCount;
 
 float Renderer::sunShadowMaxMs() const { return impl_->shadowMaxMs; }
 
-void Renderer::Impl::createSunShadows() {
-  VkDevice dev = device.device;
-  if (textures.size() + kShadowCascades > kMaxTextures) {
-    throw std::runtime_error("texture table is full");
+void Renderer::setCascadeLadder(bool ladder) {
+  if (ladder && kLadderCascades.count > kShadowCascades) {
+    throw std::runtime_error("--cascade-ladder needs kShadowCascades >= 9");
   }
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
+  impl_->cascadeLayout = ladder ? kLadderCascades : kQuadCascades;
+  impl_->createShadowMaps();
+  impl_->shadowStale = true;
+  impl_->shadowRendered.fill(false);
+}
+
+// A map for every cascade of the layout that has none yet (the ladder's
+// extra four only once it is turned on: 64 MiB).
+void Renderer::Impl::createShadowMaps() {
+  for (uint32_t i = 0; i < cascadeLayout.count; ++i) {
+    if (shadowMaps[i].image != VK_NULL_HANDLE) {
+      continue;
+    }
+    if (textures.size() + 1 > kMaxTextures) {
+      throw std::runtime_error("texture table is full");
+    }
     shadowMaps[i] = createImage(VK_FORMAT_D32_SFLOAT, {kShadowMapSize, kShadowMapSize, 1},
                                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                     VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -71,6 +85,11 @@ void Renderer::Impl::createSunShadows() {
     writeTexture(shadowTextures[i], shadowMaps[i].view, shadowSampler,
                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
   }
+}
+
+void Renderer::Impl::createSunShadows() {
+  VkDevice dev = device.device;
+  createShadowMaps();
   for (auto &slot : shadowScenes) {
     for (Buffer &buffer : slot) {
       buffer = createBuffer(sizeof(SceneData),
@@ -120,7 +139,9 @@ void Renderer::Impl::destroySunShadows() {
     }
   }
   for (Image &image : shadowMaps) {
-    destroyImage(image);
+    if (image.image != VK_NULL_HANDLE) {
+      destroyImage(image);
+    }
   }
   if (shadowScratch.image != VK_NULL_HANDLE) {
     destroyImage(shadowScratch);
