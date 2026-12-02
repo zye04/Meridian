@@ -20,7 +20,18 @@ layout(push_constant) uniform CloudConstants {
     float baseLight;
     // The cirrus streaks' breakup (cloudCirrusBreakup in clouds_march.glsl).
     float cirrusBreakup;
+    // The quarter-resolution march is resolved at half resolution, one
+    // pixel of each 2x2 block per frame (Effects::cloudReconstruct).
+    uint reconstruct;
 } pc;
+
+// The half-resolution pixel of each 2x2 block the reconstructing march
+// traces this frame (Unreal's order 0, 2, 3, 1: every pixel once in four
+// frames, diagonals apart).
+ivec2 cloudReconstructPhase(uint frame) {
+    const ivec2 kOrder[4] = ivec2[4](ivec2(0, 0), ivec2(0, 1), ivec2(1, 1), ivec2(1, 0));
+    return kOrder[frame % 4u];
+}
 
 // The unjittered view ray through uv, as the march builds it.
 vec3 cloudRay(vec2 uv) {

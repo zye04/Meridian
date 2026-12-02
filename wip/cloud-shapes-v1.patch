@@ -1,0 +1,198 @@
+diff --git a/docs/reference/cli.md b/docs/reference/cli.md
+index deb76b6..82f2491 100644
+--- a/docs/reference/cli.md
++++ b/docs/reference/cli.md
+@@ -15,7 +15,7 @@ opens a 1280x720 window instead (the compositor may resize it, so its size varie
+ sun azimuth/elevation, haze, bloom (intensity, scatter) and an Effects
+ section (`Effects`, renderer.h, `Renderer::setEffects`: parallax on/off + depth x0..4,
+ parallax self-shadow, terrain detail on/off (the 0.3 m noise on the two finest levels; off by default since the relief test), micro shadows on/off + strength (also darkens plant bases: architecture.md "Plant micro occlusion"), contact shadows on/off
+-(off skips the dispatch) + length x0..3, bloom on/off, cloud outline strength 0..3, cloud footprint on/off, cloud base light 0..2, cirrus breakup 0..1 (view march only), cut-out mip bias -2..2, stable TAA on/off), with Save, Load, Reset and a "show built-in
++(off skips the dispatch) + length x0..3, bloom on/off, cloud outline strength 0..3, cloud footprint on/off, cloud base light 0..2, cirrus breakup 0..1, cloud shapes 0..1 (view march only), cut-out mip bias -2..2, stable TAA on/off), with Save, Load, Reset and a "show built-in
+ grade" A/B box. It frees the cursor and freezes the camera while open;
+ changes apply at once. Save writes the grade file,
+ `$XDG_CONFIG_HOME/meridian/grade.json` (default
+@@ -316,7 +316,7 @@ show one game minute of drift.
+ 
+ `--lod-error PX` sets the LOD threshold (default 1 pixel; 0 = full
+ detail, for A/B); `--bloom INTENSITY SCATTER` sets the glare (default
+-0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-footprint=1,cloud-base-light=1,cloud-cirrus=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0`
++0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-footprint=1,cloud-base-light=1,cloud-cirrus=1,cloud-shapes=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0`
+ sets the live effect toggles (defaults = normal rendering; for A/B; `cloud-shadow` (0..1, default 1) is how much of the clouds' sun shadow surfaces, GI and the sky irradiance take, `mix(1, T, S)` (Unreal's cloud shadow on surface strength; the clouds' own self-shadow keeps all of it); `aerial-distance` (0..4, default 1) scales the distance surfaces read the aerial perspective at (Unreal's aerial perspective view distance scale): below 1 less haze between the camera and the ground, the sky unchanged, 0 none (an A/B for how much of a far value is the air); `gi-clumping` is the clumping index on the GI's paths through the far-field canopy: 0, the default, measures it from the loaded trees' far-field bakes (startup prints `Far field clumping index`), a value 0.3..1 overrides it, and 1 is the uniform medium as before, decisions.md "GI canopy clumping"); `--far-sward on|off`
+ (default on) sets the terrain's sward past the grass mat (`TerrainMaterial::sward`:
+ canopy light, clumps and no plane sheen where the grass mat grows; `sward=0` in
+diff --git a/engine/include/meridian/renderer.h b/engine/include/meridian/renderer.h
+index ef22304..445b7c2 100644
+--- a/engine/include/meridian/renderer.h
++++ b/engine/include/meridian/renderer.h
+@@ -253,6 +253,7 @@ struct Effects {
+   bool cloudFootprint = false;      // cloud march jitter over the whole texel, detail noise mip by its footprint
+   float cloudBaseLight = 0.0f;      // light deep inside clouds and at their bases, 0 = off, 0..2
+   float cloudCirrusBreakup = 0.0f;  // cirrus streaks bent, turned and cut into fibres, 0 = off, 0..1
++  float cloudShapes = 0.0f;         // flatter cumulus and small fragments beside them, 0 = off, 0..1
+   // How much of the clouds' sun shadow surfaces, GI and the sky irradiance
+   // take, 0..1 (Unreal's cloud shadow on surface strength; the clouds' own
+   // self-shadow keeps all of it).
+diff --git a/engine/shaders/clouds.glsl b/engine/shaders/clouds.glsl
+index c39ed38..e21ae94 100644
+--- a/engine/shaders/clouds.glsl
++++ b/engine/shaders/clouds.glsl
+@@ -63,6 +63,16 @@ const float kCloudExtinction = 0.06;
+ // (Effects::cloudFootprint), so the erosion has nothing finer than a march
+ // texel to alias into the rim.
+ float cloudDetailLod = 0.0;
++// Cumulus shapes (Effects::cloudShapes, 0..1; the view march sets it, the
++// shadow map and sky capture keep 0): the cumulus layer thins by up to
++// kFlatCumulus of its depth (wide, flat cells, as in the Chlorophyll
++// skies), and small fragments (the base noise's finest Worley octave,
++// 512 m cells, thresholded to cores of 100-300 m) add coverage in the
++// lower kFragmentHeight of the layer where the weather is fair.
++float cloudShapes = 0.0;
++const float kFlatCumulus = 0.35;
++const float kFragmentHeight = 0.35;
++const vec2 kFragmentCut = vec2(0.74, 0.86);
+ 
+ float remap(float v, float lo, float hi, float newLo, float newHi) {
+     return newLo + (v - lo) * (newHi - newLo) / (hi - lo);
+@@ -219,6 +229,7 @@ vec2 cloudLayer(float type, float coverage) {
+     Clouds c = pc.scene.clouds;
+     float t = clamp(type, 0.0, 1.0);
+     float cumulusTop = mix(mix(c.cumulusBottom, c.cumulusTop, 0.4), c.cumulusTop, coverage);
++    cumulusTop = mix(c.cumulusBottom, cumulusTop, 1.0 - kFlatCumulus * cloudShapes);
+     return vec2(mix(c.stratusBottom, c.cumulusBottom, t), mix(c.stratusTop, cumulusTop, t));
+ }
+ 
+@@ -243,10 +254,28 @@ vec2 cloudProfile(float type, float h) {
+ // eroded by curl-distorted detail Worley noise (Schneider 2015).
+ // heightFraction: the normalized height in the local layer (lighting's
+ // ambient gradient).
++// Fragment coverage at world (cloudShapes): cumulus types, near the
++// layer's base, scaled by the fair-weather coverage at the camera.
++float cloudFragments(vec3 world, float type) {
++    Clouds c = pc.scene.clouds;
++    float amount = cloudShapes * smoothstep(0.5, 0.8, type) * smoothstep(0.02, 0.2, c.groundCoverage) *
++                   (1.0 - smoothstep(0.6, 0.9, c.groundCoverage));
++    float top = c.cumulusBottom + kFragmentHeight * (c.cumulusTop - c.cumulusBottom);
++    if (amount <= 0.0 || world.y <= c.cumulusBottom || world.y >= top) {
++        return 0.0;
++    }
++    vec3 q = vec3(world.x - c.windOffset.x, 0.37 * c.baseNoisePeriod, world.z - c.windOffset.y);
++    float cells = textureLod(textures3D[c.baseNoise], q / c.baseNoisePeriod, 0.0).a;
++    return amount * smoothstep(kFragmentCut.x, kFragmentCut.y, cells);
++}
++
+ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
+     heightFraction = 0.0;
+     vec4 weather = weatherMapAt(world);
+     float coverage = weather.r;
++    if (cloudShapes > 0.0 && coverage < 1.0) {
++        coverage = max(coverage, cloudFragments(world, weather.g));
++    }
+     if (coverage <= 0.0) {
+         return 0.0;
+     }
+diff --git a/engine/shaders/clouds_march.comp b/engine/shaders/clouds_march.comp
+index bd9f64e..3956b90 100644
+--- a/engine/shaders/clouds_march.comp
++++ b/engine/shaders/clouds_march.comp
+@@ -62,6 +62,7 @@ vec4 haze(vec2 uv, vec3 direction, float d) {
+ void main() {
+     cloudBaseLight = pc.baseLight;
+     cloudCirrusBreakup = pc.cirrusBreakup;
++    cloudShapes = pc.shapes;
+     ivec2 size = imageSize(cloudColor);
+     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
+     if (any(greaterThanEqual(id, size))) {
+diff --git a/engine/shaders/clouds_temporal.glsl b/engine/shaders/clouds_temporal.glsl
+index e16aac1..300bb7b 100644
+--- a/engine/shaders/clouds_temporal.glsl
++++ b/engine/shaders/clouds_temporal.glsl
+@@ -20,6 +20,8 @@ layout(push_constant) uniform CloudConstants {
+     float baseLight;
+     // The cirrus streaks' breakup (cloudCirrusBreakup in clouds_march.glsl).
+     float cirrusBreakup;
++    // Flatter cumulus and fragments (cloudShapes in clouds.glsl).
++    float shapes;
+ } pc;
+ 
+ // The unjittered view ray through uv, as the march builds it.
+diff --git a/engine/src/render/gpu_types.h b/engine/src/render/gpu_types.h
+index cce0e3a..5aac71a 100644
+--- a/engine/src/render/gpu_types.h
++++ b/engine/src/render/gpu_types.h
+@@ -1362,8 +1362,11 @@ struct CloudConstants {
+   float baseLight = 0.0f;
+   // Effects::cloudCirrusBreakup (the view march's cirrus).
+   float cirrusBreakup = 0.0f;
++  // Effects::cloudShapes (the view march's cumulus).
++  float shapes = 0.0f;
++  uint32_t pad = 0;
+ };
+-static_assert(sizeof(CloudConstants) == 32);
++static_assert(sizeof(CloudConstants) == 40);
+ 
+ // Must match Material in common.glsl.
+ constexpr uint32_t kNoTexture = 0xFFFFFFFFu;
+diff --git a/engine/src/render/renderer_clouds.cpp b/engine/src/render/renderer_clouds.cpp
+index c55f4e2..64cb72c 100644
+--- a/engine/src/render/renderer_clouds.cpp
++++ b/engine/src/render/renderer_clouds.cpp
+@@ -476,6 +476,7 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
+   push.footprint = effects.cloudFootprint ? 1 : 0;
+   push.baseLight = effects.cloudBaseLight;
+   push.cirrusBreakup = effects.cloudCirrusBreakup;
++  push.shapes = effects.cloudShapes;
+   cloudHistoryResolution = r;
+   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
+                           nullptr);
+diff --git a/engine/src/render/renderer_frame.cpp b/engine/src/render/renderer_frame.cpp
+index 909a0a9..e6b107e 100644
+--- a/engine/src/render/renderer_frame.cpp
++++ b/engine/src/render/renderer_frame.cpp
+@@ -631,6 +631,7 @@ void Renderer::setEffects(const Effects &effects) {
+   impl_->effects.cloudOutline = std::clamp(effects.cloudOutline, 0.0f, 3.0f);
+   impl_->effects.cloudBaseLight = std::clamp(effects.cloudBaseLight, 0.0f, 2.0f);
+   impl_->effects.cloudCirrusBreakup = std::clamp(effects.cloudCirrusBreakup, 0.0f, 1.0f);
++  impl_->effects.cloudShapes = std::clamp(effects.cloudShapes, 0.0f, 1.0f);
+   impl_->effects.cloudShadowStrength = std::clamp(effects.cloudShadowStrength, 0.0f, 1.0f);
+   impl_->effects.aerialDistanceScale = std::clamp(effects.aerialDistanceScale, 0.0f, 4.0f);
+ }
+diff --git a/game/src/main.cpp b/game/src/main.cpp
+index 0854e00..7ffd7e4 100644
+--- a/game/src/main.cpp
++++ b/game/src/main.cpp
+@@ -895,6 +895,7 @@ meridian::Effects parseEffects(const std::string &text) {
+     else if (name == "cloud-footprint") e.cloudFootprint = value != 0.0f;
+     else if (name == "cloud-base-light") e.cloudBaseLight = value;
+     else if (name == "cloud-cirrus") e.cloudCirrusBreakup = value;
++    else if (name == "cloud-shapes") e.cloudShapes = value;
+     else if (name == "cloud-shadow") e.cloudShadowStrength = value;
+     else if (name == "aerial-distance") e.aerialDistanceScale = value;
+     else if (name == "cutout-bias") e.cutoutMipBias = value;
+diff --git a/game/src/overlay.cpp b/game/src/overlay.cpp
+index 66265a8..f51280f 100644
+--- a/game/src/overlay.cpp
++++ b/game/src/overlay.cpp
+@@ -72,6 +72,7 @@ std::string lookToJson(const Look &look) {
+                            ",\n  \"effectCloudFootprint\": " + number(e.cloudFootprint) +
+                            ",\n  \"effectCloudBaseLight\": " + number(e.cloudBaseLight) +
+                            ",\n  \"effectCloudCirrusBreakup\": " + number(e.cloudCirrusBreakup) +
++                           ",\n  \"effectCloudShapes\": " + number(e.cloudShapes) +
+                            ",\n  \"effectCutoutMipBias\": " + number(e.cutoutMipBias) +
+                            ",\n  \"effectStableTaa\": " + number(e.stableTaa) + "\n}\n";
+   return json + tail;
+@@ -107,6 +108,7 @@ Look lookFromJson(std::string_view json, const Look &base) {
+   e.cloudFootprint = flag("effectCloudFootprint", b.cloudFootprint);
+   e.cloudBaseLight = meridian::jsonNumber(json, "effectCloudBaseLight").value_or(b.cloudBaseLight);
+   e.cloudCirrusBreakup = meridian::jsonNumber(json, "effectCloudCirrusBreakup").value_or(b.cloudCirrusBreakup);
++  e.cloudShapes = meridian::jsonNumber(json, "effectCloudShapes").value_or(b.cloudShapes);
+   e.cutoutMipBias = meridian::jsonNumber(json, "effectCutoutMipBias").value_or(b.cutoutMipBias);
+   e.stableTaa = flag("effectStableTaa", b.stableTaa);
+   if (auto haze = meridian::jsonString(json, "haze")) {
+@@ -226,6 +228,7 @@ GradePanel::Changes GradePanel::draw() {
+   changes.effects |= ImGui::Checkbox("cloud footprint", &fx.cloudFootprint);
+   slider("cloud base light", fx.cloudBaseLight, 0.0f, 2.0f, changes.effects);
+   slider("cirrus breakup", fx.cloudCirrusBreakup, 0.0f, 1.0f, changes.effects);
++  slider("cloud shapes", fx.cloudShapes, 0.0f, 1.0f, changes.effects);
+   slider("cut-out mip bias", fx.cutoutMipBias, -2.0f, 2.0f, changes.effects);
+   changes.effects |= ImGui::Checkbox("stable TAA", &fx.stableTaa);
+ 

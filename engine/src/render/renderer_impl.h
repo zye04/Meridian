@@ -568,15 +568,16 @@ struct Renderer::Impl {
   std::array<std::array<Image, 2>, 2> cloudHistory;
   std::array<std::array<Image, 2>, 2> cloudHistoryDepth;
   VkDescriptorSetLayout cloudMarchSetLayout = VK_NULL_HANDLE;
-  std::array<VkDescriptorSet, 4> cloudMarchSets{};
+  std::array<VkDescriptorSet, 6> cloudMarchSets{};
   VkPipelineLayout cloudMarchLayout = VK_NULL_HANDLE;
   VkPipeline cloudMarchPipeline = VK_NULL_HANDLE;
   VkPipeline cloudResolvePipeline = VK_NULL_HANDLE;
   VkPipeline cloudCompositePipeline = VK_NULL_HANDLE;
   VkPipeline skyCapturePipeline = VK_NULL_HANDLE;
   bool cloudsEnabled = true;
-  // The resolution last frame's history was resolved at (none yet: 2).
-  uint32_t cloudHistoryResolution = 2;
+  // The march set mode last frame's history was resolved in (quarter, half,
+  // reconstruct; none yet: 3).
+  uint32_t cloudHistoryResolution = 3;
   // Bottom and top (m) of the cloud layer at the camera, from setWeather.
   float cameraCloudLayer[2] = {};
   // Last frame's cloud wind offset modulo a short period, for the

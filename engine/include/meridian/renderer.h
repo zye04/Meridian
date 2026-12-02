@@ -253,6 +253,7 @@ struct Effects {
   bool cloudFootprint = false;      // cloud march jitter over the whole texel, detail noise mip by its footprint
   float cloudBaseLight = 0.0f;      // light deep inside clouds and at their bases, 0 = off, 0..2
   float cloudCirrusBreakup = 0.0f;  // cirrus streaks bent, turned and cut into fibres, 0 = off, 0..1
+  bool cloudReconstruct = false;    // quarter-res march resolved at half res, one 2x2 sub-pixel per frame
   // How much of the clouds' sun shadow surfaces, GI and the sky irradiance
   // take, 0..1 (Unreal's cloud shadow on surface strength; the clouds' own
   // self-shadow keeps all of it).

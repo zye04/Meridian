@@ -77,6 +77,12 @@ void main() {
     // rims stair-stepped along the texel rows.
     vec2 r2 = fract(0.5 + float(pc.scene.frameIndex % 64u) * vec2(0.7548776662, 0.5698402910));
     vec2 offset = pc.footprint != 0u ? r2 : 0.25 + 0.5 * r2;
+    if (pc.reconstruct != 0u) {
+        // This frame's half-resolution pixel of the texel's 2x2 block,
+        // jittered within it (R2 over the frames that trace it).
+        vec2 j = fract(0.5 + float((pc.scene.frameIndex / 4u) % 64u) * vec2(0.7548776662, 0.5698402910));
+        offset = (vec2(cloudReconstructPhase(pc.scene.frameIndex)) + j) * 0.5;
+    }
     vec2 uv = (vec2(id) + offset) / vec2(size);
     if (pc.footprint != 0u) {
         cloudTexelAngle = 2.0 / (pc.scene.projectionScale.x * float(size.x));

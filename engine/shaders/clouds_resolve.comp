@@ -75,11 +75,17 @@ vec4 clipToBox(vec4 history, vec4 boxMin, vec4 boxMax) {
 }
 
 void main() {
+    // The output (history) size; reconstructing, the march is half of it
+    // and each march texel feeds one pixel of its 2x2 block per frame.
+    ivec2 outSize = imageSize(resolvedColor);
     ivec2 size = imageSize(cloudColor);
-    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(id, size))) {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, outSize))) {
         return;
     }
+    bool reconstruct = pc.reconstruct != 0u;
+    ivec2 id = reconstruct ? min(pixel / 2, size - 1) : pixel;
+    bool fresh = !reconstruct || all(equal(pixel % 2, cloudReconstructPhase(pc.scene.frameIndex)));
     vec4 current = imageLoad(cloudColor, id);
     float stored = imageLoad(cloudDepth, id).r;
     bool cut = stored < 0.0;
@@ -116,7 +122,7 @@ void main() {
 
     // Clear texels next to clouds move with them.
     float reprojectDepth = depth > 0.0 ? depth : nearbyDepth;
-    vec2 uv = (vec2(id) + 0.5) / vec2(size);
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(outSize);
     vec4 previousClip = cloudPreviousClip(cloudRay(uv), reprojectDepth);
     vec2 previousUv = previousClip.xy / previousClip.w * 0.5 + 0.5;
     bool valid = pc.historyValid != 0u && previousClip.w > 0.0 &&
@@ -126,13 +132,13 @@ void main() {
     if (!valid || (!cut && any(lessThan(depths, vec4(0.0))))) {
         // No history: start from the neighborhood mean, which hides most of
         // a single frame's jitter noise (a new resolution, disocclusion).
-        imageStore(resolvedColor, id, tent / tentWeight);
-        imageStore(resolvedDepth, id, vec4(stored));
+        imageStore(resolvedColor, pixel, tent / tentWeight);
+        imageStore(resolvedDepth, pixel, vec4(stored));
         return;
     }
 
     vec4 sigma = sqrt(max(meanSquared / count - mean * mean, 0.0));
-    vec4 history = sampleCatmullRom(previousUv, vec2(size));
+    vec4 history = sampleCatmullRom(previousUv, vec2(outSize));
     // Pre-exposed by last frame's exposure.
     history.rgb *= pc.scene.exposure.exposure / pc.scene.exposure.previousExposure;
     // The box can reach below zero at high-contrast edges: clamping after
@@ -143,7 +149,7 @@ void main() {
 
     // History depth: the gathered texels weighted bilinearly and by opacity
     // (gather order: (0,1), (1,1), (1,0), (0,0)).
-    vec2 f = fract(previousUv * vec2(size) - 0.5);
+    vec2 f = fract(previousUv * vec2(outSize) - 0.5);
     vec4 opacities = 1.0 - textureGather(historyColor, previousUv, 3);
     depths = vec4(cloudDistance(depths.x), cloudDistance(depths.y), cloudDistance(depths.z),
                   cloudDistance(depths.w));
@@ -155,6 +161,9 @@ void main() {
     vec2 currentWeight = pc.inLayer != 0u ? kCurrentWeightInLayer : kCurrentWeight;
     float motion = length((previousUv - uv) * vec2(size));
     float w = mix(currentWeight.x, currentWeight.y, min(motion / kMovingTexels, 1.0));
+    // Reconstructing, a pixel takes a sample one frame in four: four times
+    // the weight then, none between (the clipped history carries it).
+    w = fresh ? (reconstruct ? min(4.0 * w, 1.0) : w) : 0.0;
     vec4 resolved = mix(history, current, w);
     float currentOpacity = (1.0 - current.a) * w;
     float historyOpacity = (1.0 - history.a) * (1.0 - w);
@@ -162,6 +171,6 @@ void main() {
     float resolvedDistance = opacity > 1e-6
         ? (reprojectDepth * currentOpacity + historyDistance * historyOpacity) / opacity
         : 0.0;
-    imageStore(resolvedColor, id, resolved);
-    imageStore(resolvedDepth, id, vec4(cut ? -1.0 - resolvedDistance : resolvedDistance));
+    imageStore(resolvedColor, pixel, resolved);
+    imageStore(resolvedDepth, pixel, vec4(cut ? -1.0 - resolvedDistance : resolvedDistance));
 }
