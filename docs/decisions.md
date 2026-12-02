@@ -7130,3 +7130,26 @@ and warm2 `1.9 2.0 0.6`. From the air warm1 reads a little nearer his
 meadow, but at the ground both turn the near meadow olive-drab while the
 built-in tint stays fresher and nearer his green, so the look candidate keeps
 the built-in tint; the flag stays for A/B.
+
+## Terminal-cluster shortcut: tried, -1.0 ms at the extreme view only (bricks lane, 2026-12-02)
+
+- The Chlorophyll FAQ's shortcut: store each tree model's coarsest levels
+  where the instance test can read them and draw them directly when they
+  are fine enough, skipping the walk. Built (patch kept in the bricks
+  lane's scratch, `terminal-cut.patch`): `terminalCut` (a mesh's terminal
+  clusters, one bound over their refined spheres and errors, tested at the
+  threshold itself because the replacements below a terminal can include
+  the triangle-to-voxel switch), with a unit test that the cut is exactly
+  the terminal clusters wherever the bound passes; MeshInfo 80 -> 128 B;
+  cull.comp listing the terminal clusters instead of seeding the walk.
+- Measured at the high aerial view (1119 4354 -431, `--trees --visibility
+  on`, 2560x1440), frame / traverse / cull clusters / voxel bricks:
+  walk 37.83 / 3.42 / 5.96 / 11.42 ms; terminal clusters as cluster cull
+  work items 38.29 / 2.40 / 6.51 / 11.52 (cull early +0.66); terminal voxel
+  clusters straight onto the voxel list 36.81 / 2.57 / 4.94 / 12.48 (7 %
+  more voxel clusters without the per-cluster frustum and occlusion tests).
+  o4 +0.23 ms, overview and s1 flat; pictures at the placement floor.
+- Closed: the bound passes only for the farthest instances (bvh nodes 8.35M
+  -> 5.80M); most of the walk is trees not yet at their coarsest level.
+  Chlorophyll's far trees are patch proxies past that point, which is what
+  the forest patch spec tests next.
