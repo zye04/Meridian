@@ -443,6 +443,8 @@ the trees). Off, the meadow is the sward alone from the camera out
 the sward still follows its density), without the clearings' mottle, and the grass
 tint defaults to the mid olive 1.6 2.0 0.75 (a `--grass-tint` still wins). Both are
 off until there are good assets; `--rocks on --ground-cover on` is the old look.
+With no blades a `--sward-tint` (the clearings preset's included) still holds only
+from 400 m out and hands back to the blade-matched colour by 100 m.
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.

@@ -513,16 +513,17 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
     treeScale = 4.4f;
   }
   std::vector<std::pair<uint32_t, float>> rocks;
-  for (const auto &[path, perItem, weight] :
-       !rocksOn ? std::initializer_list<std::tuple<const char *, bool, float>>{} :
-       std::initializer_list<std::tuple<const char *, bool, float>>{std::tuple{"source/megascans/massive_sandstone_cliff_vmmdcj2/vmmdcj2_tier_1.gltf",
-                   false, 0.5f},
-        {"boulder_01/boulder_01_2k.gltf", false, 1.0f},
-        {"namaqualand_boulder_04/namaqualand_boulder_04_2k.gltf", false, 1.0f},
-        {"rock_moss_set_01/rock_moss_set_01_2k.gltf", true, 0.3f},
-        {"rock_moss_set_02/rock_moss_set_02_2k.gltf", true, 0.3f}}) {
-    for (uint32_t id : addPrototypes(renderer, prototypes, path, perItem)) {
-      rocks.emplace_back(id, weight);
+  if (rocksOn) {
+    for (const auto &[path, perItem, weight] :
+         {std::tuple{"source/megascans/massive_sandstone_cliff_vmmdcj2/vmmdcj2_tier_1.gltf",
+                     false, 0.5f},
+          {"boulder_01/boulder_01_2k.gltf", false, 1.0f},
+          {"namaqualand_boulder_04/namaqualand_boulder_04_2k.gltf", false, 1.0f},
+          {"rock_moss_set_01/rock_moss_set_01_2k.gltf", true, 0.3f},
+          {"rock_moss_set_02/rock_moss_set_02_2k.gltf", true, 0.3f}}) {
+      for (uint32_t id : addPrototypes(renderer, prototypes, path, perItem)) {
+        rocks.emplace_back(id, weight);
+      }
     }
   }
 
@@ -1510,7 +1511,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "

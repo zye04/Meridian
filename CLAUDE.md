@@ -114,8 +114,10 @@ validation error; all flags and views: `docs/reference/cli.md`):
 ```
 
 Start view `1119 1355.9 -431 -1.55 -0.1` (ridge top looking at the Napf
-summit); `--placement off` skips rocks, plants and trees for captures that
-don't need them (Release ~11 s startup instead of ~18 s); `--trees` brings
+summit); `--placement off` skips placement (trees, and rocks and plants when
+`--rocks on` / `--ground-cover on` bring them back) for captures that
+don't need it (Release ~11 s startup instead of ~18 s, measured with rocks
+and plants on); `--trees` brings
 the trees back (hidden by default). Capture runs print validation errors,
 `GPU passes:` (per-pass ms) and, in Debug, the placement checks and hash.
 
@@ -140,7 +142,8 @@ the trees back (hidden by default). Capture runs print validation errors,
   views by up to ~0.16/255, so warm up with a throwaway first view and
   compare only same-order runs; `--rr on` is never
   exact (backlog "`--rr on` captures not repeatable"). With placement on they don't:
-  measured 2026-11-27 (Release 2560x1440, `--trees`), the start view
+  measured 2026-11-27 (Release 2560x1440, `--trees`, with the rocks and
+  ground cover then on by default), the start view
   differs by 0.58/255, the forest edge 0.23, the forest overview 0.45, a
   close leaf view 0.02, and the start view 0.33 without `--trees`
   (backlog "Placement captures not repeatable"). Gate a look change on
