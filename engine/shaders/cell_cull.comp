@@ -41,8 +41,9 @@ const float kPatchVoxelEdge = 4.0;
 // they take the two-phase occlusion test and its retest; no instance cull,
 // no BVH traversal. Returns how many instances to skip: the trees, or 0.
 uint forestPatch(SceneBuffer scene, FarField field, uint index, uint treeCount,
-                 float pixelsPerMeter) {
+                 float distance, float pixelsPerMeter) {
     if ((scene.farFieldEnabled & 2u) == 0u || scene.voxelLod == 0u ||
+        distance <= scene.voxelNear ||
         kPatchVoxelEdge * pixelsPerMeter > kVoxelPixels * scene.lodErrorPixels) {
         return 0u;
     }
@@ -53,7 +54,12 @@ uint forestPatch(SceneBuffer scene, FarField field, uint index, uint treeCount,
     }
     if (cull.phase == 0u) {
         uint itemCount = (cellPatch.y + kClustersPerWorkItem - 1u) / kClustersPerWorkItem;
+        uint wanted = itemCount;
         uint first = reserveEntries(0u, kMaxWorkItems, 1u, itemCount);
+        // A full list keeps the trees rather than drop them with nothing drawn.
+        if (itemCount < wanted) {
+            return 0u;
+        }
         for (uint i = 0u; i < itemCount; ++i) {
             uint offset = i * kClustersPerWorkItem;
             uint count = min(kClustersPerWorkItem, cellPatch.y - offset);
@@ -88,7 +94,7 @@ uint farSwitch(SceneBuffer scene, uint index, uvec2 gridIndex) {
                : abs(scene.projectionScale.y) * 0.5 / scene.inverseResolution.y / distance;
     float height = far.treeCount > 0u ? far.treeHeight : far.top - far.bottom;
     if (!shadow && height * pixelsPerMeter >= kFarSwitchPixels) {
-        return forestPatch(scene, field, index, far.treeCount, pixelsPerMeter);
+        return forestPatch(scene, field, index, far.treeCount, distance, pixelsPerMeter);
     }
     // The drawn box (voxel.mesh) reaches up to the coarsest level's pad past
     // the canopy extent.
