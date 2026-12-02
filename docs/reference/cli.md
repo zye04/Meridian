@@ -588,8 +588,9 @@ m, albedo from the rendered image, relit by the sun with terrain, tree and
 cloud shadow plus the probes' own irradiance), misses the sky-view LUT + sky
 capture. No ray tracing. `--gi-fresh-budget N` (default 0, off): when the
 camera's move scrolls more than N fresh probes into the clipmap in one
-frame, that frame skips the periodic share (those probes wait a period),
-so motion doesn't stack both traces; past 2N the fresh probes trace 32 of
+frame, that frame traces only the fresh probes and the periodic share
+waits for the next frame within the budget (its phase stands still), so
+motion doesn't stack both traces; past 2N the fresh probes trace 32 of
 their 64 rays (decisions.md "GI fresh-probe budget").
 `--shadows raster|rt` (default raster; rt is an A/B, decisions.md): the
 sun's visibility of objects

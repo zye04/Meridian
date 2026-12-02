@@ -1299,7 +1299,9 @@ struct GpuGiHeader {
   // 1: this frame traces only fresh probes; 2: those with half the rays
   // (setGiFreshBudget).
   uint32_t overBudget = 0;
-  uint32_t pad = 0;
+  // The periodic share's phase: the frame index minus the frames over the
+  // budget (renderer_gi.cpp).
+  uint32_t periodicPhase = 0;
 };
 static_assert(sizeof(GpuGiHeader) == 176);
 // GiVolumeBuffer: per probe, 3 channels of 4 half floats.

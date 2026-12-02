@@ -318,7 +318,9 @@ clouds over it integrated into the scene's ambient irradiance, and the
 LUT alone into the clear-sky irradiance that lights the clouds) -> gi probes
 (unless `--gi off`: gi_probes.comp, one 64-ray workgroup per probe
 that is stale, never traced or in this frame's share (hashed over columns and
-slices: 1/8 of the finest level, 1/16 of the next, 1/32 of the coarser); L1 SH
+slices: 1/8 of the finest level, 1/16 of the next, 1/32 of the coarser;
+with `--gi-fresh-budget N` a frame over N traces only fresh probes and one
+over 2N binds gi_probes_half.comp, 32 rays per probe); L1 SH
 with hysteresis 0.95, also written packed as half floats for the shading;
 ground hits read last frame's cache (uncached: a neutral grey albedo);
 foliage along a ray is lit where the ray meets it

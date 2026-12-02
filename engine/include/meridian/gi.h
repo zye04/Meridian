@@ -34,6 +34,14 @@ uint32_t giToroidal(int32_t column, int32_t columns);
 // its origin moved from `previous` to `current` (they scroll in, untraced).
 uint32_t giScrolledColumns(std::array<int32_t, 2> previous, std::array<int32_t, 2> current,
                            int32_t columns);
+// A level's periodic update period in frames (gi_probes.comp): every 8th
+// probe of level 0 per frame, every 16th of level 1, every 32nd beyond.
+uint32_t giPeriod(uint32_t level);
+// The fresh-probe budget's verdict for a frame (setGiFreshBudget): 0 within
+// it (or no budget, or a reset frame, which traces everything), 1 over it
+// (the periodic share waits), 2 over twice it (fresh probes take half the
+// rays as well).
+uint32_t giOverBudget(uint32_t fresh, uint32_t budget, bool reset);
 
 // Radiance projected on L1 SH, per colour channel: c[0] is Y00, c[1..3] are
 // Y1m ordered {y, z, x}.

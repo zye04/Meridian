@@ -95,7 +95,8 @@ layout(buffer_reference, std430) buffer GiBuffer {
     // 1: this frame traces only fresh probes; 2: those with half the rays
     // (gi_probes.comp).
     uint overBudget;
-    uint pad;
+    // The periodic share's phase: frames within the budget (renderer_gi.cpp).
+    uint periodicPhase;
     GiProbe probes[];
 };
 

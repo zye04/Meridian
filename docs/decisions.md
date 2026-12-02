@@ -7337,10 +7337,27 @@ downsampled, never left empty (LumenRadianceCacheUpdate.usf:267-285,
 
 Ours without the histogram: the CPU counts the fresh probes from each
 level's origin delta (`giScrolledColumns`, gi.cpp). With
-`--gi-fresh-budget N`, a frame with more than N fresh probes skips the
-periodic share (those probes wait one period); past 2N the fresh probes
-trace 32 of their 64 rays (the workgroup's second subgroup idles). A reset
-traces everything in full. Default 0 (off).
+`--gi-fresh-budget N`, a frame with more than N fresh probes traces only
+those; past 2N they trace 32 of their 64 rays: the frame binds a variant of
+the shader (`gi_probes_half.comp`, `GI_HALF_RAYS`) with 32-wide workgroups
+and a 32-point Fibonacci set weighted 4 pi / 32. A reset traces everything
+in full. A first version masked lanes 32-63 inside the 64-wide shader; the
+wrap alone changed the full trace's bits (budget 0 against main, `--placement
+off --camera-velocity 0 0 -30` at the start view: 0.1419/255; the budget
+logic without the wrap: 0.0000), so the full shader keeps its trace code.
+Default 0 (off). The periodic share is deferred, not dropped: its phase
+(`periodicPhase` in the GI header) is the frame index minus the frames
+over the budget, so it stands still while the budget is exceeded and
+equals the frame index without a budget. With the frame index as the phase
+(the first version), a straight flight at a fixed step aliased with the
+level periods: at 30 m/s along an axis the over-budget frames recur every
+16 frames and 1/16 of level 1 and 2/32 of levels 2-4 were never re-traced
+until they scrolled out (6.4-51 s; review
+`.superpowers/fable-review/reviewers/2026-12-02-gi-fresh-budget-review.md`
+F1). A model of the CPU count (fixed 1/60 s step, 7200 frames) now traces
+all 120 (level, residue) pairs, worst gap 35 / 36 frames at 30 m/s (axis /
+diagonal) and 59 / 67 at 150 m/s against periods of 8-32;
+tests/gi_test.cpp checks the same rule.
 
 Measured (parity route, `--benchmark 60 --trees --visibility on`, one run
 each, 2560x1440 DLSS, N = 1024):

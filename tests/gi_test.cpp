@@ -138,3 +138,67 @@ TEST_CASE("leafPhase matches the integral over spherical leaf normals") {
     }
   }
 }
+
+// The fresh-probe budget defers a skipped periodic share: the phase counts
+// only frames within the budget, so every (level, residue) is still traced
+// on a straight flight that keeps scrolling levels over the budget at a
+// fixed step (with the frame index as the phase, 1/16 of level 1 and 2/32
+// of levels 2-4 were never traced at 30 m/s along an axis).
+TEST_CASE("gi fresh budget defers the periodic share") {
+  for (const float speed : {30.0f, 150.0f}) {
+    for (const bool diagonal : {false, true}) {
+      const float vx = diagonal ? speed / std::sqrt(2.0f) : speed;
+      const float vz = diagonal ? vx : 0.0f;
+      float x = 0.3f;
+      float z = 0.7f;
+      std::array<std::array<int32_t, 2>, kGiLevels> origins{};
+      for (uint32_t k = 0; k < kGiLevels; ++k) {
+        origins[k] = giClipmapOrigin(giSpacing(k), kGiColumns, x, z);
+      }
+      std::array<std::array<int32_t, 32>, kGiLevels> last{};
+      for (auto &level : last) {
+        level.fill(-1);
+      }
+      uint32_t skipped = 0;
+      uint32_t over = 0;
+      int32_t worstExcess = 0;
+      for (uint32_t frame = 1; frame <= 7200; ++frame) {
+        x += vx / 60.0f;
+        z += vz / 60.0f;
+        uint32_t fresh = 0;
+        for (uint32_t k = 0; k < kGiLevels; ++k) {
+          const auto origin = giClipmapOrigin(giSpacing(k), kGiColumns, x, z);
+          fresh += giScrolledColumns(origins[k], origin, kGiColumns) * kGiSlices;
+          origins[k] = origin;
+        }
+        const uint32_t verdict = giOverBudget(fresh, 1024, false);
+        skipped += verdict != 0 ? 1 : 0;
+        over += verdict != 0 ? 1 : 0;
+        if (verdict != 0) {
+          continue;
+        }
+        const uint32_t phase = frame - skipped;
+        for (uint32_t k = 0; k < kGiLevels; ++k) {
+          const uint32_t period = giPeriod(k);
+          int32_t &previous = last[k][phase & (period - 1)];
+          if (previous >= 0) {
+            worstExcess = std::max(worstExcess, static_cast<int32_t>(frame) - previous -
+                                                    static_cast<int32_t>(period));
+          }
+          previous = static_cast<int32_t>(frame);
+        }
+      }
+      CAPTURE(speed);
+      CAPTURE(diagonal);
+      CHECK(over > 0);
+      for (uint32_t k = 0; k < kGiLevels; ++k) {
+        for (uint32_t r = 0; r < giPeriod(k); ++r) {
+          CHECK(last[k][r] > 7000);
+        }
+      }
+      // Past its period a residue waits only for the over-budget frames
+      // that fell in between.
+      CHECK(worstExcess <= 40);
+    }
+  }
+}
