@@ -1264,6 +1264,7 @@ Options parseOptions(int argc, char **argv) {
       gSwardTint = {2.4f, 1.9f, 0.8f};
       options.crownFill = meridian::Renderer::CrownFill::On;
       options.voxelSelfShadow = kVoxelCrownLightSelfShadow;
+      options.forestPicks = ForestPicks::Domes;
     } else if (arg == "--forest-rule" && i + 1 < argc) {
       const std::string rule = argv[++i];
       if (rule != "real" && rule != "clearings") {
