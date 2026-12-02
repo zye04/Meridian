@@ -6,7 +6,6 @@
 
 #include <cmath>
 #include <cstring>
-#include <limits>
 
 namespace meridian {
 namespace {
@@ -153,15 +152,8 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
   toFloat3(out.v, shadowBasis.v);
   toFloat3(out.d, shadowBasis.d);
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    // A scrolling cascade's kept texels must not depend on where they were
-    // rendered from, so it has no draw-distance cut: the cascades whose
-    // window lies inside the shortest draw distance of a placed layer draw
-    // those layers at any distance (that barely adds casters), the others
-    // not at all (as Chlorophyll leaves small ground cover out of the
-    // shadow pass). None before placement; never the far-cells cascade.
+    // None before placement; never the far-cells cascade.
     const bool scrolling = shadowScroll && i + 1 < kShadowCascades && placedCount > 0;
-    const bool anyDistance = shadowCasterDistance == 0.0f ||
-                             std::sqrt(2.0) * cascadeHalfSize(i) <= shadowCasterDistance;
     bool recenter = full || !shadowRendered[i];
     CascadeScroll scroll;
     if (!recenter && scrolling) {
@@ -245,9 +237,11 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
       // (decisions.md "Caster LOD of one texel in every cascade").
       copy.lodErrorPixels = 1.0f;
       copy.shadowDrawMargin =
-          scrolling ? (anyDistance ? 1.0f : -1.0f) * std::numeric_limits<float>::max()
-                    : static_cast<float>(0.5 * (cascadeHalfSize(i) - cascadeRadius(i)) *
-                                         std::sqrt(3.0));
+          static_cast<float>(0.5 * (cascadeHalfSize(i) - cascadeRadius(i)) * std::sqrt(3.0));
+      // A scrolling cascade's kept texels must not depend on where they were
+      // rendered from, so its draw-distance casters are chosen by size, not
+      // distance (scrollCasterRadius).
+      copy.shadowCasterRadius = scrolling ? static_cast<float>(scrollCasterRadius(i)) : 0.0f;
       Buffer &buffer = shadowScenes[frameSlot][2 * i + r];
       std::memcpy(buffer.mapped, &copy, sizeof(copy));
       check(vmaFlushAllocation(allocator, buffer.allocation, 0, VK_WHOLE_SIZE),

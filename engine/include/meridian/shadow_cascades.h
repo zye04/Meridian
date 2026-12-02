@@ -84,6 +84,12 @@ struct CascadeScroll {
 CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
                             DVec3 camera, double casterTop, Vec3 sunDirection);
 
+// A scrolling cascade draws a caster that has a draw distance at any
+// distance when its bounding radius is at least this (one texel: smaller
+// ones cast nothing a texel resolves, as the casters' LOD of one texel),
+// else not at all.
+double scrollCasterRadius(uint32_t i);
+
 CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
                              CascadeScroll scroll);
 

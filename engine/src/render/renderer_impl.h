@@ -383,8 +383,6 @@ struct Renderer::Impl {
   Buffer prototypeMeshTable;
   std::vector<AccelerationStructure> prototypeBlas;
   float cellDrawDistance = 0.0f;
-  // The shortest draw distance of a layer the cascades draw (0: none has one).
-  float shadowCasterDistance = 0.0f;
   float cellMargin = 0.0f;
   // Far field (renderer_farfield.cpp): per level the brick columns and
   // voxel pools, FarCell per cell, the canopy top pyramid, the albedo

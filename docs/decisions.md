@@ -7258,11 +7258,12 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
   1's box 621 m short, ~161 m of caster height clipped; unit test
   "scroll keeps the casters' sunward reach"). Scrolling cascades draw
   their casters at any distance (no draw-distance cut), which is what
-  makes kept texels independent of where they were rendered from. Only
-  cascades whose window corner (sqrt(2) halfSize) lies inside the
-  shortest draw distance of a static placed layer scroll (ferns at 150 m:
-  cascades 0-1; none without placement; never the far-cells cascade), so
-  that dropping the cut barely adds casters. Accepted: a fern, poppy or
+  makes kept texels independent of where they were rendered from.
+  *Superseded below ("caster size"):* at first only cascades whose window
+  corner (sqrt(2) halfSize) lies inside the shortest draw distance of a
+  static placed layer scrolled (ferns at 150 m: cascades 0-1; none
+  without placement; never the far-cells cascade), so that dropping the
+  cut barely adds casters. Accepted: a fern, poppy or
   goldenrod beyond its 150-200 m draw distance, but inside the box (which
   reaches far toward the sun), now casts in cascades 0-1 although the
   main view does not draw it. Its shadow lands within a few metres of it
@@ -7316,8 +7317,9 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
 - Capture runs print strips apart from whole renders (`sun shadows: N
   cascade renders, max X ms, S strips`); the second strip's cull counters
   have their own readback slots.
-- **Cascades 2-3 scroll too (2026-12-02):** a world-locked rule for the
-  layers with a draw distance: cascades whose window crosses the shortest
+- **Cascades 2-3 scroll too (2026-12-02; its caster rule is superseded by
+  "Caster size" below):** a world-locked rule for the layers with a draw
+  distance: cascades whose window crosses the shortest
   one (2-3) leave those layers out entirely (draw margin -FLT_MAX: the
   layer and cell distance tests fail, unlimited layers such as the trees
   pass), as Chlorophyll leaves small ground cover out of the shadow pass;
@@ -7333,6 +7335,25 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
   descent (sprint: 3 in 30 s, 4.4-9.4 ms) and cascade 4. The first frame's full
   render costs more with the flag on (meadow 32.87 against 26.66 ms:
   cascades 0-1 draw more and the box is deeper).
+- **Caster size, not draw distance (review of 53515f3, 2026-12-02):** the
+  -FLT_MAX rule dropped every layer with a draw distance from cascades
+  2-3: rocks and the Fab cliff (1500 m), scree (600 m) and saplings (150
+  m) as well as the small plants, so with the flag on rocks lost their sun
+  shadows from ~68 m to ~1280 m and cast again in cascade 4. Now every
+  scrolling cascade (0-3) chooses those casters by size, fixed in the
+  world: an instance whose bounding radius x scale is at least one texel
+  of the cascade (`scrollCasterRadius`: 2.4 cm, 9.8 cm, 39 cm, 1.57 m;
+  SceneData `shadowCasterRadius`) casts at any distance, smaller ones not
+  at all, the casters' LOD of one texel per instance. Rocks, the cliff
+  and most scree cast in every cascade (scree under 1.57 m radius not in
+  cascade 3); the plants drop out of cascade 3, or already 2, by size
+  (radii per prototype not listed). Also:
+  at a sun below ~6-7.5 degrees the descent check compared against a box
+  the 20 km ray-length clamp had already capped, so cascade 3 rendered
+  whole on every sunward step (simulated 30 m/s fly: 1800 whole renders
+  against 5 with the flag off); the needed reach is now capped the same
+  way (unit test "scroll at a low sun"; the review's simulation now gives
+  0).
 - **Default off** until the user has played it; open: fewer whole renders
   for cascades 0-1 (the depth drift and descent) and the window dependence
   (backlog).

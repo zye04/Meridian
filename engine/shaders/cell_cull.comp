@@ -123,7 +123,7 @@ void main() {
     vec3 boxLo = vec3(lo.x, cell.minY - lift, lo.y) - scene.cameraPosition;
     vec3 boxHi = vec3(hi.x, cell.maxY + lift, hi.y) - scene.cameraPosition;
     bool visible = displayedBoxInFrustum(scene, boxLo, boxHi) &&
-                   (scene.cellDrawDistance == 0.0 ||
+                   (scene.cellDrawDistance == 0.0 || scene.shadowCasterRadius > 0.0 ||
                     length(max(max(boxLo, -boxHi), vec3(0.0))) <=
                         scene.cellDrawDistance + scene.shadowDrawMargin);
 

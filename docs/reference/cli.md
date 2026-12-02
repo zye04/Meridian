@@ -631,10 +631,11 @@ column and row that enter, culled to them; each axis moves once the
 camera passes half the margin along it. Cascades 0-3 scroll (none
 without placement, never the far-cells cascade 4). A scrolling cascade
 has no draw-distance cut, so kept texels never depend on where they were
-rendered from: if its window corner (sqrt(2) halfSize) lies within the
-shortest draw distance of a static placed layer (cascades 0-1 with ferns
-at 150 m) it draws those layers at any distance, otherwise (cascades
-2-3) not at all. Their depth box is a halfSize deeper on both
+rendered from: an instance whose layer has a draw distance casts at any
+distance if its bounding radius is at least one texel of the cascade
+(2.4 cm, 9.8 cm, 39 cm, 1.57 m), else not at all; the rocks, the Fab
+cliff and most scree keep casting, small plants drop out of cascades
+2-3. Their depth box is a halfSize deeper on both
 sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".
