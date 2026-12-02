@@ -39,8 +39,9 @@ layout(location = 9) flat in vec3 inTint;
 // A streamed plant's shrink factor (1 = full size): it shades like the
 // terrain it turns into as this goes to 0.
 layout(location = 10) flat in float inStreamFade;
-// Sky visibility inside a tree crown (mesh.mesh), 1 elsewhere.
-layout(location = 12) in float inCrownVisibility;
+// Sky visibility inside a tree crown (mesh.mesh), 1 elsewhere, then the
+// crown's sun depth and exit metres (crownSunPath).
+layout(location = 12) in vec3 inCrown;
 #endif
 #ifdef ALPHA_MASK
 // The cluster's terrain sun visibility (cluster_cull.comp), or -1 where the
@@ -222,7 +223,8 @@ void main() {
     p.height = inHeight;
     p.tint = inTint;
     p.streamFade = inStreamFade;
-    p.crownVisibility = inCrownVisibility;
+    p.crownVisibility = inCrown.x;
+    p.crownSun = inCrown.yz;
 #ifdef ALPHA_MASK
     p.terrainSun = inTerrainSun;
 #else

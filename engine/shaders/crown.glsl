@@ -49,6 +49,21 @@ float crownSunDepth(MeshInfo mesh, vec3 position, vec3 sun) {
     return kCrownDensity * crownExit(q, normalize(sun / halfExtent));
 }
 
+// The crown's optical depth toward the sun from a point (as crownSunDepth)
+// and the metres to where the sun ray leaves the crown (`toWorld` the
+// instance's linear part, `sun` in mesh space, any length): 0, 0 outside
+// it or for a mesh too short to be a crown.
+vec2 crownSunPath(MeshInfo mesh, vec3 position, vec3 sun, mat3 toWorld) {
+    vec3 halfExtent = max(vec3(mesh.halfExtentX, mesh.halfExtentY, mesh.halfExtentZ), vec3(1e-3));
+    if (halfExtent.y < kCrownMinHalfHeight) {
+        return vec2(0.0);
+    }
+    vec3 q = (position - mesh.boundsCenter) / halfExtent;
+    vec3 w = normalize(sun / halfExtent);
+    float t = crownExit(q, w);
+    return vec2(kCrownDensity * t, length(toWorld * (halfExtent * w * t)));
+}
+
 // Leaf voxels only, and only where the cascades are too coarse for leaves:
 // near crowns are triangles with real shadows (0.1 m texels at the
 // triangle/voxel switch), and a fill on every triangle pipeline cost 1.1 ms

@@ -44,7 +44,8 @@ layout(location = 10) flat out float outStreamFade[];
 // The terrain's sun visibility from the draw list entry (cluster_cull.comp),
 // -1 where mesh.frag marches the terrain per fragment.
 layout(location = 11) flat out float outTerrainSun[];
-layout(location = 12) out float outCrownVisibility[];
+// Crown sky visibility, then crownSunPath.
+layout(location = 12) out vec3 outCrown[];
 // COLOR_0 alpha, for the masked depth prepass's alpha test.
 layout(location = 14) out float outVertexAlpha[];
 #endif
@@ -98,7 +99,7 @@ void main() {
         outDebugId[i] = uvec2(entry.x & 0xFFFFFFu, entry.y);
 #endif
         outHeight[i] = v.height;
-        outCrownVisibility[i] = v.crownVisibility;
+        outCrown[i] = vec3(v.crownVisibility, v.crownSun);
         outCurrentClip[i] = v.currentClip;
         outPreviousClip[i] = v.previousClip;
 #endif

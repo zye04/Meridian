@@ -59,6 +59,8 @@ struct ClusterVertex {
     float alpha;
     float height;
     float crownVisibility;
+    // crownSunPath: optical depth and metres to the crown's exit toward the sun.
+    vec2 crownSun;
 };
 
 // Vertex i (0 to cluster.vertexCount - 1) of the cluster.
@@ -84,6 +86,10 @@ ClusterVertex clusterVertex(SceneBuffer scene, ClusterContext c, uint i) {
     v.height = c.tuft ? clamp(vertex.position.y / max(top, 1e-4), 0.0, 1.0) : 1.0;
     v.crownVisibility =
         c.hasCrown ? crownVisibility(c.crown, vertex.position, vertex.normal) : 1.0;
+    v.crownSun = c.hasCrown ? crownSunPath(c.crown, vertex.position,
+                                           transpose(c.normalMatrix) * scene.sunDirection,
+                                           mat3(c.instance.transform))
+                            : vec2(0.0);
     // Static geometry for now: only the camera moves between frames.
     v.currentClip = scene.currentViewProjection * displayed;
     v.previousClip = scene.previousViewProjection *

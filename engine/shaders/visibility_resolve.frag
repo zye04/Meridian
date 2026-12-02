@@ -115,6 +115,7 @@ void main() {
     p.streamFade = c.instance.fade;
     p.crownVisibility =
         b.x * v0.crownVisibility + b.y * v1.crownVisibility + b.z * v2.crownVisibility;
+    p.crownSun = b.x * v0.crownSun + b.y * v1.crownSun + b.z * v2.crownSun;
     uint sunCode = visibilityTerrainSunCode(id);
     p.terrainSun = sunCode == kTerrainSunPerFragment ? -1.0 : float(sunCode);
     p.currentClip = b.x * v0.currentClip + b.y * v1.currentClip + b.z * v2.currentClip;

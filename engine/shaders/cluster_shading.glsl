@@ -41,6 +41,9 @@ struct ClusterPixel {
     float streamFade;
     // Sky visibility inside a tree crown (cluster_vertex.glsl), 1 elsewhere.
     float crownVisibility;
+    // The crown's optical depth toward the sun and the metres to its exit
+    // (crownSunPath), 0 outside a crown.
+    vec2 crownSun;
     // The cluster's terrain sun visibility (cluster_cull.comp), or -1 where
     // the terrain is marched here per pixel.
     float terrainSun;
@@ -51,6 +54,10 @@ struct ClusterPixel {
     vec3 normalDx;
     vec3 normalDy;
 };
+
+// Shade light's crown exit lookup sits this far (m) past the crown's
+// ellipsoid, clear of its outer leaves.
+const float kCrownExitMargin = 1.0;
 
 // The sun's visibility at a point on the triangle (traceSunVisibility),
 // offset along the triangle's normal.
@@ -169,8 +176,22 @@ SceneOutputs shadeClusterPixel(ClusterPixel p) {
         float NgoL = dot(geometricNormal, sh.L);
         float NoL = dot(sh.N, sh.L);
         if (NgoL < 0.0 && (NoL < 0.0 || p.streamFade >= 1.0)) {
-            addTransmittedSun(sh, transmitted, min(abs(NoL), 1.0),
-                              clusterSunVisibility(p, worldPosition, -geometricNormal));
+            float visibility = clusterSunVisibility(p, worldPosition, -geometricNormal);
+            // Shade light: a leaf the cascades shade still gets the sun
+            // through its own crown's leaves, falling off with the crown's
+            // optical depth toward the sun (as Unreal's transmission shadow
+            // absorbs with depth), when the sun reaches the crown's surface
+            // there: past the exit toward the sun is lit. Another crown or a
+            // hill in the way keeps it dark.
+            if (pc.scene.shadeLight != 0u && visibility < 1.0 && p.crownSun.y > 0.0 &&
+                p.terrainSun != 0.0) {
+                vec3 exitRelative = p.relative + sh.L * (p.crownSun.y + kCrownExitMargin);
+                vec3 exitWorld = exitRelative + pc.scene.cameraPosition;
+                float outside = traceSunVisibility(exitWorld, exitWorld, sh.L, 0.0, p.terrainSun < 0.0,
+                                                   exitRelative, sh.L);
+                visibility = max(visibility, outside * exp(-p.crownSun.x));
+            }
+            addTransmittedSun(sh, transmitted, min(abs(NoL), 1.0), visibility);
         } else if (NoL <= 0.0) {
             addTransmittedSun(sh, sh.diffuseColor, min(-NoL, 1.0),
                               clusterSunVisibility(p, worldPosition, geometricNormal));
