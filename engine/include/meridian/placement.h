@@ -48,7 +48,11 @@ struct DensityRule {
   float maskFrequency, maskThreshold, maskEdge;
   float clusterFrequency, clusterAmount;
   std::array<ChannelRamp, kMaxChannelRamps> channels{};
+  // The mask holds only on ground gentler than this; it lets go over the
+  // last kMaskSlopeFadeDeg below it (steeper ground keeps its density).
+  float maskSlopeMaxDeg = 90.0f;
 };
+constexpr float kMaskSlopeFadeDeg = 5.0f;
 
 // A ramp over an earlier layer's rule density (0..1) at the same point: the
 // parent's raw rule, without streaming's thinning; lo > hi inverts. One
@@ -135,6 +139,9 @@ struct PlacementRule {
   uint32_t clusterAmount; // 0..65535
   // Per ramp: channel (-1 off), lo, hi in 1/256 of a byte; lo > hi inverts.
   int32_t channels[kMaxChannelRamps][3];
+  // Squared central difference over which the mask lets go (maskSlopeMaxDeg);
+  // INT32_MAX, INT32_MAX = the mask holds at every slope.
+  int32_t maskSlope[2];
 };
 // The parent ramp: the parent's rule and layer seed, lo/hi on its density
 // (0..65535; lo > hi inverts); enabled 0 = no parent.
@@ -144,8 +151,8 @@ struct PlacementParent {
   int32_t lo, hi;
   uint32_t enabled;
 };
-static_assert(sizeof(PlacementField) == 20 && sizeof(PlacementRule) == 100 &&
-              sizeof(PlacementParent) == 116);
+static_assert(sizeof(PlacementField) == 20 && sizeof(PlacementRule) == 108 &&
+              sizeof(PlacementParent) == 124);
 PlacementField placementField(const Heightfield &field);
 PlacementRule placementRule(const Heightfield &field, const DensityRule &rule);
 PlacementParent placementParent(const Heightfield &field, const PlacementLayer &layer,

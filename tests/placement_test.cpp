@@ -174,6 +174,20 @@ TEST_CASE("a negative mask edge is the exact complement of the mask") {
   CHECK(partial > 0);
 }
 
+TEST_CASE("the mask holds below maskSlopeMaxDeg and lets go above it") {
+  DensityRule rule = openRule();
+  rule.maskFrequency = 1.0f / 40.0f;
+  rule.maskThreshold = 2.0f; // every point outside the mask
+  rule.maskEdge = 0.05f;
+  rule.maskSlopeMaxDeg = 30.0f;
+  const PlacementLayer layer = makeLayer(rule);
+  CHECK(densityAt(planeField(65, 2.0f, 10.0f), nullptr, layer, 1, fixed(10), fixed(3)) == 0);
+  CHECK(densityAt(planeField(65, 2.0f, 40.0f), nullptr, layer, 1, fixed(10), fixed(3)) == 65535);
+  rule.maskSlopeMaxDeg = 90.0f;
+  CHECK(densityAt(planeField(65, 2.0f, 40.0f), nullptr, makeLayer(rule), 1, fixed(10), fixed(3)) ==
+        0);
+}
+
 TEST_CASE("noise periods are off or at least 1 m, so no octave divides by zero") {
   const Heightfield field = planeField(64, 2.0f, 10.0f);
   for (const float frequency : {1e30f, INFINITY, 1.0f, 1e-30f, 0.0f, -1.0f, NAN}) {

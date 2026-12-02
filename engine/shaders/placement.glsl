@@ -18,6 +18,7 @@ struct PlacementRule {
   uint clusterPeriod;
   uint clusterAmount;
   int channels[4][3];
+  int maskSlope[2];
 };
 // Per geo texel its 8 channel bytes (meridian/geo.h).
 layout(buffer_reference, std430) readonly buffer GeoTexels {
@@ -131,6 +132,7 @@ uint placementDensity(PlacementRule rule, uint seed, uint layerSeed, int x, int 
     mask = rule.maskLo <= rule.maskHi
                ? placementSmooth16(placementRamp16(m, rule.maskLo, rule.maskHi))
                : 0xFFFFu - placementSmooth16(placementRamp16(m, rule.maskHi, rule.maskLo));
+    mask = max(mask, placementSmooth16(placementRamp16(g2, rule.maskSlope[0], rule.maskSlope[1])));
   }
   density = placementMul16(density, mask);
   if (rule.clusterPeriod != 0u) {

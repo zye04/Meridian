@@ -103,6 +103,7 @@ Factors densityCore(const PlacementRule &rule, uint32_t seed, uint32_t layerSeed
         static_cast<int32_t>(fbm16(u, v, rule.maskPeriod, kMaskOctaves, seed ^ kMaskSalt));
     mask = rule.maskLo <= rule.maskHi ? smooth16(ramp16(m, rule.maskLo, rule.maskHi))
                                       : 0xFFFFu - smooth16(ramp16(m, rule.maskHi, rule.maskLo));
+    mask = std::max(mask, smooth16(ramp16(g2, rule.maskSlope[0], rule.maskSlope[1])));
   }
   density = mul16(density, mask);
   if (rule.clusterPeriod != 0) {
@@ -492,6 +493,11 @@ PlacementRule placementRule(const Heightfield &heights, const DensityRule &rule)
     if (rule.maskEdge < 0.0f) {
       std::swap(out.maskLo, out.maskHi);
     }
+  }
+  out.maskSlope[0] = out.maskSlope[1] = INT32_MAX;
+  if (rule.maskSlopeMaxDeg < 90.0f) {
+    out.maskSlope[0] = slopeSteps(rule.maskSlopeMaxDeg - kMaskSlopeFadeDeg);
+    out.maskSlope[1] = slopeSteps(rule.maskSlopeMaxDeg);
   }
   if (rule.clusterFrequency > 0.0f && rule.clusterAmount > 0.0f) {
     out.clusterPeriod = period(rule.clusterFrequency);
