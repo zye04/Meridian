@@ -110,7 +110,7 @@ accepted) except where it says so. Categories are literal.
   (meadows on gentle ground and wet floors, slope read over 24 m), the
   clearings grade (blues back, highlight chroma), `--haze clean`,
   `--effects cloud-shadow=0.6`, far meadow tint from 400 m out, meadow
-  mottle, orange-yellow flower drifts, `--voxel-crown-light on`,
+  mottle (tint centred on 1 since 65d69b4), orange-yellow flower drifts, `--voxel-crown-light on`,
   `--forest-picks domes`. The user played this.
 - `--shadow-scroll on` (6e4ffb2, then cascades 2-3 with the last merge):
   cascades 0-3 keep their texels and render only the entering strip;
@@ -137,10 +137,23 @@ accepted) except where it says so. Categories are literal.
 - A/B flags from the night, default neutral: `--grass-tint`, `--sward-tint`,
   `--forest-footprint`, `--voxel-self-shadow`.
 
+**Known defect on main, open (found 2026-12-02 about 14:00, not isolated)**
+- A Debug run of the preset on the relief patch aborts with "GPU far field
+  differs from the CPU replica" (`./build/game/game --terrain
+  assets/terrain/relief-0.5.height --trees --look clearings --camera
+  -889.6 1035.4 542.9 -2.356 0.02 --frames 20`, exit 134). The same run
+  passed on 66d0663, before `--forest-picks domes` joined the preset, so
+  the dome picks are the suspect: either the GPU far field is built from
+  another tree set than the CPU reference expects (then the forest past
+  the far switch is wrong on screen), or the check does not know about
+  the picks. Release, which the user played, does not run that check.
+  First thing to do before trusting the preset further: run Debug with
+  `--trees --forest-picks domes`, with `--trees --forest-rule clearings`,
+  and with both; read the check (grep the message). Backlog row "Debug far
+  field check fails with the clearings preset".
+
 **Work in progress, not on main**
-- Nothing in code. One uncommitted idea in the look lane's notes: centring
-  the meadow mottle's tint on 1 (the mottle as merged darkens the near
-  meadow about 12 %, away from his; start-frame pair not captured).
+- Nothing in code.
 - The forest patch proxy spec is a draft in `docs/superpowers/specs/`
   (measured premise, no code).
 
@@ -266,27 +279,27 @@ As of the end of the session of 2026-12-02; verify with
 `git worktree list` and `git branch -vv`.
 
 Everything of the session is on `main` (pushed). No code is parked on a
-branch. Deleting a branch or a worktree needs the user's word; until then
-they stay as listed. Unmerged throwaways are tagged `archive/<name>` on
-origin, so deleting loses nothing.
+branch. Deleting a branch or a worktree needs the user's word.
 
 | Worktree (beside the repo) | Branch | State | Verdict |
 |---|---|---|---|
-| `meridian` (main checkout) | `main` | switched from the stale `g1` on 2026-12-02 | keep; work here |
-| `meridian-main` | detached at main's tip | was the merge worktree of the night; its `build-release` is the binary the user played | remove once the main checkout's build is confirmed |
-| `meridian-vb` | `docs-ref` (merged) | also `visibility-buffer`, `vb-tri`, `voxel-look`: merged | delete all four branches and the worktree |
-| `meridian-motion` | `motion-perf` (merged) | | delete |
-| `meridian-lows` | `lows` (merged) | | delete |
-| `meridian-light` | `ssilvb` (merged) | | delete |
-| `meridian-look` | `look-night` (merged) | holds the night's look sheets and view lists under `.superpowers/night/look/` (git-ignored) | copy the view lists first, then delete |
-| `meridian-fixed` | `docs-closeout`, `fixed-budget` (merged) | `fixed-costs`: superseded WIP, tagged `archive/fixed-costs` | delete |
-| `meridian-forest-spec` | `forest-patch-spec` (merged: the spec draft is in `docs/superpowers/specs/`) | | delete |
-| `meridian-ceiling` | `tmp-tree-max-distance` | throwaway of the patch-proxy premise; uncommitted stand-in saved as `standin.patch` in it; tagged `archive/tmp-tree-max-distance` | keep until the user rules on patch proxies |
-| `meridian-vpremise` | `bricks-voxel-premise` | throwaway, the voxel-pass premise that was started (`vp/run.sh` resumes it); tagged | keep until that lever is taken or dropped |
-| `meridian-scatter` | `voxel-scatter-test` | rejected test of 2026-12-01; tagged `archive/voxel-scatter-test` | delete |
-| `meridian-vbreview` | detached | a reviewer's scratch worktree | delete |
-| (no worktree) | `motion-perf-pack` | cluster packing WIP, dropped; tagged `archive/motion-perf-pack` | delete |
-| (no worktree) | `g1` | merged long ago | delete |
+| `meridian` (main checkout) | `main` | switched from the stale `g1` on 2026-12-02; Release build in `build-release` | work here |
+| `meridian-main` | detached | the merge worktree of the night | remove (nothing in it that main lacks) |
+| `meridian-light` | `ssilvb` (merged) | | remove with its branch |
+| `meridian-look` | `look-night` (merged) | | remove with its branch |
+| `meridian-ceiling` | `tmp-tree-max-distance` | throwaway of the patch-proxy premise; its uncommitted stand-in is saved as `tools-2026-12-02/standin.patch`; tagged `archive/tmp-tree-max-distance` | keep until the user rules on patch proxies |
+| `meridian-vpremise` | `bricks-voxel-premise` | throwaway, the voxel-pass premise that was started (`vp/run.sh` resumes it); tagged `archive/bricks-voxel-premise` | keep until that lever is taken or dropped |
+
+Removed on the user's "delete approved" (2026-12-02): the worktrees
+`meridian-vb`, `-motion`, `-lows`, `-fixed`, `-forest-spec`, `-scatter`,
+`-vbreview` and the branches `g1`, `visibility-buffer`, `vb-tri`,
+`voxel-look`, `docs-ref`, `motion-perf`, `lows`, `fixed-budget`,
+`docs-closeout`, `forest-patch-spec` (all merged) and `fixed-costs`,
+`motion-perf-pack`, `voxel-scatter-test` (unmerged, kept as `archive/*`
+tags on origin). Each lane's scratch (logs, captures, the sheets its
+report cites) moved to the main checkout,
+`.superpowers/archive/<worktree>-2026-12-02/`: a report that names a path
+under a removed worktree means that directory.
 
 Not in git, in the main checkout under `.superpowers/fable-review/`
 (survives reboots, unlike `/tmp`): `handover.md` (the director's own
