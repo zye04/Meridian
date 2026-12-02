@@ -32,10 +32,26 @@ struct LightBasis {
 
 LightBasis lightBasis(Vec3 sunDirection);
 
+// The cascades' radii: 20 x ratio^i m for i < count. Quad (the default) is
+// 20 .. 5120 m in 5; the ladder (--cascade-ladder, spec
+// 2026-12-02-cascade-ladder-design.md) the same range in 9, so each
+// cascade's texel is half the one outside it instead of a quarter.
+struct CascadeLayout {
+  uint32_t count = 5;
+  double ratio = 4.0;
+};
+inline constexpr CascadeLayout kQuadCascades{5, 4.0};
+inline constexpr CascadeLayout kLadderCascades{9, 2.0};
+// Cascades of a larger radius cast trees as their far cells (a texel there
+// is about an L0 voxel; every tree as clusters cost a 51 ms re-render),
+// and do not scroll.
+inline constexpr double kFarCellCascadeRadius = 1280.0;
+
 // Cascade i covers receivers within cascadeRadius(i) of the camera; its
 // window is cascadeHalfSize(i) wide, the extra being filter margin.
-double cascadeRadius(uint32_t i);
-double cascadeHalfSize(uint32_t i);
+double cascadeRadius(uint32_t i, const CascadeLayout &layout = kQuadCascades);
+double cascadeHalfSize(uint32_t i, const CascadeLayout &layout = kQuadCascades);
+bool castsFarCells(uint32_t i, const CascadeLayout &layout = kQuadCascades);
 
 struct CascadeWindow {
   DVec3 center;
@@ -51,7 +67,8 @@ struct CascadeWindow {
 // so a re-centred cascade samples the same texel grid and does not shimmer.
 // casterTop is the highest world y that can cast a shadow.
 CascadeWindow cascadeWindow(uint32_t i, const LightBasis &basis, DVec3 camera,
-                            double casterTop, Vec3 sunDirection);
+                            double casterTop, Vec3 sunDirection,
+                            const CascadeLayout &layout = kQuadCascades);
 
 // Maps world - center to clip: x, y in [-1, 1] over +-halfSize along u, v;
 // reverse depth, 1 at depthNear and 0 at depthFar.
@@ -63,7 +80,7 @@ std::array<std::array<float, 4>, 6> cascadePlanes(const CascadeWindow &window,
                                                   const LightBasis &basis);
 
 bool needsRecenter(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
-                   DVec3 camera);
+                   DVec3 camera, const CascadeLayout &layout = kQuadCascades);
 
 // Shadow scroll: a cached cascade moves by whole texels along u and v, so the
 // texels it keeps stay exact and only the strip that enters is rendered.
@@ -82,13 +99,14 @@ struct CascadeScroll {
 // sunward face falls short of the one cascadeWindow gives the camera now
 // (a descending camera needs casters from higher up along the sun).
 CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
-                            DVec3 camera, double casterTop, Vec3 sunDirection);
+                            DVec3 camera, double casterTop, Vec3 sunDirection,
+                            const CascadeLayout &layout = kQuadCascades);
 
 // A scrolling cascade draws a caster that has a draw distance at any
 // distance when its bounding radius is at least this, else not at all:
 // half a texel, so anything a texel across casts (one texel dropped
 // boulders two texels across at the same cost).
-double scrollCasterRadius(uint32_t i);
+double scrollCasterRadius(uint32_t i, const CascadeLayout &layout = kQuadCascades);
 
 CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
                              CascadeScroll scroll);

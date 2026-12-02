@@ -28,17 +28,23 @@ LightBasis lightBasis(Vec3 sunDirection) {
   return {u, v, d};
 }
 
-double cascadeRadius(uint32_t i) { return 20.0 * std::pow(4.0, i); }
+double cascadeRadius(uint32_t i, const CascadeLayout &layout) {
+  return 20.0 * std::pow(layout.ratio, i);
+}
 
-double cascadeHalfSize(uint32_t i) {
+double cascadeHalfSize(uint32_t i, const CascadeLayout &layout) {
   // H = 1.25 R + 4 texels, texel = 2 H / size.
-  return 1.25 * cascadeRadius(i) / (1.0 - 8.0 / kShadowMapSize);
+  return 1.25 * cascadeRadius(i, layout) / (1.0 - 8.0 / kShadowMapSize);
+}
+
+bool castsFarCells(uint32_t i, const CascadeLayout &layout) {
+  return cascadeRadius(i, layout) > kFarCellCascadeRadius;
 }
 
 CascadeWindow cascadeWindow(uint32_t i, const LightBasis &basis, DVec3 camera,
-                            double casterTop, Vec3 sunDirection) {
+                            double casterTop, Vec3 sunDirection, const CascadeLayout &layout) {
   CascadeWindow window;
-  window.halfSize = cascadeHalfSize(i);
+  window.halfSize = cascadeHalfSize(i, layout);
   window.texel = 2.0 * window.halfSize / kShadowMapSize;
   const double u = snapDown(dot(camera, basis.u), window.texel);
   const double v = snapDown(dot(camera, basis.v), window.texel);
@@ -83,9 +89,9 @@ std::array<std::array<float, 4>, 6> cascadePlanes(const CascadeWindow &window,
 }
 
 bool needsRecenter(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
-                   DVec3 camera) {
+                   DVec3 camera, const CascadeLayout &layout) {
   const DVec3 offset = camera - rendered.center;
-  const double limit = 0.5 * (cascadeHalfSize(i) - cascadeRadius(i));
+  const double limit = 0.5 * (cascadeHalfSize(i, layout) - cascadeRadius(i, layout));
   return std::abs(dot(offset, basis.u)) > limit || std::abs(dot(offset, basis.v)) > limit ||
          std::abs(dot(offset, basis.d)) > limit;
 }
@@ -96,10 +102,11 @@ void widenDepth(CascadeWindow &window) {
 }
 
 CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
-                            DVec3 camera, double casterTop, Vec3 sunDirection) {
+                            DVec3 camera, double casterTop, Vec3 sunDirection,
+                            const CascadeLayout &layout) {
   const DVec3 offset = camera - rendered.center;
   CascadeScroll scroll;
-  const CascadeWindow needed = cascadeWindow(i, basis, camera, casterTop, sunDirection);
+  const CascadeWindow needed = cascadeWindow(i, basis, camera, casterTop, sunDirection, layout);
   const double keptSunward = dot(rendered.center, basis.d) - rendered.depthNear;
   // Past the ray length the box was clamped when it was widened, so it can
   // only be asked for as much as that clamp left it (else every sunward
@@ -110,7 +117,7 @@ CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const Lig
     scroll.full = true;
     return scroll;
   }
-  const double limit = 0.5 * (cascadeHalfSize(i) - cascadeRadius(i));
+  const double limit = 0.5 * (cascadeHalfSize(i, layout) - cascadeRadius(i, layout));
   const auto shift = [&](DVec3 axis) -> int32_t {
     if (std::abs(dot(offset, axis)) <= limit) {
       return 0;
@@ -126,7 +133,9 @@ CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const Lig
   return scroll;
 }
 
-double scrollCasterRadius(uint32_t i) { return cascadeHalfSize(i) / kShadowMapSize; }
+double scrollCasterRadius(uint32_t i, const CascadeLayout &layout) {
+  return cascadeHalfSize(i, layout) / kShadowMapSize;
+}
 
 CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
                              CascadeScroll scroll) {
