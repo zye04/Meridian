@@ -18,6 +18,8 @@ layout(push_constant) uniform CloudConstants {
     uint footprint;
     // The view march's light inside clouds (cloudBaseLight in clouds_march.glsl).
     float baseLight;
+    // The cirrus streaks' breakup (cloudCirrusBreakup in clouds_march.glsl).
+    float cirrusBreakup;
 } pc;
 
 // The unjittered view ray through uv, as the march builds it.

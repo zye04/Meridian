@@ -288,6 +288,14 @@ const vec4 kCirrusScale = vec4(16384.0, 1024.0, 16384.0, 32768.0);
 const float kCirrusOpacity = 0.6;
 // Ice crystals scatter strongly forward.
 const float kCirrusPhase = 0.75;
+// Breakup (Effects::cloudCirrusBreakup, 0..1): the streak direction turns by
+// up to kCirrusTurn (rad) across patches, a second warp kCirrusFineWarp (m)
+// at kCirrusScale.y x 4 bends each streak, and a fibre noise kCirrusFibre
+// (m along, across) cuts the streaks into lengths that fade at their ends.
+float cloudCirrusBreakup = 0.0;
+const float kCirrusTurn = 0.9;
+const float kCirrusFineWarp = 700.0;
+const vec2 kCirrusFibre = vec2(3072.0, 768.0);
 
 // The cirrus sheet along a ray from the camera: in-scattered luminance (sun
 // illuminance 1), transmittance and distance (m; 0 = none).
@@ -312,11 +320,23 @@ CloudMarch cirrusLayer(vec3 direction, vec3 ambient) {
     vec2 wind = normalize(pc.scene.wind.direction + vec2(1e-6, 0.0));
     vec2 p = world.xz - c.windOffset * 2.0;
     ivec3 period = ivec3(1 << 12);
+    float b = cloudCirrusBreakup;
+    if (b > 0.0) {
+        float turn = b * kCirrusTurn * (gradientNoise(vec3(p / kCirrusScale.w, 3.5), period) - 0.5) * 2.0;
+        wind = vec2(cos(turn) * wind.x - sin(turn) * wind.y, sin(turn) * wind.x + cos(turn) * wind.y);
+    }
     vec2 r = vec2(dot(p, wind), dot(p, vec2(-wind.y, wind.x)));
     r.y += 3000.0 * (gradientNoise(vec3(p / kCirrusScale.z, 0.5), period) - 0.5);
+    if (b > 0.0) {
+        r.y += b * kCirrusFineWarp * (gradientNoise(vec3(p / (kCirrusScale.y * 4.0), 4.5), period) - 0.5) * 2.0;
+    }
     float streaks = gradientOctaves(vec3(r / kCirrusScale.xy, 1.5), period, 3);
     float patches = gradientOctaves(vec3(p / kCirrusScale.w, 2.5), period, 2);
     float density = smoothstep(0.5, 0.72, streaks) * smoothstep(0.45, 0.6, patches) * amount;
+    if (b > 0.0 && density > 0.0) {
+        float fibres = gradientOctaves(vec3(r / kCirrusFibre, 5.5), period, 2);
+        density *= mix(1.0, smoothstep(0.4, 0.65, fibres), b);
+    }
     if (density <= 0.0) {
         return result;
     }

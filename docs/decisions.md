@@ -8052,3 +8052,21 @@ of what a diffusing slab passes. Unreal's base ambient is the sky x
   -> 0.38 (tops brighten with the bases). `clouds` ms unchanged (0.51 /
   0.93). Look: `.superpowers/evening/clouds/rimA.png` (sun0 vs sunB) and
   `brk_small.jpg` (`--weather broken`) in the clouds worktree.
+
+## Cirrus streaks broken up (clouds lane, 2026-12-02)
+
+User report (same screenshot): the cirrus a set of ruler-straight
+parallel lines (backlog "Cloud look gaps vs the Chlorophyll frames").
+The streak noise is 16:1 along the wind with one 3 km warp at 16 km, so
+over a view every streak runs the same way.
+
+- **Choice (`--effects cloud-cirrus=X`, 0..1, default off):** the streak
+  direction turns by up to 0.9 X rad across the 32 km patches, a second
+  warp of 700 X m at 4 km bends each streak, and a fibre noise (3 km along,
+  768 m across) cuts streaks into lengths that fade at their ends. Three
+  gradient-noise lookups more, per cirrus pixel.
+- **Measured:** `clouds` ms 0.95 -> 0.93 on the view away from the sun
+  (single runs, within spread). Look: fewer and shorter streaks, no
+  longer parallel (`.superpowers/evening/clouds/cirrus.png` in the clouds
+  worktree); fainter overall, which may need more opacity: the user's
+  call.

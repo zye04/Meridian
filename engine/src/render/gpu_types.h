@@ -1372,7 +1372,8 @@ struct CloudConstants {
   uint32_t footprint = 0;
   // Effects::cloudBaseLight (the view march's lighting).
   float baseLight = 0.0f;
-  uint32_t pad = 0;
+  // Effects::cloudCirrusBreakup (the view march's cirrus).
+  float cirrusBreakup = 0.0f;
 };
 static_assert(sizeof(CloudConstants) == 32);
 

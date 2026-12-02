@@ -71,6 +71,7 @@ std::string lookToJson(const Look &look) {
                            ",\n  \"effectCloudOutline\": " + number(e.cloudOutline) +
                            ",\n  \"effectCloudFootprint\": " + number(e.cloudFootprint) +
                            ",\n  \"effectCloudBaseLight\": " + number(e.cloudBaseLight) +
+                           ",\n  \"effectCloudCirrusBreakup\": " + number(e.cloudCirrusBreakup) +
                            ",\n  \"effectCutoutMipBias\": " + number(e.cutoutMipBias) +
                            ",\n  \"effectStableTaa\": " + number(e.stableTaa) + "\n}\n";
   return json + tail;
@@ -105,6 +106,7 @@ Look lookFromJson(std::string_view json, const Look &base) {
   e.cloudOutline = meridian::jsonNumber(json, "effectCloudOutline").value_or(b.cloudOutline);
   e.cloudFootprint = flag("effectCloudFootprint", b.cloudFootprint);
   e.cloudBaseLight = meridian::jsonNumber(json, "effectCloudBaseLight").value_or(b.cloudBaseLight);
+  e.cloudCirrusBreakup = meridian::jsonNumber(json, "effectCloudCirrusBreakup").value_or(b.cloudCirrusBreakup);
   e.cutoutMipBias = meridian::jsonNumber(json, "effectCutoutMipBias").value_or(b.cutoutMipBias);
   e.stableTaa = flag("effectStableTaa", b.stableTaa);
   if (auto haze = meridian::jsonString(json, "haze")) {
@@ -223,6 +225,7 @@ GradePanel::Changes GradePanel::draw() {
   slider("cloud outline", fx.cloudOutline, 0.0f, 3.0f, changes.effects);
   changes.effects |= ImGui::Checkbox("cloud footprint", &fx.cloudFootprint);
   slider("cloud base light", fx.cloudBaseLight, 0.0f, 2.0f, changes.effects);
+  slider("cirrus breakup", fx.cloudCirrusBreakup, 0.0f, 1.0f, changes.effects);
   slider("cut-out mip bias", fx.cutoutMipBias, -2.0f, 2.0f, changes.effects);
   changes.effects |= ImGui::Checkbox("stable TAA", &fx.stableTaa);
 
