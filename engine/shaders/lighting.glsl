@@ -491,10 +491,18 @@ void addAmbientLight(inout Shading sh, float occlusion) {
         // bent normal (as Lumen's short-range AO on its screen probes), and
         // adds the bounce it saw where it is not.
         NearField near = nearFieldAt(nearFieldPreviousClip, sh.N);
-        nearVisibility = near.visibility;
-        vec3 probeNormal = normalize(mix(near.bent, sh.N, near.visibility));
-        diffuseIrradiance = giIrradiance(sh.gi, probeNormal, diffuseIrradiance) * near.visibility +
-                            near.bounce * kPi;
+        if (sh.leafVisibility >= 0.0) {
+            // A leaf's canopy term already closes the crown around it (and
+            // lights the closed share by its neighbours): take the tighter
+            // of the two, not their product.
+            sh.leafVisibility = min(sh.leafVisibility, near.visibility);
+            diffuseIrradiance = giIrradiance(sh.gi, sh.N, diffuseIrradiance);
+        } else {
+            nearVisibility = near.visibility;
+            vec3 probeNormal = normalize(mix(near.bent, sh.N, near.visibility));
+            diffuseIrradiance = giIrradiance(sh.gi, probeNormal, diffuseIrradiance) * near.visibility +
+                                near.bounce * kPi;
+        }
         roughIrradiance = giIrradiance(sh.gi, R, skyIrradiance);
     }
     vec4 cloudsInR = skyCaptureAt(R);
