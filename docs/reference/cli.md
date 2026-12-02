@@ -716,6 +716,12 @@ and most ferns cast, the smaller plants do not. Their depth box is a halfSize de
 sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".
+`--cascade-ladder on|off` (default off; spec
+`docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`): 9 sun cascades of
+radius 20 x 2^i m (20 .. 5120) instead of 5 of 20 x 4^i, so the texel halves in
+every second octave and shadows step 2x, not 4x, between cascades. Cascades past
+1280 m cast far cells and never scroll in both layouts. On adds four 2048^2
+maps (64 MiB), created when turned on; meant with `--shadow-scroll on`.
 `--cascade-blend F` (default 0.15, range 0.05..0.75): the share of each sun
 cascade's radius (20, 80, 320, 1280 m) over which it cross-fades into the
 next (lighting.glsl `cascadeVisibility`; the voxel sun lookup's offset ramp
