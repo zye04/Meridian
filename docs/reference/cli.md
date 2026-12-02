@@ -393,6 +393,9 @@ forest, and the lone trees become the forest's skirt (grouped, in a band just
 outside its edge, from the same mask). `--score-forest` scores the chosen rule.
 `--forest-footprint M` overrides the forest layer's spacing at full density
 (default: the picks' own, 6 m for `all`, 9 m for `open`/`domes`).
+`--grass-tint R G B` replaces the grass tint (default 1.15 1.9 0.95; linear
+multipliers on the scanned grass albedo, the blades clamp each channel at 2):
+the blades, the far sward and the grass ground layer follow it.
 `--lone-tree PATH X Z` (test view): one model from `assets/` (e.g.
 `source/megascans/europeanhornbeam/SM_EuropeanHornbeam_Field_01/SM_EuropeanHornbeam_Field_01.gltf`)
 on the ground at (X, Z), unrotated at scale 1, 5 cm into the soil; with

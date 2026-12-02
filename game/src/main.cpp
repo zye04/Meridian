@@ -114,6 +114,8 @@ void updateFlyCamera(meridian::Camera &camera, const meridian::Window &window,
 // 0.1571 0.1552 0.0571; averaged), and the tint it is placed with.
 constexpr meridian::Vec3 kGrassMatAlbedo = {0.1849f, 0.1989f, 0.0667f};
 constexpr meridian::Vec3 kGrassTint = {1.15f, 1.9f, 0.95f};
+// --grass-tint: kGrassTint unless the command line replaces it (look A/B).
+meridian::Vec3 gGrassTint = kGrassTint;
 // --forest-footprint: the forest layer's spacing at full density, m; 0 = the
 // picks' own (PickedForest).
 float gForestFootprint = 0.0f;
@@ -126,9 +128,9 @@ float gForestFootprint = 0.0f;
 constexpr meridian::Vec3 kGrassMatShade = {0.066f, 0.086f, 0.069f};
 
 meridian::Vec3 grassMatColor() {
-  return {kGrassMatShade.x * kGrassTint.x * kGrassMatAlbedo.x,
-          kGrassMatShade.y * kGrassTint.y * kGrassMatAlbedo.y,
-          kGrassMatShade.z * kGrassTint.z * kGrassMatAlbedo.z};
+  return {kGrassMatShade.x * gGrassTint.x * kGrassMatAlbedo.x,
+          kGrassMatShade.y * gGrassTint.y * kGrassMatAlbedo.y,
+          kGrassMatShade.z * gGrassTint.z * kGrassMatAlbedo.z};
 }
 
 // Loads one cooked ground texture set from assets/terrain/<id>/, its base
@@ -561,8 +563,8 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
       prototypes[prototype].tint = factor;
     }
   };
-  tint(grassMat, kGrassTint);
-  tint(grassTufts, kGrassTint);
+  tint(grassMat, gGrassTint);
+  tint(grassTufts, gGrassTint);
   tint(hawkbit, {1.1f, 1.0f, 0.6f});
 
   // Causal layers: each reads the ground's geo channels (geo_channels.h)
@@ -1185,6 +1187,9 @@ Options parseOptions(int argc, char **argv) {
       options.forestPicks = static_cast<ForestPicks>(it - std::begin(names));
     } else if (arg == "--forest-footprint" && i + 1 < argc) {
       gForestFootprint = std::stof(argv[++i]);
+    } else if (arg == "--grass-tint" && i + 3 < argc) {
+      gGrassTint = {std::stof(argv[i + 1]), std::stof(argv[i + 2]), std::stof(argv[i + 3])};
+      i += 3;
     } else if (arg == "--forest-rule" && i + 1 < argc) {
       const std::string rule = argv[++i];
       if (rule != "real" && rule != "clearings") {

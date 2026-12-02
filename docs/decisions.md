@@ -7110,3 +7110,15 @@ two-argument `cloudShadow`) keeps all of it. It rides in `GpuClouds`'s spare
 float (no layout change), cost 0. Sheet (Napf, 4 aerial views: 1 / 0.6 /
 0.4 / no clouds): 0.6 reads closest (soft green-dark shade, form visible),
 0.4 loses the cloud's presence. Default unchanged; the look candidate uses 0.6.
+
+## Meadow tint and the clearings grade as A/B (look lane, 2026-12-02)
+
+His lit meadow (1.jpg) is OKLCh L 0.556 C 0.086 h 120; ours on Napf
+clearings (n4) L 0.40 C 0.060 h 134: darker, weaker, bluer-green.
+`--grass-tint R G B` replaces the grass tint (built-in 1.15 1.9 0.95) for
+the blades, the far sward and the grass ground layer; the blades clamp each
+channel at 2 (G is at 1.9), so a warmer meadow comes from R up and B down.
+`tools/grades/clearings-2026-12-02.json` is the built-in grade with the
+blues band back at x1.0 (x0.6 also drained the sky) and highlight chroma
+0.6: the clear sky blue again in every matched view, the director's pick of
+round 1 (with `--haze clean`).
