@@ -1,6 +1,6 @@
 # Forest patch proxies (far forest drawn per patch, not per tree)
 
-Status: draft (step 1 measured)
+Status: draft (steps 1 and 2 measured; the user decides with the frames)
 
 Lane "fixed", 2026-12-02 night. No code yet. Every figure below is either a
 measurement with its source, or marked *estimate* with its arithmetic. The
@@ -206,6 +206,54 @@ Bricks raised eight points; each is handled here.
    segment**.
 8. The capture floor is 0.13-0.40/255, not CLAUDE.md's ~1e-6. The seam's
    image gate uses the measured floor (∞ against ∞ per view).
+
+## Stand-in measured (premise step 2, lane bricks, 2026-12-02)
+
+What was measured is not a patch. It is the far field's 4 m surface voxels
+(top-only cut, 13.5M voxels, flat palette colour, no occlusion test) drawn
+through the brick path past 1830 m, compared with the 1830 m control (trees
+cut past 1830 m). The source is the bricks report Milestone 8 and the backlog
+row "Forest patch proxies" on motion-perf 17d2052.
+
+| View | Control (trees cut past 1830 m) | Stand-in added | Kill budget (1/3 of the ceiling) |
+|---|---|---|---|
+| aerial-high | 12.92 ms | +6.43 (bricks +2.25, voxel trees +2.68, resolve +1.70) | 8.5: within |
+| climb | - | +6.18 | - |
+| overview / o4 / s1 | - | +2.64 / +9.90 / +0.09 | - |
+| route aerial segment | 15.73 ms | +2.46 (to 18.19) | 2.0: over by 0.46 |
+| ground route segments | - | +8-12 | none: no HiZ test in the stand-in |
+
+- **Cost.** At aerial-high the stand-in keeps 19 of the 25.4 ms. On the
+  aerial segment it keeps 3.5 of 5.9 ms, missing the kill budget by 0.46 ms.
+  The ground segments' +8-12 ms comes from drawing the stand-in without the
+  occlusion test, which a real patch level gets from `cluster_cull` like any
+  cluster. Until a patch runs with HiZ, those segments are unproven either
+  way.
+- **Look**, from the climb view: it fails.
+  - Flat 4 m mats past 1830 m.
+  - The 1830 m line is visible in every frame and sweeps over the ground as
+    the camera climbs.
+  - A dark region. Bricks' guess, not checked: the real trees still cast into
+    the sun cascades.
+  - Aerial-high still reads as forest.
+- **Frames:**
+  `meridian-ceiling/.superpowers/night/fixed/ceiling/side2-climb-main-vs-standin.png`,
+  `side2-aerial-high-main-vs-standin.png`, `seam-climb-036.png`.
+- **What the stand-in leaves out of the design:**
+  - The P0 2 m ring at the switch, which is where the visible line is.
+  - The trees' own voxel material (coverage-weighted albedo, transmission,
+    lobe) in place of a flat palette.
+  - Occlusion culling.
+  - Matching shadows: the cascades still cast the real trees.
+- **Bricks' estimate to build:** 12-14 lane days, or about 9 without the 2 m
+  ring and horizon mirroring.
+- **Cheapest next test, if built (one day):** a 2 m ring at the switch plus a
+  luminance match, then the climb pair again.
+
+**Status: the user decides with the frames.** The aerial gain is real (the
+25.4 ms ceiling, of which a crude stand-in keeps 6.4 ms). The seam is the
+open risk, and the route segment is 0.46 ms over the kill budget before
+occlusion.
 
 ## Expected counts and ms (estimates, revised with the ceiling)
 
