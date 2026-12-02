@@ -630,6 +630,7 @@ void Renderer::setEffects(const Effects &effects) {
       effects.giCanopyClumping > 0.0f ? std::clamp(effects.giCanopyClumping, 0.3f, 1.0f) : 0.0f;
   impl_->effects.cloudOutline = std::clamp(effects.cloudOutline, 0.0f, 3.0f);
   impl_->effects.cloudShadowStrength = std::clamp(effects.cloudShadowStrength, 0.0f, 1.0f);
+  impl_->effects.aerialDistanceScale = std::clamp(effects.aerialDistanceScale, 0.0f, 4.0f);
 }
 
 void Renderer::setOcclusionCulling(bool enabled) {
@@ -1030,6 +1031,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.inverseResolution[1] = 1.0f / static_cast<float>(renderExtent.height);
   scene.mipBias = textureMipBias(render, display);
   scene.atmosphere = toGpu(lighting.atmosphere);
+  scene.atmosphere.aerialDistanceScale = impl_->effects.aerialDistanceScale;
   scene.terrain = impl_->terrain;
   if (impl_->terrain.enabled) {
     const uint32_t firstRock = scene.terrain.roles[static_cast<int>(TerrainRole::Rock)] & 0xFFu;

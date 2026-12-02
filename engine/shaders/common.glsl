@@ -324,6 +324,7 @@ struct AtmosphereParameters {
     float mieLayerHigh;
     float mieBackground;
     float mieBackgroundExpScale;
+    float aerialDistanceScale;
 };
 
 // Must match GpuTerrainLayer in C++.
