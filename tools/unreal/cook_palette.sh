@@ -13,7 +13,7 @@ set -euo pipefail
 palette="$1"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 megascans="$root/assets/source/megascans"
-cook="$root/build/tools/cook/meridian-cook"
+cook="${MERIDIAN_COOK:-$root/build/tools/cook/meridian-cook}"
 name="$(jq -r .name "$palette")"
 picks="$(jq -r '(.picks // []) | join(" ")' "$palette")"
 others="$(jq -r '.others // ""' "$palette")"

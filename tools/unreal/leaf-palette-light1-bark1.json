@@ -1,0 +1,9 @@
+{
+  "name": "light1-bark1",
+  "strength": 1.0,
+  "leaf": {"L": 0.340, "C": 0.042, "h": 137.4, "roughnessFloor": 0.45},
+  "bark": {"L": 0.420, "C": 0.020, "h": 100.0},
+  "twig": {"L": 0.400, "C": 0.035, "h": 70.0},
+  "picks": ["SM_EuropeanBeech_Field_01", "SM_EuropeanHornbeam_Field_01", "SM_BlackAlder_Field_01", "SM_BlackAlder_Field_02"],
+  "others": "chlorophyll1-bark1"
+}
