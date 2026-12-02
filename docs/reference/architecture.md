@@ -397,7 +397,13 @@ hits the depth buffer, the pixel's exposed sun radiance (scene attachment
 sun after haze, pre-exposed, leaf transmission excluded on every tier; 0 for sky
 and blended surfaces) is subtracted from the HDR colour, so ambient stays;
 faded out between 40 and 60 m; after the clouds, which stand in front of
-a surface that near only inside the layer) -> upscaler (`Upscaler::evaluate` with an
+a surface that near only inside the layer) -> gi screen (only with `--gi
+hybrid`: gi_screen.comp traces a visibility bitmask at half the render size
+from depth, the normal guide and the lit HDR, 2 slices x 8 steps per side
+over 1.5 m on a fixed 4x4 pattern, 32 cosine-weighted sectors, a 0.3 m + 2 %
+slab behind each sample; gi_screen_filter.comp, a 4x4 bilateral; the
+filtered pair is read by the next frame's `addAmbientLight` through the
+texture table, `SceneData.nearField`, near_field.glsl) -> upscaler (`Upscaler::evaluate` with an
 `UpscalerFrame`: colour, depth, motion, transparency mask (and the guides
 when `wantsGuides()`) in SHADER_READ_ONLY, jitter, unjittered matrices, reset; writes the
 display-sized RGBA16F `output`; the backend is DLSS (meridian_dlss,
@@ -494,7 +500,12 @@ the layouts behind them.
   guide (scene attachment 3) exists whenever GI is on, not only under Ray
   Reconstruction (`Renderer::setGiMode` recreates the targets if it is
   turned on after they were made); the other guides still only for the
-  upscaler. gi albedo runs after the clouds, before contact shadows, with
+  upscaler; the normal guide also with `--gi hybrid`, whose near field
+  (two half-size RGBA16F images: bent normal x open share + view depth, and
+  the bounce over pi in sun-relative units) `addAmbientLight` reads at the
+  shaded point's last-frame clip position (`nearFieldPreviousClip`, set by
+  cluster_shading, voxel_shading and mesh.frag's terrain; voxel.frag's far
+  cells leave it unset: no near field). gi albedo runs after the clouds, before contact shadows, with
   depth and the albedo in SHADER_READ_ONLY: `addAmbientLight` takes the diffuse
   and rough-specular irradiance from `giSample`/`giIrradiance` when giMode
   is 1, blending to the analytic sky + ground term outside the clipmap, and

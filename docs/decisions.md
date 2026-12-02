@@ -7579,3 +7579,26 @@ The clearings preset is a look of its own; in it the same view costs +1.58 ms (v
 bricks 1.46 -> 2.49, voxel trees 1.22 -> 1.90), and every aerial is cheaper. Left:
 at n4 the 9 m footprint lines the ridges' trees up in rows with meadow between,
 which belongs to the clearing rule (lane look).
+
+## GI near field: screen-space visibility bitmask behind `--gi hybrid` (light lane, 2026-12-02)
+
+The near field the Chlorophyll author describes (FAQ "What do you use for
+GI?": SSILVB near, voxel cones far, "lets the far field light through where
+the near field is open") and the GI spec's unbuilt hybrid. Spec
+`docs/superpowers/specs/2026-12-02-ssilvb-near-field-design.md`.
+
+- **Choice:** Therrien, Levesque, Gilet 2023 (arXiv 2301.11376) at half
+  render size, 32 sectors per slice spaced in cosine-weighted measure, 2
+  slices x 8 steps per side over 1.5 m, a fixed 4x4 pattern and a 4x4
+  bilateral (spatial first, no temporal history: the user prefers
+  stability). Traced after contact shadows on this frame's depth, normal and
+  lit HDR; applied in the next frame's `addAmbientLight`, reprojected by the
+  shaded point's own last-frame clip position (wind included), as Lumen
+  merges its short-range AO into the screen probes (`EvaluateDiffuse`: probe
+  SH at `lerp(bentNormal, N, AO)` times AO): probe irradiance at the bent
+  normal x the open share + the near bounce. A post composite was ruled out:
+  it needs the ambient the shading added, and all 8 attachments are taken
+  with `--visibility on`.
+- **His way vs ours:** his far field is voxel cones per pixel, ours SH L1
+  probes; both are gated by the near field's open directions.
+- Measured below as the lane lands it.

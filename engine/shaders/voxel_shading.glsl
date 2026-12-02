@@ -192,6 +192,13 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
 #endif
     vec3 specularBeforeAmbient = sh.specularLight;
     vec3 diffuseBeforeAmbient = sh.diffuseLight;
+    // Motion of the flat point, each frame displayed with its own camera and
+    // drop (static, so a still camera gives zero).
+    vec4 current = scene.currentViewProjection * displayedPosition(scene, relative);
+    vec4 previous = scene.previousViewProjection *
+                    displayedPosition(scene, relative + (scene.cameraPosition -
+                                                         scene.previousCameraPosition));
+    nearFieldPreviousClip = previous;
     addAmbientLight(sh, s.occlusion);
     // With GI the probes stand for the crown in the diffuse term, but the sky
     // reflected along R still passes through the model: occlude it by the
@@ -236,12 +243,6 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
     o.debugAmbientSpecular = (sh.specularLight - debugSunSpecular) * debugScale;
 #endif
 
-    // Motion of the flat point, each frame displayed with its own camera and
-    // drop (static, so a still camera gives zero).
-    vec4 current = scene.currentViewProjection * displayedPosition(scene, relative);
-    vec4 previous = scene.previousViewProjection *
-                    displayedPosition(scene, relative + (scene.cameraPosition -
-                                                         scene.previousCameraPosition));
     o.motion = previous.xy / previous.w * 0.5 - current.xy / current.w * 0.5;
     return o;
 }

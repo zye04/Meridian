@@ -731,6 +731,9 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     vec2 terrainShadowFarOrigin;
     float terrainShadowFarTexel;
     uint terrainShadowFarSize;
+    // GiMode::Hybrid: last frame's near field in textures[] (and + 1).
+    uint nearField;
+    uint nearFieldPad;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

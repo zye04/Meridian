@@ -652,6 +652,10 @@ struct SceneData {
   float terrainShadowFarOrigin[2] = {};
   float terrainShadowFarTexel = 0.0f;
   uint32_t terrainShadowFarSize = 0;
+  // GiMode::Hybrid: the texture table index of last frame's near field
+  // (lighting.glsl nearFieldAt); its bounce is at nearField + 1.
+  uint32_t nearField = 0;
+  uint32_t nearFieldPad = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -684,6 +688,7 @@ static_assert(offsetof(SceneData, terrainShadowFarTexels) == 2800);
 static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 2808);
 static_assert(offsetof(SceneData, terrainShadowFarTexel) == 2816);
 static_assert(offsetof(SceneData, terrainShadowFarSize) == 2820);
+static_assert(offsetof(SceneData, nearField) == 2824);
 static_assert(sizeof(SceneData) == 2832);
 
 // Must match MeshInfo in common.glsl.
@@ -1130,6 +1135,14 @@ struct ContactShadowConstants {
   int32_t size[2] = {};
 };
 static_assert(sizeof(ContactShadowConstants) == 16);
+
+// Must match GiScreenConstants in gi_screen.comp and gi_screen_filter.comp.
+struct GiScreenConstants {
+  VkDeviceAddress sceneBuffer = 0;
+  int32_t size[2] = {};
+  int32_t halfSize[2] = {};
+};
+static_assert(sizeof(GiScreenConstants) == 24);
 
 // Must match ReferenceConstants in reference.comp.
 struct ReferenceConstants {

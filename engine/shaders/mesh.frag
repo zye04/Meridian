@@ -178,6 +178,7 @@ void main() {
     vec3 debugSunDiffuse = sh.diffuseLight;
     vec3 debugSunSpecular = sh.specularLight;
 #endif
+    nearFieldPreviousClip = inPreviousClip;
     addAmbientLight(sh, s.occlusion);
     vec3 luminance = sh.diffuseLight + sh.specularLight;
     float hazeTransmittance;

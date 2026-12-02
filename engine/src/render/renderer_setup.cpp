@@ -138,11 +138,14 @@ void Renderer::Impl::createSwapchain() {
     diffuseAlbedo = createRenderImage(kAlbedoFormat, kGuideUsage,
                                       VK_IMAGE_ASPECT_COLOR_BIT);
   }
+  // The GI near field traces against the normal.
+  if (upscaler->wantsGuides() || giMode == GiMode::Hybrid) {
+    normalRoughness = createRenderImage(kNormalRoughnessFormat, kGuideUsage,
+                                        VK_IMAGE_ASPECT_COLOR_BIT);
+  }
   if (upscaler->wantsGuides()) {
     specularAlbedo = createRenderImage(kAlbedoFormat, kGuideUsage,
                                        VK_IMAGE_ASPECT_COLOR_BIT);
-    normalRoughness = createRenderImage(kNormalRoughnessFormat, kGuideUsage,
-                                        VK_IMAGE_ASPECT_COLOR_BIT);
     // Every specular lobe reflects the sky or the sun (no ray-traced
     // reflections), so the hit distance is the guide's "sky" value everywhere.
     specularHitDistance = createRenderImage(
@@ -186,6 +189,9 @@ void Renderer::Impl::createSwapchain() {
   createCloudTargets();
   if (giBuffer.buffer != VK_NULL_HANDLE) {
     writeGiAlbedoSet();
+  }
+  if (giMode == GiMode::Hybrid) {
+    createGiScreenTargets();
   }
   swapchainOutOfDate = false;
 
@@ -356,6 +362,7 @@ void Renderer::Impl::createBloomChain() {
 }
 
 void Renderer::Impl::destroySwapchain() {
+  destroyGiScreenTargets();
   destroyDebugTargets();
   destroyCloudTargets();
   upscaler.reset();

@@ -9,6 +9,7 @@
 #include "weather.glsl"
 #include "clouds.glsl"
 #include "gi.glsl"
+#include "near_field.glsl"
 
 // The pixel the froxel lookups (aerial perspective) take: the fragment's,
 // or a compute shader's own (reference.comp defines it first).
@@ -467,6 +468,11 @@ void addSunLight(inout Shading sh, float visibility, float surfaceShadow) {
     sh.specularLight = specular * sunLight * sh.leafSunSpecular;
 }
 
+// The shaded point's last-frame clip position, for the GI near field
+// (near_field.glsl); the callers that have one set it before
+// addAmbientLight, w 0 reads as none.
+vec4 nearFieldPreviousClip = vec4(0.0);
+
 // Ambient from the sky (clouds included). Diffuse: sky irradiance from
 // above, light bounced off the ground from below. Specular: the sky in the
 // reflected direction with the sky capture's clouds over it, blurred toward
@@ -478,9 +484,17 @@ void addAmbientLight(inout Shading sh, float occlusion) {
     vec3 diffuseIrradiance = mix(groundIrradiance, skyIrradiance, sh.N.y * 0.5 + 0.5);
     vec3 R = reflect(-sh.V, sh.N);
     vec3 roughIrradiance = skyIrradiance;
+    float nearVisibility = 1.0;
     if (pc.scene.giMode != 0u) {
         sh.gi = giSample(sh.worldPosition, sh.N);
-        diffuseIrradiance = giIrradiance(sh.gi, sh.N, diffuseIrradiance);
+        // The near field lets the probes through where it is open, along its
+        // bent normal (as Lumen's short-range AO on its screen probes), and
+        // adds the bounce it saw where it is not.
+        NearField near = nearFieldAt(nearFieldPreviousClip, sh.N);
+        nearVisibility = near.visibility;
+        vec3 probeNormal = normalize(mix(near.bent, sh.N, near.visibility));
+        diffuseIrradiance = giIrradiance(sh.gi, probeNormal, diffuseIrradiance) * near.visibility +
+                            near.bounce * kPi;
         roughIrradiance = giIrradiance(sh.gi, R, skyIrradiance);
     }
     vec4 cloudsInR = skyCaptureAt(R);
@@ -503,7 +517,7 @@ void addAmbientLight(inout Shading sh, float occlusion) {
         skyRadiance = mix(skyRadiance, mix(sh.leafAlbedo * open / kPi, skyRadiance, sh.leafVisibilityR), weight);
     }
     vec3 specularReflectance = mix(sh.dfg.xxx, sh.dfg.yyy, sh.f0) * sh.energyCompensation;
-    float specularOcclusion = specularAmbientOcclusion(sh.NoV, occlusion, sh.a);
+    float specularOcclusion = specularAmbientOcclusion(sh.NoV, occlusion * nearVisibility, sh.a);
     sh.diffuseLight += sh.diffuseColor / kPi * diffuseIrradiance *
                        multiBounceOcclusion(occlusion, sh.diffuseColor);
     sh.specularLight += specularReflectance * skyRadiance *

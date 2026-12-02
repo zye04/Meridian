@@ -1,0 +1,170 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#define NEAR_FIELD_PASS
+#include "near_field.glsl"
+
+// The GI near field's trace (near_field.glsl): a screen-space visibility
+// bitmask (Therrien, Levesque, Gilet 2023) at half the render size, after
+// contact shadows, on this frame's depth, normal and lit colour. Per pixel:
+// the bent normal x the cosine-weighted open share, the view depth it was
+// traced at, and the bounce from the sectors each sample newly occludes.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D depthImage;
+layout(set = 0, binding = 1) uniform sampler2D normalImage;
+layout(set = 0, binding = 2) uniform sampler2D hdrImage;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image2D rawNear;
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D rawBounce;
+
+// Must match GiScreenConstants in C++.
+layout(push_constant) uniform GiScreenConstants {
+    SceneBuffer scene;
+    ivec2 size;
+    ivec2 halfSize;
+} pc;
+
+const float kRadius = 1.5;
+const int kSlices = 2;
+const int kSteps = 8;
+// Each depth sample stands for a slab this deep behind it: light passes
+// behind a blade or a leaf, a trunk occludes.
+const float kThickness = 0.3;
+const float kThicknessPerMeter = 0.02;
+const uint kSectors = 32u;
+const float kHalfPi = 1.57079633;
+
+vec3 relativeAt(vec2 uv, float depth, mat4 inverseViewProjection) {
+    vec4 world = inverseViewProjection * vec4(uv * 2.0 - 1.0, depth, 1.0);
+    return world.xyz / world.w;
+}
+
+// The sectors between two angles from the projected normal (-pi/2..pi/2),
+// spaced evenly in the slice's cosine-weighted measure (1 + sin t) / 2.
+// Bounds round to the nearest sector edge (not floor/ceil): a sample on the
+// tangent plane would otherwise mark the edge sector, and flat ground would
+// read as occluded.
+uint sectorMask(float a, float b) {
+    float ca = 0.5 + 0.5 * sin(clamp(min(a, b), -kHalfPi, kHalfPi));
+    float cb = 0.5 + 0.5 * sin(clamp(max(a, b), -kHalfPi, kHalfPi));
+    uint start = uint(round(ca * float(kSectors)));
+    uint end = uint(round(cb * float(kSectors)));
+    if (end <= start) {
+        return 0u;
+    }
+    uint count = end - start;
+    return (count >= 32u ? 0xFFFFFFFFu : ((1u << count) - 1u)) << start;
+}
+
+void main() {
+    ivec2 half_ = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(half_, pc.halfSize))) {
+        return;
+    }
+    ivec2 pixel = min(half_ * 2, pc.size - 1);
+    float depth = texelFetch(depthImage, pixel, 0).r;
+    float distance = depth > 0.0 ? pc.scene.nearPlane / depth : 1e30;
+    // Sky and beyond the fade: depth 0 reads as no near field (no cost).
+    if (distance >= kNearFieldFadeEnd) {
+        imageStore(rawNear, half_, vec4(0.0));
+        imageStore(rawBounce, half_, vec4(0.0));
+        return;
+    }
+    vec3 normal = normalize(texelFetch(normalImage, pixel, 0).xyz);
+    float pixelsPerMeter = pc.scene.projectionScale[1] * 0.5 * float(pc.size.y) / distance;
+    float radiusPixels = min(kRadius * pixelsPerMeter, float(pc.size.y) / 8.0);
+    if (radiusPixels < 2.0) {
+        imageStore(rawNear, half_, vec4(normal, distance));
+        imageStore(rawBounce, half_, vec4(0.0));
+        return;
+    }
+
+    mat4 inverseViewProjection = inverse(pc.scene.viewProjection);
+    vec2 inverseSize = 1.0 / vec2(pc.size);
+    vec2 uv = (vec2(pixel) + 0.5) * inverseSize;
+    vec3 p = relativeAt(uv, depth, inverseViewProjection);
+    vec3 v = normalize(-p);
+    vec3 toRelative = 1.0 / (pc.scene.sunIlluminance * pc.scene.exposure.exposure + 1e-12);
+
+    // A fixed 4x4 pattern (not rotated per frame): 16 cells x 2 slices = 32
+    // slice angles per block, which the filter's 4x4 footprint gathers.
+    uint cell = uint(half_.x & 3) + 4u * uint(half_.y & 3);
+    float jitter = fract(float(cell) * 0.618034 + 0.31);
+
+    vec3 bentSum = vec3(0.0);
+    vec3 bounceSum = vec3(0.0);
+    float visibilitySum = 0.0;
+    float weightSum = 0.0;
+    for (int s = 0; s < kSlices; ++s) {
+        float phi = (float(cell) + 0.5) / 16.0 * (kHalfPi) + float(s) * (kHalfPi);
+        vec2 direction = vec2(cos(phi), sin(phi));
+        // The screen line through p is a plane through the camera holding v.
+        vec3 d = relativeAt(uv + direction * inverseSize, depth, inverseViewProjection) - p;
+        vec3 o = d - dot(d, v) * v;
+        if (dot(o, o) < 1e-12) {
+            continue;
+        }
+        o = normalize(o);
+        vec3 axis = cross(v, o);
+        vec3 projected = normal - axis * dot(normal, axis);
+        float projectedLength = length(projected);
+        if (projectedLength < 1e-4) {
+            continue;
+        }
+        float normalAngle = atan(dot(projected, o), dot(projected, v));
+
+        uint occluded = 0u;
+        vec3 bounce = vec3(0.0);
+        for (int side = -1; side <= 1; side += 2) {
+            for (int j = 0; j < kSteps; ++j) {
+                float t = (float(j) + jitter) / float(kSteps);
+                float offset = max(t * t * radiusPixels, float(j + 1));
+                vec2 samplePixel = vec2(pixel) + 0.5 + float(side) * direction * offset;
+                if (any(lessThan(samplePixel, vec2(0.0))) ||
+                    any(greaterThanEqual(samplePixel, vec2(pc.size)))) {
+                    break;
+                }
+                ivec2 texel = ivec2(samplePixel);
+                float sampleDepth = texelFetch(depthImage, texel, 0).r;
+                if (sampleDepth == 0.0) {
+                    continue;
+                }
+                vec3 position =
+                    relativeAt((vec2(texel) + 0.5) * inverseSize, sampleDepth, inverseViewProjection);
+                vec3 w = position - p;
+                float wLength = length(w);
+                if (wLength > kRadius || wLength < 1e-4) {
+                    continue;
+                }
+                float sampleDistance = pc.scene.nearPlane / sampleDepth;
+                vec3 back = position + normalize(position) *
+                                           (kThickness + kThicknessPerMeter * sampleDistance) - p;
+                float front = atan(dot(w, o), dot(w, v)) - normalAngle;
+                float behind = atan(dot(back, o), dot(back, v)) - normalAngle;
+                uint fresh = sectorMask(front, behind) & ~occluded;
+                if (fresh != 0u) {
+                    vec3 light = texelFetch(hdrImage, texel, 0).rgb * toRelative;
+                    vec3 sampleNormal = normalize(texelFetch(normalImage, texel, 0).xyz);
+                    float facing = clamp(dot(sampleNormal, -w / wLength), 0.0, 1.0);
+                    bounce += light * facing * (float(bitCount(fresh)) / float(kSectors));
+                    occluded |= fresh;
+                }
+            }
+        }
+        for (uint open = ~occluded; open != 0u; open &= open - 1u) {
+            float sine = (float(findLSB(open)) + 0.5) / 16.0 - 1.0;
+            float angle = normalAngle + asin(sine);
+            bentSum += projectedLength * (cos(angle) * v + sin(angle) * o);
+        }
+        visibilitySum += projectedLength * (1.0 - float(bitCount(occluded)) / float(kSectors));
+        bounceSum += projectedLength * bounce;
+        weightSum += projectedLength;
+    }
+    float visibility = weightSum > 0.0 ? visibilitySum / weightSum : 1.0;
+    vec3 bounce = weightSum > 0.0 ? bounceSum / weightSum : vec3(0.0);
+    vec3 bent = dot(bentSum, bentSum) > 1e-12 ? normalize(bentSum) : normal;
+    imageStore(rawNear, half_, vec4(bent * visibility, distance));
+    imageStore(rawBounce, half_, vec4(min(bounce, vec3(kMaxExposedLuminance)), 0.0));
+}

@@ -334,7 +334,7 @@ area A px = D x the render's pixels, S% under 1 px` line follows: the quads'
 screen area, depth complexity and sub-pixel share), `bvh nodes N` (cluster group BVH nodes the
 traversal visited), `placed N`
 (placed instances), and `GPU passes:`
-with GPU ms per pass (upload + tlas, terrain shadow (the shadow-height map, 0 unless the sun turned or the camera moved 1 km, or 4 km for its far window), sun shadows, terrain select, stream (only with a streamed layer), cull cells, cull early, traverse, cull clusters, voxel bricks (voxel_bricks.comp, the main view's phase 0), far shadow (the map slice, 0 unless the sun moved), atmosphere, weather, gi probes + gi ground (unless `--gi off`), the early scene pass in four: scene sky, scene masked (the masked lists' depth, or with `--visibility on` their depth and id), then with `--visibility on` scene opaque (the opaque lists) and voxel trees before scene terrain, else scene terrain, scene opaque (the opaque lists and the masked lists shaded) and voxel trees, far field, pyramid, cull late (phase 1's cull up to the cluster cull), voxel bricks late (its voxel_bricks.comp and the counter readback), scene late, voxel trees late, resolve (only with `--visibility on`), blended, clouds, gi albedo (unless `--gi off`), contact shadows, aa (the upscaler), bloom, exposure,
+with GPU ms per pass (upload + tlas, terrain shadow (the shadow-height map, 0 unless the sun turned or the camera moved 1 km, or 4 km for its far window), sun shadows, terrain select, stream (only with a streamed layer), cull cells, cull early, traverse, cull clusters, voxel bricks (voxel_bricks.comp, the main view's phase 0), far shadow (the map slice, 0 unless the sun moved), atmosphere, weather, gi probes + gi ground (unless `--gi off`), the early scene pass in four: scene sky, scene masked (the masked lists' depth, or with `--visibility on` their depth and id), then with `--visibility on` scene opaque (the opaque lists) and voxel trees before scene terrain, else scene terrain, scene opaque (the opaque lists and the masked lists shaded) and voxel trees, far field, pyramid, cull late (phase 1's cull up to the cluster cull), voxel bricks late (its voxel_bricks.comp and the counter readback), scene late, voxel trees late, resolve (only with `--visibility on`), blended, clouds, gi albedo (unless `--gi off`), contact shadows, gi screen (only with `--gi hybrid`), aa (the upscaler), bloom, exposure,
 tonemap, overlay when a panel is open; they sum to the total). A
 new pass is one `endPass("name")` call in `renderer_frame.cpp`. Since 4f316ce "cull clusters" and
 "cull late" no longer include the voxel bricks: to compare with figures from before it, sum each
@@ -589,7 +589,7 @@ does), in raster mode receivers past 4 km take objects from the cascades
 (up to cascade 4's 5.12 km). Raster mode with the far shadow map takes only
 the far field past 4 km, no TLAS ray. Debug prints `far shadow map check:` (GPU map vs the CPU
 replica) and the first build's ms.
-`--gi off|probes` (default probes since 2026-11-23; off is the A/B and
+`--gi off|probes|hybrid` (default probes since 2026-11-23; off is the A/B and
 the fallback for weaker GPUs, where crown sky visibility is the only canopy
 occlusion of ambient): `probes`
 lights the ambient term from global-illumination probes (spec
@@ -600,7 +600,13 @@ pyramid (`terrainRayDistance`) and, with `--trees`, the far-field voxels;
 ground hits read a ground radiance cache (4 levels of 256^2 texels at 1-8
 m, albedo from the rendered image, relit by the sun with terrain, tree and
 cloud shadow plus the probes' own irradiance), misses the sky-view LUT + sky
-capture. No ray tracing. `--gi-fresh-budget N` (default 0, off): when the
+capture. No ray tracing. `hybrid` adds the near field (spec
+`docs/superpowers/specs/2026-12-02-ssilvb-near-field-design.md`): a
+half-size screen-space visibility bitmask (1.5 m, pass `gi screen` after
+contact shadows) whose open share and bent normal gate the probe light and
+whose bounce is added, in the next frame's shading (reprojected by each
+point's own motion, faded out 60-100 m); it also creates the normal guide.
+`--gi-fresh-budget N` (default 0, off): when the
 camera's move scrolls more than N fresh probes into the clipmap in one
 frame, that frame traces only the fresh probes and the periodic share
 waits for the next frame within the budget (its phase stands still), so

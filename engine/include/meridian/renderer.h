@@ -145,7 +145,7 @@ constexpr float kRockNormalY[2] = {0.530f, 0.669f};
 // soil on ridges and the slopes below rock; forest path at forest edges and
 // forest floor inside (the forest layer's density); gravel in channels; scree at the
 // foot of rock; rock on cliffs. Flat ground above the snow line is snow.
-enum class GiMode { Off, Probes };
+enum class GiMode { Off, Probes, Hybrid };
 
 // Off keeps the triangles in every view, cascades included.
 enum class VoxelLod { Off, On };

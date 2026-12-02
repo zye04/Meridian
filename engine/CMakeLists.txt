@@ -102,7 +102,8 @@ foreach(source
     sky_irradiance.comp dfg_lut.comp cull.comp depth_pyramid.comp
     cluster_traverse.comp mesh.mesh terrain_select.comp
     terrain.mesh terrain_normals.comp scan.comp cell_cull.comp tlas_fill.comp
-    grade_lut.comp sharpen.comp contact_shadows.comp cloud_noise.comp weather_map.comp
+    grade_lut.comp sharpen.comp contact_shadows.comp gi_screen.comp gi_screen_filter.comp
+    cloud_noise.comp weather_map.comp
     clouds_march.comp clouds_resolve.comp clouds_composite.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     debug_view.frag)

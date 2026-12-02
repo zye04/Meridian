@@ -946,7 +946,7 @@ struct Options {
   // Distant forest cells as voxels; off draws every tree (for A/B).
   bool farField = true;
   bool voxelFarShadows = true;
-  bool gi = true;
+  meridian::GiMode gi = meridian::GiMode::Probes;
   // Fresh GI probes per frame before the periodic share waits; 0: no budget.
   uint32_t giFreshBudget = 0;
   // Trees past the mid switch as prototype voxels; off keeps their clusters (A/B).
@@ -1344,10 +1344,12 @@ Options parseOptions(int argc, char **argv) {
       options.voxelFarShadows = mode == "voxel";
     } else if (arg == "--gi" && i + 1 < argc) {
       const std::string mode = argv[++i];
-      if (mode != "off" && mode != "probes") {
-        throw std::runtime_error("--gi takes off or probes");
+      if (mode != "off" && mode != "probes" && mode != "hybrid") {
+        throw std::runtime_error("--gi takes off, probes or hybrid");
       }
-      options.gi = mode == "probes";
+      options.gi = mode == "off"      ? meridian::GiMode::Off
+                   : mode == "probes" ? meridian::GiMode::Probes
+                                      : meridian::GiMode::Hybrid;
     } else if (arg == "--visibility" && i + 1 < argc) {
       const std::string mode = argv[++i];
       if (mode != "on" && mode != "off") {
@@ -1751,7 +1753,7 @@ int main(int argc, char **argv) {
   renderer.setVoxelFarShadows(options.voxelFarShadows);
   renderer.setDebugView(options.debugView);
   Report report(argc, argv);
-  renderer.setGiMode(options.gi ? meridian::GiMode::Probes : meridian::GiMode::Off);
+  renderer.setGiMode(options.gi);
   renderer.setGiFreshBudget(options.giFreshBudget);
   if (options.albedoCapturePath || options.guidesCapturePrefix) {
     renderer.enableAlbedoCapture();

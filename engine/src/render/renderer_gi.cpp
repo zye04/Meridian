@@ -27,7 +27,8 @@ void Renderer::enableAlbedoCapture() {
 }
 
 void Renderer::Impl::ensureDiffuseAlbedo() {
-  if ((giMode != GiMode::Off || albedoCapture) && diffuseAlbedo.image == VK_NULL_HANDLE) {
+  if (((giMode != GiMode::Off || albedoCapture) && diffuseAlbedo.image == VK_NULL_HANDLE) ||
+      (giMode == GiMode::Hybrid && giScreenNear[0].image == VK_NULL_HANDLE)) {
     check(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle");
     destroySwapchain();
     createSwapchain();
@@ -120,6 +121,14 @@ void Renderer::Impl::writeGiAlbedoSet() {
 
 void Renderer::Impl::destroyGi() {
   VkDevice dev = device.device;
+  if (giScreenLayout != VK_NULL_HANDLE) {
+    vkDestroyPipeline(dev, giScreenTracePipeline, nullptr);
+    vkDestroyPipeline(dev, giScreenFilterPipeline, nullptr);
+    vkDestroyPipelineLayout(dev, giScreenLayout, nullptr);
+    vkDestroyDescriptorPool(dev, giScreenPool, nullptr);
+    vkDestroyDescriptorSetLayout(dev, giScreenSetLayout, nullptr);
+    giScreenLayout = VK_NULL_HANDLE;
+  }
   for (VkPipeline *pipeline : {&giProbesPipeline, &giProbesHalfPipeline, &giGroundPipeline,
                                &giAlbedoScatterPipeline, &giAlbedoResolvePipeline}) {
     if (*pipeline != VK_NULL_HANDLE) {
@@ -224,6 +233,141 @@ void Renderer::Impl::drawGiAlbedo(VkCommandBuffer cmd, VkDeviceAddress sceneBuff
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+}
+
+// The near field's targets, with the swapchain (GiMode::Hybrid): the pipelines
+// and the two texture table slots are made once. The targets start zeroed,
+// which the shading reads as "no near field" (view depth 0 matches nothing).
+void Renderer::Impl::createGiScreenTargets() {
+  VkDevice dev = device.device;
+  constexpr uint32_t kBindings = 7;
+  if (giScreenLayout == VK_NULL_HANDLE) {
+    VkDescriptorSetLayoutBinding bindings[kBindings]{};
+    for (uint32_t b = 0; b < kBindings; ++b) {
+      bindings[b].binding = b;
+      bindings[b].descriptorType = b < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                         : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+      bindings[b].descriptorCount = 1;
+      bindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
+    }
+    VkDescriptorSetLayoutCreateInfo setLayoutInfo{};
+    setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    setLayoutInfo.bindingCount = kBindings;
+    setLayoutInfo.pBindings = bindings;
+    check(vkCreateDescriptorSetLayout(dev, &setLayoutInfo, nullptr, &giScreenSetLayout),
+          "vkCreateDescriptorSetLayout");
+    const VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3},
+                                              {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 4}};
+    VkDescriptorPoolCreateInfo poolInfo{};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.maxSets = 1;
+    poolInfo.poolSizeCount = 2;
+    poolInfo.pPoolSizes = poolSizes;
+    check(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &giScreenPool),
+          "vkCreateDescriptorPool");
+    VkDescriptorSetAllocateInfo allocInfo{};
+    allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+    allocInfo.descriptorPool = giScreenPool;
+    allocInfo.descriptorSetCount = 1;
+    allocInfo.pSetLayouts = &giScreenSetLayout;
+    check(vkAllocateDescriptorSets(dev, &allocInfo, &giScreenSet), "vkAllocateDescriptorSets");
+    const VkPushConstantRange pushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0,
+                                        sizeof(GiScreenConstants)};
+    VkPipelineLayoutCreateInfo layoutInfo{};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.setLayoutCount = 1;
+    layoutInfo.pSetLayouts = &giScreenSetLayout;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &pushRange;
+    check(vkCreatePipelineLayout(dev, &layoutInfo, nullptr, &giScreenLayout),
+          "vkCreatePipelineLayout");
+    giScreenTracePipeline = createComputePipeline(dev, "gi_screen.comp", giScreenLayout);
+    giScreenFilterPipeline = createComputePipeline(dev, "gi_screen_filter.comp", giScreenLayout);
+    if (textures.size() + 2 > kMaxTextures) {
+      throw std::runtime_error("texture table is full");
+    }
+    giScreenTexture = static_cast<uint32_t>(textures.size());
+    textures.resize(textures.size() + 2);
+  }
+  const VkExtent3D half{(renderExtent.width + 1) / 2, (renderExtent.height + 1) / 2, 1};
+  constexpr VkImageUsageFlags kUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                       VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  for (uint32_t i = 0; i < 2; ++i) {
+    giScreenRaw[i] = createImage(kHdrFormat, half, kUsage, VK_IMAGE_ASPECT_COLOR_BIT);
+    giScreenNear[i] = createImage(kHdrFormat, half, kUsage, VK_IMAGE_ASPECT_COLOR_BIT);
+  }
+  submitNow([&](VkCommandBuffer cmd) {
+    for (const Image *image : {&giScreenRaw[0], &giScreenRaw[1], &giScreenNear[0], &giScreenNear[1]}) {
+      transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                            VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0,
+                            VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+      const VkClearColorValue zero{};
+      const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      vkCmdClearColorImage(cmd, image->image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+    }
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                      VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  });
+  const VkDescriptorImageInfo infos[kBindings] = {
+      {nearestSampler, depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+      {nearestSampler, normalRoughness.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+      {nearestSampler, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+      {VK_NULL_HANDLE, giScreenRaw[0].view, VK_IMAGE_LAYOUT_GENERAL},
+      {VK_NULL_HANDLE, giScreenRaw[1].view, VK_IMAGE_LAYOUT_GENERAL},
+      {VK_NULL_HANDLE, giScreenNear[0].view, VK_IMAGE_LAYOUT_GENERAL},
+      {VK_NULL_HANDLE, giScreenNear[1].view, VK_IMAGE_LAYOUT_GENERAL}};
+  VkWriteDescriptorSet writes[kBindings]{};
+  for (uint32_t b = 0; b < kBindings; ++b) {
+    writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    writes[b].dstSet = giScreenSet;
+    writes[b].dstBinding = b;
+    writes[b].descriptorCount = 1;
+    writes[b].descriptorType = b < 3 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                                     : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+    writes[b].pImageInfo = &infos[b];
+  }
+  vkUpdateDescriptorSets(dev, kBindings, writes, 0, nullptr);
+  writeTexture(giScreenTexture, giScreenNear[0].view, nearestSampler, VK_IMAGE_LAYOUT_GENERAL);
+  writeTexture(giScreenTexture + 1, giScreenNear[1].view, nearestSampler, VK_IMAGE_LAYOUT_GENERAL);
+}
+
+void Renderer::Impl::destroyGiScreenTargets() {
+  for (uint32_t i = 0; i < 2; ++i) {
+    destroyImage(giScreenRaw[i]);
+    destroyImage(giScreenNear[i]);
+  }
+}
+
+// After contact shadows (depth, normal and HDR in SHADER_READ_ONLY): trace
+// the near field at half size, then filter it into the targets the next
+// frame's shading reads.
+void Renderer::Impl::drawGiScreen(VkCommandBuffer cmd, VkDeviceAddress sceneBuffer) {
+  GiScreenConstants push;
+  push.sceneBuffer = sceneBuffer;
+  push.size[0] = static_cast<int32_t>(renderExtent.width);
+  push.size[1] = static_cast<int32_t>(renderExtent.height);
+  push.halfSize[0] = static_cast<int32_t>((renderExtent.width + 1) / 2);
+  push.halfSize[1] = static_cast<int32_t>((renderExtent.height + 1) / 2);
+  // This frame's shading read the filtered pair (and the last filter the raw).
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giScreenLayout, 0, 1,
+                          &giScreenSet, 0, nullptr);
+  vkCmdPushConstants(cmd, giScreenLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+  const uint32_t groupsX = (static_cast<uint32_t>(push.halfSize[0]) + 7) / 8;
+  const uint32_t groupsY = (static_cast<uint32_t>(push.halfSize[1]) + 7) / 8;
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giScreenTracePipeline);
+  vkCmdDispatch(cmd, groupsX, groupsY, 1);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giScreenFilterPipeline);
+  vkCmdDispatch(cmd, groupsX, groupsY, 1);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 } // namespace meridian

@@ -182,6 +182,7 @@ SceneOutputs shadeClusterPixel(ClusterPixel p) {
     vec3 debugSunDiffuse = sh.diffuseLight;
     vec3 debugSunSpecular = sh.specularLight;
 #endif
+    nearFieldPreviousClip = p.previousClip;
     addAmbientLight(sh, s.occlusion);
     if (leaf) {
         addTransmittedAmbient(sh, transmitted, s.occlusion);

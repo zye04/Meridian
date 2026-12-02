@@ -1088,7 +1088,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   if (impl_->giMode != GiMode::Off && impl_->giBuffer.buffer == VK_NULL_HANDLE) {
     impl_->createGi();
   }
-  scene.giMode = impl_->giMode == GiMode::Off ? 0 : 1;
+  scene.giMode = static_cast<uint32_t>(impl_->giMode);
+  scene.nearField = impl_->giScreenTexture;
   scene.gi = impl_->giBuffer.address;
   if (impl_->debugLight.buffer != VK_NULL_HANDLE) {
     scene.debugLight = impl_->debugLight.address;
@@ -1313,8 +1314,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     colorTargets.push_back(impl_->diffuseAlbedo.image);
   }
   if (guides) {
-    colorTargets.insert(colorTargets.end(),
-                        {impl_->specularAlbedo.image, impl_->normalRoughness.image});
+    colorTargets.push_back(impl_->specularAlbedo.image);
+  }
+  // The normal also exists for the GI near field.
+  if (impl_->normalRoughness.image != VK_NULL_HANDLE) {
+    colorTargets.push_back(impl_->normalRoughness.image);
   }
   for (const Image *extra : {&impl_->debugId, &impl_->debugAlbedo, &impl_->visibilityId}) {
     if (extra->image != VK_NULL_HANDLE) {
@@ -1708,6 +1712,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
   endPass("contact shadows");
+  if (impl_->giMode == GiMode::Hybrid) {
+    impl_->drawGiScreen(cmd, scenePush.sceneBuffer);
+    endPass("gi screen");
+  }
 
   // --- Upscaler: render-sized scene -> display-sized output.
 

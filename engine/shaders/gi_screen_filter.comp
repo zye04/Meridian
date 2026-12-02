@@ -1,0 +1,68 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+
+// The GI near field's filter (near_field.glsl): a 4x4 bilateral over the
+// trace's fixed 4x4 pattern (view depth and normal weights), so every pixel
+// gathers all 32 slice angles without temporal history.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 1) uniform sampler2D normalImage;
+layout(set = 0, binding = 3, rgba16f) uniform readonly image2D rawNear;
+layout(set = 0, binding = 4, rgba16f) uniform readonly image2D rawBounce;
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D near;
+layout(set = 0, binding = 6, rgba16f) uniform writeonly image2D bounce;
+
+// Must match GiScreenConstants in C++.
+layout(push_constant) uniform GiScreenConstants {
+    SceneBuffer scene;
+    ivec2 size;
+    ivec2 halfSize;
+} pc;
+
+const float kNormalPower = 8.0;
+
+void main() {
+    ivec2 half_ = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(half_, pc.halfSize))) {
+        return;
+    }
+    vec4 centre = imageLoad(rawNear, half_);
+    if (centre.w <= 0.0) {
+        imageStore(near, half_, vec4(0.0));
+        imageStore(bounce, half_, vec4(0.0));
+        return;
+    }
+    vec3 normal = texelFetch(normalImage, min(half_ * 2, pc.size - 1), 0).xyz;
+    float tolerance = 0.03 * centre.w + 0.05;
+    vec4 nearSum = vec4(0.0);
+    vec3 bounceSum = vec3(0.0);
+    float weightSum = 0.0;
+    for (int y = -2; y <= 1; ++y) {
+        for (int x = -2; x <= 1; ++x) {
+            ivec2 tap = clamp(half_ + ivec2(x, y), ivec2(0), pc.halfSize - 1);
+            vec4 sample_ = imageLoad(rawNear, tap);
+            if (sample_.w <= 0.0) {
+                continue;
+            }
+            float depthWeight = max(1.0 - abs(sample_.w - centre.w) / tolerance, 0.0);
+            vec3 tapNormal = texelFetch(normalImage, min(tap * 2, pc.size - 1), 0).xyz;
+            float w = depthWeight * pow(max(dot(normal, tapNormal), 0.0), kNormalPower);
+            if (w <= 0.0) {
+                continue;
+            }
+            nearSum += w * vec4(sample_.xyz, 0.0);
+            bounceSum += w * imageLoad(rawBounce, tap).rgb;
+            weightSum += w;
+        }
+    }
+    if (weightSum <= 0.0) {
+        imageStore(near, half_, centre);
+        imageStore(bounce, half_, imageLoad(rawBounce, half_));
+        return;
+    }
+    imageStore(near, half_, vec4(nearSum.xyz / weightSum, centre.w));
+    imageStore(bounce, half_, vec4(bounceSum / weightSum, 0.0));
+}

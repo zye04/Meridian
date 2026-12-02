@@ -219,6 +219,19 @@ struct Renderer::Impl {
   // Consecutive frames over the fresh budget (giOverBudget).
   uint32_t giOverBudgetRun = 0;
   std::array<std::array<int32_t, 2>, kGiLevels> giOrigins{};
+  // GiMode::Hybrid's near field (gi_screen.comp, gi_screen_filter.comp), at
+  // half the render size: raw and filtered, each a pair (bent normal x open
+  // share + view depth; bounce). The next frame's shading reads the filtered
+  // pair from the texture table at giScreenTexture and giScreenTexture + 1.
+  std::array<Image, 2> giScreenRaw;
+  std::array<Image, 2> giScreenNear;
+  uint32_t giScreenTexture = 0;
+  VkDescriptorSetLayout giScreenSetLayout = VK_NULL_HANDLE;
+  VkDescriptorPool giScreenPool = VK_NULL_HANDLE;
+  VkDescriptorSet giScreenSet = VK_NULL_HANDLE;
+  VkPipelineLayout giScreenLayout = VK_NULL_HANDLE;
+  VkPipeline giScreenTracePipeline = VK_NULL_HANDLE;
+  VkPipeline giScreenFilterPipeline = VK_NULL_HANDLE;
 
   VkCommandPool uploadPool = VK_NULL_HANDLE;
   VkCommandBuffer uploadCommandBuffer = VK_NULL_HANDLE;
@@ -614,6 +627,9 @@ struct Renderer::Impl {
   void drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition, uint32_t frameIndex);
   void drawGiGround(VkCommandBuffer cmd);
   void drawGiAlbedo(VkCommandBuffer cmd, VkDeviceAddress sceneBuffer);
+  void createGiScreenTargets();
+  void destroyGiScreenTargets();
+  void drawGiScreen(VkCommandBuffer cmd, VkDeviceAddress sceneBuffer);
   void placeWeatherMap(Vec3 cameraPosition);
   void drawWeatherMap(VkCommandBuffer cmd, const FrameData &frame);
   void placeCloudShadow(Vec3 cameraPosition, Vec3 sunDirection);
