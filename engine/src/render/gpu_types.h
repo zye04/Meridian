@@ -463,7 +463,8 @@ struct GpuClouds {
   float shadowCamera[2] = {};
   // Coverage at the camera: the ground bounce's sunlit fraction.
   float groundCoverage = 0.0f;
-  float pad1 = 0.0f;
+  // How much of the cloud shadow surfaces take (Effects::cloudShadowStrength).
+  float shadowStrength = 1.0f;
 };
 static_assert(sizeof(GpuClouds) == 160);
 static_assert(offsetof(GpuClouds, windDisplacement) == 88);

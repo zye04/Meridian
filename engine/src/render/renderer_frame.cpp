@@ -629,6 +629,7 @@ void Renderer::setEffects(const Effects &effects) {
   impl_->effects.giCanopyClumping =
       effects.giCanopyClumping > 0.0f ? std::clamp(effects.giCanopyClumping, 0.3f, 1.0f) : 0.0f;
   impl_->effects.cloudOutline = std::clamp(effects.cloudOutline, 0.0f, 3.0f);
+  impl_->effects.cloudShadowStrength = std::clamp(effects.cloudShadowStrength, 0.0f, 1.0f);
 }
 
 void Renderer::setOcclusionCulling(bool enabled) {
@@ -730,6 +731,7 @@ void Renderer::setWeather(const Weather &weather) {
   const WeatherState here = weather.stateAt(impl_->previousCameraPosition);
   const float type = std::clamp(here.type, 0.0f, 1.0f);
   clouds.groundCoverage = here.coverage;
+  clouds.shadowStrength = impl_->effects.cloudShadowStrength;
   impl_->cameraCloudLayer[0] = std::lerp(kStratusBottom, kCumulusBottom, type);
   impl_->cameraCloudLayer[1] = std::lerp(kStratusTop, kCumulusTop, type);
 

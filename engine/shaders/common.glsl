@@ -481,7 +481,7 @@ struct Clouds {
     uint shadowMap;
     vec2 shadowCamera;
     float groundCoverage;
-    float pad1;
+    float shadowStrength;
 };
 
 #include "terrain_detail.glsl"

@@ -408,8 +408,9 @@ float cloudShadow(vec3 world, bool marched) {
     return weight >= 1.0 ? shadow : mix(cloudShadowFallback(world, marched), shadow, weight);
 }
 
+// What surfaces receive: scaled by the cloud shadow strength (Effects).
 float cloudShadow(vec3 world) {
-    return cloudShadow(world, false);
+    return mix(1.0, cloudShadow(world, false), pc.scene.clouds.shadowStrength);
 }
 
 // Octahedral map of the unit sphere (y up): the upper hemisphere fills the

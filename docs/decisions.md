@@ -7095,3 +7095,18 @@ edge 2.08 / 2.06 ms.
   zeroed; 30.6 with `--haze clean`; 1.jpg 33.5, itself blue h 241). Reading
   the LUT's first 31 m froxel instead of the 2 km one for near points moves
   it only to 40.7: not the cause.
+
+## Cloud shadow strength on surfaces (look lane, 2026-12-02)
+
+Our fair-weather cumulus shadows land as near-black blue slabs over whole
+hillsides in the aerial views; in his frames under the same cumulus the
+shade is soft and green-dark. The transmittance through a thick cumulus is
+near zero, so the surface keeps only sky ambient and the in-scatter turns it
+blue from the air. Unreal exposes the same control on its directional light
+(cloud shadow on surface strength). `Effects::cloudShadowStrength`
+(`--effects cloud-shadow=S`, 0..1, default 1 = unchanged): surfaces, GI and
+the sky irradiance take `mix(1, T, S)`; the clouds' own self-shadow (the
+two-argument `cloudShadow`) keeps all of it. It rides in `GpuClouds`'s spare
+float (no layout change), cost 0. Sheet (Napf, 4 aerial views: 1 / 0.6 /
+0.4 / no clouds): 0.6 reads closest (soft green-dark shade, form visible),
+0.4 loses the cloud's presence. Default unchanged; the look candidate uses 0.6.
