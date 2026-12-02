@@ -7617,6 +7617,13 @@ the near field is open") and the GI spec's unbuilt hybrid. Spec
   `projectionScale[1]`, negative under Vulkan's flipped y, so every pixel
   took the under-2-pixel early out (V = 1, no bounce); every number before
   it (first frame, strength round, 0.14-0.18 ms) measured no trace.
+- **A material's own occlusion:** a tuft's darker base (`plantOcclusion`)
+  and baked occlusion see the same near blades the trace does, so a
+  non-leaf surface takes the probe light x `min(V, multiBounce(occlusion))`
+  (the tighter of the two, as leaves), not their product; the closed share
+  is lit by the bounce. No multi-bounce fit on V (Jimenez 2016): the bounce
+  is the occluders' outgoing light, all its bounces included, so a fit would
+  count it twice.
 - **Cost** (Release, `--trees --visibility on`, `Render 2560x1440` DLSS):
   `gi screen` 0.56-0.59 ms at ground views (meadow, interior, forest edge),
   0.34 ms overcast. **VRAM:** +59 MB with hybrid (normal guide 29.5 MB when
@@ -7625,7 +7632,7 @@ the near field is open") and the GI spec's unbuilt hybrid. Spec
 - **What it does** (ambient debug view, hybrid / probes): open meadow
   grass darker between the blades (median -0.47 log2 in the near grass),
   the frame's median pixel +0.11 log2 (the bounce); the forest
-  interior ambient 0.985 of probes.
+  interior ambient 0.985 of probes (0.966 before the occlusion merge above).
   Against `--reference` (`--look clearings`, pom and bloom off, r3/w4/e4):
   crown shade and the floor inside the forest edge within 0.007 log2 of
   probes, so neither closer nor further; the probes floor stays 15 % short

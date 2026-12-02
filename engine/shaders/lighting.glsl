@@ -500,9 +500,17 @@ void addAmbientLight(inout Shading sh, float occlusion) {
                 // of the two, not their product.
                 sh.leafVisibility = min(sh.leafVisibility, near.visibility);
             } else {
-                nearVisibility = near.visibility;
+                // The material's occlusion (a tuft's darker base, baked
+                // crevices) sees the same near blades the trace does: the
+                // tighter of the two, not their product, as for leaves. The
+                // closed share is lit by the bounce, which is the occluders'
+                // outgoing light with all its bounces: no multi-bounce fit
+                // on top.
+                vec3 open = min(vec3(near.visibility), multiBounceOcclusion(occlusion, sh.diffuseColor));
+                nearVisibility = min(near.visibility, occlusion);
+                occlusion = 1.0;
                 vec3 probeNormal = normalize(mix(near.bent, sh.N, near.visibility));
-                diffuseIrradiance = giIrradiance(sh.gi, probeNormal, analytic) * near.visibility +
+                diffuseIrradiance = giIrradiance(sh.gi, probeNormal, analytic) * open +
                                     near.bounce * kPi;
             }
         }
