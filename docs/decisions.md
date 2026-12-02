@@ -8032,6 +8032,13 @@ reads dark.
 Not in the tracer's reach: `--reference` has no sward, so this was decided
 from the model, not against the tracer.
 
+Review fix (same day): without the mean, the clumps' sky redistribution
+(sky.x / sky.y, mean 1) rose above 1 on resolved clump tops (1.8 at
+c = 0.81, 2.7 at c = 1), so under open sky a top took more than the open
+plane's sky; with the sward now from 0 m that is at the player's feet.
+Under shade light it is capped at 1, which lowers the resolved sward's
+sky mean slightly below 1 (the gaps keep their loss).
+
 Second part of `--shade-light on` (same day): the crown fill's beam leaves
 out the voxel self-shadow (`--voxel-crown-light`, in `--look clearings`).
 The fill already falls off with the crown's depth toward the sun,

@@ -776,10 +776,13 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     // over the whole field, so it is the same at any footprint. Shade light
     // drops it: the canopy's single scattering integrates that loss over
     // depth for every light direction, the sky's included (by reciprocity a
-    // uniform sky over a canopy seen from above gives its hemispherical
-    // reflectance, Lambert's by c), so the mean loss on top counted the
-    // blades twice for the sky and not for the sun, and tree shadows on the
-    // meadow took ~0.37x their sky.
+    // uniform sky over a canopy seen straight from above gives its
+    // hemispherical reflectance under an overhead sun, Lambert's by c; other
+    // views are near it, ~1.1x at 30 degrees), so the mean loss on top
+    // counted the blades twice for the sky and not for the sun, and tree
+    // shadows on the meadow took ~0.37x their sky. Without the mean the
+    // clumps' redistribution is capped at 1: above it a clump top would take
+    // more sky than the open plane (2.7x at c = 1).
     float depth = pc.scene.terrain.swardExtinction * pc.scene.terrain.swardDepth;
     if (pc.scene.shadeLight == 0u) {
         float skyMean = swardTransmittance(depth * kSkyDiffusivity, 0.5, kSwardFieldVariance).y;
@@ -802,7 +805,11 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     vec2 sun = swardTransmittance(min(depth / NoL, kSwardMaxOpticalDepth), c, variance);
     vec2 sky = swardTransmittance(depth * kSkyDiffusivity, c, variance);
     s.sunShadow *= mix(1.0, sun.x / sun.y, cover);
-    s.occlusion *= mix(1.0, sky.x / sky.y, cover);
+    float skyShare = sky.x / sky.y;
+    if (pc.scene.shadeLight != 0u) {
+        skyShare = min(skyShare, 1.0);
+    }
+    s.occlusion *= mix(1.0, skyShare, cover);
 }
 
 // Each role's weight from the ground's shape, the forest layer and noise,

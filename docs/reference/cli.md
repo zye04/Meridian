@@ -628,8 +628,9 @@ two OR'd): the light the shade is missing (lane shade, 2026-12-02; decisions.md
 "Shade light"). So far: the sward's sky no longer takes the blades' mean loss
 on top of the canopy light (surface.glsl `applySward`), which lifts the sky on
 the meadow, and so tree shadows on it, ~2.5x. And the crown fill on voxel crowns no longer takes the
-voxel self-shadow on its beam (it falls off with depth already): shaded voxel
-crowns x1.27, the tracer's shortfall there.
+voxel self-shadow on its beam (it falls off with depth already): with
+`--voxel-crown-light` (in `--look clearings`; without it this part does
+nothing), shaded voxel crowns x1.27, the tracer's shortfall there.
 `--leaf-light off|on|gi-weighted` (default on; `off` for A/B): leaf triangles and leaf
 voxels alike (lighting.glsl `setLeafLight`) keep the sun highlight and the
 ambient specular on the face seen as adaxial only, share 0.5 + 0.5 N.y of
