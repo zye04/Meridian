@@ -288,8 +288,9 @@ for a retest; fills 4 cluster draw lists: opaque/masked x
 single/double-sided, and lists voxel clusters (instance, cluster) for
 voxel_bricks.comp, one workgroup per voxel cluster after each phase's
 cluster cull (its own pass timer: voxel bricks, voxel bricks late), which lists its bricks in the frustum (with the terrain's
-sun visibility marched once per brick) and, compacted, the voxels that
-draw: coverage by a stable hash of instance, the brick's lattice place and
+sun visibility marched once per cluster) and, compacted, the voxels that
+draw (the kept bricks' present voxels flattened by a subgroup prefix sum,
+a thread per voxel): coverage by a stable hash of instance, the brick's lattice place and
 edge, the cluster's seed (a voxel cluster's ClusterInfo.firstVertex: the
 mesh's seed from its model's positions and indices (`seedVoxels`) XOR the cluster's index in its
 ClusterLod) and voxel, against the voxel's opacity along the view (a voxel without transmission, wood, at opacity >= `kOpaqueVoxelFloor` 0.5 always draws), skipping voxels whose optical depth out

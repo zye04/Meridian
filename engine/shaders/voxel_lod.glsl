@@ -66,10 +66,6 @@ layout(buffer_reference, std430) readonly buffer VoxelPoolBuffer {
     VoxelAxisBuffer axis;
 };
 
-bool voxelPresent(VoxelBrick brick, uint i) {
-    return ((i < 32u ? brick.occupiedLo >> i : brick.occupiedHi >> (i - 32u)) & 1u) != 0u;
-}
-
 // Where voxel i of a brick is stored.
 uint voxelSlot(VoxelBrick brick, uint i) {
     uint below = i < 32u ? bitCount(brick.occupiedLo & ((1u << i) - 1u))

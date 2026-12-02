@@ -6985,3 +6985,29 @@ and a cook change, so it needs its own spec).
   a 0.0000 floor: a third of the pixels move by ~0.4/255 on lit ridge
   flanks (16 m texels against the exact march), signed mean -0.007; not
   visible side by side.
+
+## Voxel bricks list present voxels, not brick lanes (bricks lane, 2026-12-02)
+
+- Measured first (Release, `--trees --visibility on`, `Render 2560x1440`,
+  shader variants): at overview, s1 and o4 `voxel_bricks` was 5.74 / 4.71
+  / 6.69 ms, of which the dispatch floor 0.12-0.18 ms and the terrain sun
+  0.0-0.35 ms: the rest was listing. Overview keeps 6.29M bricks for
+  24.9M drawn voxels, and thread i tested voxel i of every kept brick, so
+  each brick took a full 64-lane pass for about four voxels.
+- Choice: per batch of up to 64 kept bricks, a prefix sum of their
+  occupancy popcounts flattens the present voxels; thread i takes items
+  i + 64 t, finds its brick by binary search and its voxel as the brick's
+  n-th set bit (`presentVoxel`). The per-voxel decision (coverage hash,
+  hidden depth) is the same function of brick and voxel, so the same quads
+  draw; only their order in the list changes. Both prefix sums are
+  subgroup scans (`workgroupScan`) instead of a serial loop on thread 0:
+  with the serial loop the high aerial view's small clusters lost 0.8 ms
+  (21.66 -> 22.49), with the scan they gain 0.7 (-> 20.96).
+- Result, on the far window: voxel bricks overview 5.71 -> 3.36, s1 4.74
+  -> 2.83, o4 6.65 -> 3.57, high aerial view 13.20 -> 11.31 ms; voxel
+  counts identical, each view at the placement floor. Parity route
+  `--visibility on`: route 19.91 -> 17.66 ms (route all 21.74 -> 19.26);
+  off: route 26.53 -> 24.33 ms.
+- Read against Unreal: Nanite's voxel raster is also one workgroup per
+  voxel cluster, one thread per brick (up to 128 bricks per cluster); it
+  has no per-voxel listing because it ray-casts bricks per pixel.
