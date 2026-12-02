@@ -675,7 +675,8 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     float farShadowTexel, farShadowDepth;
     uint farShadowWidth, farShadowHeight;
     uint farShadowMode;
-    uint pad7;
+    // Renderer::setFoliageRoughnessFloor (cluster_shading.glsl, voxel_shading.glsl).
+    float foliageRoughnessFloor;
     // Raster sun shadows (SceneData in gpu_types.h).
     uint shadowView;
     float orthoPixelsPerMeter;
@@ -742,6 +743,9 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     // Renderer::setVoxelLeafAmbient (voxel_shading.glsl): 1 takes leaf
     // voxels' canopy term from the crown ellipsoid near the switch.
     uint voxelLeafAmbient;
+    // Renderer::setSkyReflection (lighting.glsl addAmbientLight).
+    uint skyReflection;
+    uint pad2844;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

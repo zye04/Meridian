@@ -446,6 +446,8 @@ struct Renderer::Impl {
   uint32_t foliageSpecularAa = 1;
   uint32_t voxelShadowOffset = 0;
   uint32_t crownFill = 1;
+  uint32_t skyReflection = 0;
+  float foliageRoughnessFloor = 0.0f;
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   float voxelFine = 0.0f;

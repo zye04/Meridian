@@ -662,6 +662,12 @@ void Renderer::setVoxelShadowOffset(VoxelShadowOffset mode) {
 }
 
 void Renderer::setCrownFill(CrownFill mode) { impl_->crownFill = static_cast<uint32_t>(mode); }
+void Renderer::setSkyReflection(SkyReflection mode) {
+  impl_->skyReflection = static_cast<uint32_t>(mode);
+}
+void Renderer::setFoliageRoughnessFloor(float perceptualRoughness) {
+  impl_->foliageRoughnessFloor = perceptualRoughness;
+}
 void Renderer::setVoxelSelfShadow(float strength) { impl_->voxelSelfShadow = strength; }
 void Renderer::setCascadeBlend(float fraction) { impl_->cascadeBlend = fraction; }
 void Renderer::setVoxelFine(float meters) { impl_->voxelFine = meters; }
@@ -1131,6 +1137,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.foliageSpecularAa = impl_->foliageSpecularAa;
   scene.voxelShadowOffset = impl_->voxelShadowOffset;
   scene.crownFill = impl_->crownFill;
+  scene.skyReflection = impl_->skyReflection;
+  scene.foliageRoughnessFloor = impl_->foliageRoughnessFloor;
   scene.voxelSelfShadow = impl_->voxelSelfShadow;
   scene.cascadeBlend = impl_->cascadeBlend;
   scene.voxelFine = impl_->voxelFine;

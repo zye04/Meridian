@@ -525,8 +525,12 @@ void addAmbientLight(inout Shading sh, float occlusion) {
         skyOcclusion = clamp(dot(roughIrradiance, kLuminance) / max(dot(open, kLuminance), 1e-6),
                              0.0, 1.0);
     }
+    float rough = sh.a;
+    if (pc.scene.skyReflection != 0u) {
+        rough = mix(rough, 1.0, smoothstep(0.3, 0.4, sh.perceptualRoughness));
+    }
     vec3 skyRadiance = mix((skyLuminance(sh.position, R) * cloudsInR.a + cloudsInR.rgb) * skyOcclusion,
-                           roughIrradiance / kPi, sh.a);
+                           roughIrradiance / kPi, rough);
     if (sh.leafVisibility >= 0.0) {
         // Lit by the ambient that reaches this point (the probes' or the sky's).
         vec3 open = diffuseIrradiance;

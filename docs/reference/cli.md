@@ -174,8 +174,9 @@ options, which change without a reload: `--camera`, `--sun`, `--grade`,
 `--haze`, `--fov`, `--bloom`, `--effects`, `--game-time`,
 `--freeze-time`, `--time-scale`, `--weather`, `--weather-front`,
 `--debug-view`, `--debug-filter` (its frame counts from the view's
-start), `--frames`. Every other flag needs a reload and is the launch's
-only (`--trees`, `--placement`, `--voxel-lod`, `--far-field`, `--gi`,
+start), `--frames`, `--sky-reflection`, `--foliage-roughness-floor`.
+Every other flag needs a reload and is the launch's only (`--trees`,
+`--placement`, `--voxel-lod`, `--far-field`, `--gi`,
 `--shadows`, `--aa`, `--lod-error`, `--clouds`, ...); a view line that
 gives one is an error. The launch's own view options are every view's
 defaults; a line overrides them. Words split on whitespace (no quoting).
@@ -587,6 +588,20 @@ normal offset toward the sun, as before (decisions.md "Voxel sun lookup").
 The ray-traced (`--shadows rt`) and far-shadow paths keep the offset start
 either way, and so does the coarsest cascade (the lookup blends back across
 cascade 3's outer blend band, where the far-cell casters take over).
+`--sky-reflection mix|filtered` (default mix): the sharp sky in the
+ambient reflection. `mix` blends it with the probes' rough irradiance by
+alpha (perceptual roughness 0.6 still mirrors 64 % sharp sky); `filtered`
+fades the sharp sky out over roughness 0.3-0.4 (Unreal's reflection
+roughness cut-off), so rough bark and leaves reflect only the filtered
+irradiance (lighting.glsl `addAmbientLight`; decisions.md "Foliage and bark
+specular response").
+`--foliage-roughness-floor R` (default 0, off; 0.6 = measured beech
+leaves): materials with diffuse transmission and the voxels of leaf meshes
+shade with at least perceptual roughness R (the path tracer too; it has no
+sky reflection mix, so `--sky-reflection` does not apply to it). The
+beech leaf atlas's median is 0.21,
+which makes sunlit leaves white glints (decisions.md "Foliage and bark
+specular response").
 `--crown-fill off|on` (default on; `off` for A/B): sun light scattered
 between a crown's leaves, added to leaf voxels only as a diffuse fill that
 falls off with the crown's optical depth toward the sun (lighting.glsl

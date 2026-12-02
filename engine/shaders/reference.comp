@@ -81,7 +81,12 @@ Surface hitSurface(RayHit hit) {
         vec3 normal = terrainNormal();
         return pc.scene.terrain.enabled != 0u ? terrainSurface(normal) : proceduralTerrain(normal);
     }
-    return materialSurface(pc.scene.materials.materials[hit.materialIndex], hit.normal);
+    Material material = pc.scene.materials.materials[hit.materialIndex];
+    Surface s = materialSurface(material, hit.normal);
+    if (material.diffuseTransmission > 0.0) {
+        s.perceptualRoughness = max(s.perceptualRoughness, pc.scene.foliageRoughnessFloor);
+    }
+    return s;
 }
 
 // What mesh.frag writes to the diffuse albedo guide: the reflected share.
