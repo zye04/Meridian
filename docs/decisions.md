@@ -3133,6 +3133,8 @@ off|probes|hybrid` (default off until the look is accepted).
 
 ## Raster sun shadows: cached cascades (2026-11-20)
 
+Bounded 2026-12-02: cascades 0-1 can scroll (keep cached texels, render only the entering strip) instead of re-rendering whole, behind `--shadow-scroll on`, default off: see "Sun cascades scroll (lows lane, 2026-12-02)".
+
 *Superseded by "Raster sun shadows are the default" (2026-11-21), which holds.*
 
 User direction: raster rendering, no ray tracing. Replaces the per-pixel
@@ -6085,6 +6087,8 @@ other levers (footprint and scale flags, domes+small, domes+f3) stay behind.
 
 ## Default: leaf palette light1; forest picks stay all (2026-11-28)
 
+Bounded 2026-12-02: the default stays `all`, but `--look clearings` sets `--forest-picks domes`: see "Clearings forest: dome picks (2026-12-02)".
+
 The user's working look was chosen with palette light1, broadleaf open crowns and dome
 picks, none of which were on main; on main's trees no grade reaches the reference crowns.
 Batch (palette-light1, 2560x1440 DLSS, the grade then default, 120 frames; crown top 5 % of
@@ -6119,6 +6123,8 @@ mismatches, placement hash 0x4351ec976ea4c926. The 9 m dither pattern (51 points
 napf `--trees` Release launch to 4 frames 86.7 s with it rebuilt, 76.6 s warm (run noise).
 
 ## Haze profile against the aerial reference (2026-11-28)
+
+Bounded 2026-12-02: the default stays clear, but `--look clearings` sets `--haze clean` (cli.md, `--look clearings`; "Meadow tint and the clearings grade as A/B (look lane, 2026-12-02)").
 
 - **Problem:** beside the Chlorophyll aerial 1.jpg, our hill-shaded forest
   reads blue-grey where the reference's is near black (o4 shaded slope
@@ -6364,6 +6370,8 @@ plus ambient:
   maximum in motion rises 13.8 -> 23.6 ms).
 
 ## Crown fill: sun scattered next to a crown's sunlit surface (2026-11-28)
+
+Bounded 2026-12-02: with `--voxel-crown-light on` (set by `--look clearings`) the fill on voxel crowns is gated by the voxel's own sun self-shadow: see "Voxel crown light: the crown's own shade on far voxel crowns (2026-12-02)".
 
 The raster's ambient on tree crowns is 0.35-0.43x the path tracer's sky plus
 indirect light at o4 (near canopy, every pixel class), lowest on the sunlit
@@ -6683,6 +6691,8 @@ From above Lambert is the better of the two (worst direction 0.07 against
 for aerial shots. Open (backlog): both hand-overs within 0.05.
 ## Highlight chroma through AgX's shoulder (2026-11-28)
 
+Bounded 2026-12-02: the default stays 0, but the clearings grade (`tools/grades/clearings-2026-12-02.json`, used by `--look clearings`) sets 0.6: see "Meadow tint and the clearings grade as A/B (look lane, 2026-12-02)".
+
 - **Problem:** our clear sky displays pale (h2: display OKLab C 0.024 at
   L 0.86, 5.jpg 0.058 at 0.79). Stage by stage (pre-exposed HDR capture,
   grade off): the atmosphere is blue (rect chroma at a fixed Y: clean 0.117,
@@ -6753,6 +6763,8 @@ for aerial shots. Open (backlog): both hand-overs within 0.05.
   (the early return), so main's picture is unchanged.
 
 ## Far tile tier frozen: a marched tile costs more than the trees it replaces (2026-11-28)
+
+Bounded 2026-12-02: the voxel patch alternative (forest patch proxies) had its premise measured (ceiling and stand-in, not built): see the backlog row "Forest patch proxies" and the spec `2026-12-02-forest-patch-proxies-design.md` on branch `forest-patch-spec`.
 
 The far tile tier (spec `docs/superpowers/archive/specs/2026-11-26-far-tile-tier-design.md`, branch
 `far-tier`, frozen at 1deda3b as tag `archive/far-tier`; spec, plan and
@@ -6897,6 +6909,8 @@ main's `texture()`. Open on the on path only, not flag-off concerns: F7
 (what stage 3 needs).
 
 ## Voxel quads: hardware raster stays, shading moves to the resolve; compute scatter rejected (2026-12-01)
+
+Bounded 2026-12-02: built as visibility buffer stage 3 (merge 0e64cce) and its resolve fix ("Resolve specular AA pairs pixels as the quad does (2026-12-02)"); on main behind `--visibility on`, default off.
 
 Question: how to draw 12-25M tree voxels per frame so that hidden voxels
 cost almost nothing. Two read-only studies came first (the main checkout's
