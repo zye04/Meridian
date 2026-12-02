@@ -7937,9 +7937,34 @@ Flags (view options too, so one launch compares them; defaults unchanged):
 - `--foliage-roughness-floor R` (A/B): diffuse-transmission materials and leaf voxels
   shade with at least R. The landing form for leaves is the cook (the asset is wrong,
   the engine stays asset-agnostic); this flag is the A/B.
+  Triangles floor each texel's roughness; a voxel floors its cooked mean roughness (the
+  mean of the floored texels would be a little higher): accepted, both reach the floor
+  where the atlas is glossy. Only leaf meshes' voxels are floored, as only
+  diffuse-transmission triangles are, so bark and twig voxels keep their response at
+  the switch. The path tracer (`--reference`) takes the floor too; it has no sky mix.
 
 Measured (launch at 19:16, `--frames 40`, off vs `--sky-reflection filtered
 --foliage-roughness-floor 0.6`): crown from above, specular view pixels > 200/255 per
 1e4: 11.4 -> 0.0; GPU start 12.87 -> 12.90 ms, crown 9.80 -> 9.75, trunk 14.29 -> 13.30
-(noise). The crown takes a broader, greyer sheen instead of flecks; which of the two
-causes it is the next launch's question.
+(noise). The crown takes a broader, greyer sheen instead of flecks.
+
+Split (launch at 19:25, same crown view, `.superpowers/evening/palette/crownstats.py`:
+mean OKLab over the crown crop, pixels with L > 0.85 per 1e4):
+
+| variant | L | C | h | white /1e4 |
+|---|---|---|---|---|
+| off | 0.279 | 0.0368 | 132.6 | 15.6 |
+| floor 0.6 | 0.283 | 0.0350 | 129.2 | 0.3 |
+| filtered | 0.279 | 0.0369 | 132.3 | 15.6 |
+| floor 0.45 | 0.281 | 0.0357 | 130.8 | 0.3 |
+| floor 0.45 + filtered | 0.281 | 0.0359 | 130.0 | 0.3 |
+| floor 0.6 + filtered | 0.283 | 0.0351 | 128.8 | 0.3 |
+
+The floor alone removes the flecks and alone causes the greying (a wider sun lobe on
+every leaf); 0.45 removes them as well as 0.6 with about half the chroma loss, so the
+cook floors the leaf atlas's roughness at 0.45 (a floor, not Unreal's linear Min/Max
+remap: a remap would also roughen hornbeam and alder, whose medians 0.44 and 0.56 do not
+fleck). `--sky-reflection filtered` changes nothing measurable on the crown (leaves
+there are rougher than 0.4 only where the floor already put them); it stays a generic
+A/B for smooth-ish non-foliage, unproven. Its fade is one cut for every surface,
+perceptual roughness 0.3-0.4 (Unreal cuts foliage at 0.2 and other surfaces at 0.4).

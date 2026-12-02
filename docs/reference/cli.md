@@ -174,8 +174,9 @@ options, which change without a reload: `--camera`, `--sun`, `--grade`,
 `--haze`, `--fov`, `--bloom`, `--effects`, `--game-time`,
 `--freeze-time`, `--time-scale`, `--weather`, `--weather-front`,
 `--debug-view`, `--debug-filter` (its frame counts from the view's
-start), `--frames`, `--sky-reflection`, `--foliage-roughness-floor`. Every other flag needs a reload and is the launch's
-only (`--trees`, `--placement`, `--voxel-lod`, `--far-field`, `--gi`,
+start), `--frames`, `--sky-reflection`, `--foliage-roughness-floor`.
+Every other flag needs a reload and is the launch's only (`--trees`,
+`--placement`, `--voxel-lod`, `--far-field`, `--gi`,
 `--shadows`, `--aa`, `--lod-error`, `--clouds`, ...); a view line that
 gives one is an error. The launch's own view options are every view's
 defaults; a line overrides them. Words split on whitespace (no quoting).
@@ -595,8 +596,10 @@ roughness cut-off), so rough bark and leaves reflect only the filtered
 irradiance (lighting.glsl `addAmbientLight`; decisions.md "Foliage and bark
 specular response").
 `--foliage-roughness-floor R` (default 0, off; 0.6 = measured beech
-leaves): materials with diffuse transmission and the leaf voxels shade with
-at least perceptual roughness R. The beech leaf atlas's median is 0.21,
+leaves): materials with diffuse transmission and the voxels of leaf meshes
+shade with at least perceptual roughness R (the path tracer too; it has no
+sky reflection mix, so `--sky-reflection` does not apply to it). The
+beech leaf atlas's median is 0.21,
 which makes sunlit leaves white glints (decisions.md "Foliage and bark
 specular response").
 `--crown-fill off|on` (default on; `off` for A/B): sun light scattered

@@ -107,8 +107,11 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
     s.metallic = 0.0;
     // The leaves' normals spread around the lobe axis: their highlights
     // spread as much (Toksvig), or the flat axis glints where no leaf would.
-    float leafRoughness = max(voxelRoughness(voxel), scene.foliageRoughnessFloor);
-    float alpha = leafRoughness * leafRoughness;
+    float roughness = voxelRoughness(voxel);
+    if (isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
+        roughness = max(roughness, scene.foliageRoughnessFloor);
+    }
+    float alpha = roughness * roughness;
     float spread = 2.0 * (1.0 - voxelAlignment(voxel));
     s.perceptualRoughness = sqrt(sqrt(min(alpha * alpha + spread, 1.0)));
     // Specular AA: a pixel's normals change by the change between
