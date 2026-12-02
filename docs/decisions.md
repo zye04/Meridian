@@ -7386,8 +7386,11 @@ EV100 12.22 in every run):
 - Full strength (K 1) overshoots: crown sun 0.34-0.44x of the triangles'.
 - Seam at the switch (fill off, voxels / triangles, crown box luminance at
   40 / 50 / 60 / 80 m): 0.991 / 0.992 / 1.000 / 0.989. With the flag on
-  the self-shadow's weight is ~0.12 at 80 m: seam with the flag on not
-  measured yet.
+  (fill and self-shadow both weighted in by the footprint, ~0.12 at 80 m):
+  0.991 / 0.992 / 1.000 / 0.982: at 80 m the voxels sit 1.8 % below the
+  triangles (fill off 1.1 %). The relief aerial r3 (`1358.2 1315.6 696.5 -1.395 -0.256`) has no
+  far cells in frame (`--debug-view lod`: every crown a voxel cluster), so
+  the far switch's step is not measured there.
 
 Whole frames decide, because exposure does. Wall-to-wall forest (overview
 `700 1450 -400 -1.55 -0.5`, n4 `2669.6 1348.6 4371.0 0.313 -0.338 --sun
