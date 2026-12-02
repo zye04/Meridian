@@ -7074,3 +7074,29 @@ edge 2.08 / 2.06 ms.
   -> 5.80M); most of the walk is trees not yet at their coarsest level.
   Chlorophyll's far trees are patch proxies past that point, which is what
   the forest patch spec tests next.
+
+## Opaque lists before the terrain with the visibility buffer (bricks lane, 2026-12-02)
+
+- The terrain is forward-shaded (terrain.mesh, full surface.glsl) even with
+  `--visibility on`, and the early scene pass drew it before the opaque
+  cluster lists, so every terrain pixel behind a trunk or a near crown was
+  shaded and then covered. With the visibility buffer the opaque lists
+  write only depth and the id, so they now go before the terrain and early
+  depth skips what they cover. Without the buffer the order is unchanged
+  (the forward opaque lists are the expensive part there).
+- The early scene pass is timed in four (`scene sky`, `scene masked`,
+  `scene opaque`, `scene terrain`; `scene early` is gone), because the
+  split found the terrain was the largest part of it in 4 of 5 ground
+  views.
+- Measured, one launch each, `--trees --visibility on --capture-views`
+  (meadow, edge, interior, aerial `700 1450 -400 -1.55 -0.50`, o4),
+  2560x1440, terrain ms old order / new order: meadow 1.20 / 0.56, edge
+  1.95 / 0.30, interior 1.90 / 1.78, aerial 2.66 / 2.45, o4 2.56 / 0.45;
+  frame at edge 17.49 / 15.81, o4 20.46 / 18.38. Pictures at the floor
+  (two runs of the old order against each other vs old against new, mean
+  diff: edge 0.1860 / 0.1863, o4 0.3952 / 0.3949, meadow 0.4992 / 0.4989);
+  with `--placement off` old against new 0.0000 at four views and 0.1320
+  at the meadow, whose own floor is 0.1320.
+- Software raster for the small tree triangles (Nanite's split under 32 px
+  of projected edge) was measured first and closed: backlog row "Tree
+  triangles near pixel size in scene early".
