@@ -198,6 +198,28 @@ TEST_CASE("the mask holds below maskSlopeMaxDeg and lets go above it") {
         0);
 }
 
+TEST_CASE("slopeSpanM measures the slope over a wider baseline") {
+  // A flat field with a 4-sample ripple: 40 degrees between the nearest
+  // samples at the center (index 32), flat over 4 samples each side.
+  const uint32_t size = 65;
+  const float amplitude = std::tan(40.0f * 3.14159265f / 180.0f);
+  std::vector<float> heights(static_cast<size_t>(size) * size);
+  for (uint32_t j = 0; j < size; ++j) {
+    for (uint32_t i = 0; i < size; ++i) {
+      const float ripple[4] = {0.0f, 1.0f, 0.0f, -1.0f};
+      heights[static_cast<size_t>(j) * size + i] = 500.0f + amplitude * ripple[i % 4];
+    }
+  }
+  const Heightfield field = quantizeHeightfield(heights, size, size, 1.0f);
+  DensityRule rule = openRule();
+  rule.slopeMaxDeg = 20.0f;
+  CHECK(densityAt(field, nullptr, makeLayer(rule), 1, fixed(0), fixed(0)) == 0);
+  rule.slopeSpanM = 8.0f;
+  CHECK(placementRule(field, rule).slopeSpan == 4);
+  CHECK(densityAt(field, nullptr, makeLayer(rule), 1, fixed(0), fixed(0)) == 65535);
+  CHECK(placementRule(field, openRule()).slopeSpan == 1);
+}
+
 TEST_CASE("noise periods are off or at least 1 m, so no octave divides by zero") {
   const Heightfield field = planeField(64, 2.0f, 10.0f);
   for (const float frequency : {1e30f, INFINITY, 1.0f, 1e-30f, 0.0f, -1.0f, NAN}) {

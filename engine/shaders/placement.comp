@@ -183,11 +183,18 @@ bool evaluate(PlacementLayer layer, uint layerSeed, ivec2 cell, uint cellHash, u
 
 // The layer's density (with its parent) at fixed-point p, whose nearest
 // sample is s.
+// Central differences at sample s over k samples on each side, clamped to
+// the grid (placement.cpp densityAtFixed).
+ivec2 slopeDifferences(uvec2 s, uint k) {
+    uint i0 = s.x > k ? s.x - k : 0u;
+    uint i1 = min(s.x + k, pc.field.width - 1u);
+    uint j0 = s.y > k ? s.y - k : 0u;
+    uint j1 = min(s.y + k, pc.field.height - 1u);
+    return ivec2(heightSample(i1, s.y) - heightSample(i0, s.y),
+                 heightSample(s.x, j1) - heightSample(s.x, j0));
+}
+
 uint layerDensity(PlacementLayer layer, uint layerSeed, ivec2 p, uvec2 s, out uint mask) {
-    uint i0 = s.x > 0u ? s.x - 1u : 0u;
-    uint i1 = min(s.x + 1u, pc.field.width - 1u);
-    uint j0 = s.y > 0u ? s.y - 1u : 0u;
-    uint j1 = min(s.y + 1u, pc.field.height - 1u);
     uvec2 texel = uvec2(0u);
     if (pc.geoWidth != 0u) {
         uint gi = min(s.x / pc.geoRatio, pc.geoWidth - 1u);
@@ -195,14 +202,14 @@ uint layerDensity(PlacementLayer layer, uint layerSeed, ivec2 p, uvec2 s, out ui
         texel = pc.geo.texels[gj * pc.geoWidth + gi];
     }
     int h = heightSample(s.x, s.y);
-    int dx = heightSample(i1, s.y) - heightSample(i0, s.y);
-    int dz = heightSample(s.x, j1) - heightSample(s.x, j0);
-    uint density = placementDensity(layer.rule, pc.seed, layerSeed, p.x, p.y, h, dx, dz, texel,
+    ivec2 d = slopeDifferences(s, layer.rule.slopeSpan);
+    uint density = placementDensity(layer.rule, pc.seed, layerSeed, p.x, p.y, h, d.x, d.y, texel,
                                     mask);
     if (layer.parent.enabled != 0u) {
         uint parentMask;
+        ivec2 pd = slopeDifferences(s, layer.parent.rule.slopeSpan);
         uint parentDensity = placementDensity(layer.parent.rule, pc.seed, layer.parent.layerSeed,
-                                              p.x, p.y, h, dx, dz, texel, parentMask);
+                                              p.x, p.y, h, pd.x, pd.y, texel, parentMask);
         density = placementMul16(density, placementRampEither16(int(parentDensity),
                                                                 layer.parent.lo, layer.parent.hi));
     }

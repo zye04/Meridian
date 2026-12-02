@@ -7178,3 +7178,21 @@ In the clearings the hawkbit layer's patches open more (mask 1/30 m instead
 of 1/15 m, threshold 0.35 instead of 0.50) for the reference's yellow drifts
 (2.jpg, 3.jpg).
 
+## Clearings: the slope over 24 m (look lane, 2026-12-02)
+
+The clearing rule read the slope from the nearest samples' central
+difference, so on the 0.5 m relief patch (the showcase core) micro-relief
+made most ground steeper than the mask's limit: 22 % of cells opened against
+40 % on the 2 m Napf. `DensityRule::slopeSpanM` (default 0 = as before)
+measures the rule's slope over a baseline: `PlacementRule::slopeSpan` samples
+on each side (rounded, >= 1), the slope band and mask-slope thresholds scaled
+to it, and the rule and its parent each take their own differences. Integer
+on both sides as before (placement.cpp `densityAtFixed`, placement.comp
+`slopeDifferences`); `PlacementRule` 108 -> 112 bytes, `PlacementParent`
+128, `GpuPlacementLayer` 272. The real forest rule is unchanged
+(`--score-forest` kappa 0.461). The clearings take 24 m and a 35 degree limit
+(open / thin / forest cells): relief 40 / 10 / 50 %, 73 % of the open area
+in patches >= 0.09 km2 (was 22 % open at 34 degrees over the nearest
+samples); Napf 54 / 18 / 27 %, 87 %. 16 m gave relief 33 %, 24 m with 36
+degrees 44 % and Napf 58 %: the relief patch, the core, sets the choice.
+

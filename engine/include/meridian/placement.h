@@ -52,6 +52,11 @@ struct DensityRule {
   // last kMaskSlopeFadeDeg below it (steeper ground keeps its density). Below
   // kMaskSlopeFadeDeg the fade starts at flat ground.
   float maskSlopeMaxDeg = 90.0f;
+  // Baseline the slope is measured over, m: the central difference spans this
+  // much ground (rounded to whole samples on each side), so a fine heightfield's
+  // micro-relief doesn't decide a rule meant for the landform. 0 = the nearest
+  // samples' difference.
+  float slopeSpanM = 0.0f;
 };
 constexpr float kMaskSlopeFadeDeg = 5.0f;
 
@@ -143,6 +148,8 @@ struct PlacementRule {
   // Squared central difference over which the mask lets go (maskSlopeMaxDeg);
   // INT32_MAX, INT32_MAX = the mask holds at every slope.
   int32_t maskSlope[2];
+  // Samples on each side of the central difference (slopeSpanM), >= 1.
+  uint32_t slopeSpan;
 };
 // The parent ramp: the parent's rule and layer seed, lo/hi on its density
 // (0..65535; lo > hi inverts); enabled 0 = no parent.
@@ -152,8 +159,8 @@ struct PlacementParent {
   int32_t lo, hi;
   uint32_t enabled;
 };
-static_assert(sizeof(PlacementField) == 20 && sizeof(PlacementRule) == 108 &&
-              sizeof(PlacementParent) == 124);
+static_assert(sizeof(PlacementField) == 20 && sizeof(PlacementRule) == 112 &&
+              sizeof(PlacementParent) == 128);
 PlacementField placementField(const Heightfield &field);
 PlacementRule placementRule(const Heightfield &field, const DensityRule &rule);
 PlacementParent placementParent(const Heightfield &field, const PlacementLayer &layer,

@@ -172,18 +172,24 @@ Factors densityAtFixed(const Heightfield &heights, const GeoChannels *geo,
   const auto at = [&](uint32_t a, uint32_t b) {
     return static_cast<int32_t>(heights.samples[static_cast<size_t>(b) * field.width + a]);
   };
-  const uint32_t i0 = i > 0 ? i - 1 : 0, i1 = std::min(i + 1, field.width - 1);
-  const uint32_t j0 = j > 0 ? j - 1 : 0, j1 = std::min(j + 1, field.height - 1);
+  // Central differences over k samples on each side, clamped to the grid.
+  const auto differences = [&](uint32_t k) {
+    const uint32_t i0 = i > k ? i - k : 0, i1 = std::min(i + k, field.width - 1);
+    const uint32_t j0 = j > k ? j - k : 0, j1 = std::min(j + k, field.height - 1);
+    return std::pair{at(i1, j) - at(i0, j), at(i, j1) - at(i, j0)};
+  };
   const uint8_t *texel =
       geo ? &geo->texels[(size_t{geoTexelIndex(j, geo->ratio, geo->height)} * geo->width +
                           geoTexelIndex(i, geo->ratio, geo->width)) *
                          kGeoChannelCount]
           : nullptr;
-  const int32_t h = at(i, j), dx = at(i1, j) - at(i0, j), dz = at(i, j1) - at(i, j0);
+  const int32_t h = at(i, j);
+  const auto [dx, dz] = differences(rule.slopeSpan);
   Factors factors = densityCore(rule, seed, layerSeed, x, z, h, dx, dz, texel);
   if (parent.enabled) {
+    const auto [pdx, pdz] = differences(parent.rule.slopeSpan);
     const uint32_t p =
-        densityCore(parent.rule, seed, parent.layerSeed, x, z, h, dx, dz, texel).density;
+        densityCore(parent.rule, seed, parent.layerSeed, x, z, h, pdx, pdz, texel).density;
     factors.density =
         mul16(factors.density, rampEither16(static_cast<int32_t>(p), parent.lo, parent.hi));
   }
@@ -449,7 +455,9 @@ PlacementRule placementRule(const Heightfield &heights, const DensityRule &rule)
     return static_cast<int32_t>(std::llround(std::clamp(v, lo, hi)));
   };
 
-  const double stepsPerTan = 2.0 * heights.spacing / heights.heightScale;
+  out.slopeSpan = static_cast<uint32_t>(std::clamp(
+      std::llround(0.5 * rule.slopeSpanM / heights.spacing), 1ll, 4096ll));
+  const double stepsPerTan = 2.0 * out.slopeSpan * heights.spacing / heights.heightScale;
   const auto slopeSteps = [&](double deg) {
     if (deg >= 90.0) {
       return INT32_MAX;

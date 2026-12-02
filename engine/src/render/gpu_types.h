@@ -896,7 +896,7 @@ struct GpuPlacementLayer {
   uint32_t fullRotation = 0;
   PlacementParent parent{};
 };
-static_assert(sizeof(GpuPlacementLayer) == 264);
+static_assert(sizeof(GpuPlacementLayer) == 272);
 
 // Must match the push constants in placement.comp.
 struct PlacementConstants {

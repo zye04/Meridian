@@ -386,7 +386,9 @@ back to the Megaplants, as without the Megascans Trees.
 `--forest-rule real|clearings` (default real): where the forest layer grows.
 `real` follows the Napf's canopy (`forestRule`, scored by `--score-forest`);
 `clearings` is the reference frames' pasture landscape: meadows opened by
-700 m mask noise on ground gentler than 34 degrees (`DensityRule::maskSlopeMaxDeg`)
+700 m mask noise on ground gentler than 35 degrees (`DensityRule::maskSlopeMaxDeg`,
+the slope measured over 24 m, `DensityRule::slopeSpanM`, so the 0.5 m relief patch
+and the 2 m Napf open alike: 40 % and 54 % of cells)
 and on wet valley floors (wetness index above 8-10), wood on everything steeper;
 saplings, grass and the forest floor follow it as they follow the real
 forest, and the lone trees become the forest's skirt (grouped, in a band just

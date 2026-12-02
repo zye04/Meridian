@@ -332,7 +332,8 @@ meridian::DensityRule forestRule(bool clearings = false) {
     meridian::DensityRule rule{0.0f,  90.0f, -1e9f, 1e9f, 0.0f, kClearingsMaskFrequency,
                                kClearingsMaskThreshold, 0.06f, 0.0f, 0.0f};
     rule.channels[0] = geo::ramp(geo::kWetness, geo::encodeWetness(10.0f), geo::encodeWetness(8.0f));
-    rule.maskSlopeMaxDeg = 34.0f;
+    rule.maskSlopeMaxDeg = 35.0f;
+    rule.slopeSpanM = 24.0f;
     return rule;
   }
   meridian::DensityRule rule{14.0f, 90.0f, -1e9f, 1e9f, 20.0f / 76.0f, 0.0f, 0.0f, 0.0f, 0.0f,

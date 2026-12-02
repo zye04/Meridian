@@ -19,6 +19,7 @@ struct PlacementRule {
   uint clusterAmount;
   int channels[4][3];
   int maskSlope[2];
+  uint slopeSpan;
 };
 // Per geo texel its 8 channel bytes (meridian/geo.h).
 layout(buffer_reference, std430) readonly buffer GeoTexels {
