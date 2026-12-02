@@ -70,9 +70,16 @@ engine/src/render/         renderer internals:
                            splat of the placed table into world bricks
                            (farfield_splat.comp), column map, Debug checks
                            against the CPU replica (farfield.h/.cpp)
-  renderer_shadows.cpp     sun shadow cascades: which re-render, their
-                           SceneData copies (shadowView), the shadow-mode
-                           cull chain and the depth-only mesh pass
+  renderer_farshadow.cpp   the far shadow map (farfield_shadow.comp): two
+                           maps, the first built whole on frame 1, a
+                           rebuild sliced over frames after a sun turn
+                           (farShadowStep), Debug check
+  renderer_shadows.cpp     sun shadow cascades: which re-render or scroll,
+                           their SceneData copies (shadowView), the
+                           shadow-mode cull chain, the depth-only mesh
+                           pass and the scroll's texel shift
+  renderer_visibility.cpp  the visibility resolve: its descriptor set (the
+                           id image, clamp counters) and pipeline
   renderer_frame.cpp       per-frame: instance upload + TLAS build when
                            instances change, GPU culling, all passes in
                            draw()
@@ -134,8 +141,10 @@ engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            and the resolve), cluster_shading.glsl and
                            voxel_shading.glsl (a pixel's shading from its
                            attributes: the forward fragments and the
-                           resolve), scene_outputs.glsl (attachments 0, 1, 3-6);
-                           visibility.frag writes the id,
+                           resolve), scene_outputs.glsl (what a surface
+                           writes to the scene attachments);
+                           visibility.frag writes the id
+                           (visibility_masked.frag with the alpha test),
                            visibility_resolve.frag shades from it,
                            visibility.glsl: id layout and barycentrics
                            (CPU reference visibility.h); surface.glsl: material and terrain
@@ -240,10 +249,17 @@ sun shadows (raster, the default; renderer_shadows.cpp: 5 cascades, 20 * 4^i m
 around the camera, 2048^2 D32 each, texel-snapped on a fixed light-space
 grid; a cascade re-renders only when the camera's offset from its centre
 passes half its margin, or on the first frame, a sun change or an
-instance change (with `--shadow-scroll on`, cascades 0-1 instead shift
-their texels by whole texels, scratch copy and back, and render only the
-entering column and row, each render area cleared first, culled and
-scissored to them); each re-render runs the cell cull -> cull -> traverse ->
+instance change, or every frame with `--shadow-refresh` (with
+`--shadow-scroll on`, the cascades whose window corner, sqrt(2) halfSize,
+lies within the shortest draw distance of a static placed layer, never
+cascade 4 (cascades 0-1 in the game), scroll instead: their depth box is a
+halfSize deeper on both sides and they draw casters at any distance; each
+axis moves, once the camera passes half the margin along it, by whole
+texels, scratch copy and back, and only the entering column and row
+render, each render area cleared first, scissored to it and culled a
+texel wider; a shift of half the map or more, a camera more than a
+halfSize from the centre along the sun, or a kept box whose sunward face
+falls short of the one the camera needs now re-renders it whole); each re-render (or strip) runs the cell cull -> cull -> traverse ->
 cluster cull chain on a copy of SceneData with `shadowView` set (light
 box planes, no curvature, orthographic LOD of 1 texel, no occlusion, no
 visibility writes, no streamed layers, no far switch,
@@ -260,8 +276,9 @@ only), cull none, slope-scaled bias; the
 coarsest cascade (`shadowFarCells`) skips every cell's trees and casts its
 far cell instead: voxel.mesh's box, voxel_shadow.frag marching the bricks
 along the sunlight to opacity 0.5; after each cascade's culls and voxel
-expansion its DrawCounters are copied to readback slot 1 + i, and the
-frame's `cascadesRead` mask records which cascades rendered) ->
+expansion its DrawCounters are copied to readback slot 1 + i (a scrolling
+cascade's second strip: 6 + i), and the frame's `cascadesRead` mask
+records which slots were written) ->
 DrawCounters reset -> terrain select (terrain_select.comp, CDLOD: one
 indirect dispatch per quadtree level from the root, level 16, down to 0;
 frustum test against the node's min/max-pyramid bounds; split while the
@@ -299,7 +316,12 @@ mesh's seed from its model's positions and indices (`seedVoxels`) XOR the cluste
 ClusterLod) and voxel, against the voxel's opacity along the view (a voxel without transmission, wood, at opacity >= `kOpaqueVoxelFloor` 0.5 always draws), skipping voxels whose optical depth out
 of the model toward the camera exceeds 3.5; a masked cluster of radius <= 1 m also marches the
 terrain toward the sun once and packs the result into its entry's top 8
-bits, which mesh.frag uses instead of its per-fragment march) -> atmosphere LUTs
+bits, which mesh.frag uses instead of its per-fragment march) -> far
+shadow (renderer_farshadow.cpp, with the far field and `--far-shadows
+voxel`: while the far shadow map rebuilds after a sun turn,
+farfield_shadow.comp writes the next `kFarShadowTexelBudget` (131072)
+texels of the second map, which replaces the first once complete; the
+first map is built whole in its own submit on frame 1) -> atmosphere LUTs
 (transmittance + multi-scattering only when the Atmosphere changes;
 sky-view, aerial perspective every frame) -> weather (weather_map.comp:
 512^2 over 60 km around the camera, texel-snapped; then the cloud shadow
@@ -319,8 +341,12 @@ LUT alone into the clear-sky irradiance that lights the clouds) -> gi probes
 (unless `--gi off`: gi_probes.comp, one 64-ray workgroup per probe
 that is stale, never traced or in this frame's share (hashed over columns and
 slices: 1/8 of the finest level, 1/16 of the next, 1/32 of the coarser;
-with `--gi-fresh-budget N` a frame over N traces only fresh probes and one
-over 2N binds gi_probes_half.comp, 32 rays per probe); L1 SH
+with `--gi-fresh-budget N`, fresh = the columns scrolled in x 8 slices: a
+frame over N traces only fresh probes, its periodic share waiting (the
+phase, `periodicPhase` = frame index minus the frames over budget, stands
+still), and one over 2N also binds gi_probes_half.comp (GI_HALF_RAYS, a
+32-ray workgroup per probe); a reset frame, and the frame after 32 over
+budget in a row (`kGiMaxOverBudgetRun`), trace in full); L1 SH
 with hysteresis 0.95, also written packed as half floats for the shading;
 ground hits read last frame's cache (uncached: a neutral grey albedo);
 foliage along a ray is lit where the ray meets it
@@ -337,7 +363,8 @@ Reconstruction guides (RGBA8 diffuse albedo, RGBA8 specular albedo, RGBA16F
 world normal + roughness; null views unless the upscaler wants them, the diffuse albedo also when GI is on) + RGBA16F sun light (the
 sun's exposed radiance, for contact shadows) + D32 depth
 (sky fullscreen, then the masked lists depth-only (mesh_masked_depth.frag:
-the alpha test alone, its texture fetch biased by `Effects::cutoutMipBias`, default +1 mip), then the terrain (terrain.mesh, 16 workgroups of 8x8 quads per node, so hills
+the alpha test alone, its texture fetch biased by `Effects::cutoutMipBias`, default +1 mip;
+with `--visibility on` depth and id, visibility_masked.frag), then the terrain (terrain.mesh, 16 workgroups of 8x8 quads per node, so hills
 reach the depth pyramid; not drawn again late; with `--visibility on`
 after the opaque lists and the phase-0 voxel quads, which then write only
 depth and the id, so early depth skips the terrain they cover), then
@@ -372,7 +399,9 @@ most drops and per-list need, main view and cascades) ->
 late scene pass (load; late lists (masked depth, opaque, masked shaded), the late voxel clusters, then blended instances CPU-sorted back
 to front, mesh.vert). With `--visibility on` the cluster lists and both phases' voxel quads
 (voxel_instance_visibility.mesh, the voxel's list index and phase per primitive) write only
-depth and the id (attachment 7, visibility.frag), masked lists in one draw, and the late pass
+depth and the id (attachment 7, visibility.frag), masked lists in one draw
+(visibility_masked.frag); the forward-shaded terrain and far cells
+(terrain_vt.frag, voxel_vt.frag) write id 0, so the resolve leaves them; the late pass
 ends before the blended instances: resolve (visibility_resolve.frag, fullscreen, no depth:
 shades every cluster-triangle and voxel pixel once into attachments 0, 1, 3-6; a voxel is
 rebuilt from its phase's voxel list, which stays intact until then, and shaded flat at its
@@ -415,7 +444,10 @@ default, the current frame is reconstructed from the 3x3's jittered samples
 and the history resampled by Catmull-Rom), then sharpen.comp, which
 writes `output` from it (a copy under stable TAA; otherwise CAS scaled by each pixel's motion: a copy where still, a quarter of CAS's weakest lobe from 0.5 px/frame),
 both inside the `aa` pass)
--> bloom (bloom.comp, glare: 13-tap downsamples of `output` into a
+-> reference (only with `--reference`: reference.comp adds one path-traced
+sample per pixel and writes the running mean over `output`; the scene
+passes above still run for the sky, cloud shadow and terrain shadow inputs)
+-> bloom (skipped under `--reference`; bloom.comp, glare: 13-tap downsamples of `output` into a
 half-display RGBA16F mip chain down to ~1/128, tent upsamples mixing each
 coarser level in by `scatter`, then `output` = mix(output, level 0,
 `intensity`), in place; energy-conserving, before the exposure meter so
@@ -561,7 +593,9 @@ the layouts behind them.
   so don't switch that sampler to mirrored; and its RG16_SNORM normal map with a mirrored-repeat sampler); post layout set 0 = upscaler output
   (`resolved`), grade LUT sampled and as storage (one set); TaaUpscaler
   set 0 = HDR, motion, history read/write, output (two ping-pong sets,
-  shared by taa.comp and sharpen.comp); contact shadows layout set 0 = depth, sun light, HDR (storage); pyramid layout set 0 = source + destination level (one
+  shared by taa.comp and sharpen.comp); contact shadows layout set 0 = depth, sun light, HDR (storage); resolve
+  layout (`--visibility on`) set 0 = atmosphere LUTs, set 1 = bindless, set 2 =
+  the visibility id (nearest sampler) + the resolve's clamp counters; pyramid layout set 0 = source + destination level (one
   set per level); cull layout set 0 = depth pyramid (min sampler), set 1 = bindless (the
   height image for cluster_cull.comp's terrain march); cloud
   layout set 0 = the cloud noise, weather map and cloud shadow map (raw,
