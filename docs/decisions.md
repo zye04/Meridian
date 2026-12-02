@@ -7051,3 +7051,47 @@ configuration; floor = two off launches; mean |diff| 0-255):
 
 Resolve cost, old estimator against new in one session: o4 1.91 / 1.91 ms,
 edge 2.08 / 2.06 ms.
+
+## Forest clearings: the reference's pasture landscape behind a flag (look lane, 2026-12-02)
+
+- **Problem:** beside the Chlorophyll aerials (1.jpg, 4.jpg, the two aerial
+  PNGs) our land is forest wall to wall; his is two tones, dark forest masses
+  against large sunlit meadows, and the meadows are what make the forest read
+  as forms. Our forest rule follows the Napf's real canopy (relief patch:
+  67 % of 8 m cells forest, `--score-forest` kappa 0.461).
+- **Built:** `--forest-rule clearings` (default `real`, unchanged). Meadow
+  where 700 m mask noise opens ground gentler than 34 degrees, OR where the
+  wetness index exceeds 8-10 (valley floors); wood on everything steeper. The
+  OR comes from the density being a product of factors: any factor at zero
+  opens the ground. In clearings mode the lone trees become the forest's
+  skirt: the same seed-shared mask with a threshold 0.08 below the forest's
+  puts them in a band just outside its edge, 22 m spacing grouped by 1/60 m
+  cluster noise, and the open meadow stays empty. Saplings, grass and the
+  forest floor follow the forest layer as they do with the real rule.
+- **Engine:** `DensityRule::maskSlopeMaxDeg` (default 90 = as before): the
+  mask holds only on ground gentler than that and lets go over the last 5
+  degrees, `mask = max(mask, smooth16(ramp16(g2, maskSlope)))` in integer
+  math on CPU (placement.cpp) and GPU (placement.glsl), so keep/reject stays
+  bit-exact. `PlacementRule` 100 -> 108 bytes, `PlacementParent` 116 -> 124,
+  `GpuPlacementLayer` 248 -> 264. Without it the mask opened steep ground
+  and showed pale rock and erosion scars where his steep ground stays wooded;
+  slope alone (no mask) gave a speckle of thinned forest, not meadows.
+- **Measured** (cells by mean density: open < 0.15, thin 0.15-0.5, forest):
+  Napf 40 % open, 76 % of the open area in patches >= 0.09 km2; relief patch
+  22 % open (its 0.5 m slopes read steep almost everywhere, so few
+  clearings open there). Real rule `--score-forest` unchanged, kappa 0.461.
+- **Look:** at his framing (camera 180-320 m up, mid-frame ground ~0.9 km,
+  70 degrees; crowns ~25-40 px as in 1.jpg) the clearings cut the forest
+  into masses. On the relief patch the 4 km crop leaves bare pale hills
+  beyond it, so the sheets use Napf (forest to the horizon). Sheets:
+  `.superpowers/fable-review/reports/look/` (clearQ, napfN, cs, canopy).
+- **Canopy closure, not adopted:** `--forest-footprint M` (A/B) at 4.5 m
+  instead of 6 m closes a little more ground but the forest's value barely
+  moves, at n4 GPU 30.52 -> 41.49 ms (2.79M -> 4.54M placed); open picks at
+  9 m look the same as all at 6 m for 24.12 ms. His darker forest mass is
+  crown self-shadowing (lane light), not closure.
+- **Veil checked on the way:** the blue-grey lift over our shade is the
+  aerial-perspective in-scatter (o4 shade Y' p50 42.3; 8.7 with in-scatter
+  zeroed; 30.6 with `--haze clean`; 1.jpg 33.5, itself blue h 241). Reading
+  the LUT's first 31 m froxel instead of the 2 km one for near points moves
+  it only to 40.7: not the cause.

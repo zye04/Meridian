@@ -114,6 +114,9 @@ void updateFlyCamera(meridian::Camera &camera, const meridian::Window &window,
 // 0.1571 0.1552 0.0571; averaged), and the tint it is placed with.
 constexpr meridian::Vec3 kGrassMatAlbedo = {0.1849f, 0.1989f, 0.0667f};
 constexpr meridian::Vec3 kGrassTint = {1.15f, 1.9f, 0.95f};
+// --forest-footprint: the forest layer's spacing at full density, m; 0 = the
+// picks' own (PickedForest).
+float gForestFootprint = 0.0f;
 // The sward's colour over the tinted blades' albedo, per channel: the
 // blades shade each other, so the mat is darker than its albedo, and the
 // light that reaches the eye has scattered between green blades, so it is
@@ -310,12 +313,27 @@ constexpr uint32_t kForestLayerId = 1;
 // graze (from ~14 degrees, closed by ~34) stay wooded, and the sunniest
 // slopes are cleared for pasture. Tuned against the relief patch's canopy
 // (--score-forest: kappa 0.461, F1 0.829); cluster noise lowered the score.
-meridian::DensityRule forestRule() {
+// With clearings (--forest-rule clearings) the forest is the Chlorophyll
+// frames' pasture landscape instead: meadow wherever 700 m mask noise opens
+// it on ground gentler than 34 degrees (shoulders, broad ridges) and on wet
+// valley floors, wood on everything steeper (gullies, scarps), so the steep
+// ground's rock and soil stay covered. The density is a product, so either
+// factor at zero opens the ground.
+constexpr float kClearingsMaskFrequency = 1.0f / 700.0f; // 1/m
+constexpr float kClearingsMaskThreshold = 0.70f;
+meridian::DensityRule forestRule(bool clearings = false) {
+  namespace geo = meridian::geo;
+  if (clearings) {
+    meridian::DensityRule rule{0.0f,  90.0f, -1e9f, 1e9f, 0.0f, kClearingsMaskFrequency,
+                               kClearingsMaskThreshold, 0.06f, 0.0f, 0.0f};
+    rule.channels[0] = geo::ramp(geo::kWetness, geo::encodeWetness(10.0f), geo::encodeWetness(8.0f));
+    rule.maskSlopeMaxDeg = 34.0f;
+    return rule;
+  }
   meridian::DensityRule rule{14.0f, 90.0f, -1e9f, 1e9f, 20.0f / 76.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                              0.0f};
-  rule.channels[0] = meridian::geo::ramp(meridian::geo::kSunExposure,
-                                         meridian::geo::encodeSunExposure(1.5f),
-                                         meridian::geo::encodeSunExposure(1.06f));
+  rule.channels[0] = geo::ramp(geo::kSunExposure, geo::encodeSunExposure(1.5f),
+                               geo::encodeSunExposure(1.06f));
   return rule;
 }
 
@@ -351,7 +369,8 @@ struct PickedForest {
 // placed on the GPU at load (placement.h). With farField, distant forest
 // cells are drawn as voxels (far field) instead of their trees.
 void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool streamed,
-                  bool geoChannels, const std::string &treePalette, ForestPicks forestPicks) {
+                  bool geoChannels, const std::string &treePalette, ForestPicks forestPicks,
+                  bool forestClearings) {
   using meridian::PlacementLayer;
   using meridian::Rotation;
   constexpr float kDegrees = 180.0f / 3.14159265f;
@@ -555,16 +574,28 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   std::vector<PlacementLayer> layers;
   std::optional<PlacementLayer> forestLayer; // a copy: layers grows
   if (!forest.empty()) {
+    const float pickedFootprint = forestPicks == ForestPicks::All ? PickedForest::kAllFootprint
+                                                                  : PickedForest::kFootprint;
     layers.push_back({kForestLayerId, forest,
-                      forestPicks == ForestPicks::All ? PickedForest::kAllFootprint
-                                                      : PickedForest::kFootprint,
-                      forestRule(), 0.8f * treeScale,
+                      gForestFootprint > 0.0f ? gForestFootprint : pickedFootprint,
+                      forestRule(forestClearings), 0.8f * treeScale,
                       1.2f * treeScale, Rotation::Yaw, 0.3f});
     layers.back().farField = farField;
-    // Field trees stand on the open pasture the forest leaves.
+    // Field trees stand on the open pasture the forest leaves. In the
+    // clearings they form the forest's skirt instead: groups in a band just
+    // outside its edge, where the shared mask noise is a little below the
+    // forest's threshold, and the open meadow stays empty.
     PlacementLayer loneTrees{2, lone, 40.0f,
                              {0.0f, 30.0f, -1e9f, 1e9f, 0.3f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f},
                              0.9f * treeScale, 1.3f * treeScale, Rotation::Yaw, 0.3f};
+    if (forestClearings) {
+      loneTrees.footprint = 22.0f;
+      loneTrees.rule.maskFrequency = kClearingsMaskFrequency;
+      loneTrees.rule.maskThreshold = kClearingsMaskThreshold - 0.08f;
+      loneTrees.rule.maskEdge = 0.04f;
+      loneTrees.rule.clusterFrequency = 1.0f / 60.0f;
+      loneTrees.rule.clusterAmount = 0.8f;
+    }
     loneTrees.farField = farField;
     loneTrees.parent = meridian::parentRamp(layers.front(), 0.5f, 0.1f);
     layers.push_back(loneTrees);
@@ -838,6 +869,8 @@ struct Options {
   std::string treePalette = "light1";
   // --forest-picks all|open|domes: which variants make the forest.
   ForestPicks forestPicks = ForestPicks::All;
+  // --forest-rule real|clearings: where the forest grows (forestRule).
+  bool forestClearings = false;
   // --lone-tree PATH X Z (test view): one model from assets/ on the ground.
   struct LoneTree {
     std::string path;
@@ -1149,6 +1182,14 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--forest-picks takes all, open or domes");
       }
       options.forestPicks = static_cast<ForestPicks>(it - std::begin(names));
+    } else if (arg == "--forest-footprint" && i + 1 < argc) {
+      gForestFootprint = std::stof(argv[++i]);
+    } else if (arg == "--forest-rule" && i + 1 < argc) {
+      const std::string rule = argv[++i];
+      if (rule != "real" && rule != "clearings") {
+        throw std::runtime_error("--forest-rule takes real or clearings");
+      }
+      options.forestClearings = rule == "clearings";
     } else if (arg == "--tree-palette" && i + 1 < argc) {
       options.treePalette = argv[++i];
       if (options.treePalette == "none") {
@@ -1518,7 +1559,7 @@ int scoreForest(const Options &options) {
   }
   meridian::PlacementLayer layer{};
   layer.id = kForestLayerId;
-  layer.rule = forestRule();
+  layer.rule = forestRule(options.forestClearings);
   const auto toFixed = [&](float sample, uint32_t size) {
     const float meters = (sample - 0.5f * static_cast<float>(size - 1)) * field.spacing;
     return static_cast<int64_t>(std::llround(meters * 65536.0));
@@ -1748,7 +1789,7 @@ int main(int argc, char **argv) {
   }
   if (options.placement) {
     placeScenery(renderer, options.trees, options.farField, options.streamed, geoChannels,
-                 options.treePalette, options.forestPicks);
+                 options.treePalette, options.forestPicks, options.forestClearings);
   }
 
   const auto makeWeather = [](const Options &o) {

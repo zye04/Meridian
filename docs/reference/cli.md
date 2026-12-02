@@ -383,6 +383,16 @@ make the forest. `all`: every forest-grown variant at a 6 m footprint
 trees and saplings are unchanged. A species with none of its picks cooked
 is left out with a warning; with no pick cooked at all the forest falls
 back to the Megaplants, as without the Megascans Trees.
+`--forest-rule real|clearings` (default real): where the forest layer grows.
+`real` follows the Napf's canopy (`forestRule`, scored by `--score-forest`);
+`clearings` is the reference frames' pasture landscape: meadows opened by
+700 m mask noise on ground gentler than 34 degrees (`DensityRule::maskSlopeMaxDeg`)
+and on wet valley floors (wetness index above 8-10), wood on everything steeper;
+saplings, grass and the forest floor follow it as they follow the real
+forest, and the lone trees become the forest's skirt (grouped, in a band just
+outside its edge, from the same mask). `--score-forest` scores the chosen rule.
+`--forest-footprint M` overrides the forest layer's spacing at full density
+(default: the picks' own, 6 m for `all`, 9 m for `open`/`domes`).
 `--lone-tree PATH X Z` (test view): one model from `assets/` (e.g.
 `source/megascans/europeanhornbeam/SM_EuropeanHornbeam_Field_01/SM_EuropeanHornbeam_Field_01.gltf`)
 on the ground at (X, Z), unrotated at scale 1, 5 cm into the soil; with
