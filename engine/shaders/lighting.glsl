@@ -487,21 +487,24 @@ void addAmbientLight(inout Shading sh, float occlusion) {
     float nearVisibility = 1.0;
     if (pc.scene.giMode != 0u) {
         sh.gi = giSample(sh.worldPosition, sh.N);
-        // The near field lets the probes through where it is open, along its
-        // bent normal (as Lumen's short-range AO on its screen probes), and
-        // adds the bounce it saw where it is not.
-        NearField near = nearFieldAt(nearFieldPreviousClip, sh.N);
-        if (sh.leafVisibility >= 0.0) {
-            // A leaf's canopy term already closes the crown around it (and
-            // lights the closed share by its neighbours): take the tighter
-            // of the two, not their product.
-            sh.leafVisibility = min(sh.leafVisibility, near.visibility);
-            diffuseIrradiance = giIrradiance(sh.gi, sh.N, diffuseIrradiance);
-        } else {
-            nearVisibility = near.visibility;
-            vec3 probeNormal = normalize(mix(near.bent, sh.N, near.visibility));
-            diffuseIrradiance = giIrradiance(sh.gi, probeNormal, diffuseIrradiance) * near.visibility +
-                                near.bounce * kPi;
+        vec3 analytic = diffuseIrradiance;
+        diffuseIrradiance = giIrradiance(sh.gi, sh.N, diffuseIrradiance);
+        if (pc.scene.giMode == 2u) {
+            // The near field lets the probes through where it is open, along
+            // its bent normal (as Lumen's short-range AO on its screen
+            // probes), and adds the bounce it saw where it is not.
+            NearField near = nearFieldAt(nearFieldPreviousClip, sh.N, sh.V);
+            if (sh.leafVisibility >= 0.0) {
+                // A leaf's canopy term already closes the crown around it (and
+                // lights the closed share by its neighbours): take the tighter
+                // of the two, not their product.
+                sh.leafVisibility = min(sh.leafVisibility, near.visibility);
+            } else {
+                nearVisibility = near.visibility;
+                vec3 probeNormal = normalize(mix(near.bent, sh.N, near.visibility));
+                diffuseIrradiance = giIrradiance(sh.gi, probeNormal, analytic) * near.visibility +
+                                    near.bounce * kPi;
+            }
         }
         roughIrradiance = giIrradiance(sh.gi, R, skyIrradiance);
     }

@@ -1,6 +1,6 @@
 # GI near field: screen-space visibility bitmask (`--gi hybrid`)
 
-**Status:** decided (director, night shift 2026-12-01/02; lane "light",
+**Status:** in progress (director, night shift 2026-12-01/02; lane "light",
 branch `ssilvb`). Probes stay the default; `hybrid` is opt-in.
 
 ## Why
@@ -51,8 +51,9 @@ flowchart LR
 - **Cost of that choice:** one frame of latency on the near field (the
   probes already lag a frame), and a reprojection per shaded pixel: the
   shading point is projected with last frame's camera, the 2x2 half-res
-  texels around it are weighted by view-depth agreement (bilateral
-  upsample and disocclusion test in one), and where none agrees the pixel
+  texels around it are weighted by view-depth agreement, the tolerance
+  divided by |N.V| as the depth across a texel grows at grazing angles
+  (bilateral upsample and disocclusion test in one), and where none agrees the pixel
   falls back to the probes alone (V = 1, B = 0).
 
 ## The pass
@@ -66,7 +67,13 @@ flowchart LR
 - **Bitmask (Therrien, Levesque, Gilet 2023):** 32 sectors per slice,
   sector bounds uniform in the slice's cosine-weighted measure (the
   horizon angle theta from the projected normal maps to (1 + sin theta) /
-  2), so the open share is directly the cosine-weighted visibility. Two
+  2), so the open share is the cosine-weighted visibility per slice (the
+  slices around the view vector leave out the |sin theta| Jacobian, so
+  occluders near the view direction weigh a little more: approximately the
+  hemisphere's cosine-weighted visibility, exactly 1 when open). The
+  horizon is measured from the geometric normal (from depth), not the
+  normal-mapped one, whose tilted tangent plane would close sectors on
+  open ground; the shading normal stays the merge's. Two
   slices per pixel, 8 steps per side, step distances quadratic in the
   radius. Slice angles from a fixed 4x4 interleaved pattern (16 angles x 2
   slices = 32 directions per block), not rotated per frame.
@@ -77,13 +84,14 @@ flowchart LR
   surface: 0.3 m + 2 % of its view depth (light passes behind a grass
   blade or a leaf, a trunk occludes; thin foliage is not distinguished by
   material tonight: no material id in the pass).
-- **Outputs per half-res pixel:** bent normal x V (world, the mean open
-  direction scaled by the cosine-weighted open share V), the view depth it
-  was traced at, and B: the bounce irradiance over pi, from the sectors
+- **Outputs per half-res pixel:** the bent normal (world, the mean open
+  direction), the view depth it was traced at, the cosine-weighted open
+  share V as its own scalar (the length of an average of bent normals
+  shrinks wherever they differ, which would darken open surfaces), and B: the bounce irradiance over pi, from the sectors
   each sample newly occludes, weighted by those sectors' share and the
   sample's own normal facing the pixel (light leaving the sample's front).
-- **Filter (spatial first):** a 4x4 bilateral (depth plane and normal
-  weights) over the 4x4 pattern's footprint, which removes the pattern
+- **Filter (spatial first):** a 4x4 bilateral (distance to the centre
+  texel's plane, from depth and its normal, and normal weights) over the 4x4 pattern's footprint, which removes the pattern
   without temporal history. No temporal accumulation tonight: the static
   pattern does not flicker, the render jitter varies the depth each
   frame and DLAA integrates that. A temporal pass is the dial if the
@@ -91,7 +99,7 @@ flowchart LR
 
 ## Merge (`addAmbientLight`, giMode 2)
 
-    near = reprojected (bentV, B)          // V = |bentV|, fallback V 1, B 0
+    near = reprojected (bent, B, V)        // fallback V 1, B 0
     fade = 1 at 60 m -> 0 at 100 m
     N'   = normalize(mix(bent, N, V))      // Lumen's probe normal
     E    = giIrradiance(probes, N') * V + B * pi
@@ -99,6 +107,15 @@ flowchart LR
 
 V multiplies the probe light only: the analytic sky + ground fallback
 outside the clipmap (beyond ~770 m) never meets the near field.
+
+On a leaf (the leaf light's canopy term on, `sh.leafVisibility >= 0`) the
+canopy term already closes the crown around the leaf and lights the closed
+share by its neighbours, so the near field tightens it instead:
+`leafVisibility = min(leafVisibility, V)`, no B, no specular occlusion
+(the meadow controls: only this one moved the crowns). With `--leaf-light
+gi-weighted` the canopy term's weight inside the clipmap is ~0, so the near
+field does nothing on leaves there. With `--gi probes` the merge is skipped
+(`giMode == 2` branch), the path is main's.
 
 ## Stability
 

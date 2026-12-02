@@ -7593,7 +7593,8 @@ the near field is open") and the GI spec's unbuilt hybrid. Spec
   bilateral (spatial first, no temporal history: the user prefers
   stability). Traced after contact shadows on this frame's depth, normal and
   lit HDR; applied in the next frame's `addAmbientLight`, reprojected by the
-  shaded point's own last-frame clip position (wind included), as Lumen
+  shaded point's own last-frame clip position (geometry is static: no wind
+  in the vertex path yet), as Lumen
   merges its short-range AO into the screen probes (`EvaluateDiffuse`: probe
   SH at `lerp(bentNormal, N, AO)` times AO): probe irradiance at the bent
   normal x the open share + the near bounce. A post composite was ruled out:
@@ -7601,4 +7602,24 @@ the near field is open") and the GI spec's unbuilt hybrid. Spec
   with `--visibility on`.
 - **His way vs ours:** his far field is voxel cones per pixel, ours SH L1
   probes; both are gated by the near field's open directions.
-- Measured below as the lane lands it.
+- **On leaves:** the near field's V multiplied the leaf canopy term, which
+  already closes the crown; meadow controls (0.04 m foliage slab, foliage
+  bounce facing 1, V off on foliage) showed only the last one moves the
+  crowns. A leaf now takes `min(leafVisibility, V)`.
+- **Review fixes (2026-12-02):** V is filtered as its own scalar (the length
+  of averaged bent normals darkened open surfaces); the filter weights by
+  distance to the centre's plane and the reader's depth tolerance widens by
+  1 / |N.V| (raw depth failed on ground past ~15 m); the horizon is measured
+  from the geometric normal; `Renderer::cut` clears the near field; the
+  reader's quarter-texel offset; the HDR sample is clamped before the
+  sun-relative divide; `--gi probes` skips the merge (main's path).
+- **Cost** (Release, `--trees --visibility on`, `Render 2560x1440` DLSS,
+  before the review fixes): `gi screen` 0.14-0.18 ms at ground views, 0.06
+  ms at a 3 km aerial (sky and past 100 m store nothing); resolve +0.05 to
+  +0.27 ms for the 2x2 fetch. **VRAM:** +59 MB with hybrid (normal guide
+  29.5 MB when the upscaler does not already want it, four half-size
+  RGBA16F 29.5 MB), 0 with probes.
+- **Look at 1.5 m:** correct and cheap, nearly invisible at frame scale
+  (darker floor under canopies, trunk bases, the shaded side of near
+  crowns; open grass unchanged, no halo); a radius round (1.5 / 3 / 5 m)
+  is next. Open items: backlog "GI near field (`--gi hybrid`) open items".

@@ -837,6 +837,21 @@ void Renderer::cut() {
                     VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
     });
   }
+  // The GI near field is read through last frame's camera: after a cut it
+  // holds another place. Zero view depth reads as none (open).
+  if (r.giScreenNear[0].image != VK_NULL_HANDLE) {
+    r.submitNow([&](VkCommandBuffer cmd) {
+      const VkClearColorValue zero{};
+      const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+      for (const Image *image : {&r.giScreenNear[0], &r.giScreenNear[1]}) {
+        vkCmdClearColorImage(cmd, image->image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
+      }
+      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
+                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    });
+  }
   r.shadowStale = true;
   r.terrainShadowValid = false;
   r.farShadowState = {};

@@ -501,14 +501,15 @@ the layouts behind them.
   Reconstruction (`Renderer::setGiMode` recreates the targets if it is
   turned on after they were made); the other guides still only for the
   upscaler; the normal guide also with `--gi hybrid`, whose near field
-  (two half-size RGBA16F images: bent normal x open share + view depth, and
-  the bounce over pi in sun-relative units) `addAmbientLight` reads at the
+  (two half-size RGBA16F images: bent normal + view depth, and the bounce
+  over pi in sun-relative units + the open share; cleared by
+  `Renderer::cut`) `addAmbientLight` reads at the
   shaded point's last-frame clip position (`nearFieldPreviousClip`, set by
   cluster_shading, voxel_shading and mesh.frag's terrain; voxel.frag's far
   cells leave it unset: no near field). gi albedo runs after the clouds, before contact shadows, with
   depth and the albedo in SHADER_READ_ONLY: `addAmbientLight` takes the diffuse
   and rough-specular irradiance from `giSample`/`giIrradiance` when giMode
-  is 1, blending to the analytic sky + ground term outside the clipmap, and
+  is non-zero (1 probes, 2 hybrid: the near field merges only then), blending to the analytic sky + ground term outside the clipmap, and
   occludes the sharp sky reflection by the probes' rough irradiance over
   the open sky's (under a canopy the sky is not reflected at full strength);
   voxels also pass their ambient specular through their crown along R and

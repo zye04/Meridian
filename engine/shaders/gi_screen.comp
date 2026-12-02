@@ -8,8 +8,8 @@
 // The GI near field's trace (near_field.glsl): a screen-space visibility
 // bitmask (Therrien, Levesque, Gilet 2023) at half the render size, after
 // contact shadows, on this frame's depth, normal and lit colour. Per pixel:
-// the bent normal x the cosine-weighted open share, the view depth it was
-// traced at, and the bounce from the sectors each sample newly occludes.
+// the bent normal and the view depth it was traced at; the bounce from the
+// sectors each sample newly occludes and the cosine-weighted open share.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -72,12 +72,12 @@ void main() {
         imageStore(rawBounce, half_, vec4(0.0));
         return;
     }
-    vec3 normal = normalize(texelFetch(normalImage, pixel, 0).xyz);
     float pixelsPerMeter = pc.scene.projectionScale[1] * 0.5 * float(pc.size.y) / distance;
     float radiusPixels = min(kRadius * pixelsPerMeter, float(pc.size.y) / 8.0);
+    vec3 shadingNormal = normalize(texelFetch(normalImage, pixel, 0).xyz);
     if (radiusPixels < 2.0) {
-        imageStore(rawNear, half_, vec4(normal, distance));
-        imageStore(rawBounce, half_, vec4(0.0));
+        imageStore(rawNear, half_, vec4(shadingNormal, distance));
+        imageStore(rawBounce, half_, vec4(0.0, 0.0, 0.0, 1.0));
         return;
     }
 
@@ -86,6 +86,35 @@ void main() {
     vec2 uv = (vec2(pixel) + 0.5) * inverseSize;
     vec3 p = relativeAt(uv, depth, inverseViewProjection);
     vec3 v = normalize(-p);
+    // The horizon is measured from the surface the depth samples lie on:
+    // the geometric normal (from depth, the nearer neighbour on each axis),
+    // not the normal-mapped one, which tilts the tangent plane into the
+    // ground's own samples. Facing the viewer; the shading normal where
+    // depth gives none (sky or an edge on both sides).
+    vec3 normal = shadingNormal;
+    {
+        vec3 axes[2];
+        bool valid = true;
+        for (int a = 0; a < 2; ++a) {
+            ivec2 step_ = a == 0 ? ivec2(1, 0) : ivec2(0, 1);
+            ivec2 pa = clamp(pixel + step_, ivec2(0), pc.size - 1);
+            ivec2 pb = clamp(pixel - step_, ivec2(0), pc.size - 1);
+            float da = texelFetch(depthImage, pa, 0).r;
+            float db = texelFetch(depthImage, pb, 0).r;
+            if (da == 0.0 && db == 0.0) {
+                valid = false;
+                break;
+            }
+            vec3 qa = da > 0.0 ? relativeAt((vec2(pa) + 0.5) * inverseSize, da, inverseViewProjection) - p : vec3(1e30);
+            vec3 qb = db > 0.0 ? p - relativeAt((vec2(pb) + 0.5) * inverseSize, db, inverseViewProjection) : vec3(1e30);
+            axes[a] = dot(qa, qa) < dot(qb, qb) ? qa : qb;
+        }
+        vec3 geometric = valid ? cross(axes[0], axes[1]) : vec3(0.0);
+        if (dot(geometric, geometric) > 1e-12) {
+            geometric = normalize(geometric);
+            normal = dot(geometric, v) < 0.0 ? -geometric : geometric;
+        }
+    }
     vec3 toRelative = 1.0 / (pc.scene.sunIlluminance * pc.scene.exposure.exposure + 1e-12);
 
     // A fixed 4x4 pattern (not rotated per frame): 16 cells x 2 slices = 32
@@ -145,7 +174,8 @@ void main() {
                 float behind = atan(dot(back, o), dot(back, v)) - normalAngle;
                 uint fresh = sectorMask(front, behind) & ~occluded;
                 if (fresh != 0u) {
-                    vec3 light = texelFetch(hdrImage, texel, 0).rgb * toRelative;
+                    vec3 light = min(texelFetch(hdrImage, texel, 0).rgb, vec3(kMaxExposedLuminance)) *
+                                 toRelative;
                     vec3 sampleNormal = normalize(texelFetch(normalImage, texel, 0).xyz);
                     float facing = clamp(dot(sampleNormal, -w / wLength), 0.0, 1.0);
                     bounce += light * facing * (float(bitCount(fresh)) / float(kSectors));
@@ -165,6 +195,6 @@ void main() {
     float visibility = weightSum > 0.0 ? visibilitySum / weightSum : 1.0;
     vec3 bounce = weightSum > 0.0 ? bounceSum / weightSum : vec3(0.0);
     vec3 bent = dot(bentSum, bentSum) > 1e-12 ? normalize(bentSum) : normal;
-    imageStore(rawNear, half_, vec4(bent * visibility, distance));
-    imageStore(rawBounce, half_, vec4(min(bounce, vec3(kMaxExposedLuminance)), 0.0));
+    imageStore(rawNear, half_, vec4(bent, distance));
+    imageStore(rawBounce, half_, vec4(bounce, visibility));
 }
