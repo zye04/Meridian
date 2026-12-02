@@ -8,7 +8,8 @@
 
 namespace meridian {
 
-constexpr uint32_t kShadowCascades = 5;
+// Slots for the largest layout (kLadderCascades); kQuadCascades uses 5.
+constexpr uint32_t kShadowCascades = 9;
 constexpr uint32_t kShadowMapSize = 2048;
 // Must match kShadowRayLength in common.glsl.
 constexpr double kShadowRayLength = 20000.0;
