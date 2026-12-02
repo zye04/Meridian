@@ -181,8 +181,6 @@ bool evaluate(PlacementLayer layer, uint layerSeed, ivec2 cell, uint cellHash, u
                                                  placementNearestSample(pc.field, p), mask));
 }
 
-// The layer's density (with its parent) at fixed-point p, whose nearest
-// sample is s.
 // Central differences at sample s over k samples on each side, clamped to
 // the grid (placement.cpp densityAtFixed).
 ivec2 slopeDifferences(uvec2 s, uint k) {
@@ -194,6 +192,8 @@ ivec2 slopeDifferences(uvec2 s, uint k) {
                  heightSample(s.x, j1) - heightSample(s.x, j0));
 }
 
+// The layer's density (with its parent) at fixed-point p, whose nearest
+// sample is s.
 uint layerDensity(PlacementLayer layer, uint layerSeed, ivec2 p, uvec2 s, out uint mask) {
     uvec2 texel = uvec2(0u);
     if (pc.geoWidth != 0u) {

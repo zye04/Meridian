@@ -220,6 +220,59 @@ TEST_CASE("slopeSpanM measures the slope over a wider baseline") {
   CHECK(placementRule(field, openRule()).slopeSpan == 1);
 }
 
+TEST_CASE("slopeSpanM scales the thresholds, applies per rule, and keeps partial densities") {
+  // A 10 degree plane under a 20 degree limit: kept at any span only if the
+  // thresholds scale with it (unscaled, 4 samples each side would read ~35).
+  DensityRule rule = openRule();
+  rule.slopeMaxDeg = 20.0f;
+  rule.slopeSpanM = 8.0f;
+  const Heightfield gentle = planeField(65, 1.0f, 10.0f);
+  CHECK(densityAt(gentle, nullptr, makeLayer(rule), 1, fixed(0), fixed(0)) == 65535);
+  // 30 degrees over the span still fails it.
+  CHECK(densityAt(planeField(65, 1.0f, 30.0f), nullptr, makeLayer(rule), 1, fixed(0),
+                  fixed(0)) == 0);
+  // In the fade band a plane reads the same partial density at any span.
+  const Heightfield fade = planeField(65, 1.0f, 18.5f);
+  DensityRule near = rule;
+  near.slopeSpanM = 0.0f;
+  const uint16_t partial = densityAt(fade, nullptr, makeLayer(near), 1, fixed(0), fixed(0));
+  CHECK(partial > 0);
+  CHECK(partial < 65535);
+  // (the quantized heights round the two baselines differently, so close, not equal)
+  CHECK(std::abs(int{densityAt(fade, nullptr, makeLayer(rule), 1, fixed(0), fixed(0))} -
+                 int{partial}) < 600);
+  // The grid edge: within the span the clamped baseline is shorter, so a
+  // 22 degree plane reads gentler there (documented edge effect).
+  const Heightfield steep = planeField(65, 1.0f, 22.0f);
+  CHECK(densityAt(steep, nullptr, makeLayer(rule), 1, fixed(0), fixed(0)) == 0);
+  CHECK(densityAt(steep, nullptr, makeLayer(rule), 1, fixed(-31), fixed(0)) > 0);
+}
+
+TEST_CASE("a parent ramp reads the parent's own slope span") {
+  // The ripple field: steep between neighbours, flat over 4 samples.
+  const uint32_t size = 65;
+  const float amplitude = std::tan(40.0f * 3.14159265f / 180.0f);
+  std::vector<float> heights(static_cast<size_t>(size) * size);
+  for (uint32_t j = 0; j < size; ++j) {
+    for (uint32_t i = 0; i < size; ++i) {
+      const float ripple[4] = {0.0f, 1.0f, 0.0f, -1.0f};
+      heights[static_cast<size_t>(j) * size + i] = 500.0f + amplitude * ripple[i % 4];
+    }
+  }
+  const Heightfield field = quantizeHeightfield(heights, size, size, 1.0f);
+  DensityRule parentRule = openRule();
+  parentRule.slopeMaxDeg = 20.0f;
+  PlacementLayer parent = makeLayer(parentRule);
+  parent.id = 1;
+  PlacementLayer child = makeLayer(openRule());
+  // The child grows where the parent is absent (inverted ramp).
+  child.parent = parentRamp(parent, 0.5f, 0.1f);
+  CHECK(densityAt(field, nullptr, child, 1, fixed(0), fixed(0)) == 65535);
+  parent.rule.slopeSpanM = 8.0f;
+  child.parent = parentRamp(parent, 0.5f, 0.1f);
+  CHECK(densityAt(field, nullptr, child, 1, fixed(0), fixed(0)) == 0);
+}
+
 TEST_CASE("noise periods are off or at least 1 m, so no octave divides by zero") {
   const Heightfield field = planeField(64, 2.0f, 10.0f);
   for (const float frequency : {1e30f, INFINITY, 1.0f, 1e-30f, 0.0f, -1.0f, NAN}) {

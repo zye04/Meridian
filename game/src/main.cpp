@@ -320,7 +320,7 @@ constexpr uint32_t kForestLayerId = 1;
 // (--score-forest: kappa 0.461, F1 0.829); cluster noise lowered the score.
 // With clearings (--forest-rule clearings) the forest is the Chlorophyll
 // frames' pasture landscape instead: meadow wherever 700 m mask noise opens
-// it on ground gentler than 34 degrees (shoulders, broad ridges) and on wet
+// it on ground gentler than 35 degrees over 24 m (shoulders, broad ridges) and on wet
 // valley floors, wood on everything steeper (gullies, scarps), so the steep
 // ground's rock and soil stay covered. The density is a product, so either
 // factor at zero opens the ground.

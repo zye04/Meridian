@@ -55,7 +55,8 @@ struct DensityRule {
   // Baseline the slope is measured over, m: the central difference spans this
   // much ground (rounded to whole samples on each side), so a fine heightfield's
   // micro-relief doesn't decide a rule meant for the landform. 0 = the nearest
-  // samples' difference.
+  // samples' difference. Within the span of the crop's edge the clamped
+  // baseline is shorter and slopes read up to 2x gentler (CPU and GPU alike).
   float slopeSpanM = 0.0f;
 };
 constexpr float kMaskSlopeFadeDeg = 5.0f;

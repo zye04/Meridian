@@ -455,8 +455,11 @@ PlacementRule placementRule(const Heightfield &heights, const DensityRule &rule)
     return static_cast<int32_t>(std::llround(std::clamp(v, lo, hi)));
   };
 
-  out.slopeSpan = static_cast<uint32_t>(std::clamp(
-      std::llround(0.5 * rule.slopeSpanM / heights.spacing), 1ll, 4096ll));
+  // The differences clamp at +-32767 steps while the thresholds grow with the
+  // span squared, so at a large span a very steep upper bound (77-87 degrees
+  // on the real fields) can never be reached; gentle bands are far from it.
+  const double span = std::isfinite(rule.slopeSpanM) ? 0.5 * rule.slopeSpanM / heights.spacing : 1.0;
+  out.slopeSpan = static_cast<uint32_t>(std::clamp(std::llround(std::clamp(span, 1.0, 4096.0)), 1ll, 4096ll));
   const double stepsPerTan = 2.0 * out.slopeSpan * heights.spacing / heights.heightScale;
   const auto slopeSteps = [&](double deg) {
     if (deg >= 90.0) {
