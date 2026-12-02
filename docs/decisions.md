@@ -7613,13 +7613,22 @@ the near field is open") and the GI spec's unbuilt hybrid. Spec
   from the geometric normal; `Renderer::cut` clears the near field; the
   reader's quarter-texel offset; the HDR sample is clamped before the
   sun-relative divide; `--gi probes` skips the merge (main's path).
-- **Cost** (Release, `--trees --visibility on`, `Render 2560x1440` DLSS,
-  before the review fixes): `gi screen` 0.14-0.18 ms at ground views, 0.06
-  ms at a 3 km aerial (sky and past 100 m store nothing); resolve +0.05 to
-  +0.27 ms for the 2x2 fetch. **VRAM:** +59 MB with hybrid (normal guide
-  29.5 MB when the upscaler does not already want it, four half-size
-  RGBA16F 29.5 MB), 0 with probes.
-- **Look at 1.5 m:** correct and cheap, nearly invisible at frame scale
-  (darker floor under canopies, trunk bases, the shaded side of near
-  crowns; open grass unchanged, no halo); a radius round (1.5 / 3 / 5 m)
-  is next. Open items: backlog "GI near field (`--gi hybrid`) open items".
+- **Dead trace until the abs() fix (2026-12-02):** pixels per metre took
+  `projectionScale[1]`, negative under Vulkan's flipped y, so every pixel
+  took the under-2-pixel early out (V = 1, no bounce); every number before
+  it (first frame, strength round, 0.14-0.18 ms) measured no trace.
+- **Cost** (Release, `--trees --visibility on`, `Render 2560x1440` DLSS):
+  `gi screen` 0.56-0.59 ms at ground views (meadow, interior, forest edge),
+  0.34 ms overcast. **VRAM:** +59 MB with hybrid (normal guide 29.5 MB when
+  the upscaler does not already want it, four half-size RGBA16F 29.5 MB), 0
+  with probes.
+- **What it does** (ambient debug view, hybrid / probes): open meadow
+  grass darker between the blades (median -0.47 log2 in the near grass),
+  the frame's median pixel +0.11 log2 (the bounce); the forest
+  interior ambient 0.985 of probes.
+  Against `--reference` (`--look clearings`, pom and bloom off, r3/w4/e4):
+  crown shade and the floor inside the forest edge within 0.007 log2 of
+  probes, so neither closer nor further; the probes floor stays 15 % short
+  of the tracer. The tracer has no grass, so it cannot judge the meadow
+  darkening. Opt-in, default probes. Open items: backlog "GI near field
+  (`--gi hybrid`) open items".
