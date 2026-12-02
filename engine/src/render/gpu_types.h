@@ -647,7 +647,8 @@ struct SceneData {
   uint32_t crownFill = 0;
   // Renderer::setVoxelSelfShadow.
   float voxelSelfShadow = 0.0f;
-  uint32_t crownFillPad = 0;
+  // Renderer::setCascadeBlend.
+  float cascadeBlend = 0.15f;
   // The far window of the shadow-height map (same axes and penumbra; size
   // 0: none): texels, origin, texel meters, size.
   VkDeviceAddress terrainShadowFarTexels = 0;
@@ -662,6 +663,10 @@ struct SceneData {
   // this, else not at all, so its texels don't depend on where they were
   // rendered from (0: the draw distance plus shadowDrawMargin applies).
   float shadowCasterRadius = 0.0f;
+  // Renderer::setVoxelFine (common.glsl voxelPixelsAt).
+  float voxelFine = 0.0f;
+  // Renderer::setVoxelLeafAmbient.
+  uint32_t voxelLeafAmbient = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -696,7 +701,8 @@ static_assert(offsetof(SceneData, terrainShadowFarTexel) == 2816);
 static_assert(offsetof(SceneData, terrainShadowFarSize) == 2820);
 static_assert(offsetof(SceneData, nearField) == 2824);
 static_assert(offsetof(SceneData, shadowCasterRadius) == 2828);
-static_assert(sizeof(SceneData) == 2832);
+static_assert(offsetof(SceneData, voxelFine) == 2832);
+static_assert(sizeof(SceneData) == 2848);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {

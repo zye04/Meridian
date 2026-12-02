@@ -725,7 +725,9 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     // Renderer::setCrownFill (lighting.glsl addCrownFill).
     uint crownFill;
     float voxelSelfShadow;
-    uint crownFillPad;
+    // Renderer::setCascadeBlend: the share of each cascade's radius over
+    // which it fades into the next (lighting.glsl cascadeVisibility).
+    float cascadeBlend;
     // The far window of the shadow-height map (same axes and penumbra):
     // texels, origin, texel meters, size.
     TerrainShadowBuffer terrainShadowFarTexels;
@@ -735,6 +737,11 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     // GiMode::Hybrid: last frame's near field in textures[] (and + 1).
     uint nearField;
     float shadowCasterRadius;
+    // Renderer::setVoxelFine (voxelPixelsAt; 0: kVoxelPixels everywhere).
+    float voxelFine;
+    // Renderer::setVoxelLeafAmbient (voxel_shading.glsl): 1 takes leaf
+    // voxels' canopy term from the crown ellipsoid near the switch.
+    uint voxelLeafAmbient;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the
@@ -840,6 +847,19 @@ LoadedInstance loadInstance(SceneBuffer scene, uint id) {
 // Whether voxel clusters may replace an instance's triangles in this view:
 // the main view keeps the triangles of instances within voxelNear, the
 // cascades keep their voxel casters (CPU reference: meridian::voxelsAt).
+// Pixels per voxel edge where an instance's voxel levels give way to
+// coarser ones (CPU reference: voxelPixelsAt): kVoxelPixels, or in the main
+// view with voxelFine M, 1 within M of the camera rising to kVoxelPixels at
+// 2M. Uniform over an instance, so its cut still covers it once; at 1 its
+// first voxel level draws (at kVoxelPixels the level after it does).
+float voxelPixelsAt(SceneBuffer scene, vec3 instanceOrigin) {
+    if (scene.voxelFine <= 0.0 || scene.shadowView != 0u) {
+        return kVoxelPixels;
+    }
+    return clamp(distance(instanceOrigin, scene.cameraPosition) / scene.voxelFine, 1.0,
+                 kVoxelPixels);
+}
+
 bool voxelLodAt(SceneBuffer scene, vec3 instanceOrigin) {
     return scene.voxelLod != 0u &&
            (scene.shadowView != 0u ||

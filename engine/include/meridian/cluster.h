@@ -176,7 +176,8 @@ struct LodThresholds {
 // a triangle cluster {T, T}; a voxel cluster self kVoxelPixels T, refined
 // T where it replaces triangles and kVoxelPixels T where it replaces voxels.
 // The upload derives the GPU's flag for the refined side from this.
-std::vector<LodThresholds> clusterThresholds(const ClusterLod &lod, float threshold);
+std::vector<LodThresholds> clusterThresholds(const ClusterLod &lod, float threshold,
+                                             float voxelPixels = kVoxelPixels);
 
 // Nanite's cut: draw a cluster when its coarser replacement is too coarse
 // and it is itself fine enough. Errors grow monotonically up the DAG, so the
@@ -196,11 +197,15 @@ std::vector<uint32_t> selectClustersBvh(const ClusterLod &lod, Vec3 camera,
                                         float nearPlane, float screenHeight,
                                         float thresholdPixels,
                                         float orthoPixelsPerMeter = 0.0f,
-                                        bool voxels = true);
+                                        bool voxels = true,
+                                        float voxelPixels = kVoxelPixels);
 
 // Whether voxel clusters may replace an instance's triangles in the main
 // view: beyond voxelNear meters of the camera (common.glsl voxelLodAt).
 bool voxelsAt(Vec3 instanceOrigin, Vec3 camera, float voxelNear);
+// common.glsl voxelPixelsAt in the main view: kVoxelPixels, or with
+// voxelFine M, 1 within M rising to kVoxelPixels at 2M.
+float voxelPixelsAt(Vec3 instanceOrigin, Vec3 camera, float voxelFine);
 
 // Derived-data cache of every primitive's hierarchy in one file. sourceKey
 // identifies the source it was built from; any other key, version or a

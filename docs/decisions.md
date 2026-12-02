@@ -7817,3 +7817,91 @@ far sward stay; only the game's default content goes.
   clearings' far `--sward-tint 2.4 1.9 0.8` turns the far meadow a little
   more yellow than his; near the camera after 56 68 10 against his 63 76 21.
   Not tuned further (one constant, no rounds).
+
+## Cascade blend band (lane seam, 2026-12-02 evening)
+
+- **Problem:** the user, flying in: "popping on trees when I am flying from
+  a further point to a closer point"; tree shadows turn from smudges to
+  sharp (screenshots 5-7, `.superpowers/fable-review/reports/user-2026-12-02-evening/`).
+  The cascades are 20 x 4^i m in radius at 2048^2 (texels 2.4, 9.8, 39,
+  157 cm) and every one filters with the same 3x3-texel tent, so the
+  penumbra in meters is 4x wider in each cascade than in the one inside
+  it. Within a cascade the blur grows on screen as the camera nears, then
+  drops 4x at 80 m and 320 m over the 15 % blend band.
+- **Not a world-space filter:** the sun's own penumbra (0.53 degrees,
+  0.0093 x blocker distance, ~9 cm under a crown 10 m up) is under the
+  tent from cascade 1 out, so a filter floored at the texel keeps the
+  step. Unreal (VSM) avoids it by resolution: the texel-to-pixel ratio
+  stays within 2x over 17 clipmap levels, the penumbra comes from the sun
+  angle (scout reading, `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-shadows.md`).
+  The real fix is texel density (backlog "Sun cascades: a ratio-2 ladder").
+- **Built:** `--cascade-blend F` (`Renderer::setCascadeBlend`,
+  `SceneData::cascadeBlend` in the former `crownFillPad` slot; default
+  0.15, main's constant), the share of a cascade's radius over which it
+  cross-fades into the next; the voxel sun lookup's offset ramp at
+  cascade 3 follows the same band.
+- **Measured (fly-in at 30 m/s toward a lone hornbeam, 170 -> 20 m, user
+  preset flags with `--placement off`, Render 2560x1440 DLSS):** at 0.5
+  the shadow's blob-to-dapple change at 80 m moves closer and is not
+  smaller (crop edge energy per 0.2 s, f_014..f_018: 3.74 4.64 5.72 6.34
+  7.14 at 0.15, 3.64 3.73 3.88 4.69 6.39 at 0.5); last-frame GPU 6.94 vs
+  7.01 ms. Default and the preset stay 0.15; the flag stays for A/B.
+
+## Voxel fine switch (lane seam, 2026-12-02 evening)
+
+- **Read from the code:** a triangle cluster gives way when its voxel
+  group's error E projects under the threshold T (1 px). The first voxel
+  cluster draws while E <= T and its parent's error 2E projects over
+  kVoxelPixels T (2T), i.e. E > T: empty but for bounds slack. So at the
+  switch the second voxel level (edge about 2E, ~2 px) is what replaces
+  the triangles. The `lod` debug view at 30 m from a lone hornbeam shows
+  it: the switching clusters are DAG voxel levels 3-4, no level 1-2.
+  Unreal draws a voxel cluster at MaxPixelsPerEdge 1 (scout reading,
+  `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-seam.md`).
+  Round 5's global kVoxelPixels 1 made every level finer (4x quads, lists
+  overflowed).
+- **Built:** `--voxel-fine M` (`Renderer::setVoxelFine`,
+  `SceneData::voxelFine`, 2832 -> 2848 B): per instance, voxel thresholds
+  use `voxelPixelsAt` = clamp(distance / M, 1, kVoxelPixels) in the main
+  view. Uniform over an instance, so its cut still covers it once (CPU
+  `clusterThresholds(..., voxelPixels)` and `selectClustersBvh(...,
+  voxelPixels)`, tested equal to the flat cut at 1 and 1.5). The
+  traversal and cull.comp's level band keep their bounds (T and
+  kVoxelPixels T), which stay conservative for any factor in [1, 2].
+- **Measured:** 30 m/s fly-in at the lone hornbeam (user preset flags,
+  `--placement off`, Render 2560x1440 DLSS), `--voxel-fine 60` against
+  off: the crown crops across the switch (f_016 .. f_021) look the same;
+  the jump at the switch is shading (entry "Voxel leaf ambient from the
+  crown ellipsoid"), not voxel size. Default stays 0; the flag stays for
+  the forest views, where the cost (up to 4x quads within 2M) is not
+  measured.
+
+## Voxel leaf ambient from the crown ellipsoid (lane seam, 2026-12-02 evening)
+
+- **What pops:** a 30 m/s fly-in at a lone hornbeam (user preset flags,
+  `--placement off`, Render 2560x1440 DLSS) jumps most at the
+  triangle/voxel switch, ~30 m from the crown (`lod` view: voxel DAG
+  levels 3-4 give way to triangles): the crown turns lighter and gains
+  white specular flecks (the flecks: lane palette's
+  `--foliage-roughness-floor`, `--sky-reflection`).
+- **Which term:** stills at the two poses either side, EV100 13.22 /
+  13.16, mean display value of the light-split debug views over the
+  `lod` view's voxel and triangle pixels of the same frame: ambient 15.2
+  vs 22.4 (p20) and 15.7 vs 23.8 (p21); the sun is higher on the voxel
+  pixels (44.6 vs 35.2), which sit on the outer crown. Triangle leaves
+  take the canopy term of their ambient from the crown ellipsoid
+  (crown.glsl `crownVisibility`), leaf voxels from the cooked optical
+  depths (0.5 x (up + sides)), which close the crown more. Crown fill
+  and the voxel crown light weigh 0 inside 68 m and play no part.
+- **Built:** `--voxel-leaf-ambient cooked|crown` (default cooked;
+  `SceneData::voxelLeafAmbient`, the slot after `voxelFine`): with
+  `crown` a leaf voxel's canopy term (and its reflected-direction term)
+  is the ellipsoid's at the voxel, as on the triangles, fading to the
+  cooked depths with `crownFootprintWeight` (the crown fill's weight
+  without its ray-traced cut: 0 up to ~68 m, 1 from ~270 m), so crowns
+  past ~270 m are unchanged by construction.
+- **Measured (same poses):** voxel ambient 15.2 -> 22.1 (triangles 22.4)
+  at p20, 15.7 -> 18.6 at p21; whole crown across the switch 24.7 ->
+  28.0 with cooked, 26.0 -> 28.0 with crown; frame mean 55.57 / 55.64.
+  GPU at the frame views 7.37 / 7.06 ms (p20), 7.03 / 7.19 ms (p21):
+  noise at this scale.

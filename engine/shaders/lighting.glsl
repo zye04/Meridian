@@ -106,7 +106,6 @@ float farShadowVisibility(vec3 world, vec3 normal, float start) {
 // receivers facing away from the sun, the depth bias (in texels of depth)
 // covers the filter footprint's slope; both scale with the cascade's texel.
 const float kShadowDepthBias = 1.0;
-const float kCascadeBlendFraction = 0.15;
 
 // Receiver in cascade i's light space: xy = map uv, z = receiver depth. The
 // cascade's fields are read in place: copying the struct to a local costs
@@ -170,7 +169,7 @@ float cascadeVisibility(vec3 relative, vec3 normal) {
             continue;
         }
         float visibility = cascadeFiltered(i, coords);
-        float blend = smoothstep(radius * (1.0 - kCascadeBlendFraction), radius,
+        float blend = smoothstep(radius * (1.0 - pc.scene.cascadeBlend), radius,
                                  distanceToCamera);
         if (blend > 0.0 && i + 1u < kShadowCascades) {
             vec3 nextCoords;

@@ -550,6 +550,21 @@ triangles of every instance whose origin is within M meters of the camera
 (`Renderer::setVoxelNear`, common.glsl `voxelLodAt`; CPU reference
 `voxelsAt` and `selectClustersBvh(..., voxels)`); beyond M the LOD cut picks
 voxels by projected size as before; the cascades keep their voxel casters.
+`--voxel-fine M` (default 0 = off): within M meters of the camera an instance's
+voxel levels give way at 1 pixel per voxel edge instead of `kVoxelPixels` (2),
+rising linearly to 2 at 2M (common.glsl `voxelPixelsAt`, CPU `voxelPixelsAt`;
+main view only, the cascades keep 2). At 2 the first voxel level (made from
+the triangles, about 1 px at the switch) almost never draws and the next,
+about 2 px, appears at the switch; at 1 the first level draws there, as in
+Nanite (decisions.md "Voxel fine switch").
+`--voxel-leaf-ambient cooked|crown` (default cooked): the canopy term of leaf
+voxels' ambient (lighting.glsl `setLeafLight`). `cooked`: the model's optical
+depths up and sideways (voxel_shading.glsl). `crown`: near the switch, the crown
+ellipsoid's sky visibility the triangle leaves use (crown.glsl `crownVisibility`),
+fading back to the cooked depths with the crown fill's footprint weight (0 up to
+~68 m, full from ~270 m: `crownFootprintWeight`), so the voxels take over the
+triangles' ambient at the switch (decisions.md "Voxel leaf ambient from the
+crown ellipsoid").
 `--voxel-coverage hash|area-pixel-phase` (default area-pixel-phase; spec
 `2026-11-26-voxel-leaf-coverage-design.md`): how the main view draws a voxel
 of coverage f (voxel_shape.h `VoxelCoverage`, voxel_lod.glsl).
@@ -677,3 +692,10 @@ and most ferns cast, the smaller plants do not. Their depth box is a halfSize de
 sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".
+`--cascade-blend F` (default 0.15, range 0.05..0.75): the share of each sun
+cascade's radius (20, 80, 320, 1280 m) over which it cross-fades into the
+next (lighting.glsl `cascadeVisibility`; the voxel sun lookup's offset ramp
+at cascade 3 uses the same band). Each cascade's filter is 4x wider in
+meters than the one inside it, so with a narrow band shadows snap from soft
+to sharp at 80 m and 320 m while flying in; 0.5 spreads the change over
+the outer half of each cascade (decisions.md "Cascade blend band").

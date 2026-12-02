@@ -368,8 +368,9 @@ void checkBvh(const ClusterLod &lod) {
 }
 
 std::vector<uint32_t> flatCut(const ClusterLod &lod, Vec3 camera, float scale,
-                              float projY, float threshold) {
-  const std::vector<LodThresholds> thresholds = clusterThresholds(lod, threshold);
+                              float projY, float threshold,
+                              float voxelPixels = kVoxelPixels) {
+  const std::vector<LodThresholds> thresholds = clusterThresholds(lod, threshold, voxelPixels);
   std::vector<uint32_t> cut;
   for (uint32_t i = 0; i < lod.clusters.size(); ++i) {
     if (lodVisible(lod.clusters[i], camera, scale, projY, 0.1f, 1440.0f, thresholds[i])) {
@@ -379,7 +380,7 @@ std::vector<uint32_t> flatCut(const ClusterLod &lod, Vec3 camera, float scale,
   return cut;
 }
 
-void checkTraversal(const ClusterLod &lod, Vec3 center) {
+void checkTraversal(const ClusterLod &lod, Vec3 center, float voxelPixels = kVoxelPixels) {
   for (const Vec3 direction : {Vec3{0, 0, 1}, normalize(Vec3{1, 0.5f, -0.3f}),
                                normalize(Vec3{-0.2f, -1, 0.4f})}) {
     for (float distance : {1.0f, 10.0f, 100.0f, 1000.0f}) {
@@ -387,11 +388,12 @@ void checkTraversal(const ClusterLod &lod, Vec3 center) {
         for (float scale : {1.0f, 2.5f}) {
           for (float projY : {1.2f, 3.0f}) {
             const Vec3 camera = center + direction * distance;
-            std::vector<uint32_t> bvh = selectClustersBvh(lod, camera, scale, projY,
-                                                          0.1f, 1440.0f, threshold);
+            std::vector<uint32_t> bvh =
+                selectClustersBvh(lod, camera, scale, projY, 0.1f, 1440.0f, threshold, 0.0f,
+                                  true, voxelPixels);
             std::sort(bvh.begin(), bvh.end());
             const std::vector<uint32_t> flat =
-                flatCut(lod, camera, scale, projY, threshold);
+                flatCut(lod, camera, scale, projY, threshold, voxelPixels);
             CHECK(!flat.empty());
             CHECK(bvh == flat);
           }
@@ -693,6 +695,45 @@ TEST_CASE("every voxel root switches no later than its triangles") {
 
 TEST_CASE("selectClustersBvh equals lodVisible over mixed levels") {
   checkTraversal(cachedCrown(), {0.0f, 5.0f, 0.0f});
+}
+
+TEST_CASE("a finer voxel switch still selects the flat cut and draws the first voxel level") {
+  // --voxel-fine: an instance's voxel levels give way at voxelPixelsAt
+  // (1 near the camera) instead of kVoxelPixels; the triangles' side is
+  // unchanged, so the cut stays one per surface.
+  const ClusterLod &lod = cachedCrown();
+  for (float voxelPixels : {1.0f, 1.5f}) {
+    checkTraversal(lod, {0.0f, 5.0f, 0.0f}, voxelPixels);
+  }
+  // The first voxel level (made from triangles) draws over a wider range
+  // at 1 pixel per edge than at kVoxelPixels, where the level above it
+  // takes over almost at once.
+  std::set<uint32_t> triangleGroups;
+  for (const Cluster &c : lod.clusters) {
+    if (!isVoxel(c)) {
+      triangleGroups.insert(c.group);
+    }
+  }
+  const auto firstLevelDraws = [&](float voxelPixels) {
+    size_t drawn = 0;
+    for (float distance = 1.0f; distance < 4000.0f; distance *= 1.05f) {
+      const Vec3 camera = Vec3{0.0f, 5.0f, 0.0f} + Vec3{0, 0, 1} * distance;
+      for (uint32_t i : flatCut(lod, camera, 1.0f, 1.2f, 1.0f, voxelPixels)) {
+        const Cluster &c = lod.clusters[i];
+        drawn += isVoxel(c) && c.refinedGroup >= 0 &&
+                 triangleGroups.count(uint32_t(c.refinedGroup));
+      }
+    }
+    return drawn;
+  };
+  CHECK(firstLevelDraws(1.0f) > firstLevelDraws(kVoxelPixels));
+}
+
+TEST_CASE("voxelPixelsAt is 1 within voxelFine, kVoxelPixels from twice it") {
+  CHECK(voxelPixelsAt({0, 0, 0}, {0, 0, 10}, 0.0f) == kVoxelPixels);
+  CHECK(voxelPixelsAt({0, 0, 0}, {0, 0, 10}, 40.0f) == 1.0f);
+  CHECK(voxelPixelsAt({0, 0, 0}, {0, 0, 60}, 40.0f) == doctest::Approx(1.5f));
+  CHECK(voxelPixelsAt({0, 0, 0}, {0, 0, 500}, 40.0f) == kVoxelPixels);
 }
 
 TEST_CASE("selectClustersBvh without voxels draws the triangles voxels would replace") {
