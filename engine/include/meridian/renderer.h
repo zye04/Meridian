@@ -264,6 +264,7 @@ struct Effects {
   // (1 = the uniform medium).
   float giCanopyClumping = 0.0f;
   bool stableTaa = true; // TAA: Catmull-Rom history, 3x3 reconstruction, no motion sharpen; off = sharper, less stable
+  bool shadeLight = false; // Renderer::setShadeLight, per view for A/B
 };
 
 // GPU time of one named frame pass.
@@ -565,6 +566,9 @@ public:
   // triangle/voxel switch, fading to the cooked depths by ~270 m.
   enum class VoxelLeafAmbient : uint32_t { Cooked, Crown };
   void setVoxelLeafAmbient(VoxelLeafAmbient mode);
+  // Shade light (off by default; docs/reference/cli.md --shade-light): the
+  // light the shaded side is missing, OR'd with Effects::shadeLight.
+  void setShadeLight(bool on);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
   // and the ambient specular on the face seen as adaxial only (measured
   // leaves: the abaxial face is diffuse), and where the crown hides the sky

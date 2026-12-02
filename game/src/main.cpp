@@ -862,7 +862,7 @@ meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
 
 // "pom=0,micro=0,contact=0": comma-separated name=value over the defaults.
 // Names: pom, pom-depth, pom-shadow, terrain-detail, sward, canopy, micro, micro-strength, contact,
-// contact-length, bloom (on/off are 0/1).
+// contact-length, bloom, shade-light (on/off are 0/1).
 meridian::Effects parseEffects(const std::string &text) {
   meridian::Effects e;
   size_t begin = 0;
@@ -897,6 +897,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "cutout-bias") e.cutoutMipBias = value;
     else if (name == "gi-clumping") e.giCanopyClumping = value;
     else if (name == "taa-stable") e.stableTaa = value != 0.0f;
+    else if (name == "shade-light") e.shadeLight = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;
@@ -983,6 +984,7 @@ struct Options {
   meridian::Renderer::CrownFill crownFill = meridian::Renderer::CrownFill::On;
   meridian::Renderer::SkyReflection skyReflection = meridian::Renderer::SkyReflection::Mix;
   float foliageRoughnessFloor = 0.0f;
+  bool shadeLight = false;
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   float voxelFine = 0.0f;
@@ -1428,6 +1430,12 @@ Options parseOptions(int argc, char **argv) {
       }
       options.foliageSpecularAa =
           static_cast<meridian::Renderer::FoliageSpecularAa>(it - std::begin(names));
+    } else if (arg == "--shade-light" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "off" && mode != "on") {
+        throw std::runtime_error("--shade-light takes off or on");
+      }
+      options.shadeLight = mode == "on";
     } else if (arg == "--crown-fill" && i + 1 < argc) {
       const std::string mode = argv[++i];
       const char *names[] = {"off", "on"};
@@ -1549,7 +1557,7 @@ Options parseOptions(int argc, char **argv) {
                                "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
-                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "
+                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
                                "--cascade-blend f, --voxel-fine m, --voxel-leaf-ambient cooked|crown, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
@@ -1841,6 +1849,7 @@ int main(int argc, char **argv) {
   renderer.setCascadeBlend(options.cascadeBlend);
   renderer.setVoxelFine(options.voxelFine);
   renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
+  renderer.setShadeLight(options.shadeLight);
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);

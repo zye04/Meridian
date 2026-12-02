@@ -773,10 +773,18 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     // The sky reaches the blades seen through the ones above them: unlike
     // the sun's, whose loss the canopy term already holds, the sky's mean
     // loss stays, as the blades' own occlusion holds it up close. Its mean
-    // over the whole field, so it is the same at any footprint.
+    // over the whole field, so it is the same at any footprint. Shade light
+    // drops it: the canopy's single scattering integrates that loss over
+    // depth for every light direction, the sky's included (by reciprocity a
+    // uniform sky over a canopy seen from above gives its hemispherical
+    // reflectance, Lambert's by c), so the mean loss on top counted the
+    // blades twice for the sky and not for the sun, and tree shadows on the
+    // meadow took ~0.37x their sky.
     float depth = pc.scene.terrain.swardExtinction * pc.scene.terrain.swardDepth;
-    float skyMean = swardTransmittance(depth * kSkyDiffusivity, 0.5, kSwardFieldVariance).y;
-    s.occlusion *= mix(1.0, skyMean, cover);
+    if (pc.scene.shadeLight == 0u) {
+        float skyMean = swardTransmittance(depth * kSkyDiffusivity, 0.5, kSwardFieldVariance).y;
+        s.occlusion *= mix(1.0, skyMean, cover);
+    }
     float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
     float resolved = (1.0 - smoothstep(kSwardFade.x, kSwardFade.y,
                                        footprint / pc.scene.terrain.swardClumpSize)) *

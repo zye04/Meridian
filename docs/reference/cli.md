@@ -317,7 +317,7 @@ show one game minute of drift.
 
 `--lod-error PX` sets the LOD threshold (default 1 pixel; 0 = full
 detail, for A/B); `--bloom INTENSITY SCATTER` sets the glare (default
-0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0`
+0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0,shade-light=1`
 sets the live effect toggles (defaults = normal rendering; for A/B; `cloud-shadow` (0..1, default 1) is how much of the clouds' sun shadow surfaces, GI and the sky irradiance take, `mix(1, T, S)` (Unreal's cloud shadow on surface strength; the clouds' own self-shadow keeps all of it); `aerial-distance` (0..4, default 1) scales the distance surfaces read the aerial perspective at (Unreal's aerial perspective view distance scale): below 1 less haze between the camera and the ground, the sky unchanged, 0 none (an A/B for how much of a far value is the air); `gi-clumping` is the clumping index on the GI's paths through the far-field canopy: 0, the default, measures it from the loaded trees' far-field bakes (startup prints `Far field clumping index`), a value 0.3..1 overrides it, and 1 is the uniform medium as before, decisions.md "GI canopy clumping"); `--far-sward on|off`
 (default on) sets the terrain's sward past the grass mat (`TerrainMaterial::sward`:
 canopy light, clumps and no plane sheen where the grass mat grows; `sward=0` in
@@ -623,6 +623,11 @@ footprint as the crown fill (0 to ~68 m, full past ~270 m): crowns at distance
 get a lit top, a dark flank and a dark inside. `--voxel-self-shadow K` (default
 0, range 0..4) sets the strength alone, for A/B; flags after `--voxel-crown-light` win;
 `--voxel-crown-light off` sets the self-shadow to 0 and leaves the crown fill as it was set.
+`--shade-light off|on` (default off; also per view as `--effects shade-light=1`, the
+two OR'd): the light the shade is missing (lane shade, 2026-12-02; decisions.md
+"Shade light"). So far: the sward's sky no longer takes the blades' mean loss
+on top of the canopy light (surface.glsl `applySward`), which lifts the sky on
+the meadow, and so tree shadows on it, ~2.5x.
 `--leaf-light off|on|gi-weighted` (default on; `off` for A/B): leaf triangles and leaf
 voxels alike (lighting.glsl `setLeafLight`) keep the sun highlight and the
 ambient specular on the face seen as adaxial only, share 0.5 + 0.5 N.y of

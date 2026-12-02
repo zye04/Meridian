@@ -670,7 +670,8 @@ struct SceneData {
   uint32_t voxelLeafAmbient = 0;
   // Renderer::setSkyReflection.
   uint32_t skyReflection = 0;
-  uint32_t pad2844 = 0;
+  // Renderer::setShadeLight.
+  uint32_t shadeLight = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -708,6 +709,7 @@ static_assert(offsetof(SceneData, shadowCasterRadius) == 2828);
 static_assert(offsetof(SceneData, voxelFine) == 2832);
 static_assert(offsetof(SceneData, voxelLeafAmbient) == 2836);
 static_assert(offsetof(SceneData, skyReflection) == 2840);
+static_assert(offsetof(SceneData, shadeLight) == 2844);
 static_assert(sizeof(SceneData) == 2848);
 
 // Must match MeshInfo in common.glsl.
