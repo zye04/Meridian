@@ -7507,6 +7507,13 @@ darkened the w2 foreground (mean RGB of the bottom band 75 110 22 -> 71 104
 15.05, 17.78 -> 18.55 ms at w2, w4, m1, r3 (one 120-frame capture each).
 Sheet: `reports/look/T-sheet.jpg` (now | candidate | blade tint | his).
 
+The mottle's tint ran from (0.45, 0.58, 0.5) to (1.35, 1.2, 0.6), so its
+middle, (0.90, 0.89, 0.55), darkened the meadow by ~12 % and moved the near
+meadow away from his (lane light's classes.py, start view meadow L 0.415
+against his 0.46 / 0.58). Centred on 1 (0.5, 0.652, 0.909 to 1.5, 1.348,
+1.091), same contrast: start 0.415 -> 0.429, w4 0.498 -> 0.509, with
+`--look clearings` (dome picks) on main 17ae529.
+
 ## Opaque lists before the terrain with the visibility buffer (bricks lane, 2026-12-02)
 
 - The terrain is forward-shaded (terrain.mesh, full surface.glsl) even with

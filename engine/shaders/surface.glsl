@@ -913,7 +913,7 @@ Surface terrainSurface(vec3 normal) {
         float fine = 1.0 - smoothstep(0.5, 1.0, footprint);
         float t = 0.5 + 1.0 * coarse * (rotatedFbm(p, 1.6, 41u) - 0.5) +
                   0.7 * fine * (groundNoise(p, 5.0, 42u) - 0.5) - 25.0 * curvature;
-        vec3 tint = mix(vec3(0.45, 0.58, 0.5), vec3(1.35, 1.2, 0.6), clamp(t, 0.0, 1.0));
+        vec3 tint = mix(vec3(0.5, 0.652, 0.909), vec3(1.5, 1.348, 1.091), clamp(t, 0.0, 1.0));
         ground.baseColor *= mix(vec3(1.0), tint, terrain.swardMottle * sward);
     }
 
