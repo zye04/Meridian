@@ -1535,6 +1535,7 @@ Options parseOptions(int argc, char **argv) {
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "
+                               "--cascade-blend f, --voxel-fine m, --voxel-leaf-ambient cooked|crown, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
                                "--dlss-mode dlaa|quality|balanced|performance, "

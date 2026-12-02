@@ -138,6 +138,11 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
   scene.shadowMode = shadowMode == ShadowMode::Rt ? 1 : 0;
   if (shadowMode == ShadowMode::Rt) {
     shadowRendered.fill(false);
+    // crown.glsl crownFootprintWeight reads cascade 0's texel per meter of
+    // radius in every mode (--voxel-leaf-ambient crown); valid stays 0.
+    scene.sunShadows.cascades[0].radius = static_cast<float>(cascadeRadius(0));
+    scene.sunShadows.cascades[0].texel =
+        static_cast<float>(2.0 * cascadeHalfSize(0) / kShadowMapSize);
     return;
   }
   const bool sunMoved = sunDirection.x != shadowSun.x || sunDirection.y != shadowSun.y ||

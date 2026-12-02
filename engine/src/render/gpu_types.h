@@ -702,6 +702,7 @@ static_assert(offsetof(SceneData, terrainShadowFarSize) == 2820);
 static_assert(offsetof(SceneData, nearField) == 2824);
 static_assert(offsetof(SceneData, shadowCasterRadius) == 2828);
 static_assert(offsetof(SceneData, voxelFine) == 2832);
+static_assert(offsetof(SceneData, voxelLeafAmbient) == 2836);
 static_assert(sizeof(SceneData) == 2848);
 
 // Must match MeshInfo in common.glsl.
