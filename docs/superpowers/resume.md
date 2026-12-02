@@ -1,281 +1,331 @@
-# Resume here (entry point; updated 2026-11-28 evening)
+# Resume here (entry point; rewritten 2026-12-02 after the night shift and the user's play session)
 
-Read this file first, ask the open questions below, and update the file
-before ending the session. It holds current truth only: open questions,
-branches, the order of work, the gates, and the state of main. Session
-history lives in git (`git log -- docs/superpowers/resume.md`) and in
-`docs/decisions.md`. Known issues: `docs/backlog.md`.
+Read this file first, top to bottom, before forming any opinion about what
+to do. It holds current truth only. History lives in git
+(`git log -- docs/superpowers/resume.md`) and in `docs/decisions.md`; known
+issues in `docs/backlog.md`. Update this file before a session ends.
 
-## Open questions for the user
+## 1. The reference: look at it before anything else
 
-Two, each answered in chat (the user opens no documents); the agent writes
-the answer into the spec or here. Images are in the main checkout under
-`.superpowers/fable-review/img/` (git-ignored).
+The target is the Chlorophyll Engine (indie, author "Toni Macaroni"). The
+user judges every frame against it, as a whole frame. Do these three
+things before proposing work:
 
-1. Tree assets: the canopy from the air reads soft because the interior
-   trees' crowns are small; a placement rule cannot give broad tops
-   without low branches. Wanted: forest-grown variants with broad crowns
-   and clean lower trunks (buy a pack, export from Unreal, or leave).
-   Tools must be script-driven (SpeedTree was rejected because the agent
-   could not drive its GUI). The one-tree premise test is still free.
-2. `--forest-picks open` as the aerial-shot mode? Better from the air (s1
-   28.26 -> 23.44 ms, separate round crowns), but closed and darker at eye
-   height (22.57 -> 27.13 ms): a flag, not a default.
+1. **Look at his frames.** `assets/reference/chlorophyll/` (`README.md`
+   lists them): four video frames (`*.png`) and seven from his Twitter,
+   `twitter-2026-11-25/1.jpg` .. `7.jpg` (`1`, `2`, `4` are 2560x1440 with
+   his overlay: gpu 12.6-12.9 ms). `assets/` is git-ignored; in a worktree
+   it is a symlink to the main checkout's.
+2. **Read his FAQ, verbatim:**
+   `assets/reference/chlorophyll/faq-2026-11-26/faq.md`, then `notes.md`
+   beside it (an earlier director's reading; a reading, not fact).
+3. **Read his other statements:**
+   `docs/superpowers/research/2026-11-21-chlorophyll-youtube-replies.md`
+   and `2026-11-21-chlorophyll-x-replies.md`.
 
-User's look calls of 2026-11-28: far ground uses the canopy shading by
-default (Lambert = `--effects canopy=0`, for aerial shots); highlight
-chroma stays off by default (at 0.6 the start view's white wall goes
-cream; strength chosen later in a look pass).
+What he states, and where we stand on each (2026-12-02):
 
-Decided 2026-11-28: merge after a clean independent review; look changes
-land on the director's judgment when they measure closer to the references
-or the path tracer, the old behaviour behind a flag. Still the user's:
-purchases, the tree source, destructive actions. Parked: DLSS 5 NR via
-Optiscaler as a look reference (never shipping); the Unreal comparison.
+| His statement | Ours |
+|---|---|
+| Meshlets / cluster LOD, small triangles drawn as voxels, no impostors | Same. Cluster DAG with voxels inside it |
+| Visibility buffer | On main behind `--visibility on` (stages 0-3). Not the default until the user says so |
+| GPU culling coarse to fine; coarsest voxel levels stored with the tree so the walk is skipped | Culling same. The shortcut was built and measured: -1.0 ms at one extreme view. Closed |
+| Far forest: HLOD voxel proxies for whole patches, trees no longer processed one by one | Not built. Premise measured (ceiling 25.4 ms at the high aerial view; a stand-in keeps most of it but shows flat mats and a seam). 12-14 lane days; the user decides. Spec draft: `docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md` |
+| No hardware ray tracing; "rather high resolution VSM" plus screen-space shadows | Cached cascades; `--shadow-scroll` keeps texels across motion (cascades 0-3, behind the flag). Screen-space contact shadows exist, small |
+| GI: screen-space near field (visibility bitmask, SSILVB) + world-space voxel cone far field | Far half: SH L1 probes (default). Near half: `--gi hybrid`, on main behind the flag since 2026-12-02, motion not gated (see section 4) |
+| All asset textures to mid-grey, recoloured from one shared palette | Leaves only (`light1`). Bark, ground, rocks keep their own colour. The leaf palette also tints beech bark olive: a defect |
+| AgX with added contrast and input colour ratio preservation | AgX, contrast 1.4, highlight chroma (on in the clearings grade) |
+| Rule-based scattering in Houdini: size gradient on the skirt, full canopy outside, sparse bottom | Causal placement layers; `--forest-rule clearings` |
+| Clouds 2.5D, art-directed | Volumetric, kept by the user's choice |
+| Own scans, no Quixel assets | Megascans trees (3 species, 30 variants, 4 of them dense-crowned) |
 
-## The lighting target
+## 2. Run what the user ran
 
-Our own `--reference` path tracer on our trees at the same camera is the
-same-scene reference. The earlier "crowns 3x darker in the tracer" was an
-exposure mismatch (raster 120 frames EV 12.59, tracer 30 frames EV 13.66);
-at equal EV, linear, raster / tracer is 1.10 on the near canopy at o4.
-Capture rule for any raster / tracer pair: same `--frames` warm-up on both
-sides, quote both `EV` lines. Where it stands (each measured by capture;
-six text-born causes were wrong):
+From the main checkout, Release build (`cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release`):
 
-- Crown light pair on main: voxel sun lookup at the voxel's centre and the
-  crown fill (leaf voxels only, strength 2.0 is a fit above the
-  single-scatter bound). o4 near canopy vs tracer: tops 0.77, shade 1.48
-  (was 1.88), gaps 1.30, ring 1.79; the tops' ambient is short (0.38 with
-  the fill off) for a reason not identified. The triangle tier leaks at
-  ~330 m; cascade 3 at 4096 cures it but spikes in motion.
-- Leaf-scale contrast at 2 px: ours 6.9, tracer 9.6, 1.jpg 10.1. The
-  per-voxel sun pattern experiment closed (mean kept, 2 px 6.4 -> 6.7,
-  frame-pair +13 %); it needs sub-voxel information.
-- Interior sky light was 0.74 of the tracer's; GI canopy clumping (Omega
-  0.71 from the prototypes' bakes) brought walk360 ambient to 1.02. Left:
-  sunlit openings 0.82 (probe spacing), GI bounce excess (the foliage hit's
-  sun, 1.84x), the leaf light's canopy term on top of the probes.
-- Blue shade was the amount of haze in-scatter (the `clear` preset); the
-  pale sky is AgX shoulder desaturation (highlight chroma, off by default).
-- Far ground: the sward carries canopy light and clumps past the grass mat;
-  eye-height hand-over within 0.03 of the blades. From above toward the sun
-  it is 0.14 under the blades; structure at 200-500 m is not matched.
-- Not levers: larger voxels, per-brick occlusion (12-18 % from the air),
-  forest picks by edge, shadowed haze (backlog records each).
+    flock /tmp/meridian-gpu.lock ./build-release/game/game --terrain assets/terrain/relief-0.5.height --trees --visibility on --look clearings --shadow-scroll on --gi-fresh-budget 1024 --camera -801.5 1079.7 -107.5 2.356 0.02 --sun 0.198 0.643 -0.740
 
-Default look on main (fc2874d): haze `clear` plus grade G4 (7000 K, EV
--0.8, offset 0.010, contrast 1.4, greens 0 deg x1.2, blues x0.6),
-highlight chroma 0. Switches that restore earlier behaviour:
-`--haze summer --grade tools/grades/starting-2026-11-28.json` (previous
-look), `--tree-palette none`, `--leaf-light off`, `--effects
-gi-clumping=1`, `--voxel-shadow-offset on` (the lookup's offset),
-`--crown-fill off`, `--effects canopy=0` / `sward=0` (far ground).
+About 12.6 ms at that start view, 78-130 fps on the ground in the user's
+session (2560x1440 DLAA). `--look clearings` is one flag for the whole
+candidate look (cli.md lists what it sets). Without `--look clearings` you
+get main's default look, which is what every older document describes.
+Pages with the night's frames, in the main checkout, git-ignored:
+`.superpowers/fable-review/reports/look/morning-page.jpg` + `.md`,
+`relief-sheet.jpg`, and the lanes' reports `reports/2026-12-02-*.md`.
 
-User's criterion: forms read as solid at every distance ("structure, not
-busy"); measure with `tools/band-contrast.sh` plus a squint pair. Ours
-is soft at pixel size (o4 2 / 6 px 5.5 / 7.3 against 10.1 / 11.2) and
-equal at crown size.
+## 3. What the user said after playing (2026-12-02, about 13:40)
 
-## Branches (2026-12-01; all pushed)
+The user played the command above and sent seven screenshots
+(`.superpowers/fable-review/reports/user-2026-12-02/1.png` .. `7.png`).
+The director named the issues and the user answered "you got basically all
+the points right". Largest first:
 
-| Branch | Worktree | State |
-|---|---|---|
-| `main` (visibility buffer merged flag-off 2026-12-01, ff4d394; parity route with `--trees` 34.5 fps, 29.02 ms, one run) | `../meridian-main` | all look lanes of 2026-11-28 merged and closed: leaf light B, haze clear and the new default look, interior ambient (910e5a1), crown light pair (a107db9), far ground (7dc219e), highlight chroma off (fc2874d). The main checkout stays on `g1` (merged) until the director moves it to `main` |
-| `visibility-buffer` | `../meridian-vb` | stages 1-2 plus the flag-off cost fix (58aead0), merged into main flag-off on 2026-12-01 (default `--visibility off`; second interleaved pair of 2026-12-01: frame main / branch 28.92 / 28.68 overview, 30.57 / 29.80 edge, 34.44 / 32.25 horizon; voxel trees edge 5.10 / 5.52, inside main's own span; `--placement off` picture 0.0000 at five views, 0.1184 at the first view, the order effect; VRAM equal, resident 11370 MiB). With `--visibility off` the picture is exact and the cost is main's (next: backlog Now row "Visibility buffer stage 3: voxel quads through the buffer"). Stage 3 (voxels) not started; with the flag on, voxel trees read 14.13 against 11.23 ms at the overview in one run, to settle before any flag-on measurement |
-| `motion-perf` | `../meridian-motion` | WIP 963e063, do not merge: cluster packing made the route slower (29.63 -> 34.11 ms) |
-| `voxel-scatter-test` | `../meridian-scatter` | throwaway premise test from ff4d394 (2026-12-01): compute raster of the voxel quads with a depth read before any work, against a depth-only hardware control; kill at 3.8 ms at aerial-low; report `.superpowers/fable-review/reports/2026-12-01-scatter-test.md` in the main checkout; never merges |
-| `far-tier` | none | frozen as tag `archive/far-tier` (1deda3b), not merged: tiles cost more than trees; respecify (decisions.md "Far tile tier frozen"). Spec, plan and ledger copied to `archive/{specs,plans}/` |
+1. **Shade goes to black.** Inside the canopy the frame is near black
+   (5.png); shadowed leaves and leaf undersides are black silhouettes with
+   no light through them (2, 3).
+2. **Bark up close:** blurry stretched texture, wet plastic specular,
+   faceted trunks and branch joints, beech bark tinted olive (1, 3).
+3. **Leaves up close:** flat identical cutouts, waxy blue-grey sheen, pale
+   flat twigs, leaves not attached, blue-grey leaves against lime grass
+   (2, 4).
+4. **Clouds:** blocky, stair-stepped, posterised (7).
+5. **Mid and far:** smeared far meadow and soil, soft blob crowns, grain
+   at the voxel switch, a lone tree with white branches and sparkle (4, 6, 7).
+6. Not the renderer: the banding in screenshots 2, 3, 4, 6 and 7. Those
+   files are 256-colour PNGs (`file` says "8-bit colormap"); 1 and 5 are
+   RGBA. It is the capture tool. Ask the user for full-colour captures
+   next time.
 
-Visibility buffer, close-out of 2026-11-28: the flag-off voxel-trees gap
-(+0.8 to +1.0 ms at the overview and s1) was the cascade shadow taps moved
-from `texture()` to `textureLod(, 0)` in every shader; dbd5026 (58aead0
-after the rebase onto a15e03d) restores
-implicit LOD in the forward shaders (overview 11.46 / 11.48 against main
-11.20-11.54, picture 0.0000 with `--placement off`). The leaf-view scene
-early gap did not reproduce. In independent review; the branch is rebased onto
-a15e03d; merge flag-off after a clean review.
+The user then noted, correctly, that proper ambient occlusion (GTAO or the
+bitmask), more GI work, contact shadows and micro shadows are all still to
+come. The director's caveat, which the user did not dispute: **those
+passes only remove light; the black shade is missing light.** The path
+tracer says our shade is already 6-40 % too dark and the forest floor
+about 15 % (lane light, 2026-12-02). So shade energy comes first and
+occlusion is tuned on top of it, not the other way round.
 
-Every other unmerged branch was tagged `archive/<name>` at its tip on
-2026-11-28 (merged branches are in main and have no tag), and the
-`.superpowers/` notes of every worktree to be removed were copied to
-`.superpowers/archive/meridian-<name>/` in the main checkout; the
-branches and worktrees were removed on 2026-12-01 on the user's "delete approved" (18 worktrees, 51 local and 41 origin branches; 49 `archive/*` tags kept, local and origin; left: `main`, `visibility-buffer`, `motion-perf`, `g1` in the main checkout, `voxel-scatter-test`; floor
-report, `.superpowers/fable-review/reports/2026-11-28-floor.md`). Recorded
-experiments among them: `far-cell-occlusion` (parked), `shadowed-haze`,
-`voxel-leaf-sun` (patch in
-`.superpowers/archive/meridian-crownlight/.superpowers/crownlight/reuse/`),
-`pt-targets` (tracer split switch), `forest-edge`, `tone-int`,
-`clouds-25d`, `ground2`, `ground2-cliffs`.
+The night's work fixed the far and mid view (land, forest mass, sky). The
+near view, where the player stands, was not touched. That is the gap now.
 
-Run-to-run floor with placement on: 0.2-0.6/255; only `--placement off`
-is exact. Lane report shape: see CLAUDE.md.
+## 4. State of every feature (2026-12-02; hashes from git)
 
-## For the next session (not started; the user wants to brainstorm first)
+Nothing below is "closed" in the user's sense (played in motion and
+accepted) except where it says so. Categories are literal.
 
-- Leaf-scale sun on voxel crowns (2 px contrast 6.9 against the tracer's
-  9.6 and 1.jpg's 10.1; needs sub-voxel information).
-- Crown tops' ambient short for an unidentified reason (fill 2.0 is a fit).
-- GI bounce excess (the foliage hit's sun; premise in the backlog).
-- Far-cell occlusion; probe spacing (sunlit openings 0.82).
-- Far sward from above (0.14 under the blades); far ground structure at
-  200-500 m (terrain relief).
-- Highlight chroma default (sky against warm whites).
-- Final tone pass with `tools/tone-match.py`.
-- Visibility buffer stage 3 and filtered coverage.
-- Motion-gate thresholds under the new look.
-- User questions: tree assets with broad forest-grown crowns;
-  `--forest-picks open`.
-- Later (unchanged): bark material lane; far wood triangle cost; AO
-  respecified on the resolve; forest floor; far forest respec (horizon ring <= 1-1.5 ms, stage 0 first); wind on
-  trees and grass; frame pacing, HDR output, final grade; water; sound.
+**On main and the default**
+- Cluster LOD + voxel trees, raster sun cascades, GI probes, DLAA,
+  volumetric clouds, causal placement, haze `clear` + grade G4, leaf
+  palette `light1`. Described in CLAUDE.md and `docs/reference/`.
+- Tonight, default behaviour unchanged but faster or more correct: far
+  window of the terrain shadow-height map (9c71934), per-voxel brick
+  listing (e2e585b), route teleport frames excluded by `bench-route.py`.
 
-Ceremony by size: structural changes (visibility buffer, far forest,
-wind) get a spec and a plan; everything else gets a backlog row, the
-change and a decisions.md entry. Spec status values: draft, decided,
-in progress, done, frozen. Unverified on main: long Debug run, route gates, 1 %
-lows (backlog).
+**On main behind a flag: built, reviewed, waiting for the user's default call**
+- `--visibility on`: visibility buffer stages 0-3 (0e64cce), the resolve's
+  specular AA (2c7b1f0), opaque lists and phase-0 voxel quads before the
+  terrain (d0b13a3). Parity route with trees 33.7 fps off -> about 52 fps
+  on (`route all`; about 56 with teleport frames out). Owed before default
+  on: `tools/motion-gates.sh` and the rest of `motion-clarity.sh` on vs off.
+- `--look clearings` (0379695 .. 17ae529): `--forest-rule clearings`
+  (meadows on gentle ground and wet floors, slope read over 24 m), the
+  clearings grade (blues back, highlight chroma), `--haze clean`,
+  `--effects cloud-shadow=0.6`, far meadow tint from 400 m out, meadow
+  mottle, orange-yellow flower drifts, `--voxel-crown-light on`,
+  `--forest-picks domes`. The user played this.
+- `--shadow-scroll on` (6e4ffb2, then cascades 2-3 with the last merge):
+  cascades 0-3 keep their texels and render only the entering strip;
+  instances with a draw distance cast by size (half a texel of the
+  cascade). Sprint p99 7.85 -> 1.10 ms; fly 30 m/s frames over 1 ms
+  249 -> 69. Owed: a Debug run on the final constant and together with
+  `--gi hybrid` (both use the last 8 bytes of SceneData; the merge placed
+  them side by side), sprint and parity numbers under the size rule.
+- `--effects aerial-distance=S` (default 1): less air on surfaces, sky
+  unchanged. At 0.5 the far forest reads darker; not in the preset (it
+  explains two thirds of the far crowns' lift at the Napf aerial, and no
+  value puts the lit crowns under the meadow there).
+- `--gi-fresh-budget N` (4a11f2d): a per-frame budget for fresh GI probes.
+- `--gi hybrid` (merged 2026-12-02, branch `ssilvb`): the screen-space
+  near field (contact occlusion + near bounce), 0.2-0.6 ms. Until commit
+  1b1ed68 its trace never ran (a sign error): every statement about its
+  look or cost made before that is void. With the trace running it shows
+  at a meadow tree line, is near identical at the user's start frame, and
+  is no further from the path tracer than probes except on grass, which
+  the tracer cannot judge. NOT gated in motion (the runs were cancelled
+  when the user took the GPU): `tools/motion-gates.sh` and the forest rows
+  of `motion-clarity.sh`, hybrid against probes, are owed before it goes
+  into any preset. It only removes light plus a small bounce: see section 3.
+- A/B flags from the night, default neutral: `--grass-tint`, `--sward-tint`,
+  `--forest-footprint`, `--voxel-self-shadow`.
 
-## Gates
+**Work in progress, not on main**
+- Nothing in code. One uncommitted idea in the look lane's notes: centring
+  the meadow mottle's tint on 1 (the mottle as merged darkens the near
+  meadow about 12 %, away from his; start-frame pair not captured).
+- The forest patch proxy spec is a draft in `docs/superpowers/specs/`
+  (measured premise, no code).
 
-Measured on the benchmark route, 2560x1440 native DLAA, GI on:
+**Measured, deliberately not built**
+- Forest patch proxies (his HLOD): see the table in section 1.
+- Terrain through the visibility buffer: ceiling about 0.2 ms after the
+  draw-order change.
+- Tall grass past 120 m: blocked by the 24-bit instance id space.
 
-- Frame time: route average <= 8.3 ms (120 fps); heaviest segment <= 11.1
-  ms (90 fps); 1% low >= 60 fps in every segment, hop frames excluded. 180
-  fps is a stretch figure, not a gate. Proof of technique, not a merge
-  gate.
-- VRAM: resident <= 12 GiB (12288 MiB), the `Loaded: resident` line
-  (first draw, far field included); transient peak <= 14 GiB (14336 MiB),
-  the `TLAS:` and `Far field:` lines' peaks; device-local, at the showcase
-  views, printed by every capture run; every spec states its VRAM delta.
-  Main at d8440c4 loads the default scene (`--trees`) at 11370 MiB
-  resident.
-- VRAM figures predate vertex compression; the next GPU lane updates them
-  from its `Loaded: resident` line.
-- "Done" is judged by the user's eye on a showcase core of about 4 x 4 km
-  (the 0.5 m relief patch), flying included; the world stays 15 x 15 km
-  with 2 m terrain and a far forest backdrop (to be respecified).
+**Barely started or not started**
+- Shade energy under and inside canopy; leaf back-face transmission as the
+  user sees it (section 5: this is where to resume).
+- Bark: roughness, texel density / detail layer, geometry facets, palette
+  leak. Leaves up close: shape variety, sheen, twigs.
+- Cloud upsample quality.
+- Ambient occlusion on the resolve beyond the near field; contact and
+  micro shadows re-tuned on the final GI image.
+- Voxel passes on ground views (bricks + voxel trees, 4-5 ms per ground
+  segment): premise started, one control run only.
+- Wind, frame pacing and present timing, HDR output, water, sound, forest
+  floor assets, forest beyond the terrain crop.
 
-## Motion performance (measured 2026-11-28 on main 1464302)
+**Tried tonight and closed, with figures in decisions.md / backlog.md**
+- The FAQ's terminal-cluster shortcut; a software raster for small
+  triangles; coarser GI probe march (darkens under canopy); crown fill off
+  as a default (greys the forest); matching the voxels' lobe mix to the
+  triangles' (greys the forest); denser forest to darken it (+11 ms, no
+  change); a wider skirt band; grade contrast beyond 1.4 (crushes blacks);
+  warm grass tints at eye height.
 
-Release, `Render 2560x1440`, DLAA, GI on; report with every command and raw
-line: `.superpowers/fable-review/reports/2026-11-28-motion.md` (main
-checkout, git-ignored).
+## 5. Where to resume, why, and how
 
-- Parity route with `--trees`: 29.63 ms average (33.7 fps), heaviest
-  segment aerial 41.13 ms, 1 % lows 15.5-28.5 fps. Every gate fails.
-- The same route without `--trees`: 8.99 ms (111 fps), 1 % low 74 fps. The
-  trees cost about 20.6 ms; the cut to the gate comes from the tree passes.
-- GPU-bound everywhere: CPU 0.3-0.5 ms.
-- At user speeds (fly 30 m/s, walk 1.4, sprint 150, turn 1.5 rad/s) moving
-  costs 0-1 ms more than still at the same poses. Cascade re-renders peak
-  at 14.9-40.7 ms in single frames and pull the 1 % lows down. The parity
-  route's 250-490 m/s hops overstate motion.
-- scene early (8.5 ms route mean): 17-24M triangles at 3.69M pixels.
-  voxel trees (6.1 ms): 0.35-0.46 ms per million quads, 12-25M quads at
-  4-8x depth complexity. voxel bricks (5.6 ms, 21.7 at the high aerial
-  view): one workgroup per voxel cluster (3.64M clusters at 2.3 voxels
-  each); of the 21.6 ms there, 11 ms is the per-cluster terrain sun march
-  past the shadow-height map's 4.1 km and 8.5 ms is listing work on idle
-  lanes.
-- In progress on branch `motion-perf` (`../meridian-motion`): cluster
-  packing in voxel_bricks.comp (picture exact), then the far window of the
-  terrain shadow-height map harvested from `archive/far-tier`.
+**First: shade energy.** Why: it is the user's largest finding, it is the
+frame the player stands in, and every later lighting pass (AO, contact
+shadows, micro shadows, the near field's occlusion half) removes light, so
+tuning them on a shade that is already too dark bakes the error in.
 
-## Voxel foliage (G1, merged 2026-11-24)
+How, in order:
+1. Reproduce the user's frames: the command in section 2, walk into the
+   forest from the start pose; find capture poses matching 5.png (inside
+   the canopy), 2.png and 3.png (leaves against sky and in shade). Save
+   them as named views.
+2. Measure before touching anything, raster against `--reference` at the
+   same pixels and the same `--frames` warm-up, both `EV` lines quoted
+   (lane light's method and scripts, copied to the main checkout:
+   `.superpowers/fable-review/tools-2026-12-02/shade-split.py`, with the
+   night's view lists `views-relief2.txt` and `views-page.txt`; and the
+   `--debug-view` splits: sun, ambient, specular, albedo). Separate four
+   things, one control each: ambient arriving under and inside canopy
+   (probes: spacing, leak-proofing, the canopy visibility terms);
+   transmission through leaves on back faces and in shade; bounce from
+   sunlit neighbours; auto exposure when the view is all shade.
+3. Fix the largest, behind a flag, judged on whole frames at those poses
+   and at the start frame, then by the user in motion.
+4. Only then: land the near field on that base, then contact and micro
+   shadows.
 
-Plan, ledger and decisions: `archive/plans/2026-11-24-dag-voxel-foliage.md` and its
-ledger; decisions.md "Voxels inside the cluster DAG", "Voxel-look" entries,
-"Caster LOD of one texel in every cascade". The user's bar: voxels are not
-noticeable in gameplay; the switch cannot be pointed at on foot or in
-flight. Known gaps are backlog rows (crown coverage at the overview, hidden
-cut, thin structure).
+In parallel, no dependency on lighting: bark (roughness and the palette
+leak are quick; texel density and facets are not), leaf sheen and twigs,
+cloud upsample. One lane each at most.
 
-## State of main (fc2874d)
+Ask the user first, once: which of the near-view items bothers them most.
+Backlog section "Near view (user play session 2026-12-02)" has one row per
+item with the evidence and what earlier rows already measured.
 
-Native 1440p; DLSS Super Resolution DLAA default (own stable TAA =
-fallback, Ray Reconstruction an A/B); raster cascaded sun shadows default;
-GI probes default; reference path tracer (`--reference SPP`); Megascans
-Trees under `--trees`; voxel levels inside the trees' cluster DAGs (G1),
-casting into sun cascades 0-3, far field from the same voxelizer; volumetric
-clouds; valley-anchored haze; geo channels and causal placement;
-crown-specular and foliage specular antialiasing (on by default); leaf
-light B, the crown light pair, GI canopy clumping, far sward canopy light
-and the new default look (see "The lighting target"); the
-visibility buffer design (spec only). Parity route baseline 27.9 fps with
-the causal forest (accepted; backlog "Forest render cost after causal
-placement").
+## 6. Tested and false: do not re-derive these
 
-## Workspace
+Each was believed, then measured. Entries in decisions.md / backlog.md and
+the lanes' reports of 2026-12-02 hold the figures.
 
-- Worktrees: `git worktree list` (table above names the live ones; remove
-  one once its branch is merged).
-- Archive tags `archive/*` hold every parked, superseded or frozen branch
-  (`git tag -l 'archive/*'`; `git checkout archive/<name>` to read one),
-  among them `archive/clouds-25d`, `archive/clouds-25d-mip` (paused 2.5D
-  clouds; volumetric kept), `archive/ground2` (natural terrain transitions
-  WIP), `archive/ground2-cliffs` (non-repeating cliffs WIP).
-- Old lane notes and tools from removed worktrees: `.superpowers/archive/<worktree>/`
-  in the main checkout (git-ignored).
-- Board: https://github.com/users/zye04/projects/1 (issues #1-#13, #16-#32).
+- "The 1 % lows of the route are stutter." Four of five segments' lows
+  were the route's own teleport frames. Real motion spikes are cascade
+  re-renders.
+- "`aa` costs 1.36 ms." That was a 1920x1080 capture. DLAA is 2.4 ms at
+  2560x1440 and scales with pixels.
+- "The near field is correct but nearly invisible." It was not running.
+- "Voxels should match our triangles." Our triangles are a biased
+  yardstick (the cascades leak sun into distant crowns); the whole frame
+  against his frames is the judge. Matching further greys the forest.
+- "Far crowns are pale because of the crown fill." Removing it greys the
+  forest. The fill gated by the crown's own shade, on a scene whose
+  exposure the meadows pin, is what darkened it.
+- "A wall-to-wall forest frame can show whether the forest got darker."
+  Auto exposure takes 0.15-0.6 EV back. Judge on a frame with meadow.
+- "The blue-grey veil over shade can be removed by shadowing the
+  in-scatter." Measured 2026-11-28: 3-5 display values. It is sunlit air
+  in front of the slope; the answer was less air (`clean`).
+- "More grade contrast gives his dark forest." Contrast 1.4 is already in;
+  more crushes blacks; his blacks are lifted. What is left is an ordering
+  (his meadow is brighter than his lit crowns; ours reverses with
+  distance), which no tone curve changes.
+- "Our lighting model makes shade the wrong colour." Against the path
+  tracer the hue is right and the level 6-40 % too dark.
+- "The dome look needs new assets." Four of our thirty variants are dense;
+  `--forest-picks domes` brings the fine-to-crown grain ratio into his
+  range. New dense-crowned species would still add variety.
+- "A hard forest edge is missing skirt trees / forest-floor material."
+  It was steep cut banks left bare by the grass layers.
+- "Ambient occlusion will fix the dark near view." See section 3.
+- "A single cold capture pair proves a change is exact." Two build
+  directories of one source, or the first view of a launch, differ by
+  about 0.12/255. Use one binary pair, `--placement off`, a warm-up view
+  first; then expect 0.0000.
 
-## Unreal
+## 7. Gates and the number
 
-UE 5.9.0 preview-2 at `~/Apps/UnrealEngine` + Linux Fab and Bridge
-plugins; project `~/Documents/Unreal Projects/MyProject` (Python,
-EditorScriptingUtilities, GLTFExporter enabled); packs Black Alder,
-European Beech, European Hornbeam. Steps: docs/assets.md "Megascans Trees
-from Unreal".
+- Parity route (`--benchmark 60 OUT.csv --route tools/routes/parity.route
+  --trees [--visibility on]`, `python3 -I tools/bench-route.py`),
+  2560x1440 DLAA, GI on. Rows: `route` (teleport frames out, what the gate
+  means) and `route all` (the figure quoted to the user before
+  2026-12-02). Midnight 2026-12-01: 33.7 fps off, 45.6 on (`route all`).
+  Now on main: about 38 off, about 52 on (`route all`), about 56-57 on
+  (`route`). Target: average <= 8.3 ms, heaviest segment <= 11.1 ms, 1 %
+  low >= 60 fps per segment. Proof of technique, not a merge gate.
+- VRAM: resident <= 12 GiB, transient peak <= 14 GiB at the showcase
+  views; every spec states its delta.
+- "Done" is the user's eye in motion on the 4 x 4 km relief patch, flying
+  included. A goal is closed only when the user has played it and said yes.
 
-## How work runs
+## 8. Branches and worktrees at close (verdict for each)
 
-Since 2026-11-27 the director session drives up to four lane windows by
-cross-session messages (no pasting between windows); at most two are
-GPU-heavy at once, the others do CPU work (ports, reviews, docs, cooks).
-GPU turns: one lock, not FIFO; release at most two lanes at a time, in
-turns; a lane takes the lock per part of at most 5 launches and folds its
-views into `--capture-views`. Verify every hash a lane quotes with git.
-Lanes are started from `.superpowers/fable-review/prompts/*.md` (main
-checkout, git-ignored) and report by a report file plus a message. Reviews
-go to a lane window that did not write the code. Never Fable.
+As of the end of the session of 2026-12-02; verify with
+`git worktree list` and `git branch -vv`.
 
-Close mode (2026-11-28):
+Everything of the session is on `main` (pushed). No code is parked on a
+branch. Deleting a branch or a worktree needs the user's word; until then
+they stay as listed. Unmerged throwaways are tagged `archive/<name>` on
+origin, so deleting loses nothing.
 
-- Limit open goals, not lanes.
-- A goal is closed when the user has played it in motion and accepted it.
-- Every parked branch gets a verdict at session end: finish, freeze under
-  an archive tag, or delete.
-- Motion performance before look work.
-- Motion figures, never still captures alone.
+| Worktree (beside the repo) | Branch | State | Verdict |
+|---|---|---|---|
+| `meridian` (main checkout) | `main` | switched from the stale `g1` on 2026-12-02 | keep; work here |
+| `meridian-main` | detached at main's tip | was the merge worktree of the night; its `build-release` is the binary the user played | remove once the main checkout's build is confirmed |
+| `meridian-vb` | `docs-ref` (merged) | also `visibility-buffer`, `vb-tri`, `voxel-look`: merged | delete all four branches and the worktree |
+| `meridian-motion` | `motion-perf` (merged) | | delete |
+| `meridian-lows` | `lows` (merged) | | delete |
+| `meridian-light` | `ssilvb` (merged) | | delete |
+| `meridian-look` | `look-night` (merged) | holds the night's look sheets and view lists under `.superpowers/night/look/` (git-ignored) | copy the view lists first, then delete |
+| `meridian-fixed` | `docs-closeout`, `fixed-budget` (merged) | `fixed-costs`: superseded WIP, tagged `archive/fixed-costs` | delete |
+| `meridian-forest-spec` | `forest-patch-spec` (merged: the spec draft is in `docs/superpowers/specs/`) | | delete |
+| `meridian-ceiling` | `tmp-tree-max-distance` | throwaway of the patch-proxy premise; uncommitted stand-in saved as `standin.patch` in it; tagged `archive/tmp-tree-max-distance` | keep until the user rules on patch proxies |
+| `meridian-vpremise` | `bricks-voxel-premise` | throwaway, the voxel-pass premise that was started (`vp/run.sh` resumes it); tagged | keep until that lever is taken or dropped |
+| `meridian-scatter` | `voxel-scatter-test` | rejected test of 2026-12-01; tagged `archive/voxel-scatter-test` | delete |
+| `meridian-vbreview` | detached | a reviewer's scratch worktree | delete |
+| (no worktree) | `motion-perf-pack` | cluster packing WIP, dropped; tagged `archive/motion-perf-pack` | delete |
+| (no worktree) | `g1` | merged long ago | delete |
 
-The user's rules:
+Not in git, in the main checkout under `.superpowers/fable-review/`
+(survives reboots, unlike `/tmp`): `handover.md` (the director's own
+notes), `prompts/2026-12-01-night-*.md` (the lane briefs),
+`reports/2026-12-02-<lane>.md` (each lane's full record, with a closing
+section), `reviewers/2026-12-02-*.md` (every independent review),
+`reports/look/` (the comparison sheets), `reports/user-2026-12-02/` (the
+user's screenshots).
 
-- Work fast and right; every milestone message carries an absolute
-  local-time ETA. Kill dead ends after one try plus one variant.
-- Don't start work the user didn't ask for; when asked to help choose,
-  answer directly. Ask before deciding look questions; give a
-  recommendation. Prove a look claim with a side-by-side capture.
-- When the user reports a visual problem, fix it and verify it in the
-  user's conditions (clouds drifting at `--time-scale 1`, mouse-like
-  turns, interactive settings), not only static captures.
-- Look target: `assets/reference/chlorophyll/` plus
-  `assets/reference/target-meadow.png`; clouds stay volumetric.
-- No frame-time limit while a look is being found; a general performance
-  pass comes later; costs are still reported (user, 2026-11-26).
-- Stability over sharpness; judge clarity in motion at user speeds.
-- Reports: "status" = running and waiting work only; "overview" = done.
-- Sonnet for mechanical work, Opus for look judgment and risky reviews;
-  never Fable.
+## 9. How work runs (the user's standing rules)
 
-Every worktree or parallel run: no AI attribution in commits; commit
-messages and temp files inside the worktree (`.superpowers/`), never a
-shared scratchpad; every game run through `flock /tmp/meridian-gpu.lock`;
-never `pkill`/`killall` or any name-pattern kill (stop only PIDs you
-started); `assets/` is a symlink to `/home/zye/Projects/dev/meridian/assets`
-(check the placement hash in `docs/reference/cli.md` before measuring); captures at
-2560x1440 and GPU ms compared only with identical `Render WxH` lines (the
-headless 1440p output when the monitor sleeps, memory native-1440-rule);
-DLSS SDK reuse via
-`-DFETCHCONTENT_SOURCE_DIR_DLSS_SDK=/home/zye/Projects/dev/meridian/build/_deps/dlss_sdk-src`;
-new `.glsl` includes need a cmake re-configure; worktrees beside the repo,
-never under `/tmp`; remove a worktree once its branch is merged.
+- The director session steers lane windows by cross-session messages;
+  lanes are Opus, never Fable; briefs in
+  `.superpowers/fable-review/prompts/` (main checkout, git-ignored), each
+  starting from a common rules file. Reports: a file plus five lines.
+- One GPU. Six lanes spent up to two thirds of the night queued on the
+  lock; four is the ceiling, two of them GPU-heavy. Lock per launch,
+  views folded into `--capture-views`.
+- Nothing merges without an independent review that reads the diff, not
+  the lane's report. On 2026-12-02 every such review but one found a real
+  defect. Reviews with a small simulator were the strongest.
+- After a merge, run what the user will run, from the checkout they use.
+- Before proposing a lever, grep `docs/decisions.md` and `docs/backlog.md`
+  for it. Two levers proposed on 2026-12-02 had been measured on
+  2026-11-28.
+- Look changes land behind a flag with the old look kept; the user judges
+  whole frames in motion, not ratios. Stability over sharpness.
+- Still the user's alone: purchases and asset sources, default flips after
+  playing, deleting branches or worktrees, structural builds of weeks.
+- Commits: one change each, no AI attribution trailer. Every game run
+  through `flock /tmp/meridian-gpu.lock`. Never kill by name pattern.
+- Ceremony: structural changes get a spec and a plan; everything else a
+  backlog row, the change and a decisions.md entry.
+
+## 10. Unreal and assets
+
+UE 5.9.0 preview-2 at `~/Apps/UnrealEngine` (read how it solves a lever
+before building; never copy code); project `~/Documents/Unreal
+Projects/MyProject`; import steps in `docs/assets.md`. A survey of free
+assets that would add species and ground cover is at
+`.superpowers/fable-review/reports/2026-12-02-assets-survey.md` (needs the
+user's Fab account; dense-crowned species first).

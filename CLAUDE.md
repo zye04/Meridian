@@ -7,13 +7,27 @@ hardware ray tracing is still required (`--shadows rt` A/B,
 `--reference`; the TLAS and BLAS are built only for those). The setting is open,
 so systems stay parametric (e.g. the atmosphere supports other planets).
 
+## Start here, every session
+
+1. Read `docs/superpowers/resume.md` top to bottom before forming a plan:
+   the reference, what the user last said, the state of every feature
+   (default / behind a flag / on a branch / measured only / not started),
+   where to resume and why, and the beliefs already tested and false.
+2. The look target is the Chlorophyll Engine. Look at its frames
+   (`assets/reference/chlorophyll/`, `README.md` lists them) and read its
+   author's FAQ verbatim (`assets/reference/chlorophyll/faq-2026-11-26/faq.md`)
+   before proposing any rendering work. `assets/` is git-ignored; in a
+   worktree it is a symlink to the main checkout's.
+3. Before proposing a lever, grep `docs/decisions.md` and `docs/backlog.md`
+   for it: most have been measured once already.
+
 Docs, read on demand:
 
 - `docs/decisions.md`: technique choices and sources, newest last. Read
   the relevant entry before re-researching anything (`grep -n '^## '`
   lists them).
 - `docs/backlog.md`: known issues and deferred work.
-- `docs/superpowers/resume.md`: current state, open branches, next steps.
+- `docs/superpowers/resume.md`: the entry point (see above).
 - `docs/superpowers/{specs,plans}/`: designs and implementation plans
   (Status line at the top); milestones in
   `specs/2026-11-19-showcase-roadmap.md`.
@@ -30,9 +44,6 @@ Docs, read on demand:
   change touches.
 
 ## Working agreement
-
-- Resuming paused work: read `docs/superpowers/resume.md` first (what is
-  done, open WIP branches, next steps).
 
 - The user steers; Claude implements, verifies, and commits/pushes to `main`.
 - Commits carry **no** AI attribution trailer. One feature per commit, with
@@ -72,7 +83,7 @@ python3 -I tools/image-gates.py laplacian motion.png   # laplacian|ratio|shimmer
 tools/motion-gates.sh build-release out-dir      # motion/shimmer/SSIM gate table, GPU passes
 tools/motion-clarity.sh build-release out-dir    # in-motion jitter (frame 120 vs 121, same pose) + smear vs still at user speeds
 ./build/tools/cook/meridian-cook in.gltf assets/Name   # PNG/JPEG -> KTX2 glTF (bakes a lone node's rotation, scale + vertical offset)
-./build/tools/cook/meridian-cook --texture in.jpg out.ktx2 color|data|normal
+./build/tools/cook/meridian-cook --texture in.jpg out.ktx2 color|data|normal|opacity
 ./build/tools/cook/meridian-cook --stats a.ktx2 a.png   # mean linear colour (alpha-weighted) as the renderer transcodes it vs the source
 ./build/tools/cook/meridian-cook --heightfield in.f32 W H SPACING out.height   # float32 m -> 16-bit .height
 ./build/tools/cook/meridian-cook --geo in.height out.geo RATIO [LATITUDE]   # geo channels (tools/cook/geo_channels.h) beside the .height; the game loads x.geo with x.height
