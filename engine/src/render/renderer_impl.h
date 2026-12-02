@@ -6,6 +6,7 @@
 #include "gpu_types.h"
 #include "vulkan_util.h"
 
+#include <meridian/gi.h>
 #include <meridian/placement.h>
 #include <meridian/renderer.h>
 #include <meridian/upscaler.h>
@@ -207,6 +208,9 @@ struct Renderer::Impl {
   VkDescriptorSet giAlbedoSet = VK_NULL_HANDLE;
   VkPipelineLayout giAlbedoLayout = VK_NULL_HANDLE;
   bool giReset = true;
+  // setGiFreshBudget; 0: off. giOrigins: last frame's level origins.
+  uint32_t giFreshBudget = 0;
+  std::array<std::array<int32_t, 2>, kGiLevels> giOrigins{};
 
   VkCommandPool uploadPool = VK_NULL_HANDLE;
   VkCommandBuffer uploadCommandBuffer = VK_NULL_HANDLE;

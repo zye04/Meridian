@@ -7320,3 +7320,43 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
   for cascades 0-1 (the depth drift and descent) and a world-locked rule
   for draw-distance casters so cascades 2-4 scroll too (backlog "Sun cascades re-render together in
   motion").
+
+## GI fresh-probe budget
+
+2026-12-02, lane fixed. The probe trace is time-sliced (1/8 of the finest
+level per frame, 1/16 of the next, 1/32 of the coarser), but every probe
+the camera's move scrolls into the clipmap is traced on top, so the route's
+`gi probes` spiked (mean 1.72, p95 2.31, max 3.93 ms) while the still
+views read 1.5-1.6. Lumen's radiance cache bounds the same thing with a
+trace budget per frame
+(`r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget`,
+LumenScreenProbeGather.cpp:626): never-traced probes first, then by age;
+old probes over budget wait, new probes over budget are traced
+downsampled, never left empty (LumenRadianceCacheUpdate.usf:267-285,
+:532-546).
+
+Ours without the histogram: the CPU counts the fresh probes from each
+level's origin delta (`giScrolledColumns`, gi.cpp). With
+`--gi-fresh-budget N`, a frame with more than N fresh probes skips the
+periodic share (those probes wait one period); past 2N the fresh probes
+trace 32 of their 64 rays (the workgroup's second subgroup idles). A reset
+traces everything in full. Default 0 (off).
+
+Measured (parity route, `--benchmark 60 --trees --visibility on`, one run
+each, 2560x1440 DLSS, N = 1024):
+
+| | off | on |
+|---|---|---|
+| route avg ms / 1% low fps | 19.22 / 22.9 | 19.08 / 23.6 |
+| gi probes mean / p95 / p99 / max | 1.718 / 2.306 / 2.937 / 3.930 | 1.558 / 1.876 / 2.000 / 2.968 |
+| frames with gi probes > 2 ms | 264 of 3123 | 31 of 3145 |
+
+Picture: forest edge moving at 30 m/s (`--camera-velocity 0 0 -30`, 120
+frames), on minus off 0.3385 / 0.3386 against an off-off floor of 0.3365.
+
+The far-field march on probe rays, the larger share of a probe's cost
+(1.09 of 1.58 ms at the forest edge, mostly the 4 m level's steps), was
+tried at cone width (8 m voxels from 8 m and 16 m from 16 m, then from 32
+m and 128 m) and failed the look bar both times: coarser voxels darken the
+picture under canopy (edge 0.43-1.04 against a 0.19 floor). Closed; see
+backlog "Fixed per-frame costs".

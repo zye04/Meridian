@@ -465,6 +465,10 @@ public:
   // Off by default; Probes lights ambient from the terrain-following probe
   // clipmap traced against the heightfield and the far field.
   void setGiMode(GiMode mode);
+  // Fresh GI probes (columns the camera's move scrolled in) a frame may
+  // trace on top of its periodic share; past it the share waits a period.
+  // 0, the default: no budget.
+  void setGiFreshBudget(uint32_t probes);
   // On by default: the voxel levels of the meshes' cluster DAGs replace their
   // triangles where the LOD cut picks them; off keeps the triangles at every
   // distance (an A/B: what the voxels stand in for).

@@ -944,6 +944,8 @@ struct Options {
   bool farField = true;
   bool voxelFarShadows = true;
   bool gi = true;
+  // Fresh GI probes per frame before the periodic share waits; 0: no budget.
+  uint32_t giFreshBudget = 0;
   // Trees past the mid switch as prototype voxels; off keeps their clusters (A/B).
   meridian::VoxelLod voxelLod = meridian::VoxelLod::On;
   bool visibilityBuffer = false;
@@ -1354,6 +1356,12 @@ Options parseOptions(int argc, char **argv) {
       if (mode == "near") {
         options.voxelNear = 150.0f;
       }
+    } else if (arg == "--gi-fresh-budget" && i + 1 < argc) {
+      const int probes = std::stoi(argv[++i]);
+      if (probes < 0) {
+        throw std::runtime_error("--gi-fresh-budget takes a probe count >= 0");
+      }
+      options.giFreshBudget = static_cast<uint32_t>(probes);
     } else if (arg == "--voxel-near" && i + 1 < argc) {
       options.voxelNear = std::stof(argv[++i]);
       if (!(options.voxelNear >= 0.0f)) {
@@ -1723,6 +1731,7 @@ int main(int argc, char **argv) {
   renderer.setDebugView(options.debugView);
   Report report(argc, argv);
   renderer.setGiMode(options.gi ? meridian::GiMode::Probes : meridian::GiMode::Off);
+  renderer.setGiFreshBudget(options.giFreshBudget);
   if (options.albedoCapturePath || options.guidesCapturePrefix) {
     renderer.enableAlbedoCapture();
   }

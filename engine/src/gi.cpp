@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <numbers>
 
 namespace meridian {
@@ -34,6 +35,13 @@ float giSliceCoordinate(uint32_t level, float height) {
 std::array<int32_t, 2> giClipmapOrigin(float spacing, int32_t columns, float x, float z) {
   return {static_cast<int32_t>(std::floor(x / spacing)) - columns / 2,
           static_cast<int32_t>(std::floor(z / spacing)) - columns / 2};
+}
+
+uint32_t giScrolledColumns(std::array<int32_t, 2> previous, std::array<int32_t, 2> current,
+                           int32_t columns) {
+  const int64_t dx = std::min<int64_t>(std::abs(int64_t{current[0]} - previous[0]), columns);
+  const int64_t dz = std::min<int64_t>(std::abs(int64_t{current[1]} - previous[1]), columns);
+  return static_cast<uint32_t>(dx * columns + dz * columns - dx * dz);
 }
 
 uint32_t giToroidal(int32_t column, int32_t columns) {
