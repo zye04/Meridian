@@ -50,6 +50,14 @@ Decided in the lane:
 - **Shadows and GI unchanged** (cascades 0-3 end at 1.28 km, cascade 4 casts
   far cells, the probes march the splat).
 - **Flag:** `--forest-patches on`, default off; off builds nothing (no VRAM).
+- **The switch is a screen footprint**, as his ("after a certain screen
+  footprint individual instance data gets streamed out of the gpu"): a
+  patch level draws where its voxel projects at `kVoxelPixels` x the LOD
+  threshold. 3.66 km is that footprint for a 4 m voxel at 2560x1440; stage
+  2's 2 m level falls out of the same rule at 1.83 km.
+- **VRAM, stage 3:** he streams the instance data out of GPU memory past
+  the switch; ours stays resident in stage 1 and 2 (the placed table, 24 B
+  per instance). Streaming it out is the stage 3 saving.
 
 Lane "fixed", 2026-12-02 night. No code yet. Every figure below is either a
 measurement with its source, or marked *estimate* with its arithmetic. The

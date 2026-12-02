@@ -272,6 +272,7 @@ struct Effects {
   // from the loaded trees' far-field bakes (farClumpingIndex), else 0.3..1
   // (1 = the uniform medium).
   float giCanopyClumping = 0.0f;
+  bool forestPatches = true; // where baked (setForestPatches): draw patches; off = the trees (A/B)
   bool stableTaa = true; // TAA: Catmull-Rom history, 3x3 reconstruction, no motion sharpen; off = sharper, less stable
   bool shadeLight = false; // Renderer::setShadeLight, per view for A/B
 };
@@ -491,6 +492,12 @@ public:
   // (for A/B comparisons). Needs a far field (setPlacement).
   void setVoxelFarShadows(bool enabled);
 
+  // Off by default. On, setPlacement also bakes forest patches
+  // (forest_patch.h): each cell's trees as 4 m voxel clusters on the world
+  // lattice, drawn instead of the trees where a 4 m voxel projects under the
+  // voxel LOD threshold. Call before setPlacement.
+  void setForestPatches(bool enabled);
+
   // Global illumination (docs/superpowers/archive/specs/2026-11-20-gi-design.md):
   // Off by default; Probes lights ambient from the terrain-following probe
   // clipmap traced against the heightfield and the far field.
@@ -662,6 +669,10 @@ public:
   uint32_t validationErrorCount() const;
 
 private:
+  // setPlacement's forest patch bake and upload (renderer_farfield.cpp).
+  void buildForestPatches(std::span<const Prototype> prototypes,
+                          std::span<const PlacementLayer> layers,
+                          const std::vector<uint32_t> &offsets);
   // The core's TAA backend creates its images through Impl.
   friend class TaaUpscaler;
   struct Impl;
