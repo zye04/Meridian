@@ -1,0 +1,357 @@
+#include <meridian/forest_patch.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cfloat>
+#include <cmath>
+#include <map>
+#include <stdexcept>
+#include <thread>
+#include <unordered_map>
+
+namespace meridian {
+
+namespace {
+
+int64_t floorDiv(int64_t a, int64_t b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+float coverageOf(const float depth[3]) {
+  return 1.0f - (std::exp(-depth[0]) + std::exp(-depth[1]) + std::exp(-depth[2])) / 3.0f;
+}
+
+// Row-major rotation matrix of a unit quaternion (x, y, z, w): r[a][b] is
+// component a of the rotated basis vector b.
+std::array<std::array<float, 3>, 3> rotationMatrix(const std::array<float, 4> &q) {
+  const float x = q[0], y = q[1], z = q[2], w = q[3];
+  return {{{1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)},
+           {2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)},
+           {2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)}}};
+}
+
+// A template voxel as the tree deposits it: depths along the world axes
+// (each the rotated axes' depths weighted by their squared share), the
+// normal moment rotated as a tensor, and the projected coverage of a voxel
+// scale times the template's over one world voxel.
+VoxelPayload deposit(const VoxelPayload &v, const std::array<std::array<float, 3>, 3> &r,
+                     float scale) {
+  VoxelPayload out = v;
+  const float area = scale * scale;
+  for (int a = 0; a < 3; ++a) {
+    float depth = 0.0f;
+    for (int b = 0; b < 3; ++b) {
+      depth += r[a][b] * r[a][b] * v.depth[b];
+    }
+    const float t = 1.0f - area * (1.0f - std::exp(-depth));
+    out.depth[a] = -std::log(std::clamp(t, kVoxelMinTransmittance, 1.0f));
+  }
+  const float m[3][3] = {{v.moment[0], v.moment[3], v.moment[4]},
+                         {v.moment[3], v.moment[1], v.moment[5]},
+                         {v.moment[4], v.moment[5], v.moment[2]}};
+  float rotated[3][3] = {};
+  for (int i = 0; i < 3; ++i) {
+    for (int j = 0; j < 3; ++j) {
+      for (int k = 0; k < 3; ++k) {
+        for (int l = 0; l < 3; ++l) {
+          rotated[i][j] += r[i][k] * m[k][l] * r[j][l];
+        }
+      }
+    }
+  }
+  out.moment[0] = rotated[0][0];
+  out.moment[1] = rotated[1][1];
+  out.moment[2] = rotated[2][2];
+  out.moment[3] = rotated[0][1];
+  out.moment[4] = rotated[0][2];
+  out.moment[5] = rotated[1][2];
+  out.coverage = coverageOf(out.depth);
+  return out;
+}
+
+// One cell's bake, before its indices are rebased into the whole bake.
+struct CellOut {
+  std::vector<Cluster> clusters;
+  std::vector<VoxelBrickRef> bricks;
+  std::vector<PackedVoxel> voxels;
+  std::vector<uint32_t> axis;
+  uint64_t deposits = 0;
+  uint64_t dropped = 0;
+};
+
+constexpr int kCellVoxels = static_cast<int>(kCellSize / kPatchVoxelEdge);
+// The cell's voxels plus a one-voxel ring from the neighbours, so the axis
+// depths see the canopy just across the border.
+constexpr int kHaloVoxels = kCellVoxels + 2;
+
+uint64_t localKey(int lx, int64_t y, int lz) {
+  return (uint64_t(y + (int64_t{1} << 30)) << 16) | uint64_t(lz) << 8 | uint64_t(lx);
+}
+
+CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
+                 std::span<const PatchTemplate> templates, std::span<const DecodedInstance> trees,
+                 std::span<const uint32_t> cellTrees, int ring, float maxReach) {
+  CellOut out;
+  const int64_t ox = std::llround(grid.originX / kPatchVoxelEdge) + int64_t{cx} * kCellVoxels;
+  const int64_t oz = std::llround(grid.originZ / kPatchVoxelEdge) + int64_t{cz} * kCellVoxels;
+  const float loX = grid.originX + cx * kCellSize - kPatchVoxelEdge - maxReach;
+  const float loZ = grid.originZ + cz * kCellSize - kPatchVoxelEdge - maxReach;
+  const float hiX = loX + kCellSize + 2.0f * (kPatchVoxelEdge + maxReach);
+  const float hiZ = loZ + kCellSize + 2.0f * (kPatchVoxelEdge + maxReach);
+
+  std::vector<std::pair<uint64_t, VoxelPayload>> deposits;
+  for (int dz = -ring; dz <= ring; ++dz) {
+    for (int dx = -ring; dx <= ring; ++dx) {
+      const int64_t nx = int64_t{cx} + dx, nz = int64_t{cz} + dz;
+      if (nx < 0 || nz < 0 || nx >= grid.cellsX || nz >= grid.cellsZ) {
+        continue;
+      }
+      const size_t n = size_t(nz) * grid.cellsX + size_t(nx);
+      for (uint32_t t = cellTrees[n]; t < cellTrees[n + 1]; ++t) {
+        const DecodedInstance &tree = trees[t];
+        if (tree.prototype >= templates.size() || templates[tree.prototype].voxels.empty() ||
+            tree.position.x < loX || tree.position.x > hiX || tree.position.z < loZ ||
+            tree.position.z > hiZ) {
+          continue;
+        }
+        const auto r = rotationMatrix(tree.rotation);
+        for (const PatchTemplateVoxel &tv : templates[tree.prototype].voxels) {
+          const Vec3 c = tv.center * tree.scale;
+          const Vec3 p = tree.position + Vec3{r[0][0] * c.x + r[0][1] * c.y + r[0][2] * c.z,
+                                              r[1][0] * c.x + r[1][1] * c.y + r[1][2] * c.z,
+                                              r[2][0] * c.x + r[2][1] * c.y + r[2][2] * c.z};
+          const int64_t lx = int64_t(std::floor(p.x / kPatchVoxelEdge)) - ox + 1;
+          const int64_t lz = int64_t(std::floor(p.z / kPatchVoxelEdge)) - oz + 1;
+          if (lx < 0 || lz < 0 || lx >= kHaloVoxels || lz >= kHaloVoxels) {
+            continue;
+          }
+          const int64_t y = int64_t(std::floor(p.y / kPatchVoxelEdge));
+          deposits.push_back({localKey(int(lx), y, int(lz)), deposit(tv.voxel, r, tree.scale)});
+          if (lx >= 1 && lz >= 1 && lx <= kCellVoxels && lz <= kCellVoxels) {
+            ++out.deposits;
+          }
+        }
+      }
+    }
+  }
+  if (deposits.empty()) {
+    return out;
+  }
+  std::sort(deposits.begin(), deposits.end(),
+            [](const auto &a, const auto &b) { return a.first < b.first; });
+  std::unordered_map<uint64_t, VoxelPayload> voxels;
+  std::vector<VoxelPayload> run;
+  for (size_t i = 0; i < deposits.size();) {
+    size_t j = i;
+    run.clear();
+    while (j < deposits.size() && deposits[j].first == deposits[i].first) {
+      run.push_back(deposits[j++].second);
+    }
+    voxels[deposits[i].first] = run.size() == 1 ? run[0] : combineVoxels(run);
+    i = j;
+  }
+  int64_t minY = INT64_MAX, maxY = INT64_MIN;
+  for (const auto &[key, v] : voxels) {
+    const int64_t y = int64_t(key >> 16) - (int64_t{1} << 30);
+    minY = std::min(minY, y);
+    maxY = std::max(maxY, y);
+  }
+  const auto depthAt = [&](int lx, int64_t y, int lz, int axis) {
+    const auto it = voxels.find(localKey(lx, y, lz));
+    return it == voxels.end() ? 0.0f : it->second.depth[axis];
+  };
+
+  // Bricks in (z, x, y) order: a brick column's bricks follow each other.
+  struct BrickOut {
+    uint64_t occupied = 0;
+    std::array<PackedVoxel, 64> voxels{};
+    std::array<uint32_t, 64> axis{};
+  };
+  std::map<std::array<int64_t, 3>, BrickOut> bricks;
+  const uint32_t hidden = uint32_t(std::ceil(kVoxelHiddenDepth / kVoxelAxisDepthStep));
+  for (const auto &[key, v] : voxels) {
+    const int lx = int(key & 0xFF), lz = int((key >> 8) & 0xFF);
+    const int64_t y = int64_t(key >> 16) - (int64_t{1} << 30);
+    if (lx < 1 || lz < 1 || lx > kCellVoxels || lz > kCellVoxels) {
+      continue;
+    }
+    // Optical depth from the centre out of the patch: +x, -x, +y, -y, +z, -z.
+    float toward[6];
+    for (int a = 0; a < 3; ++a) {
+      toward[2 * a] = toward[2 * a + 1] = 0.5f * v.depth[a];
+    }
+    for (int k = lx + 1; k < kHaloVoxels; ++k) toward[0] += depthAt(k, y, lz, 0);
+    for (int k = lx - 1; k >= 0; --k) toward[1] += depthAt(k, y, lz, 0);
+    for (int64_t k = y + 1; k <= maxY; ++k) toward[2] += depthAt(lx, k, lz, 1);
+    for (int64_t k = y - 1; k >= minY; --k) toward[3] += depthAt(lx, k, lz, 1);
+    for (int k = lz + 1; k < kHaloVoxels; ++k) toward[4] += depthAt(lx, y, k, 2);
+    for (int k = lz - 1; k >= 0; --k) toward[5] += depthAt(lx, y, k, 2);
+    uint32_t word = 0;
+    bool seen = false;
+    for (int s = 0; s < 6; ++s) {
+      const uint32_t q = std::min<uint32_t>(15, uint32_t(std::lround(toward[s] / kVoxelAxisDepthStep)));
+      word |= q << (4 * s);
+      seen = seen || (s != 3 && q <= hidden);
+    }
+    if (!seen) {
+      ++out.dropped;
+      continue;
+    }
+    const int64_t gx = ox + lx - 1, gz = oz + lz - 1;
+    const std::array<int64_t, 3> b = {floorDiv(gz, 4), floorDiv(gx, 4), floorDiv(y, 4)};
+    const uint32_t i =
+        uint32_t(gx - b[1] * 4) + 4 * (uint32_t(y - b[2] * 4) + 4 * uint32_t(gz - b[0] * 4));
+    BrickOut &brick = bricks[b];
+    brick.occupied |= uint64_t{1} << i;
+    brick.voxels[i] = packVoxelPayload(v);
+    brick.axis[i] = word;
+  }
+
+  const uint32_t seed = placementHash(cx, cz, 0x7061);
+  Cluster cluster;
+  Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+  uint32_t clusterVoxels = 0;
+  const auto close = [&] {
+    if (cluster.brickCount == 0) {
+      return;
+    }
+    cluster.voxelEdge = kPatchVoxelEdge;
+    cluster.boundsCenter = (lo + hi) * 0.5f;
+    cluster.boundsRadius = length(hi - lo) * 0.5f;
+    cluster.self = {cluster.boundsCenter, cluster.boundsRadius, FLT_MAX};
+    cluster.refined = {cluster.boundsCenter, cluster.boundsRadius, -1.0f};
+    cluster.firstVertex = seed + uint32_t(out.clusters.size());
+    out.clusters.push_back(cluster);
+    cluster = Cluster{};
+    lo = {FLT_MAX, FLT_MAX, FLT_MAX};
+    hi = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    clusterVoxels = 0;
+  };
+  for (const auto &[b, brick] : bricks) {
+    const auto count = uint32_t(std::popcount(brick.occupied));
+    if (clusterVoxels + count > kPatchClusterVoxels) {
+      close();
+    }
+    if (cluster.brickCount == 0) {
+      cluster.firstBrick = uint32_t(out.bricks.size());
+    }
+    VoxelBrickRef ref;
+    ref.origin[0] = int32_t(b[1] * 4);
+    ref.origin[1] = int32_t(b[2] * 4);
+    ref.origin[2] = int32_t(b[0] * 4);
+    ref.firstVoxel = uint32_t(out.voxels.size());
+    ref.occupied = brick.occupied;
+    out.bricks.push_back(ref);
+    for (uint32_t i = 0; i < 64; ++i) {
+      if ((brick.occupied >> i) & 1u) {
+        out.voxels.push_back(brick.voxels[i]);
+        out.axis.push_back(brick.axis[i]);
+      }
+    }
+    const Vec3 origin = Vec3{float(ref.origin[0]), float(ref.origin[1]), float(ref.origin[2])} *
+                        kPatchVoxelEdge;
+    const Vec3 end = origin + Vec3{1.0f, 1.0f, 1.0f} * (4.0f * kPatchVoxelEdge);
+    lo = {std::min(lo.x, origin.x), std::min(lo.y, origin.y), std::min(lo.z, origin.z)};
+    hi = {std::max(hi.x, end.x), std::max(hi.y, end.y), std::max(hi.z, end.z)};
+    ++cluster.brickCount;
+    clusterVoxels += count;
+  }
+  close();
+  return out;
+}
+
+} // namespace
+
+PatchTemplate makePatchTemplate(std::span<const VoxelGrid> meshGrids) {
+  PatchTemplate t;
+  std::vector<const VoxelGrid *> grids;
+  for (const VoxelGrid &g : meshGrids) {
+    if (!g.bricks.empty()) {
+      grids.push_back(&g);
+    }
+  }
+  if (grids.empty()) {
+    return t;
+  }
+  for (const VoxelGrid *g : grids) {
+    if (g->edge != grids[0]->edge) {
+      throw std::invalid_argument("makePatchTemplate: meshes at different voxel edges");
+    }
+  }
+  VoxelGrid grid = combineVoxelGrids(grids);
+  while (grid.edge < kPatchVoxelEdge) {
+    grid = mergeVoxelGrid(grid);
+  }
+  if (grid.edge != kPatchVoxelEdge) {
+    throw std::invalid_argument("makePatchTemplate: edge does not reach the patch edge");
+  }
+  for (const VoxelBrick &brick : grid.bricks) {
+    for (uint32_t i = 0; i < 64; ++i) {
+      if (!((brick.occupied >> i) & 1u)) {
+        continue;
+      }
+      const Vec3 center = Vec3{brick.origin[0] + float(i % 4) + 0.5f,
+                               brick.origin[1] + float(i / 4 % 4) + 0.5f,
+                               brick.origin[2] + float(i / 16) + 0.5f} *
+                          grid.edge;
+      t.voxels.push_back({center, brick.voxels[i]});
+      t.reach = std::max(t.reach, std::sqrt(center.x * center.x + center.z * center.z));
+    }
+  }
+  return t;
+}
+
+ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemplate> templates,
+                                std::span<const DecodedInstance> trees,
+                                std::span<const uint32_t> cellTrees) {
+  const uint32_t cellCount = grid.cellsX * grid.cellsZ;
+  if (cellTrees.size() != size_t{cellCount} + 1) {
+    throw std::invalid_argument("bakeForestPatches: cellTrees needs cellsX * cellsZ + 1 offsets");
+  }
+  float maxReach = 0.0f;
+  for (const DecodedInstance &tree : trees) {
+    if (tree.prototype < templates.size()) {
+      maxReach = std::max(maxReach, templates[tree.prototype].reach * tree.scale);
+    }
+  }
+  const int ring = int(std::ceil((maxReach + kPatchVoxelEdge) / kCellSize));
+
+  std::vector<CellOut> cells(cellCount);
+  const uint32_t workers = std::clamp<uint32_t>(std::thread::hardware_concurrency(), 1, 64);
+  std::vector<std::thread> threads;
+  for (uint32_t w = 0; w < workers; ++w) {
+    threads.emplace_back([&, w] {
+      for (uint32_t c = w; c < cellCount; c += workers) {
+        cells[c] = bakeCell(grid, c % grid.cellsX, c / grid.cellsX, templates, trees, cellTrees,
+                            ring, maxReach);
+      }
+    });
+  }
+  for (std::thread &t : threads) {
+    t.join();
+  }
+
+  ForestPatches out;
+  out.cells.resize(cellCount);
+  for (uint32_t c = 0; c < cellCount; ++c) {
+    CellOut &cell = cells[c];
+    const auto brickBase = uint32_t(out.lod.bricks.size());
+    const auto voxelBase = uint32_t(out.lod.voxels.size());
+    out.cells[c] = {uint32_t(out.lod.clusters.size()), uint32_t(cell.clusters.size())};
+    for (Cluster &cluster : cell.clusters) {
+      cluster.firstBrick += brickBase;
+      out.lod.clusters.push_back(cluster);
+    }
+    for (VoxelBrickRef &brick : cell.bricks) {
+      brick.firstVoxel += voxelBase;
+      out.lod.bricks.push_back(brick);
+    }
+    out.lod.voxels.insert(out.lod.voxels.end(), cell.voxels.begin(), cell.voxels.end());
+    out.lod.voxelAxis.insert(out.lod.voxelAxis.end(), cell.axis.begin(), cell.axis.end());
+    out.deposits += cell.deposits;
+    out.droppedHidden += cell.dropped;
+    cell = CellOut{};
+  }
+  return out;
+}
+
+} // namespace meridian
