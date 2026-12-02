@@ -254,6 +254,10 @@ struct Effects {
   // take, 0..1 (Unreal's cloud shadow on surface strength; the clouds' own
   // self-shadow keeps all of it).
   float cloudShadowStrength = 1.0f;
+  // Scales the distance surfaces read the aerial perspective at, 0..4
+  // (Unreal's aerial perspective view distance scale): below 1 less haze
+  // between the camera and the ground, the sky unchanged; 0 = none.
+  float aerialDistanceScale = 1.0f;
   float cutoutMipBias = 1.0f;       // extra mip bias of the alpha cut-out test, -2..2
   // Clumping index on the GI's paths through the far-field canopy: 0 = measured
   // from the loaded trees' far-field bakes (farClumpingIndex), else 0.3..1

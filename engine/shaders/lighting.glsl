@@ -578,7 +578,8 @@ void addTransmittedAmbient(inout Shading sh, vec3 transmitted, float occlusion) 
 // lets through of the light from the point.
 vec3 applyAerialPerspective(vec3 luminance, vec3 relativePosition, float coverage,
                             out float transmittance) {
-    float distanceKm = length(displayedPosition(pc.scene, relativePosition).xyz) * 0.001;
+    float distanceKm = length(displayedPosition(pc.scene, relativePosition).xyz) * 0.001 *
+                       pc.scene.atmosphere.aerialDistanceScale;
     float slice = distanceKm / kAerialPerspectiveKmPerSlice;
     float weight = 1.0;
     if (slice < 0.5) {

@@ -168,7 +168,9 @@ struct GpuAtmosphere {
   float mieLayerHigh = 2e9f;
   float mieBackground = 0.0f;
   float mieBackgroundExpScale = 0.0f;
-  float pad[3] = {};
+  // Effects::aerialDistanceScale (lighting.glsl applyAerialPerspective).
+  float aerialDistanceScale = 1.0f;
+  float pad[2] = {};
 };
 static_assert(sizeof(GpuAtmosphere) == 128);
 

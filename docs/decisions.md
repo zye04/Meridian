@@ -7579,3 +7579,31 @@ The clearings preset is a look of its own; in it the same view costs +1.58 ms (v
 bricks 1.46 -> 2.49, voxel trees 1.22 -> 1.90), and every aerial is cheaper. Left:
 at n4 the 9 m footprint lines the ridges' trees up in rows with meadow between,
 which belongs to the clearing rule (lane look).
+
+## Aerial perspective distance scale as an A/B (look lane, 2026-12-02)
+
+Beside the reference our lit crowns got brighter and bluer with distance
+(lane light's four-class table, `classes.py` display OKLCh: meadow minus lit
+crowns +0.136 / +0.015 / +0.190 L in his 1/2/4.jpg, ours down to -0.220 at
+Napf n4). Control, `--look clearings --forest-picks domes`, the aerial
+perspective off on surfaces (sky unchanged), lit crowns L / h:
+
+| | air 1 | air 0.5 | air 0.25 | air 0 | his 1.jpg |
+|---|---|---|---|---|---|
+| n4 | 0.546 183 | 0.495 150 | 0.458 134 | 0.423 125 | 0.364 233 |
+| r3 | 0.453 144 | 0.420 136 | 0.404 131 | 0.389 127 | |
+| n4 shade | 0.373 | 0.316 | 0.277 | 0.230 | 0.234 |
+
+The air is two thirds of the far crowns' lift at n4 and most of it at r3;
+the rest is the crowns' own lit value (lane tri). Near frames don't move
+(w4 lit 0.606 -> 0.610, the start view's meadow 0.415 -> 0.416). Without
+air the far hills turn flat yellow-green with no depth; at 0.5 the ridges
+still recede (sheet `reports/look/air-sheet.jpg`). No scale puts the far lit
+crowns under the meadow as in his frames (n4 meadow 0.427 / 0.418 / 0.410 /
+0.406 against the lit crowns above), so the preset keeps the full air.
+
+`Effects::aerialDistanceScale` (`--effects aerial-distance=S`, 0..4,
+default 1) scales the distance surfaces read the aerial-perspective LUT at,
+as Unreal's AerialPerspectiveViewDistanceScale does; the sky and the LUT
+are unchanged (GpuAtmosphere's former pad). Default 1 and not in
+`--look clearings`: an A/B for how much of a far value is the air.
