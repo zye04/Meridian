@@ -7122,3 +7122,8 @@ channel at 2 (G is at 1.9), so a warmer meadow comes from R up and B down.
 blues band back at x1.0 (x0.6 also drained the sky) and highlight chroma
 0.6: the clear sky blue again in every matched view, the director's pick of
 round 1 (with `--haze clean`).
+Tried on Napf clearings at 6 aerial and 4 ground views: warm1 `1.6 2.0 0.75`
+and warm2 `1.9 2.0 0.6`. From the air warm1 reads a little nearer his
+meadow, but at the ground both turn the near meadow olive-drab while the
+built-in tint stays fresher and nearer his green, so the look candidate keeps
+the built-in tint; the flag stays for A/B.
