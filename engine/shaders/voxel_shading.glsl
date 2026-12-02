@@ -189,11 +189,17 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
         float visibility = traceSunVisibility(origin, origin, rayDirection, 0.0, false,
                                               lookup - scene.cameraPosition, rayDirection * offset);
         visibility *= float(info.y & 1u);
+        // Shade light: the fill already falls off with the crown's depth
+        // toward the sun (addCrownFill), so its beam leaves out the
+        // self-shadow, which dimmed the shaded side's fill twice.
+        fillBeam = visibility;
         if (scene.voxelSelfShadow > 0.0 && isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
             float self = exp(-scene.voxelSelfShadow * voxelBoxDepth(axisWord, normalize(toLocal * rayDirection)));
             visibility *= mix(1.0, self, crownFillWeight(scene, relative));
         }
-        fillBeam = visibility;
+        if (scene.shadeLight == 0u) {
+            fillBeam = visibility;
+        }
         if (sh.NoL > 0.0) {
             addSunLight(sh, visibility * aligned, 1.0);
         }
