@@ -1294,7 +1294,11 @@ Options parseOptions(int argc, char **argv) {
       options.haze = Haze::Clean;
       meridian::Effects effects;
       effects.cloudShadowStrength = 0.6f;
+      effects.cloudFootprint = true;
+      effects.shadeLight = true;
       options.effects = effects;
+      options.shadeLight = true;
+      options.voxelLeafAmbient = meridian::Renderer::VoxelLeafAmbient::Crown;
       gSwardTint = {2.4f, 1.9f, 0.8f};
       options.crownFill = meridian::Renderer::CrownFill::On;
       options.voxelSelfShadow = kVoxelCrownLightSelfShadow;
