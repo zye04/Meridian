@@ -449,6 +449,7 @@ struct Renderer::Impl {
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   float voxelFine = 0.0f;
+  uint32_t voxelLeafAmbient = 0;
   uint32_t leafLight = 1;
   uint32_t drawnVoxelTrees = 0;
   uint32_t drawnVoxelBricks = 0;

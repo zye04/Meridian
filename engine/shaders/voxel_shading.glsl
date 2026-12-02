@@ -133,7 +133,22 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
     if (scene.leafLight != 0u && isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
         float leafCrownR = mix(1.0, exp(-voxelBoxDepth(axisWord, normalize(toLocal * reflect(-sh.V, sh.N)))),
                                scene.microShadowStrength);
-        setLeafLight(sh, albedo + transmitted, occlusion, leafCrownR);
+        float leafCrown = occlusion;
+        // The triangle leaves this voxel replaces take their canopy term from
+        // the crown ellipsoid (cluster_shading.glsl), which leaves the outer
+        // leaves about half again the ambient of the cooked depths: near the
+        // switch the voxel takes theirs, fading to its own where the crown
+        // fill's footprint weight does (~68 m to ~270 m).
+        float far = scene.voxelLeafAmbient != 0u ? crownFootprintWeight(scene, relative) : 1.0;
+        if (far < 1.0) {
+            MeshInfo mesh = scene.meshes.meshes[cluster.mesh];
+            vec3 local = toLocal * (world - instance.transform[3].xyz);
+            float crown = mix(1.0, crownVisibility(mesh, local, normalize(toLocal * s.normal)),
+                              scene.microShadowStrength);
+            leafCrown = mix(crown, leafCrown, far);
+            leafCrownR = mix(crown, leafCrownR, far);
+        }
+        setLeafLight(sh, albedo + transmitted, leafCrown, leafCrownR);
     }
     // The leaf light's canopy ambient holds the crown itself, GI on or off.
     if (sh.leafVisibility >= 0.0) {

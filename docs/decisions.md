@@ -7875,3 +7875,33 @@ far sward stay; only the game's default content goes.
   crown ellipsoid"), not voxel size. Default stays 0; the flag stays for
   the forest views, where the cost (up to 4x quads within 2M) is not
   measured.
+
+## Voxel leaf ambient from the crown ellipsoid (lane seam, 2026-12-02 evening)
+
+- **What pops:** a 30 m/s fly-in at a lone hornbeam (user preset flags,
+  `--placement off`, Render 2560x1440 DLSS) jumps most at the
+  triangle/voxel switch, ~30 m from the crown (`lod` view: voxel DAG
+  levels 3-4 give way to triangles): the crown turns lighter and gains
+  white specular flecks (the flecks: lane palette's
+  `--foliage-roughness-floor`, `--sky-reflection`).
+- **Which term:** stills at the two poses either side, EV100 13.22 /
+  13.16, mean display value of the light-split debug views over the
+  `lod` view's voxel and triangle pixels of the same frame: ambient 15.2
+  vs 22.4 (p20) and 15.7 vs 23.8 (p21); the sun is higher on the voxel
+  pixels (44.6 vs 35.2), which sit on the outer crown. Triangle leaves
+  take the canopy term of their ambient from the crown ellipsoid
+  (crown.glsl `crownVisibility`), leaf voxels from the cooked optical
+  depths (0.5 x (up + sides)), which close the crown more. Crown fill
+  and the voxel crown light weigh 0 inside 68 m and play no part.
+- **Built:** `--voxel-leaf-ambient cooked|crown` (default cooked;
+  `SceneData::voxelLeafAmbient`, the slot after `voxelFine`): with
+  `crown` a leaf voxel's canopy term (and its reflected-direction term)
+  is the ellipsoid's at the voxel, as on the triangles, fading to the
+  cooked depths with `crownFootprintWeight` (the crown fill's weight
+  without its ray-traced cut: 0 up to ~68 m, 1 from ~270 m), so crowns
+  past ~270 m are unchanged by construction.
+- **Measured (same poses):** voxel ambient 15.2 -> 22.1 (triangles 22.4)
+  at p20, 15.7 -> 18.6 at p21; whole crown across the switch 24.7 ->
+  28.0 with cooked, 26.0 -> 28.0 with crown; frame mean 55.57 / 55.64.
+  GPU at the frame views 7.37 / 7.06 ms (p20), 7.03 / 7.19 ms (p21):
+  noise at this scale.

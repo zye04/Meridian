@@ -547,6 +547,11 @@ public:
   // twice it (common.glsl voxelPixelsAt), so near trees switch from
   // triangles to their finest voxels instead of voxels twice as coarse.
   void setVoxelFine(float meters);
+  // Leaf voxels' canopy term (cooked by default): Crown takes the crown
+  // ellipsoid's sky visibility, as the triangle leaves do, near the
+  // triangle/voxel switch, fading to the cooked depths by ~270 m.
+  enum class VoxelLeafAmbient : uint32_t { Cooked, Crown };
+  void setVoxelLeafAmbient(VoxelLeafAmbient mode);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
   // and the ambient specular on the face seen as adaxial only (measured
   // leaves: the abaxial face is diffuse), and where the crown hides the sky

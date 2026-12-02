@@ -557,6 +557,14 @@ main view only, the cascades keep 2). At 2 the first voxel level (made from
 the triangles, about 1 px at the switch) almost never draws and the next,
 about 2 px, appears at the switch; at 1 the first level draws there, as in
 Nanite (decisions.md "Voxel fine switch").
+`--voxel-leaf-ambient cooked|crown` (default cooked): the canopy term of leaf
+voxels' ambient (lighting.glsl `setLeafLight`). `cooked`: the model's optical
+depths up and sideways (voxel_shading.glsl). `crown`: near the switch, the crown
+ellipsoid's sky visibility the triangle leaves use (crown.glsl `crownVisibility`),
+fading back to the cooked depths with the crown fill's footprint weight (0 up to
+~68 m, full from ~270 m: `crownFootprintWeight`), so the voxels take over the
+triangles' ambient at the switch (decisions.md "Voxel leaf ambient from the
+crown ellipsoid").
 `--voxel-coverage hash|area-pixel-phase` (default area-pixel-phase; spec
 `2026-11-26-voxel-leaf-coverage-design.md`): how the main view draws a voxel
 of coverage f (voxel_shape.h `VoxelCoverage`, voxel_lod.glsl).

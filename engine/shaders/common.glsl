@@ -739,7 +739,9 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     float shadowCasterRadius;
     // Renderer::setVoxelFine (voxelPixelsAt; 0: kVoxelPixels everywhere).
     float voxelFine;
-    uint voxelFinePad;
+    // Renderer::setVoxelLeafAmbient (voxel_shading.glsl): 1 takes leaf
+    // voxels' canopy term from the crown ellipsoid near the switch.
+    uint voxelLeafAmbient;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

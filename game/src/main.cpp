@@ -984,6 +984,7 @@ struct Options {
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   float voxelFine = 0.0f;
+  meridian::Renderer::VoxelLeafAmbient voxelLeafAmbient = meridian::Renderer::VoxelLeafAmbient::Cooked;
   bool occlusion = true;
   bool shadowRefresh = false;
   bool shadowScroll = false;
@@ -1447,6 +1448,13 @@ Options parseOptions(int argc, char **argv) {
       if (!(options.voxelSelfShadow >= 0.0f && options.voxelSelfShadow <= 4.0f)) {
         throw std::runtime_error("--voxel-self-shadow takes a strength in 0..4");
       }
+    } else if (arg == "--voxel-leaf-ambient" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "cooked" && mode != "crown") {
+        throw std::runtime_error("--voxel-leaf-ambient takes cooked or crown");
+      }
+      options.voxelLeafAmbient = mode == "crown" ? meridian::Renderer::VoxelLeafAmbient::Crown
+                                                 : meridian::Renderer::VoxelLeafAmbient::Cooked;
     } else if (arg == "--voxel-fine" && i + 1 < argc) {
       options.voxelFine = std::stof(argv[++i]);
       if (!(options.voxelFine >= 0.0f && options.voxelFine <= 1000.0f)) {
@@ -1813,6 +1821,7 @@ int main(int argc, char **argv) {
   renderer.setVoxelSelfShadow(options.voxelSelfShadow);
   renderer.setCascadeBlend(options.cascadeBlend);
   renderer.setVoxelFine(options.voxelFine);
+  renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);

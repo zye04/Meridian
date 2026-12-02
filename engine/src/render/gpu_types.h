@@ -665,7 +665,8 @@ struct SceneData {
   float shadowCasterRadius = 0.0f;
   // Renderer::setVoxelFine (common.glsl voxelPixelsAt).
   float voxelFine = 0.0f;
-  uint32_t voxelFinePad = 0;
+  // Renderer::setVoxelLeafAmbient.
+  uint32_t voxelLeafAmbient = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
