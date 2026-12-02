@@ -268,7 +268,7 @@ the trees back (hidden by default). Capture runs print validation errors,
   (`TerrainMaterial::forestLayerId`): setPlacement bakes its density per
   geo texel (placement.comp `PLACEMENT_FOREST`), surface.glsl
   `forestDensity` reads it. The far sward follows the grass mat the same
-  way (`TerrainMaterial::swardLayerId`, a streamed layer, baked 8-bit:
+  way (`TerrainMaterial::swardLayerId`, a streamed layer, or without the ground cover a static one that places nothing; baked 8-bit:
   `swardDensity`).
 - Dither patterns are cached in `assets/placement-cache/dither-<layer
   id>-<points>.bin` (`cachedDitherPattern`, placement.h; the game passes

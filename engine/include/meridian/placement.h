@@ -74,7 +74,9 @@ enum class Rotation { Yaw, Full };
 
 struct PlacementLayer {
   uint32_t id;
-  std::vector<std::pair<uint32_t, float>> prototypes; // (prototype, weight)
+  // (prototype, weight). Empty: the layer places nothing, but its density
+  // still bakes for the terrain (TerrainMaterial::forestLayerId, swardLayerId).
+  std::vector<std::pair<uint32_t, float>> prototypes;
   float footprint; // nominal spacing at full density, m
   DensityRule rule;
   float scaleMin, scaleMax;

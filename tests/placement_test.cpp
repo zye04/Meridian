@@ -309,6 +309,16 @@ TEST_CASE("prototype weights must sum to a positive total") {
   CHECK_THROWS(prototypeThresholds(layer));
 }
 
+TEST_CASE("a layer without prototypes places nothing but keeps its density") {
+  const Heightfield field = planeField(101, 2.0f, 10.0f);
+  PlacementLayer layer = makeLayer(openRule());
+  const uint16_t density = densityAt(field, nullptr, layer, 8, fixed(10.5f), fixed(-30.25f));
+  layer.prototypes.clear();
+  CHECK(prototypeThresholds(layer).empty());
+  CHECK(densityAt(field, nullptr, layer, 8, fixed(10.5f), fixed(-30.25f)) == density);
+  CHECK(!evaluatePoint(field, nullptr, layer, DitherPattern{}, 8, 0, 0, 0));
+}
+
 TEST_CASE("evaluatePoint is deterministic and stays inside the crop") {
   const Heightfield field = planeField(101, 2.0f, 10.0f); // crop is +-100 m
   DensityRule rule = openRule();

@@ -7776,3 +7776,44 @@ path; the frame gates are unchanged.
   the helper's settings at runtime through its `dlssnr-shmctl` tool: the
   in-game equivalent of OptiScaler's menu. Game side only; the engine
   gained `Key::N`.
+
+## Ground cover and rocks off by default (ground lane, 2026-12-02)
+
+The user, 2026-12-02 evening: the meadow grass "covers way too little
+ground and looks bad", the rocks are worse; remove both until there are
+good assets and a finished engine. The engine's placement, streaming and
+far sward stay; only the game's default content goes.
+
+- `--rocks on|off` (default off): the rock/cliff layer (3) and the scree
+  (13). The terrain's rock material and its blend (`kRockNormalY`) are
+  unchanged; no layer has the rocks as a parent.
+- `--ground-cover on|off` (default off): the grass mat (8), tufts (11),
+  flowers (4-7) and ferns (9); saplings stay with the trees.
+- With the blades gone the sward covers the meadow from the camera out
+  (`Sward::fullDistance` 0). Below its full distance the ground would be
+  the bare grass ground layer, and the hand-over at 30-60 m is a soft patch
+  that moves with the camera (the user's screenshots 5-7). Nowhere (no
+  sward) would show the soil and mud roles the sward hides. The sward
+  needs the grass mat's density, so that layer stays as a layer without
+  prototypes: `PlacementLayer::prototypes` may now be empty; such a layer
+  places nothing (no dither pattern, no points) and its density still bakes
+  for `TerrainMaterial::swardLayerId` / `forestLayerId`. Static, so no
+  stream work.
+- The clearings' sward mottle needs the ground cover (the user: no
+  camouflage mottle at mid distance).
+- Tone: the grass tint defaults to 1.6 2.0 0.75 without the ground cover
+  (warm1 of "Meadow tint and the clearings grade as A/B": from the air
+  nearer his meadow, at the ground olive rather than lime; with the
+  blades it read drab, without them it is the meadow). His meadows are mid
+  olive (twitter 2.jpg, 3.jpg, 5.jpg). `--grass-tint` still wins.
+- Measured (Release 2560x1440 DLAA, relief patch, the user's preset
+  `--trees --visibility on --look clearings --shadow-scroll on
+  --gi-fresh-budget 1024`, `--frames 40`, one launch each): the user's start
+  view w4 GPU 12.50 -> 11.48 ms, the relief aerial r3 14.17 -> 14.06 ms;
+  `Loaded: resident` 8994 -> 7876 MiB; placed instances 153628 -> 125424.
+- Colour (display sRGB mean of a lit meadow crop, 1280x720 downscale): his
+  2.jpg mid meadow 79 93 38 (G/R 1.18); w4's lit meadow at 150-300 m
+  before 69 84 23 (1.22), after 82 86 26 (1.05). The olive tint plus the
+  clearings' far `--sward-tint 2.4 1.9 0.8` turns the far meadow a little
+  more yellow than his; near the camera after 56 68 10 against his 63 76 21.
+  Not tuned further (one constant, no rounds).

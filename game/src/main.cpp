@@ -120,6 +120,11 @@ constexpr meridian::Vec3 kGrassMatAlbedo = {0.1849f, 0.1989f, 0.0667f};
 constexpr meridian::Vec3 kGrassTint = {1.15f, 1.9f, 0.95f};
 // --grass-tint: kGrassTint unless the command line replaces it (look A/B).
 meridian::Vec3 gGrassTint = kGrassTint;
+bool gGrassTintGiven = false;
+// Without the ground cover the meadow is the sward alone, tinted toward the
+// reference's mid olive (decisions.md, "Ground cover and rocks off by
+// default"); warm1 of the meadow tint A/B.
+constexpr meridian::Vec3 kSwardOnlyGrassTint = {1.6f, 2.0f, 0.75f};
 // --sward-tint: multiplies the far meadow's colour (the sward and the grass
 // ground under it) but not the blades (look A/B).
 meridian::Vec3 gSwardTint = {1.0f, 1.0f, 1.0f};
@@ -381,7 +386,7 @@ struct PickedForest {
 // cells are drawn as voxels (far field) instead of their trees.
 void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool streamed,
                   bool geoChannels, const std::string &treePalette, ForestPicks forestPicks,
-                  bool forestClearings) {
+                  bool forestClearings, bool rocksOn, bool groundCover) {
   using meridian::PlacementLayer;
   using meridian::Rotation;
   constexpr float kDegrees = 180.0f / 3.14159265f;
@@ -509,7 +514,8 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   }
   std::vector<std::pair<uint32_t, float>> rocks;
   for (const auto &[path, perItem, weight] :
-       {std::tuple{"source/megascans/massive_sandstone_cliff_vmmdcj2/vmmdcj2_tier_1.gltf",
+       !rocksOn ? std::initializer_list<std::tuple<const char *, bool, float>>{} :
+       std::initializer_list<std::tuple<const char *, bool, float>>{std::tuple{"source/megascans/massive_sandstone_cliff_vmmdcj2/vmmdcj2_tier_1.gltf",
                    false, 0.5f},
         {"boulder_01/boulder_01_2k.gltf", false, 1.0f},
         {"namaqualand_boulder_04/namaqualand_boulder_04_2k.gltf", false, 1.0f},
@@ -524,6 +530,9 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   // (equal weights); `skip` drops variants by index (heavy modelled ones).
   const auto plant = [&](const char *id, std::initializer_list<size_t> skip = {}) {
     std::vector<std::pair<uint32_t, float>> variants;
+    if (!groundCover) {
+      return variants;
+    }
     std::string path;
     const auto dir = std::filesystem::path(MERIDIAN_ASSET_DIR) / id;
     if (std::filesystem::is_directory(dir)) {
@@ -673,19 +682,23 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   // the grass mat everywhere grass grows, so no ground shows, seed-head
   // tufts and hawkbit in clumped patches, sparse clover; poppies and
   // goldenrod stay static, sparse accents.
+  // Without the ground cover the grass mat stays as a layer that places
+  // nothing, static, so the terrain's sward still follows its density.
+  const std::vector<std::pair<uint32_t, float>> noPlants;
   for (const Patch &patch :
        {Patch{4, poppy, 4.0f, 25.0f, 1.0f / 37.0f, 0.70f, 0.5f, 0.8f, 1.2f, 200.0f, 0.0f, {sunny, dry}, true},
         Patch{5, hawkbit, 0.3f, 28.0f, 1.0f / 15.0f, 0.50f, 1.0f, 2.0f, 2.8f, 120.0f, 30.0f, {sunny, {}}, true},
         Patch{6, goldenrod, 5.0f, 25.0f, 1.0f / 43.0f, 0.70f, 0.5f, 0.8f, 1.2f, 200.0f, 0.0f, {sunny, dry}, true},
         Patch{7, clover, 1.0f, 25.0f, 1.0f / 23.0f, 0.72f, 0.5f, 0.8f, 1.2f, 40.0f, 12.0f, {moist, {}}, true},
-        Patch{kGrassMatLayerId, grassMat, kGrassMatFootprint, 35.0f, 0.0f, 0.0f, 0.2f, kGrassMatScale[0], kGrassMatScale[1], 120.0f, kGrassMatFullDensity, {}, true},
+        Patch{kGrassMatLayerId, groundCover ? grassMat : noPlants, kGrassMatFootprint, 35.0f, 0.0f, 0.0f, 0.2f, kGrassMatScale[0], kGrassMatScale[1], 120.0f, kGrassMatFullDensity, {}, true},
         Patch{11, grassTufts, 0.5f, 35.0f, 1.0f / 15.0f, 0.52f, 0.8f, 0.45f, 0.7f, 100.0f, 25.0f, {}, true}}) {
-    if (!patch.variants.empty() && (streamed || patch.streamFullDensity == 0.0f)) {
+    const bool densityOnly = !groundCover && patch.id == kGrassMatLayerId;
+    if ((!patch.variants.empty() && (streamed || patch.streamFullDensity == 0.0f)) || densityOnly) {
       PlacementLayer layer{patch.id, patch.variants, patch.footprint,
                            {0.0f, patch.slopeMax, -1e9f, 1e9f, 0.4f, patch.patchFrequency,
                             patch.patchThreshold, 0.08f, 1.0f / 6.0f, patch.clusterAmount},
                            patch.scaleMin, patch.scaleMax, Rotation::Yaw, 0.02f, patch.drawDistance,
-                           patch.streamFullDensity};
+                           densityOnly ? 0.0f : patch.streamFullDensity};
       layer.rule.channels[0] = patch.ground[0];
       layer.rule.channels[1] = patch.ground[1];
       // In the clearings the meadow layers read the slope over the forest
@@ -940,6 +953,11 @@ struct Options {
   bool streamed = true;
   // The terrain's sward past the grass mat (TerrainMaterial::sward).
   bool farSward = true;
+  // Rocks, the cliff and scree (--rocks on); off until there are good ones.
+  bool rocks = false;
+  // Grass blades, flowers, clover and ferns (--ground-cover on); off until
+  // there are good ones: the meadow is then the sward from the camera out.
+  bool groundCover = false;
   // --reference: path traced samples per pixel after the --frames warm-up.
   uint32_t referenceSamples = 0;
   meridian::ReferenceMode referenceMode = meridian::ReferenceMode::Radiance;
@@ -1245,6 +1263,7 @@ Options parseOptions(int argc, char **argv) {
       }
     } else if (arg == "--grass-tint" && i + 3 < argc) {
       gGrassTint = {std::stof(argv[i + 1]), std::stof(argv[i + 2]), std::stof(argv[i + 3])};
+      gGrassTintGiven = true;
       i += 3;
       for (const float c : {gGrassTint.x, gGrassTint.y, gGrassTint.z}) {
         if (!(c >= 0.0f && c <= 4.0f)) {
@@ -1330,6 +1349,12 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--far-sward takes on or off");
       }
       options.farSward = value == "on";
+    } else if (arg == "--rocks" || arg == "--ground-cover") {
+      const std::string value = text(i);
+      if (value != "on" && value != "off") {
+        throw std::runtime_error(arg + " takes on or off");
+      }
+      (arg == "--rocks" ? options.rocks : options.groundCover) = value == "on";
     } else if (arg == "--streamed") {
       const std::string value = text(i);
       if (value != "on" && value != "off") {
@@ -1707,6 +1732,9 @@ int scoreForest(const Options &options) {
 
 int main(int argc, char **argv) {
   Options options = parseOptions(argc, argv);
+  if (!options.groundCover && !gGrassTintGiven) {
+    gGrassTint = kSwardOnlyGrassTint;
+  }
   if (options.scoreForestPath) {
     return scoreForest(options);
   }
@@ -1849,14 +1877,17 @@ int main(int argc, char **argv) {
        {{"rock_cliff_tg1mcgbl", 2.0f, 0.0891f}, {"layered_rock_vl0fdhdo", 3.0f, 0.1495f}}},
   };
   meridian::TerrainMaterial material;
-  if (options.farSward && options.streamed) {
+  if (options.farSward && (options.streamed || !options.groundCover)) {
     material.sward = grassMatSward();
     material.swardLayerId = kGrassMatLayerId;
+    if (!options.groundCover) {
+      material.sward.fullDistance = 0.0f;
+    }
   }
   if (options.trees) {
     material.forestLayerId = kForestLayerId;
     // The clearings' meadows grow unevenly, as the reference's do.
-    material.swardMottle = options.forestClearings ? 1.0f : 0.0f;
+    material.swardMottle = options.forestClearings && options.groundCover ? 1.0f : 0.0f;
     // A --sward-tint is for the meadow seen from afar: from 400 m out, back
     // to the blade-matched colour by 100 m.
     if (gSwardTint.x != 1.0f || gSwardTint.y != 1.0f || gSwardTint.z != 1.0f) {
@@ -1914,7 +1945,8 @@ int main(int argc, char **argv) {
   }
   if (options.placement) {
     placeScenery(renderer, options.trees, options.farField, options.streamed, geoChannels,
-                 options.treePalette, options.forestPicks, options.forestClearings);
+                 options.treePalette, options.forestPicks, options.forestClearings, options.rocks,
+                 options.groundCover);
   }
 
   const auto makeWeather = [](const Options &o) {

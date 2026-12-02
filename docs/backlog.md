@@ -235,6 +235,7 @@ per gap so none is lost; remove a row when its gap is resolved. G3, G12, G13, G1
 
 | Item | Why it matters | Source | Target |
 |---|---|---|---|
+| Ground cover and rocks off until better assets | Since 2026-12-02 the default places no grass, flowers, ferns, rocks, cliff or scree (`--ground-cover on`, `--rocks on` bring them back; decisions.md "Ground cover and rocks off by default"): the user judged the grass too sparse and poor and the rocks worse. The meadow is the sward alone from the camera out, which has no near structure (no blades, no parallax beyond the ground layer's) | User, 2026-12-02 evening | New grass and rock assets, then their layers back on by default and the sward hand-over at the blades' full distance again |
 | "Rough sandstone rock" download is a flat surface scan | Not usable as a rock | M2a Task 4 | Use as a terrain rock material (M3) |
 
 ### Weather and world (out of current milestones)

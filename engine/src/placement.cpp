@@ -556,6 +556,9 @@ uint32_t geoTexelIndex(uint32_t sample, uint32_t ratio, uint32_t channelSize) {
 }
 
 std::vector<uint32_t> prototypeThresholds(const PlacementLayer &layer) {
+  if (layer.prototypes.empty()) {
+    return {};
+  }
   double total = 0.0;
   for (const auto &[prototype, weight] : layer.prototypes) {
     total += weight;

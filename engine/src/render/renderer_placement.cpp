@@ -210,7 +210,10 @@ PlacementTables buildTables(const Heightfield &field, std::span<const PlacementL
       t.picks.insert(t.picks.end(), {thresholds[i], layer.prototypes[i].first});
     }
     // Fixed per layer id: the pattern is part of a placed object's identity.
-    t.patterns.push_back(cachedDitherPattern(layer.id, ditherPointCount(layer.footprint), patternCache));
+    t.patterns.push_back(layer.prototypes.empty()
+                             ? DitherPattern{}
+                             : cachedDitherPattern(layer.id, ditherPointCount(layer.footprint),
+                                                   patternCache));
     gpu.firstPoint = static_cast<uint32_t>(t.points.size() / 2);
     gpu.pointCount = static_cast<uint32_t>(t.patterns.back().points.size());
     for (uint32_t p = 0; p < gpu.pointCount; ++p) {
