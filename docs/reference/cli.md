@@ -9,6 +9,8 @@ keeps the build/test/capture essentials. Every game run goes through
 
 Controls: WASD, mouse, Esc. Fly mode: Space/Ctrl up/down, 30 m/s,
 Shift x5. `F` toggles walk mode: eye 1.7 m above the ground, WASD horizontal at 1.4 m/s (Shift 5 m/s), no vertical keys.
+Runs are fullscreen on the primary monitor at its mode's size by default; `--windowed`
+opens a 1280x720 window instead (the compositor may resize it, so its size varies).
 `G` opens the grading panel (Dear ImGui overlay): every `Grade` field,
 sun azimuth/elevation, haze, bloom (intensity, scatter) and an Effects
 section (`Effects`, renderer.h, `Renderer::setEffects`: parallax on/off + depth x0..4,
@@ -114,7 +116,9 @@ clusters (depth pre-pass too, so what is behind shows), the terrain (solo)
 and the voxel quads, far cells discard; shadows, GI probes and blended
 surfaces still see everything, and voxels have no material (solo-material
 removes them). With a view or a filter on, the forest edge `--trees`
-costs GPU 32.53 ms (scene early 16.45) against 24.25 (10.89) off. A magenta crosshair
+costs GPU 32.53 ms (scene early 16.45) against 24.25 (10.89) off (measured
+when the early scene pass was one timer, "scene early", since split into
+scene sky, masked, terrain, opaque and voxel trees). A magenta crosshair
 marks the render's centre pixel while a view is on (the mouse stays
 captured). `F6` (or `--report-at N`: at frame N of a capture run) writes a
 bundle to `~/meridian-reports/<YYYY-MM-DD_HH-MM-SS>/` and prints `Report:
@@ -182,8 +186,9 @@ tiles the folder's PNGs in the order written into one labelled JPG
 
 ## Reference path tracer
 
-`--reference SPP` (with `--capture`; builds the TLAS and BLAS; not with `--benchmark`,
-`--capture-sequence`, `--capture-albedo` or camera velocities) is the
+`--reference SPP` (SPP >= 1; with `--capture`; builds the TLAS and BLAS; not with `--benchmark`,
+`--capture-sequence`, `--capture-albedo`, `--capture-guides` or camera velocities; needs
+native rendering: DLAA or `--render-scale 1`) is the
 reference path tracer (spec `docs/superpowers/archive/specs/2026-11-23-reference-path-tracer-design.md`,
 renderer_reference.cpp, reference.comp): after the `--frames` warm-up the
 exposure and game time freeze and every frame adds one path traced sample
@@ -334,7 +339,7 @@ area A px = D x the render's pixels, S% under 1 px` line follows: the quads'
 screen area, depth complexity and sub-pixel share), `bvh nodes N` (cluster group BVH nodes the
 traversal visited), `placed N`
 (placed instances), and `GPU passes:`
-with GPU ms per pass (upload + tlas, terrain shadow (the shadow-height map, 0 unless the sun turned or the camera moved 1 km, or 4 km for its far window), sun shadows, terrain select, stream (only with a streamed layer), cull cells, cull early, traverse, cull clusters, voxel bricks (voxel_bricks.comp, the main view's phase 0), far shadow (the map slice, 0 unless the sun moved), atmosphere, weather, gi probes + gi ground (unless `--gi off`), the early scene pass in four: scene sky, scene masked (the masked lists' depth, or with `--visibility on` their depth and id), then with `--visibility on` scene opaque (the opaque lists) and voxel trees before scene terrain, else scene terrain, scene opaque (the opaque lists and the masked lists shaded) and voxel trees, far field, pyramid, cull late (phase 1's cull up to the cluster cull), voxel bricks late (its voxel_bricks.comp and the counter readback), scene late, voxel trees late, resolve (only with `--visibility on`), blended, clouds, gi albedo (unless `--gi off`), contact shadows, aa (the upscaler), bloom, exposure,
+with GPU ms per pass (upload + tlas, terrain shadow (the shadow-height map, 0 unless the sun turned or the camera moved 1 km, or 4 km for its far window), sun shadows, terrain select, stream (only with a streamed layer), cull cells, cull early, traverse, cull clusters, voxel bricks (voxel_bricks.comp, the main view's phase 0), far shadow (the map slice, 0 unless the sun moved), atmosphere, weather, gi probes + gi ground (unless `--gi off`), the early scene pass in four: scene sky, scene masked (the masked lists' depth, or with `--visibility on` their depth and id), then with `--visibility on` scene opaque (the opaque lists) and voxel trees before scene terrain, else scene terrain, scene opaque (the opaque lists and the masked lists shaded) and voxel trees, far field, pyramid, cull late (phase 1's cull up to the cluster cull), voxel bricks late (its voxel_bricks.comp and the counter readback), scene late, voxel trees late, resolve (only with `--visibility on`), blended, clouds (unless `--clouds off`), gi albedo (unless `--gi off`), contact shadows, aa (the upscaler), reference (only with `--reference`), bloom, exposure,
 tonemap, overlay when a panel is open; they sum to the total). A
 new pass is one `endPass("name")` call in `renderer_frame.cpp`. Since 4f316ce "cull clusters" and
 "cull late" no longer include the voxel bricks: to compare with figures from before it, sum each
@@ -398,17 +403,24 @@ forest, and the lone trees become the forest's skirt (grouped, in a band just
 outside its edge, from the same mask; their parent is the forest without its
 wetness factor, so wet valley floors stay open). It needs the terrain's `.geo`:
 without one it prints `--forest-rule clearings needs the terrain's .geo; using
-real` and places the real forest. `--score-forest` scores the chosen rule.
+real` and places the real forest. `--score-forest FILE` (a canopy truth,
+`tools/canopy-truth.py`; needs the `.geo`) scores the chosen rule on the terrain, prints
+`Forest score: kappa K, precision P, recall R, F1 F ...` and exits.
 `--look clearings` is the look lane's candidate (2026-12-02) in one flag:
 `--forest-rule clearings --grade tools/grades/clearings-2026-12-02.json --haze clean
 --effects cloud-shadow=0.6 --sward-tint 2.4 1.9 0.8 --voxel-crown-light on --forest-picks domes` (the grade
 path from the source tree; the forest is the closed dome crowns, decisions.md "Clearings forest:
-dome picks"); in the clearings the hawkbit (yellow flower) patches are larger, more frequent and
-orange-yellow; the meadow's colour is mottled (lusher hollows, drier rises, 8-25 m
-patches, `TerrainMaterial::swardMottle`) and the sward tint holds only from 400 m out,
-back to the blade-matched colour by 100 m (`swardNearScale`, `swardFarDistance`), so a
-`--sward-tint` given anywhere brightens the meadow seen from afar but not at the walker's
-feet. It sets them where it
+dome picks"). Not set by the preset but following from its flags: the clearings rule
+(also as plain `--forest-rule clearings`) makes the hawkbit (yellow flower) patches larger and
+more frequent (mask 1/30 m, threshold 0.35) and orange-yellow (tint 1.3 1.0 0.35 instead of
+1.1 1.0 0.6), has the meadow layers read the slope over the forest rule's 24 m and, with
+`--trees`, mottles the sward's colour (lusher hollows, drier rises, 8-25 m patches,
+`TerrainMaterial::swardMottle` 1); and with `--trees` any `--sward-tint` other than 1 1 1
+(the preset's included) holds on the sward only from 400 m out, back to the blade-matched
+colour by 100 m (`swardNearScale` = 1 / tint, `swardFarDistance` 400), so it brightens the
+meadow seen from afar but not the sward near the walker (the grass ground layer under the
+blades keeps the tint at every distance). Without `--trees` there is no mottle and no ramp: the
+sward tint holds at every distance. It sets them where it
 stands, so flags after it win; an `--effects` after it replaces the preset's
 effects (add `cloud-shadow=0.6` to keep it). The default stays the real forest
 and main's look; the route and the named views are defined on the real forest.
@@ -419,7 +431,8 @@ Fly it: `flock /tmp/meridian-gpu.lock ./build-release/game/game --trees --look c
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.
 `--sward-tint R G B` (each 0..4, default 1 1 1) multiplies only the far meadow's colour
-(the sward past the blades and the grass ground layer), not the blades.
+(the sward past the blades and the grass ground layer), not the blades; with `--trees`
+the sward's part fully from 400 m out and not within 100 m (`--look clearings` above).
 `--lone-tree PATH X Z` (test view): one model from `assets/` (e.g.
 `source/megascans/europeanhornbeam/SM_EuropeanHornbeam_Field_01/SM_EuropeanHornbeam_Field_01.gltf`)
 on the ground at (X, Z), unrotated at scale 1, 5 cm into the soil; with
@@ -561,7 +574,7 @@ exp(-K x the model's optical depth toward the sun from the voxel,
 footprint as the crown fill (0 to ~68 m, full past ~270 m): crowns at distance
 get a lit top, a dark flank and a dark inside. `--voxel-self-shadow K` (default
 0, range 0..4) sets the strength alone, for A/B; flags after `--voxel-crown-light` win;
-`--voxel-crown-light off` leaves the crown fill as it was set.
+`--voxel-crown-light off` sets the self-shadow to 0 and leaves the crown fill as it was set.
 `--leaf-light off|on|gi-weighted` (default on; `off` for A/B): leaf triangles and leaf
 voxels alike (lighting.glsl `setLeafLight`) keep the sun highlight and the
 ambient specular on the face seen as adaxial only, share 0.5 + 0.5 N.y of
