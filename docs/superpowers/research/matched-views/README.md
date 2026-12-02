@@ -1,5 +1,7 @@
 # Matched views: Chlorophyll reference frames vs Meridian
 
+**Note 2026-12-02 (lane light):** two poses no longer show what their frame shows. flower-meadow-cumulus (`1400 1292.0 -431 3.14 0.1`, light's view tw2, his 2.jpg) and meadow-cliff-forested-hills (`1119 1224.5 -700 -1.55 0.12`, tw3, his 3.jpg) now look into forest, not meadow (cause not checked; the forest placement changed since 2026-11-21) (lane light's sheets, `meridian-light/.superpowers/night/light/n2/sheets/tw{2,3}.jpg`, `.superpowers/fable-review/reports/2026-12-02-light.md` milestone 3). The table below is from 2026-11-21; pick new poses before using these two as references.
+
 Built 2026-11-21 against main (Release, `--trees`, 2560x1440 fullscreen, `--frames 30`, 0 validation errors).
 Each `*-sbs.jpg` is his frame (black bars cropped) left, ours right, both scaled to 720 px high.
 Our captures are not committed (size); re-create them with the commands below. His frames are not stored here.

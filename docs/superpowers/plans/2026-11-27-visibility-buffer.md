@@ -1,6 +1,6 @@
 # Visibility Buffer Implementation Plan
 
-Status: in progress (stage 3: T10 done 2026-12-01; T11 gated 2026-12-01, o4 look open, Step 1b not run; T12 next after the review). Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
+Status: in progress (2026-12-02: stages 1-3 done on main behind `--visibility on`, default off; T10 done 2026-12-01; T11 gated 2026-12-01, the o4 look closed 2026-12-02 by decisions.md "Resolve specular AA pairs pixels as the quad does"; Step 1b not run; T12, default on, waits for the user's play session). Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
 (9e3f0c6); stopped before T5 for the director. Notes from doing them:
 - T2 put forward back to bit-exact with main at `--placement off`; the
   0.169/255 start-view "textureGrad gap" T1 measured was T1's own
