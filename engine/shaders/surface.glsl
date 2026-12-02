@@ -743,6 +743,11 @@ const uint kSwardSeed = 60u;
 // Footprint (m per pixel) over the clump width where the clumps start to fade
 // (10 pixels per clump) and where they are gone (4 pixels).
 const vec2 kSwardFade = vec2(0.1, 0.25);
+// View cosines over which the clumps fade out at grazing views, where a
+// round clump is drawn 1 / muV times longer than wide: smeared streaks, not
+// clumps (gone below ~4x, full above ~2x). From eye height on flat ground
+// that keeps them within ~3 m and drops them by ~8 m.
+const vec2 kSwardGrazing = vec2(0.2, 0.45);
 
 // exp(-a (1 - c)) over c of variance `variance` around 0.5, and its mean.
 vec2 swardTransmittance(float a, float c, float variance) {
@@ -773,8 +778,9 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     float skyMean = swardTransmittance(depth * kSkyDiffusivity, 0.5, kSwardFieldVariance).y;
     s.occlusion *= mix(1.0, skyMean, cover);
     float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
-    float resolved = 1.0 - smoothstep(kSwardFade.x, kSwardFade.y,
-                                      footprint / pc.scene.terrain.swardClumpSize);
+    float resolved = (1.0 - smoothstep(kSwardFade.x, kSwardFade.y,
+                                       footprint / pc.scene.terrain.swardClumpSize)) *
+                     smoothstep(kSwardGrazing.x, kSwardGrazing.y, muV);
     if (resolved <= 0.0) {
         return;
     }
