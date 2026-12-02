@@ -7968,3 +7968,23 @@ fleck). `--sky-reflection filtered` changes nothing measurable on the crown (lea
 there are rougher than 0.4 only where the floor already put them); it stays a generic
 A/B for smooth-ish non-foliage, unproven. Its fade is one cut for every surface,
 perceptual roughness 0.3-0.4 (Unreal cuts foliage at 0.2 and other surfaces at 0.4).
+
+## Sward clumps fade at grazing views (ground lane, 2026-12-02)
+
+With the ground cover off the sward starts at the camera, and its clump
+term (two octaves of clump-sized value noise modulating sun and sky by the
+light reaching the gaps) showed at the user's feet as long dark streaks:
+at a grazing view a round clump is drawn 1 / muV times longer than it is
+wide. The footprint fade (10 to 4 pixels per clump) does not catch it, because
+near the camera each clump spans many pixels. The clumps now also fade with
+the view cosine over the terrain normal, gone below muV 0.2 (5x elongated)
+and full above 0.45 (about 2x). On flat ground from eye height that keeps
+them within about 3 m and drops them by about 8 m. From the air (muV high)
+nothing changes. The mean light is unchanged (c fades to its mean, and its
+variance with it, as for the footprint fade).
+Measured (Release 2560x1440 DLAA, relief, the user's preset, `--frames 40`,
+views w4 and r3 in one launch; mean difference against the launch before
+the change, `tools/image-gates.py diff`): w4 1.93/255 (the streaks at the
+feet gone, `.superpowers/evening/ground/grazing/w4.png` in the ground
+worktree), r3 0.18/255 (the aerial, inside the placement capture noise);
+GPU w4 11.48 -> 11.52 ms, r3 14.06 -> 13.90 ms.
