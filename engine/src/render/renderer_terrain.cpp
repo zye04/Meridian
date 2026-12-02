@@ -357,8 +357,9 @@ void Renderer::Impl::selectTerrain(VkCommandBuffer cmd, const FrameData &frame) 
   }
 }
 
-// In the early scene pass, before the clusters, so hills reach the depth
-// pyramid and occlude what's behind them.
+// In the early scene pass (before the clusters without the visibility
+// buffer, after them with it), so hills reach the depth pyramid and occlude
+// what's behind them.
 void Renderer::Impl::drawTerrain(VkCommandBuffer cmd) {
   if (terrainPyramid.buffer == VK_NULL_HANDLE) {
     return;

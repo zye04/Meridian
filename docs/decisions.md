@@ -7097,6 +7097,20 @@ edge 2.08 / 2.06 ms.
   diff: edge 0.1860 / 0.1863, o4 0.3952 / 0.3949, meadow 0.4992 / 0.4989);
   with `--placement off` old against new 0.0000 at four views and 0.1320
   at the meadow, whose own floor is 0.1320.
+- The phase-0 voxel quads follow (same entry, next commit): with the
+  buffer they also write only depth and the id, and at the aerial view
+  most of the terrain lay under them. Terrain ms quads after / before it:
+  meadow 0.55 / 0.25, edge 0.30 / 0.17, interior 1.78 / 1.77, aerial
+  2.57 / 0.40, o4 0.46 / 0.10; frame at aerial 18.11 / 15.88. Mean diff
+  against two runs of the old order at the floor (aerial 0.3994 / 0.3992,
+  o4 0.3955 / 0.3956).
+- Terrain through the visibility buffer: not built. A control shading the
+  terrain with a constant (after the opaque swap) put its whole shading at
+  0.51 / 0.24 / 1.62 / 2.23 / 0.39 ms (meadow / edge / interior / aerial /
+  o4); after the voxel swap the shading still spent under what covers it
+  is about 0.2 ms or less at every view, and the interior's 1.6 ms is
+  terrain that is visible (about 93 % of its pixels), which a resolve
+  would shade too.
 - Software raster for the small tree triangles (Nanite's split under 32 px
   of projected edge) was measured first and closed: backlog row "Tree
   triangles near pixel size in scene early".
