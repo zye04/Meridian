@@ -8012,7 +8012,9 @@ the march texel rows.
   and the detail noise mip follows the texel's footprint at each sample's
   distance (`cloudDetailLod`, 2 / (projectionScale.x x width) rad per
   texel), so the erosion carries nothing finer than a texel. View march
-  only: the shadow map and the sky capture keep the old lookups.
+  only: the shadow map and the sky capture keep the old lookups. The
+  scene depth is read at the texel's center, not the jittered ray's
+  (review: a texel over a silhouette would flip between cut and not cut).
   Unreal reconstructs a half-resolution target from a rotating 2x2 trace
   over four frames instead (scout report
   `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-clouds.md`);
@@ -8040,7 +8042,9 @@ of what a diffusing slab passes. Unreal's base ambient is the sky x
 
 - **Choice (`--effects cloud-base-light=X`, 0..2, default off):** the
   diffuse term's weight x(1 + X) and its falloff /(1 + X) (a more forward
-  effective phase: g_eff 0.6 -> 0.8 at X = 1), and the clear-sky ambient
+  effective phase: g_eff 0.6 -> 0.8 at X = 1; the extra weight scales by
+  1 - exp(-sun optical depth), so sunlit surfaces keep theirs: review fix,
+  the first version brightened tops 6.0 -> 8.0), and the clear-sky ambient
   at the base +0.15 X (0.5 at X = 1, Unreal's). View march only (the sky
   capture keeps the old lighting). 2026-11-20 rejected g_eff 0.85 at
   weight 1 because every sunset cloud lit flat orange: X = 1 at sunset is
@@ -8060,8 +8064,11 @@ parallel lines (backlog "Cloud look gaps vs the Chlorophyll frames").
 The streak noise is 16:1 along the wind with one 3 km warp at 16 km, so
 over a view every streak runs the same way.
 
-- **Choice (`--effects cloud-cirrus=X`, 0..1, default off):** the streak
-  direction turns by up to 0.9 X rad across the 32 km patches, a second
+- **Choice (`--effects cloud-cirrus=X`, 0..1, default off):** the 3 km
+  across-wind warp at 16 km grows by 5 X km, so streaks turn by up to about
+  half a radian across a patch (review: a rotation by a spatially varying
+  angle about the origin stretched with |p|, which reaches ~5e5 m with the
+  wind offset: streaks shrank and slid after play time), a second
   warp of 700 X m at 4 km bends each streak, and a fibre noise (3 km along,
   768 m across) cuts streaks into lengths that fade at their ends. Three
   gradient-noise lookups more, per cirrus pixel.

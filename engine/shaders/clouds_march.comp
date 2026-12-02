@@ -89,7 +89,10 @@ void main() {
 
     // Scene distance along the ray (reverse-Z, infinite far: depth 0 = sky).
     float sceneDistance = kMaxDistance;
-    float depth = textureLod(sceneDepth, uv, 0.0).r;
+    // At the texel's center, not the jittered ray's: with whole-texel
+    // jitter a texel over a silhouette would flip between cut and not cut
+    // from frame to frame, and the resolve would drop its history.
+    float depth = textureLod(sceneDepth, (vec2(id) + 0.5) / vec2(size), 0.0).r;
     if (depth > 0.0) {
         mat4 view = pc.scene.view;
         vec3 forward = -vec3(view[0][2], view[1][2], view[2][2]);
