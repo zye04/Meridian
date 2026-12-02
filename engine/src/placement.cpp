@@ -598,7 +598,7 @@ std::optional<PlacedPoint> evaluatePoint(const Heightfield &field, const GeoChan
                                          int32_t cellX, int32_t cellZ, uint32_t point) {
   checkGeo(field, geo, layer);
   const std::vector<uint32_t> thresholds = prototypeThresholds(layer);
-  if (point >= pattern.points.size() || !cellInRange(cellX, cellZ)) {
+  if (thresholds.empty() || point >= pattern.points.size() || !cellInRange(cellX, cellZ)) {
     return std::nullopt;
   }
   const PlacementField fixedField = placementField(field);

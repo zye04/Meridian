@@ -10,13 +10,18 @@
 
 namespace meridian {
 
-// A GPU-only storage buffer holding `bytes`.
+// A GPU-only storage buffer holding `bytes`. An empty table (placement
+// without prototypes) still gets a valid address: a 16-byte buffer nothing
+// reads, since Vulkan has no zero-size buffers.
 Buffer Renderer::Impl::uploadStorage(const void *data, VkDeviceSize bytes) {
-  Buffer buffer = createBuffer(bytes,
+  Buffer buffer = createBuffer(std::max<VkDeviceSize>(bytes, 16),
                                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                    VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                0);
+  if (bytes == 0) {
+    return buffer;
+  }
   Buffer staging = createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                                 VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                                     VMA_ALLOCATION_CREATE_MAPPED_BIT);

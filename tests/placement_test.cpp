@@ -313,10 +313,18 @@ TEST_CASE("a layer without prototypes places nothing but keeps its density") {
   const Heightfield field = planeField(101, 2.0f, 10.0f);
   PlacementLayer layer = makeLayer(openRule());
   const uint16_t density = densityAt(field, nullptr, layer, 8, fixed(10.5f), fixed(-30.25f));
+  const DitherPattern pattern = makeDitherPattern(1, 64);
+  int placed = 0;
+  for (uint32_t point = 0; point < pattern.points.size(); ++point) {
+    placed += evaluatePoint(field, nullptr, layer, pattern, 8, 0, 0, point) ? 1 : 0;
+  }
+  REQUIRE(placed > 0);
   layer.prototypes.clear();
   CHECK(prototypeThresholds(layer).empty());
   CHECK(densityAt(field, nullptr, layer, 8, fixed(10.5f), fixed(-30.25f)) == density);
-  CHECK(!evaluatePoint(field, nullptr, layer, DitherPattern{}, 8, 0, 0, 0));
+  for (uint32_t point = 0; point < pattern.points.size(); ++point) {
+    CHECK(!evaluatePoint(field, nullptr, layer, pattern, 8, 0, 0, point));
+  }
 }
 
 TEST_CASE("evaluatePoint is deterministic and stays inside the crop") {
