@@ -664,6 +664,7 @@ void Renderer::setVoxelShadowOffset(VoxelShadowOffset mode) {
 void Renderer::setCrownFill(CrownFill mode) { impl_->crownFill = static_cast<uint32_t>(mode); }
 void Renderer::setVoxelSelfShadow(float strength) { impl_->voxelSelfShadow = strength; }
 void Renderer::setCascadeBlend(float fraction) { impl_->cascadeBlend = fraction; }
+void Renderer::setVoxelFine(float meters) { impl_->voxelFine = meters; }
 
 void Renderer::Impl::setAaSettings(const AaSettings &settings) {
   if (!(settings.renderScale > 0.0f && settings.renderScale <= 1.0f)) {
@@ -1129,6 +1130,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.crownFill = impl_->crownFill;
   scene.voxelSelfShadow = impl_->voxelSelfShadow;
   scene.cascadeBlend = impl_->cascadeBlend;
+  scene.voxelFine = impl_->voxelFine;
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);

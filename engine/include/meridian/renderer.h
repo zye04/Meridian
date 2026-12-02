@@ -542,6 +542,11 @@ public:
   // is a visible step from soft to sharp shadows on approach; a wide band
   // spreads it over the outer part of the cascade.
   void setCascadeBlend(float fraction);
+  // Main view only (0 = off): voxel levels give way at 1 pixel per voxel
+  // edge within this many meters of the camera, rising to kVoxelPixels at
+  // twice it (common.glsl voxelPixelsAt), so near trees switch from
+  // triangles to their finest voxels instead of voxels twice as coarse.
+  void setVoxelFine(float meters);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
   // and the ambient specular on the face seen as adaxial only (measured
   // leaves: the abaxial face is diffuse), and where the crown hides the sky

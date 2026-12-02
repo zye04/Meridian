@@ -7846,3 +7846,32 @@ far sward stay; only the game's default content goes.
   smaller (crop edge energy per 0.2 s, f_014..f_018: 3.74 4.64 5.72 6.34
   7.14 at 0.15, 3.64 3.73 3.88 4.69 6.39 at 0.5); last-frame GPU 6.94 vs
   7.01 ms. Default and the preset stay 0.15; the flag stays for A/B.
+
+## Voxel fine switch (lane seam, 2026-12-02 evening)
+
+- **Read from the code:** a triangle cluster gives way when its voxel
+  group's error E projects under the threshold T (1 px). The first voxel
+  cluster draws while E <= T and its parent's error 2E projects over
+  kVoxelPixels T (2T), i.e. E > T: empty but for bounds slack. So at the
+  switch the second voxel level (edge about 2E, ~2 px) is what replaces
+  the triangles. The `lod` debug view at 30 m from a lone hornbeam shows
+  it: the switching clusters are DAG voxel levels 3-4, no level 1-2.
+  Unreal draws a voxel cluster at MaxPixelsPerEdge 1 (scout reading,
+  `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-seam.md`).
+  Round 5's global kVoxelPixels 1 made every level finer (4x quads, lists
+  overflowed).
+- **Built:** `--voxel-fine M` (`Renderer::setVoxelFine`,
+  `SceneData::voxelFine`, 2832 -> 2848 B): per instance, voxel thresholds
+  use `voxelPixelsAt` = clamp(distance / M, 1, kVoxelPixels) in the main
+  view. Uniform over an instance, so its cut still covers it once (CPU
+  `clusterThresholds(..., voxelPixels)` and `selectClustersBvh(...,
+  voxelPixels)`, tested equal to the flat cut at 1 and 1.5). The
+  traversal and cull.comp's level band keep their bounds (T and
+  kVoxelPixels T), which stay conservative for any factor in [1, 2].
+- **Measured:** 30 m/s fly-in at the lone hornbeam (user preset flags,
+  `--placement off`, Render 2560x1440 DLSS), `--voxel-fine 60` against
+  off: the crown crops across the switch (f_016 .. f_021) look the same;
+  the jump at the switch is shading (entry "Voxel leaf ambient from the
+  crown ellipsoid"), not voxel size. Default stays 0; the flag stays for
+  the forest views, where the cost (up to 4x quads within 2M) is not
+  measured.

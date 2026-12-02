@@ -550,6 +550,13 @@ triangles of every instance whose origin is within M meters of the camera
 (`Renderer::setVoxelNear`, common.glsl `voxelLodAt`; CPU reference
 `voxelsAt` and `selectClustersBvh(..., voxels)`); beyond M the LOD cut picks
 voxels by projected size as before; the cascades keep their voxel casters.
+`--voxel-fine M` (default 0 = off): within M meters of the camera an instance's
+voxel levels give way at 1 pixel per voxel edge instead of `kVoxelPixels` (2),
+rising linearly to 2 at 2M (common.glsl `voxelPixelsAt`, CPU `voxelPixelsAt`;
+main view only, the cascades keep 2). At 2 the first voxel level (made from
+the triangles, about 1 px at the switch) almost never draws and the next,
+about 2 px, appears at the switch; at 1 the first level draws there, as in
+Nanite (decisions.md "Voxel fine switch").
 `--voxel-coverage hash|area-pixel-phase` (default area-pixel-phase; spec
 `2026-11-26-voxel-leaf-coverage-design.md`): how the main view draws a voxel
 of coverage f (voxel_shape.h `VoxelCoverage`, voxel_lod.glsl).

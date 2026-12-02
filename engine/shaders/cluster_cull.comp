@@ -147,8 +147,9 @@ void main() {
     // voxels at the threshold, on both of its sides (CPU reference:
     // meridian::clusterThresholds).
     bool voxel = cluster.voxelEdge > 0.0;
-    float selfThreshold = voxel ? threshold * kVoxelPixels : threshold;
-    float refinedThreshold = voxel && cluster.vertexCount == 0u ? threshold * kVoxelPixels : threshold;
+    float voxelPixels = voxelPixelsAt(cull.scene, transform[3].xyz);
+    float selfThreshold = voxel ? threshold * voxelPixels : threshold;
+    float refinedThreshold = voxel && cluster.vertexCount == 0u ? threshold * voxelPixels : threshold;
     // Terminal clusters carry FLT_MAX: always too coarse to replace.
     bool replacementTooCoarse =
         (!voxelLod && cluster.voxelEdge < 0.0) ||

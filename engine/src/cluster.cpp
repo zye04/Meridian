@@ -1140,7 +1140,8 @@ float projectedErrorPixels(const LodBounds &bounds, Vec3 camera, float scale,
   return bounds.error * scale / distance * projY * 0.5f * screenHeight;
 }
 
-std::vector<LodThresholds> clusterThresholds(const ClusterLod &lod, float threshold) {
+std::vector<LodThresholds> clusterThresholds(const ClusterLod &lod, float threshold,
+                                             float voxelPixels) {
   std::vector<uint8_t> triangleGroup;
   for (const Cluster &c : lod.clusters) {
     if (c.brickCount == 0) {
@@ -1159,7 +1160,7 @@ std::vector<LodThresholds> clusterThresholds(const ClusterLod &lod, float thresh
                                size_t(c.refinedGroup) < triangleGroup.size() &&
                                triangleGroup[size_t(c.refinedGroup)];
     thresholds.push_back(
-        {threshold * kVoxelPixels, fromTriangles ? threshold : threshold * kVoxelPixels});
+        {threshold * voxelPixels, fromTriangles ? threshold : threshold * voxelPixels});
   }
   return thresholds;
 }
@@ -1179,7 +1180,8 @@ std::vector<uint32_t> selectClustersBvh(const ClusterLod &lod, Vec3 camera,
                                         float scale, float projY,
                                         float nearPlane, float screenHeight,
                                         float thresholdPixels,
-                                        float orthoPixelsPerMeter, bool voxels) {
+                                        float orthoPixelsPerMeter, bool voxels,
+                                        float voxelPixels) {
   const auto project = [&](const LodBounds &b) {
     return projectedErrorPixels(b, camera, scale, projY, nearPlane, screenHeight,
                                 orthoPixelsPerMeter);
@@ -1204,7 +1206,7 @@ std::vector<uint32_t> selectClustersBvh(const ClusterLod &lod, Vec3 camera,
       queue.push_back(level.rootNode);
     }
   }
-  std::vector<LodThresholds> thresholds = clusterThresholds(lod, thresholdPixels);
+  std::vector<LodThresholds> thresholds = clusterThresholds(lod, thresholdPixels, voxelPixels);
   if (!voxels) {
     // The upload's voxelEdge -1: triangle groups voxel clusters replace.
     std::vector<uint8_t> voxelGroup;
@@ -1242,6 +1244,13 @@ std::vector<uint32_t> selectClustersBvh(const ClusterLod &lod, Vec3 camera,
 
 bool voxelsAt(Vec3 instanceOrigin, Vec3 camera, float voxelNear) {
   return length(instanceOrigin - camera) > voxelNear;
+}
+
+float voxelPixelsAt(Vec3 instanceOrigin, Vec3 camera, float voxelFine) {
+  if (voxelFine <= 0.0f) {
+    return kVoxelPixels;
+  }
+  return std::clamp(length(instanceOrigin - camera) / voxelFine, 1.0f, kVoxelPixels);
 }
 
 bool voxelizesModel(std::span<const MeshData> meshes, std::span<const uint8_t> foliage) {
