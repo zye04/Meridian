@@ -422,7 +422,7 @@ dome picks"). Not set by the preset but following from its flags: the clearings 
 (also as plain `--forest-rule clearings`) makes the hawkbit (yellow flower) patches larger and
 more frequent (mask 1/30 m, threshold 0.35) and orange-yellow (tint 1.3 1.0 0.35 instead of
 1.1 1.0 0.6), has the meadow layers read the slope over the forest rule's 24 m and, with
-`--trees`, mottles the sward's colour (lusher hollows, drier rises, 8-25 m patches,
+`--trees --ground-cover on`, mottles the sward's colour (lusher hollows, drier rises, 8-25 m patches,
 `TerrainMaterial::swardMottle` 1); and with `--trees` any `--sward-tint` other than 1 1 1
 (the preset's included) holds on the sward only from 400 m out, back to the blade-matched
 colour by 100 m (`swardNearScale` = 1 / tint, `swardFarDistance` 400), so it brightens the
@@ -435,6 +435,16 @@ and main's look; the route and the named views are defined on the real forest.
 Fly it: `flock /tmp/meridian-gpu.lock ./build-release/game/game --trees --look clearings`.
 `--forest-footprint M` (1..64) overrides the forest layer's spacing at full density
 (default: the picks' own, 6 m for `all`, 9 m for `open`/`domes`).
+`--rocks on|off` (default off): the rock, cliff and scree placement layers; the
+terrain's own rock material stays either way. `--ground-cover on|off` (default
+off): the grass mat, seed-head tufts, flowers, clover and ferns (saplings stay with
+the trees). Off, the meadow is the sward alone from the camera out
+(`Sward::fullDistance` 0; the grass mat stays as a layer that places nothing, so
+the sward still follows its density), without the clearings' mottle, and the grass
+tint defaults to the mid olive 1.6 2.0 0.75 (a `--grass-tint` still wins). Both are
+off until there are good assets; `--rocks on --ground-cover on` is the old look.
+With no blades a `--sward-tint` (the clearings preset's included) still holds only
+from 400 m out and hands back to the blade-matched colour by 100 m.
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.

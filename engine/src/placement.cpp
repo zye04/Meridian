@@ -556,6 +556,9 @@ uint32_t geoTexelIndex(uint32_t sample, uint32_t ratio, uint32_t channelSize) {
 }
 
 std::vector<uint32_t> prototypeThresholds(const PlacementLayer &layer) {
+  if (layer.prototypes.empty()) {
+    return {};
+  }
   double total = 0.0;
   for (const auto &[prototype, weight] : layer.prototypes) {
     total += weight;
@@ -595,7 +598,7 @@ std::optional<PlacedPoint> evaluatePoint(const Heightfield &field, const GeoChan
                                          int32_t cellX, int32_t cellZ, uint32_t point) {
   checkGeo(field, geo, layer);
   const std::vector<uint32_t> thresholds = prototypeThresholds(layer);
-  if (point >= pattern.points.size() || !cellInRange(cellX, cellZ)) {
+  if (thresholds.empty() || point >= pattern.points.size() || !cellInRange(cellX, cellZ)) {
     return std::nullopt;
   }
   const PlacementField fixedField = placementField(field);
