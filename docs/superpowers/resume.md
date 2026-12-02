@@ -147,9 +147,19 @@ accepted) except where it says so. Categories are literal.
   another tree set than the CPU reference expects (then the forest past
   the far switch is wrong on screen), or the check does not know about
   the picks. Release, which the user played, does not run that check.
-  First thing to do before trusting the preset further: run Debug with
-  `--trees --forest-picks domes`, with `--trees --forest-rule clearings`,
-  and with both; read the check (grep the message). Backlog row "Debug far
+  Read from the code, not run (look lane): `checkFarField`
+  (renderer_farfield.cpp:58-146) re-splats up to 9 sampled far cells on
+  the CPU from the same placed instances, with the GPU's own templates,
+  palette and scales, and compares per column the height and count, then
+  per voxel extinction (+-1 or within 16 units), normal and albedo (64
+  units). So both sides get the picks through the same instances; a stale
+  tree set in the replica is unlikely. Guess, unproven: the denser dome
+  templates push a column count or a deposit past the rounding tolerance.
+  First thing to do before trusting the preset further: rerun that command
+  under `stdbuf -oL` (the "first mismatch at cell, level: column|voxel"
+  line is lost in the buffered log on abort), then Debug with `--trees
+  --forest-picks domes` alone and with `--trees --forest-rule clearings`
+  alone. Backlog row "Debug far
   field check fails with the clearings preset".
 
 **Work in progress, not on main**
