@@ -155,9 +155,11 @@ void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
   // frame's periodic share waits for the next frame within it (the phase
   // stands still); past twice the budget the fresh probes take half the
   // rays (the GI_HALF_RAYS pipeline: downsampled, never left empty). A reset
-  // traces everything in full. Without a budget the phase is the frame
-  // index.
-  header.overBudget = giOverBudget(fresh, giFreshBudget, giReset);
+  // traces everything in full, and so does the frame after
+  // kGiMaxOverBudgetRun over it in a row. Without a budget the phase is the
+  // frame index.
+  header.overBudget = giOverBudget(fresh, giFreshBudget, giReset, giOverBudgetRun);
+  giOverBudgetRun = header.overBudget != 0 ? giOverBudgetRun + 1 : 0;
   giSkippedFrames += header.overBudget != 0 ? 1 : 0;
   giHalfRayFrames += header.overBudget == 2 ? 1 : 0;
   header.periodicPhase = frameIndex - giSkippedFrames;

@@ -39,8 +39,8 @@ std::array<int32_t, 2> giClipmapOrigin(float spacing, int32_t columns, float x, 
 
 uint32_t giPeriod(uint32_t level) { return 8u << std::min(level, 2u); }
 
-uint32_t giOverBudget(uint32_t fresh, uint32_t budget, bool reset) {
-  if (budget == 0 || reset || fresh <= budget) {
+uint32_t giOverBudget(uint32_t fresh, uint32_t budget, bool reset, uint32_t overRun) {
+  if (budget == 0 || reset || fresh <= budget || overRun >= kGiMaxOverBudgetRun) {
     return 0;
   }
   return fresh > 2 * budget ? 2 : 1;

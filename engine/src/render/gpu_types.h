@@ -1296,8 +1296,8 @@ struct GpuGiHeader {
   // The probes' SH packed as half floats, the layout the shading reads
   // (gi.glsl GiVolumeBuffer).
   VkDeviceAddress volumeBuffer = 0;
-  // 1: this frame traces only fresh probes; 2: those with half the rays
-  // (setGiFreshBudget).
+  // Non-zero: this frame traces only fresh probes (setGiFreshBudget); 2 also
+  // binds the half-ray pipeline (gi_probes_half.comp).
   uint32_t overBudget = 0;
   // The periodic share's phase: the frame index minus the frames over the
   // budget (renderer_gi.cpp).

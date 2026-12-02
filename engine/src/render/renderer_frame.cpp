@@ -820,6 +820,10 @@ void Renderer::cut() {
   r.cloudWindTravel[0] = r.cloudWindTravel[1] = 0.0;
   r.previousCameraPosition = {};
   r.giReset = true;
+  // The fresh budget's counters start per view (a launch's first frame).
+  r.giSkippedFrames = 0;
+  r.giHalfRayFrames = 0;
+  r.giOverBudgetRun = 0;
   // The reset flag re-traces the probes, but the ground cache keeps the
   // albedo it has seen: clear all of it, as loading does.
   if (r.giBuffer.buffer != VK_NULL_HANDLE) {

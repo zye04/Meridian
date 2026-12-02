@@ -216,6 +216,8 @@ struct Renderer::Impl {
   // index minus these, so a skipped share is deferred, not dropped.
   uint32_t giSkippedFrames = 0;
   uint32_t giHalfRayFrames = 0;
+  // Consecutive frames over the fresh budget (giOverBudget).
+  uint32_t giOverBudgetRun = 0;
   std::array<std::array<int32_t, 2>, kGiLevels> giOrigins{};
 
   VkCommandPool uploadPool = VK_NULL_HANDLE;

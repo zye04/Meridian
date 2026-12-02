@@ -7357,7 +7357,12 @@ until they scrolled out (6.4-51 s; review
 F1). A model of the CPU count (fixed 1/60 s step, 7200 frames) now traces
 all 120 (level, residue) pairs, worst gap 35 / 36 frames at 30 m/s (axis /
 diagonal) and 59 / 67 at 150 m/s against periods of 8-32;
-tests/gi_test.cpp checks the same rule.
+tests/gi_test.cpp checks the same rule. The deferral needs frames within the
+budget to keep coming: with every frame over it (N <= 256 at 150 m/s,
+N = 1024 above ~240 m/s; fix-check X2) the share would stall for the whole
+flight, so after 32 over-budget frames in a row one frame is traced as if
+within the budget (all fresh probes in full plus the periodic share), and
+a residue waits at most 33 times its period (tested).
 
 Measured (parity route, `--benchmark 60 --trees --visibility on`, one run
 each, 2560x1440 DLSS, N = 1024):

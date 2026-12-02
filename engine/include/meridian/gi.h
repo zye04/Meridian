@@ -37,11 +37,15 @@ uint32_t giScrolledColumns(std::array<int32_t, 2> previous, std::array<int32_t, 
 // A level's periodic update period in frames (gi_probes.comp): every 8th
 // probe of level 0 per frame, every 16th of level 1, every 32nd beyond.
 uint32_t giPeriod(uint32_t level);
+// Consecutive frames over the fresh budget after which one frame is traced
+// as if within it, so the periodic share cannot stall for a whole flight.
+inline constexpr uint32_t kGiMaxOverBudgetRun = 32;
 // The fresh-probe budget's verdict for a frame (setGiFreshBudget): 0 within
-// it (or no budget, or a reset frame, which traces everything), 1 over it
-// (the periodic share waits), 2 over twice it (fresh probes take half the
-// rays as well).
-uint32_t giOverBudget(uint32_t fresh, uint32_t budget, bool reset);
+// it (or no budget, a reset frame, which traces everything, or after
+// kGiMaxOverBudgetRun frames over it in a row: overRun counts them), 1 over
+// it (the periodic share waits), 2 over twice it (the frame binds the
+// half-ray pipeline as well).
+uint32_t giOverBudget(uint32_t fresh, uint32_t budget, bool reset, uint32_t overRun);
 
 // Radiance projected on L1 SH, per colour channel: c[0] is Y00, c[1..3] are
 // Y1m ordered {y, z, x}.
