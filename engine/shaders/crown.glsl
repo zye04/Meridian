@@ -63,12 +63,14 @@ float crownSunDepth(MeshInfo mesh, vec3 position, vec3 sun) {
 const float kCrownFillLeafCluster = 0.5;  // m
 const float kCrownFillCrownPart = 2.0;    // m
 // Every cascade has the same texel per metre of radius; a receiver at d sits
-// in one of radius d to 4d, whose geometric middle is 2d.
-const float kCascadeRadiusPerDistance = 2.0;
+// in one of radius d to ratio x d (4, or 2 with --cascade-ladder), whose
+// geometric middle is sqrt(ratio) x d.
 float crownFootprintWeight(SceneBuffer scene, vec3 relative) {
     // Read in place: a copy of the cascade struct costs (cascadeCoords).
     float texelPerMetre = scene.sunShadows.cascades[0].texel / scene.sunShadows.cascades[0].radius;
-    float footprint = (kShadowNormalOffset + kShadowTentHalfWidth) * kCascadeRadiusPerDistance * texelPerMetre *
+    float radiusPerDistance =
+        sqrt(scene.sunShadows.cascades[1].radius / scene.sunShadows.cascades[0].radius);
+    float footprint = (kShadowNormalOffset + kShadowTentHalfWidth) * radiusPerDistance * texelPerMetre *
                       length(relative);
     return clamp(log2(footprint / kCrownFillLeafCluster) / log2(kCrownFillCrownPart / kCrownFillLeafCluster),
                  0.0, 1.0);

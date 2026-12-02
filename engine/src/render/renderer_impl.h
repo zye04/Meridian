@@ -163,6 +163,8 @@ struct Renderer::Impl {
   VkPipeline referencePipeline = VK_NULL_HANDLE;
   // Each cascade's rendered window, the sun it was rendered for and what
   // plan chose for this frame. shadowStale: instances or placement changed.
+  // --cascade-ladder: which cascades of the kShadowCascades slots are used.
+  CascadeLayout cascadeLayout = kQuadCascades;
   std::array<Image, kShadowCascades> shadowMaps;
   std::array<uint32_t, kShadowCascades> shadowTextures = {};
   std::array<CascadeWindow, kShadowCascades> shadowWindows;

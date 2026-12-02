@@ -139,10 +139,12 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
   if (shadowMode == ShadowMode::Rt) {
     shadowRendered.fill(false);
     // crown.glsl crownFootprintWeight reads cascade 0's texel per meter of
-    // radius in every mode (--voxel-leaf-ambient crown); valid stays 0.
-    scene.sunShadows.cascades[0].radius = static_cast<float>(cascadeRadius(0));
+    // radius and the ratio to cascade 1 in every mode (--voxel-leaf-ambient
+    // crown); valid stays 0.
+    scene.sunShadows.cascades[0].radius = static_cast<float>(cascadeRadius(0, cascadeLayout));
+    scene.sunShadows.cascades[1].radius = static_cast<float>(cascadeRadius(1, cascadeLayout));
     scene.sunShadows.cascades[0].texel =
-        static_cast<float>(2.0 * cascadeHalfSize(0) / kShadowMapSize);
+        static_cast<float>(2.0 * cascadeHalfSize(0, cascadeLayout) / kShadowMapSize);
     return;
   }
   const bool sunMoved = sunDirection.x != shadowSun.x || sunDirection.y != shadowSun.y ||
@@ -156,24 +158,30 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
   toFloat3(out.u, shadowBasis.u);
   toFloat3(out.v, shadowBasis.v);
   toFloat3(out.d, shadowBasis.d);
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    // None before placement; never the far-cells cascade.
-    const bool scrolling = shadowScroll && i + 1 < kShadowCascades && placedCount > 0;
+  const CascadeLayout &layout = cascadeLayout;
+  for (uint32_t i = layout.count; i < kShadowCascades; ++i) {
+    out.cascades[i].valid = 0;
+    shadowPlanned[i] = false;
+  }
+  for (uint32_t i = 0; i < layout.count; ++i) {
+    // None before placement; never a far-cells cascade.
+    const bool scrolling = shadowScroll && !castsFarCells(i, layout) && placedCount > 0;
     bool recenter = full || !shadowRendered[i];
     CascadeScroll scroll;
     if (!recenter && scrolling) {
       scroll = cascadeScroll(i, shadowWindows[i], shadowBasis, eye, shadowCasterTop,
-                             sunDirection);
+                             sunDirection, layout);
       recenter = scroll.full;
     } else if (!recenter) {
-      recenter = needsRecenter(i, shadowWindows[i], shadowBasis, eye);
+      recenter = needsRecenter(i, shadowWindows[i], shadowBasis, eye, layout);
     }
     const bool scrolls = !recenter && (scroll.du != 0 || scroll.dv != 0);
     shadowStrips[i] = 0;
     // --shadow-refresh re-renders every cascade in its current window.
     if (recenter || scrolls || shadowRefresh) {
       if (recenter) {
-        shadowWindows[i] = cascadeWindow(i, shadowBasis, eye, shadowCasterTop, sunDirection);
+        shadowWindows[i] =
+            cascadeWindow(i, shadowBasis, eye, shadowCasterTop, sunDirection, layout);
         if (scrolling) {
           widenDepth(shadowWindows[i]);
         }
@@ -234,7 +242,7 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
       // voxel_instance.mesh reads its quad count from the cascade's counters.
       copy.drawCounters = shadowCounters.address;
       copy.shadowView = 1;
-      copy.shadowFarCells = i + 1 == kShadowCascades ? 1 : 0;
+      copy.shadowFarCells = castsFarCells(i, layout) ? 1 : 0;
       copy.orthoPixelsPerMeter = static_cast<float>(1.0 / window.texel);
       // One texel of caster error in every cascade: at 0.25 in cascades 0-1
       // their casters outnumbered the texels several times over and overflowed
@@ -242,11 +250,12 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
       // (decisions.md "Caster LOD of one texel in every cascade").
       copy.lodErrorPixels = 1.0f;
       copy.shadowDrawMargin =
-          static_cast<float>(0.5 * (cascadeHalfSize(i) - cascadeRadius(i)) * std::sqrt(3.0));
+          static_cast<float>(0.5 * (cascadeHalfSize(i, layout) - cascadeRadius(i, layout)) *
+                             std::sqrt(3.0));
       // A scrolling cascade's kept texels must not depend on where they were
       // rendered from, so its draw-distance casters are chosen by size, not
       // distance (scrollCasterRadius).
-      copy.shadowCasterRadius = scrolling ? static_cast<float>(scrollCasterRadius(i)) : 0.0f;
+      copy.shadowCasterRadius = scrolling ? static_cast<float>(scrollCasterRadius(i, layout)) : 0.0f;
       Buffer &buffer = shadowScenes[frameSlot][2 * i + r];
       std::memcpy(buffer.mapped, &copy, sizeof(copy));
       check(vmaFlushAllocation(allocator, buffer.allocation, 0, VK_WHOLE_SIZE),
@@ -260,7 +269,7 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
     cascade.depthNear = static_cast<float>(window.depthNear);
     cascade.depthFar = static_cast<float>(window.depthFar);
     cascade.texture = shadowTextures[i];
-    cascade.radius = static_cast<float>(cascadeRadius(i));
+    cascade.radius = static_cast<float>(cascadeRadius(i, layout));
     cascade.valid = 1;
   }
 }
@@ -347,8 +356,8 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
             offsetof(DrawCounters, voxelTasks) + 2 * sizeof(DrawCounters::voxelTasks[0][0]), 1,
             sizeof(DrawCounters::voxelTasks[0][0]));
       }
-      if (i + 1 == kShadowCascades && farFieldInfo.buffer != VK_NULL_HANDLE) {
-        // The coarsest cascade's trees cast as their far cells' voxels.
+      if (castsFarCells(i, cascadeLayout) && farFieldInfo.buffer != VK_NULL_HANDLE) {
+        // The far-cell cascades' trees cast as their far cells' voxels.
         PushConstants push;
         push.sceneBuffer = sceneBuffer.address;
         vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
