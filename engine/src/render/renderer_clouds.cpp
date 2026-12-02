@@ -474,6 +474,7 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   push.inLayer = r;
   push.outline = effects.cloudOutline;
   push.footprint = effects.cloudFootprint ? 1 : 0;
+  push.baseLight = effects.cloudBaseLight;
   cloudHistoryResolution = r;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);

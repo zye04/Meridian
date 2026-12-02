@@ -28,6 +28,13 @@ const vec2 kAmbientBottom = vec2(0.35, 0.05);
 // its optical depth over the probe scaled by kAmbientOcclusion.
 const float kAmbientProbe = 100.0;
 const float kAmbientOcclusion = 0.5;
+// Light inside clouds (Effects::cloudBaseLight; the view march sets it, the
+// sky capture keeps 0): x scales the diffuse term's weight by 1 + x and
+// divides its falloff by 1 + x (a more forward effective phase, so more light
+// diffuses down to the bases), and raises the clear-sky ambient at the base
+// by kBaseLightAmbient x x (Unreal: 0.5 at the base).
+float cloudBaseLight = 0.0;
+const float kBaseLightAmbient = 0.15;
 // The view march's texel footprint per meter of distance (rad; 0 = off,
 // Effects::cloudFootprint): cloudDetailLod follows it per sample.
 float cloudTexelAngle = 0.0;
@@ -166,7 +173,9 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
     vec3 ground = pc.scene.atmosphere.groundAlbedo * (groundSun * (1.0 - c.groundCoverage) + ambient);
     // Isotropic in-scattering of a uniform hemisphere of irradiance E: E / 2 pi.
     ambient /= 2.0 * kPi;
-    float ambientBottom = mix(kAmbientBottom.x, kAmbientBottom.y, c.groundCoverage);
+    float ambientBottom = mix(kAmbientBottom.x + kBaseLightAmbient * cloudBaseLight, kAmbientBottom.y,
+                              c.groundCoverage);
+    vec2 diffuse = vec2(kDiffuse.x * (1.0 + cloudBaseLight), kDiffuse.y / (1.0 + cloudBaseLight));
     ground /= 2.0 * kPi;
 
     float depthSum = 0.0;
@@ -239,7 +248,7 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
                 a *= kOctaveScale.x;
                 b *= kOctaveScale.y;
             }
-            scattered += kDiffuse.x / (4.0 * kPi * (1.0 + kDiffuse.y * opticalDepth));
+            scattered += diffuse.x / (4.0 * kPi * (1.0 + diffuse.y * opticalDepth));
 
             vec3 source = kAlbedo * (sunLight * scattered +
                                     ambient * mix(ambientBottom, 1.0, heightFraction) * ambientVisibility +

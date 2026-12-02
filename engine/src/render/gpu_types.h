@@ -1370,8 +1370,11 @@ struct CloudConstants {
   float outline = 0.0f;
   // Effects::cloudFootprint (the view march's jitter and detail noise mip).
   uint32_t footprint = 0;
+  // Effects::cloudBaseLight (the view march's lighting).
+  float baseLight = 0.0f;
+  uint32_t pad = 0;
 };
-static_assert(sizeof(CloudConstants) == 24);
+static_assert(sizeof(CloudConstants) == 32);
 
 // Must match Material in common.glsl.
 constexpr uint32_t kNoTexture = 0xFFFFFFFFu;

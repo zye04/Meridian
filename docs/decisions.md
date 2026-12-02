@@ -8027,3 +8027,28 @@ the march texel rows.
   ~0.05). Rims smoother at 100%, the remaining steps softer
   (`.superpowers/evening/clouds/zoomJ.png` in the clouds worktree); not
   gone, so the default stays off until the user judges it in motion.
+
+## Cloud bases: more light diffusing through (clouds lane, 2026-12-02)
+
+User report (same screenshot): bellies a uniform flat grey; the
+Chlorophyll skies have white cumulus with light-grey bases. Ours: the
+diffuse term ("Cloud look development") at a 1.2 km cumulus base (sun
+optical depth ~72) is 0.8 / (4 pi (1 + 0.3 x 72)) = 0.0028 / sr, against
+a two-stream slab's T / pi = 0.035 (g 0.85): the bases get about a tenth
+of what a diffusing slab passes. Unreal's base ambient is the sky x
+(0.5 + 0.5 x height in the layer) (scout report); ours 0.35 at the base.
+
+- **Choice (`--effects cloud-base-light=X`, 0..2, default off):** the
+  diffuse term's weight x(1 + X) and its falloff /(1 + X) (a more forward
+  effective phase: g_eff 0.6 -> 0.8 at X = 1), and the clear-sky ambient
+  at the base +0.15 X (0.5 at X = 1, Unreal's). View march only (the sky
+  capture keeps the old lighting). 2026-11-20 rejected g_eff 0.85 at
+  weight 1 because every sunset cloud lit flat orange: X = 1 at sunset is
+  not checked.
+- **Measured** (`tools/cloud-metrics.py photo` on half-size PNGs, same
+  launch, views as "Cloud rims" above): away from the sun base / sky 1.52
+  -> 2.49 (the photos' bases 2.1-3.4, "Cloud look development"), tops
+  6.0 -> 8.0, mid 0.55 -> 0.58; toward the sun base 2.86 -> 3.79, mid 0.40
+  -> 0.38 (tops brighten with the bases). `clouds` ms unchanged (0.51 /
+  0.93). Look: `.superpowers/evening/clouds/rimA.png` (sun0 vs sunB) and
+  `brk_small.jpg` (`--weather broken`) in the clouds worktree.
