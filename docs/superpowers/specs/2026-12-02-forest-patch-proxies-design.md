@@ -1,6 +1,6 @@
 # Forest patch proxies (far forest drawn per patch, not per tree)
 
-Status: draft
+Status: draft (step 1 measured)
 
 Lane "fixed", 2026-12-02 night. No code yet. Every figure below is either a
 measurement with its source, or marked *estimate* with its arithmetic. The
@@ -113,7 +113,101 @@ Switch distances follow from 5.47e-4 rad per pixel (70° horizontal over
 | 4 m | 3.66 km | trees' 4 m roots |
 | 8 m | 7.3 km | - |
 
-## Expected counts and ms (estimates)
+## Measured ceiling (premise step 1, lane bricks, 2026-12-02)
+
+Bricks ran step 1 on main 2c7b1f0 plus a throwaway define in `cell_cull.comp`
+(`TREE_MAX_DISTANCE`). Past D, the view skips a cell's trees and does not
+append it as a far cell; the shadow passes are unchanged. The source is the
+bricks report, `.superpowers/fable-review/reports/2026-12-02-bricks.md`,
+Milestone 7. All runs are Release 2560x1440 DLSS, `--trees --visibility on`.
+
+Captures (`--capture-views`, one launch per D):
+
+| View | GPU at ∞ | at 3660 | at 1830 | at 900 |
+|---|---|---|---|---|
+| aerial-high | 38.27 | 12.91 | 12.91 | 13.06 |
+| overview | 18.10 | 18.13 | 17.83 | 16.48 |
+| o4 | 20.60 | 20.44 | 20.12 | 19.31 |
+| s1 | 16.32 | 16.38 | 16.38 | 14.88 |
+
+- **Aerial-high ceiling: 25.36 ms**, the same at every D. No tree in that view
+  is nearer than 3.66 km. The ∞ − 1830 delta splits as:
+
+  | Pass | ms |
+  |---|---|
+  | cull early | 0.49 |
+  | traverse | 3.39 |
+  | cull clusters | 5.94 |
+  | voxel bricks | 11.40 |
+  | voxel trees | 1.41 |
+  | scene early | 1.33 |
+  | cull late | 0.41 |
+  | voxel bricks late | 0.33 |
+  | scene late | 0.15 |
+  | resolve | 0.70 |
+  | bloom | 0.14 |
+  | far field | 0.08 |
+  | gi probes | −0.37 |
+
+- **Route aerial segment at D = 1830: 21.72 → 15.78 ms (−5.94).** The 1% low
+  goes 26.3 → 54.4 fps. The whole route improves by −0.86 ms (hops excluded),
+  and no other segment moves by more than 0.6 ms. The route was not run at
+  3660.
+- **Ground views gain almost nothing.** At 3660 nothing is removed above the
+  floor. At 1830 the removal is 0.27 (overview), 0.48 (o4) and 0 (s1). At
+  900 it is 1.6 / 1.3 / 1.4, but 900 m is closer than any patch level in this
+  page. Past 1.8 km the trees are already cheap from the ground. So patches
+  pay above the forest (flight, aerial views), not on foot.
+- **Look of the far trees simply gone** (`image-gates.py diff` against ∞; the
+  floor is ∞ against ∞):
+
+  | View | Floor | Trees gone past 3660 |
+  |---|---|---|
+  | aerial-high | 0.128 | 1.738 |
+  | o4 | 0.396 | 0.797 at 1830 |
+
+  Images are in
+  `meridian-ceiling/.superpowers/night/fixed/ceiling/d-{inf,1830,3660,900}/`,
+  side by side in `side-aerial-high-inf-vs-1830.png`. The canopy texture goes
+  and the forest floor reads dark with speckle. That is what the patches must
+  restore.
+- **Sun shadows** are 0.00 ms in every run (still or cached cascades). The
+  probe skips only the view, so the ceiling holds no shadow saving.
+
+### What the critique changes in this page
+
+Bricks raised eight points; each is handled here.
+
+1. Every tree at aerial-high is past 3.66 km, not "nearly every". Confirmed
+   by identical frames and 0 voxel trees at all three D.
+2. The removable work is 25.4 ms, not the 21.9 ms this page summed. Scene
+   early, resolve, the late passes and the far-cell boxes were missing.
+   Patches pay part of those back per covered pixel (scene early, resolve),
+   so they count as the stand-in's costs as well as savings.
+3. The route's aerial ceiling is 5.94 ms at 1830. That distance is P0's
+   switch (2 m voxel at 2 px), so it is the ceiling for P0 + P1. Without the
+   P0 ring the ceiling is the 3660 one, which is near zero at ground views and
+   unmeasured on the route. **So the P0 ring is not optional for the route.**
+4. Ground views gain ≤ 0.5 ms at 1830. The motivation ("98% of trees past
+   400 m") does not become ground-view time. This page now claims the gain
+   for flight and aerial views only.
+5. Per-cluster overhead, not voxels, is the far cost: milestone 6's
+   small-cluster probe put clusters of ≤ 8 bricks at 8.7 of 11.4 ms. So about
+   60x fewer clusters is the lever that matters. Ground views list about 25M
+   voxels in 3.4 ms (about 0.14 ns per voxel), so the patches' ~3.2M voxels
+   cost about 0.45 ms to list. The "2-3 ms if full lanes cost more" branch is
+   pessimistic for listing, but scene early and resolve were missing from the
+   table (see the revised table below).
+6. Mirrored patches past the crop are new work. Today aerial-high draws 285
+   far-cell boxes past the trees, and patch instances to 16 km add clusters
+   that the ceiling does not count. The stand-in must include them.
+7. Kill rule 2 ("stand-in costs more than a third of its ceiling") sets a
+   budget of **8.5 ms at aerial-high and 2.0 ms on the route's aerial
+   segment**.
+8. The capture floor is 0.13-0.40/255, not CLAUDE.md's ~1e-6. The seam's
+   image gate uses the measured floor (∞ against ∞ per view).
+
+## Expected counts and ms (estimates, revised with the ceiling)
 
 Assumptions, none measured:
 
@@ -135,14 +229,17 @@ patches, that is about 12k patches, about 60k clusters and about 3.2M voxels.
 | listing | about 3.1 ns per 64-lane workgroup (11.44 ms / 3.64M); patch clusters fill the lanes | ~0.2 ms |
 | quads | 1.00 ms / 8.24M voxels | ~0.4 ms |
 | instance cull | most of 0.50 ms goes, since instances are not read | small |
-| **Total** | | **~1 ms, 2-3 ms if the per-workgroup cost rises with full lanes** |
+| listing, revised | 0.14 ns per voxel at ground views (critique 5) | ~0.45 ms |
+| scene early + resolve | the quads' raster and shading per covered pixel; at most what the trees paid (1.33 + 0.70) | ≤ 2.0 ms |
+| mirrored patches to 16 km | not counted by the ceiling (critique 6) | unknown, stand-in measures it |
+| **Total** | | **~1.5-3 ms against the 25.4 ms ceiling; kill budget 8.5 ms** |
 
-Today the same work costs about 21.9 ms (9.45 + 11.44 + 1.00).
+The measured removable work is 25.4 ms (see the ceiling above), not the
+21.9 ms first summed here.
 
-On the route's aerial segment (21.84 ms, voxel bricks 4.87 ms, rising from
-1.4 to 4.3 km), patches would take the trees past 1.8-3.7 km. The expected
-saving is about 3-5 ms of that segment. This estimate is the weakest: it
-needs the premise test's split by distance.
+On the route's aerial segment the measured ceiling at 1830 m is 5.94 ms.
+With patches costing a share of it, the expected saving is about 4-5 ms,
+and the kill budget is 2.0 ms. This needs the P0 ring (critique 3).
 
 ## Memory and build time (estimates)
 
@@ -297,6 +394,10 @@ Mirrored cells cost 0 MB. For comparison, the far field's own splat is
 The premise has two parts: (1) the trees past the switch cost what aerial-high
 suggests, and (2) patches of that area cost a fraction of it.
 
+Step 1 has run (lane bricks; results in "Measured ceiling" above). Both gates
+pass: 25.36 ms at aerial-high (≥ 3) and 5.94 ms on the aerial segment
+(≥ 1), so step 2 goes ahead. The original text follows.
+
 1. **Ceiling.** Add a temporary flag `--tree-max-distance D`, not committed:
    `cell_cull` skips placed-tree cells whose nearest point is past D.
    - Run one `--capture-views` launch per D over aerial-high, a1, overview and
@@ -314,7 +415,9 @@ suggests, and (2) patches of that area cost a fraction of it.
      figures.
 3. **Kill or keep.**
    - **Kill** if the aerial-high ceiling at D = 3660 is under 3 ms.
-   - **Kill** if the stand-in costs more than a third of its ceiling.
+   - **Kill** if the stand-in costs more than a third of its ceiling: 8.5 ms
+     at aerial-high, 2.0 ms on the route's aerial segment, including the
+     mirrored patches to 16 km.
    - **Keep** otherwise. The build, the 2 m ring and the seam work then follow
      as a plan.
 
@@ -323,11 +426,12 @@ Together they fit one GPU hour on tonight's queue.
 
 ## Not checked
 
-- Every estimate above: patch voxel and cluster counts, ms, memory, build
-  time, and the route segment's saving.
-- That aerial-high has almost no tree nearer than 3.66 km (inferred from the
-  camera height).
-- The per-voxel record size (taken as 16 B; not read from the voxel cluster
-  layout).
+- Every patch-side estimate: voxel and cluster counts, ms, memory and build
+  time. Only the ceiling (what removing the trees saves) is measured.
+- The route at D = 3660, which is the ceiling without the P0 ring.
+- The cost of mirrored patch instances past the crop.
+- The ceiling probe's D = ∞ against main itself (its control was ∞ against ∞
+  on the probe build).
+- Why gi probes rise 0.37 ms at aerial-high without trees.
 - Unreal's runtime selection of assembly levels (only the build side was read).
 - The look at the switch: no image exists yet.
