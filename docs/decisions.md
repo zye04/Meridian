@@ -6985,3 +6985,34 @@ and a cook change, so it needs its own spec).
   a 0.0000 floor: a third of the pixels move by ~0.4/255 on lit ridge
   flanks (16 m texels against the exact march), signed mean -0.007; not
   visible side by side.
+
+## Resolve specular AA pairs pixels as the quad does (2026-12-02)
+
+The one look difference left between `--visibility on` and off: at o4
+(`--camera -1090.3 1254.6 1245.4 0.2 -0.24 --trees`) on minus off was
+0.7032/255 against a 0.3959 floor, on mid-distance sunlit leaf triangles.
+The stage 3 review traced it to the foliage specular AA (with
+`--foliage-specular-aa off` the difference fell to the floor): forward
+takes `dFdx`/`dFdy` of the shading normal over the 2x2 pixel quad, which
+pairs pixel x with x ^ 1 (an odd pixel's difference looks toward -x), while
+the resolve always differenced toward the normal-mapped normal one pixel
+toward +x and +y. Where the normal map changes fast, the two picked
+different texels and so different roughness.
+
+The resolve now evaluates the neighbour at the quad partner: the analytic
+derivatives are scaled by +1 on even and -1 on odd pixel coordinates
+(`cluster_shading.glsl`). Forward is unchanged.
+
+Measured (2560x1440 DLSS, `--trees --capture-views`, one launch per
+configuration; floor = two off launches; mean |diff| 0-255):
+
+| view | floor | on - off (two off launches) | before |
+|---|---|---|---|
+| o4 | 0.3953 | 0.3996 / 0.3985 | 0.7032 |
+| edge | 0.1860 | 0.1880 / 0.1880 | |
+| overview | 0.3994 | 0.3997 / 0.3999 | |
+| s1 | 0.3500 | 0.3501 / 0.3500 | |
+| leaf | 0.0420 | 0.0424 / 0.0424 | |
+
+Resolve cost, old estimator against new in one session: o4 1.91 / 1.91 ms,
+edge 2.08 / 2.06 ms.

@@ -103,10 +103,14 @@ SceneOutputs shadeClusterPixel(ClusterPixel p) {
 #endif
     if (pc.scene.foliageSpecularAa != 0u && material.diffuseTransmission > 0.0) {
 #ifndef CLUSTER_SHADING_SCREEN_DERIVATIVES
-        // The shading normal one pixel over, normal map included, as the
-        // forward path's dFdx of it sees.
-        vec3 nx = mappedNormal(material, normalize(p.normal + p.normalDx) * facing, p.uv + p.uvDx);
-        vec3 ny = mappedNormal(material, normalize(p.normal + p.normalDy) * facing, p.uv + p.uvDy);
+        // The shading normal at the pixel's 2x2 quad partner (x ^ 1, y ^ 1),
+        // normal map included: the forward path's dFdx pairs those pixels, so
+        // odd pixels difference toward -x, not +x.
+        vec2 side = vec2(((uvec2(gl_FragCoord.xy) & 1u) ^ 1u) * 2u) - 1.0;
+        vec3 nx = mappedNormal(material, normalize(p.normal + side.x * p.normalDx) * facing,
+                               p.uv + side.x * p.uvDx);
+        vec3 ny = mappedNormal(material, normalize(p.normal + side.y * p.normalDy) * facing,
+                               p.uv + side.y * p.uvDy);
         if (p.streamFade < 1.0) {
             nx = normalize(mix(fadeNormal, nx, p.streamFade));
             ny = normalize(mix(fadeNormal, ny, p.streamFade));
