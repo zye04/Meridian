@@ -757,6 +757,10 @@ float maxScale(mat4 transform) {
 // custom index: ids below kPlacedBase index InstanceBuffer, ids from it the
 // placed table. Must match kPlacedBase in C++.
 const uint kPlacedBase = 65536u;
+// The forest patches' instance (cell_cull.comp): identity, the patch
+// clusters sit on the world lattice. The last id below the placed table;
+// hand-placed instances stop before it. Must match kPatchInstance in C++.
+const uint kPatchInstance = kPlacedBase - 1u;
 
 struct LoadedInstance {
     mat4 transform;
@@ -826,6 +830,14 @@ LoadedInstance loadInstance(SceneBuffer scene, uint id) {
         if (index >= scene.placedCount) {
             applyStreaming(scene, index - scene.placedCount, loaded);
         }
+        return loaded;
+    }
+    if (id == kPatchInstance) {
+        loaded.transform = mat4(1.0);
+        loaded.scale = 1.0;
+        loaded.meshOrPrototype = 0u;
+        loaded.placed = false;
+        loaded.fade = 1.0;
         return loaded;
     }
     InstanceData instance = scene.instances.instances[id];

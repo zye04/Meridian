@@ -291,7 +291,11 @@ phase 0: placement cells and streamed slot records visible
 last frame, frustum (displayed box) and the layers' draw distance; emits
 chunks of up to 64 consecutive instance ids; the hand-placed instances
 are chunks too; with the far field, a cell whose 4 m voxel is under
-~1 px skips its tree-layer chunks and joins the far list with its level)
+~1 px skips its tree-layer chunks and joins the far list with its level;
+with forest patches, a nearer cell whose 4 m patch voxel is under the
+voxel LOD threshold skips its trees and appends its patch clusters as
+work items (instance `kPatchInstance`, identity) straight to the cluster
+cull)
 -> early cull (cull.comp, one workgroup per chunk, phase
 0: instances visible last frame, frustum test (placed: the prototype's
 sphere and draw distance) only, seeding (instance, level root) for each

@@ -931,7 +931,7 @@ uint32_t Renderer::instanceCount() const {
 }
 
 InstanceId Renderer::addInstance(MeshId mesh, const Mat4 &transform) {
-  if (impl_->instances.size() == kMaxInstances) {
+  if (impl_->instances.size() == kPatchInstance) {
     throw std::runtime_error("instance table is full");
   }
   GpuMesh &gpuMesh = impl_->meshes.at(mesh.index);

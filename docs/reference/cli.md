@@ -606,6 +606,15 @@ canopy, so inside the clipmap the crown darkens leaves twice; that is the
 look as chosen. `gi-weighted` (A/B, not default) weights the canopy term
 by the share the probes leave to the fallback (`sh.gi.remaining`), so the
 crown counts once; with `--gi off` it equals `on`.
+`--forest-patches off|on` (default off): forest patch proxies (spec
+`docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md`, stage
+1). On, `setPlacement` bakes each placement cell's far-layer trees into 4 m
+voxel clusters on the world lattice (forest_patch.h; prints `Forest
+patches:` with counts, MiB and ms) and the cell cull draws them instead of
+the cell's trees where a 4 m voxel projects at most `kVoxelPixels` x
+`--lod-error` pixels (3.66 km at 2560x1440), up to the far switch. Main
+view only: the cascades and GI are unchanged. `--effects patches=0` (a view
+option) draws the trees instead, for an A/B in one launch.
 `--far-shadows tlas|voxel` (default voxel): sun shadow rays from receivers
 beyond `kFarShadowDistance` (4 km, lighting.glsl) skip the far-field trees
 in the TLAS and read the far shadow map of the bricks instead

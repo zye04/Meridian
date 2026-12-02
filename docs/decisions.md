@@ -7817,3 +7817,43 @@ far sward stay; only the game's default content goes.
   clearings' far `--sward-tint 2.4 1.9 0.8` turns the far meadow a little
   more yellow than his; near the camera after 56 68 10 against his 63 76 21.
   Not tuned further (one constant, no rounds).
+
+## Forest patch proxies, stage 1: one 4 m level per cell from the trees' own voxels (lane far, 2026-12-02)
+
+Spec `docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md`
+(decided), plan `docs/superpowers/plans/2026-12-02-forest-patch-proxies.md`.
+Behind `--forest-patches on`, default off.
+
+- **His way.** "At far distances the HLOD system draws voxel proxies for
+  whole patches of forest" (FAQ); "after a certain screen footprint
+  individual instance data gets streamed out of the gpu, only the voxel
+  hierarchy of the tile gets traversed"; "since the proxy tiles are unique
+  they cost VRAM and disk space"; "Currently those proxy tiles are being
+  built on the player hardware" ("10M Trees" video description,
+  `docs/superpowers/research/2026-12-02-chlorophyll-new-material.md` on
+  branch scout-notes). Ours follows: a per-cell tile, switched by screen
+  footprint, baked at load on the player's machine.
+- **Unreal** has no per-cell voxel patch for Nanite foliage (scout report
+  `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-far.md`):
+  its far tree is its own DAG's root voxel clusters, still per instance;
+  the HLOD hand-over is a hard swap with a warm-up. Its Nanite Assemblies
+  build (part roots feeding a parent level) is the closest analogue of a
+  patch level above the trees.
+- **Choice.** Source: the trees' 1 m far voxels (full payload), merged to a
+  4 m template per prototype and deposited per placed tree into the world
+  lattice (nearest voxel; depths and normal moment rotated; coverage scaled
+  by scale^2; coincident deposits as independent media). Not the far-field
+  splat's 4 B voxels: its palette is one colour per mesh slot and carries
+  no per-axis depth or lobe, which the stand-in showed as flat mats.
+  Switch: where a 4 m voxel projects at `kVoxelPixels` x the LOD threshold,
+  the footprint at which the trees themselves draw 4 m voxels, so the seam
+  changes the lattice and the merge, not the resolution; a hard per-cell
+  swap. Path: the cell cull appends the patch clusters as work items to
+  the cluster cull (phase 0: occlusion test and retest), so a patched cell
+  costs one cell test and about a work item instead of its trees' instance
+  cull, BVH traversal and clusters.
+- **Rejected.** Patches as static instances through the instance cull
+  (an instance cull and a traversal per patch for nothing: the cell test
+  already did both); a dither band (only if the fly-in shows a pop); the
+  top-only cut of the stand-in (axis depths and voxel_bricks' hidden test
+  instead).

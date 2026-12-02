@@ -897,6 +897,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "cutout-bias") e.cutoutMipBias = value;
     else if (name == "gi-clumping") e.giCanopyClumping = value;
     else if (name == "taa-stable") e.stableTaa = value != 0.0f;
+    else if (name == "patches") e.forestPatches = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;
@@ -985,6 +986,7 @@ struct Options {
   bool occlusion = true;
   bool shadowRefresh = false;
   bool shadowScroll = false;
+  bool forestPatches = false;
   // Raster cascades; rt (one TLAS ray per pixel) is an A/B.
   meridian::ShadowMode shadows = meridian::ShadowMode::Raster;
   std::optional<meridian::Bloom> bloom;
@@ -1183,6 +1185,12 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--shadow-scroll takes off or on");
       }
       options.shadowScroll = mode == "on";
+    } else if (arg == "--forest-patches" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "on" && mode != "off") {
+        throw std::runtime_error("--forest-patches takes off or on");
+      }
+      options.forestPatches = mode == "on";
     } else if (arg == "--no-occlusion") {
       options.occlusion = false;
     } else if (arg == "--lod-error") {
@@ -1513,7 +1521,7 @@ Options parseOptions(int argc, char **argv) {
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
                                "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
-                               "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
+                               "--far-field off, --far-shadows tlas|voxel, --forest-patches off|on, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
@@ -1945,6 +1953,7 @@ int main(int argc, char **argv) {
     std::printf("Lone tree at %.2f %.2f %.2f\n", x, y, z);
   }
   if (options.placement) {
+    renderer.setForestPatches(options.forestPatches);
     placeScenery(renderer, options.trees, options.farField, options.streamed, geoChannels,
                  options.treePalette, options.forestPicks, options.forestClearings, options.rocks,
                  options.groundCover);

@@ -1098,7 +1098,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.streamCoords = impl_->stream.coords.address;
   scene.cellDrawDistance = impl_->cellDrawDistance;
   scene.cellMargin = impl_->cellMargin;
-  scene.farFieldEnabled = impl_->farFieldInfo.buffer != VK_NULL_HANDLE ? 1 : 0;
+  scene.farFieldEnabled = impl_->farFieldInfo.buffer == VK_NULL_HANDLE ? 0
+                          : impl_->patchCells.buffer != VK_NULL_HANDLE && impl_->effects.forestPatches
+                              ? 3
+                              : 1;
   scene.farField = impl_->farFieldInfo.address;
   scene.farCellList = impl_->farCellList.address;
   scene.voxelFarShadows = scene.farFieldEnabled != 0 && impl_->voxelFarShadows ? 1 : 0;
