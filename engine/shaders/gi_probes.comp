@@ -22,6 +22,15 @@ layout(local_size_x = 64) in;
 
 const uint kRays = 64u;
 const float kHysteresis = 0.95;
+// Where probe rays move to the far field's 8 m and 16 m voxels: a ray stands
+// for a cone of 4 pi / kRays sr (half-angle ~0.25 rad, 0.5 t across), which
+// is wider than a 4 m voxel from 8 m and an 8 m one from 16 m, so finer
+// voxels there only add steps (premise 2026-12-02: L1 from the start took
+// the forest edge's probes 1.58 -> 0.99 ms).
+#ifndef GI_FAR_LEVEL_ENDS
+#define GI_FAR_LEVEL_ENDS vec2(8.0, 16.0)
+#endif
+const vec2 kGiFarLevelEnds = GI_FAR_LEVEL_ENDS;
 
 shared vec3 partial[4][kRays];
 shared bool traced;
@@ -123,8 +132,8 @@ void main() {
         float meanDistance;
         float transmittance = farFieldTransmittanceScatter(
             farField, origin, direction, 0.0,
-            hit >= 0.0 ? min(hit, kGiTreeDistance) : kGiTreeDistance, reflected, transmitted,
-            meanDistance);
+            hit >= 0.0 ? min(hit, kGiTreeDistance) : kGiTreeDistance, kGiFarLevelEnds, reflected,
+            transmitted, meanDistance);
         transmittance = giClumped(transmittance);
         vec3 leaf = vec3(0.0);
         if (transmittance < 0.99) {
@@ -132,12 +141,16 @@ void main() {
             // reach that point through the canopy, the leaf phase toward the
             // probe, and the light recolliding inside the crown (spectral
             // invariant, recollision probability from the escape upward).
+            // The cone is already meanDistance wide-ish at q: its level ends
+            // carry on from there.
             vec3 q = origin + meanDistance * direction;
+            vec2 ends = max(kGiFarLevelEnds - meanDistance, vec2(0.0));
             float sunVisible = sun.y > 0.0
-                ? giClumped(farFieldTransmittance(farField, q, sun, 0.0, kGiLeafSunDistance, false))
+                ? giClumped(farFieldTransmittance(farField, q, sun, 0.0, kGiLeafSunDistance, false,
+                                                  ends))
                 : 0.0;
-            float skyVisible = giClumped(
-                farFieldTransmittance(farField, q, vec3(0.0, 1.0, 0.0), 0.0, kGiTreeDistance, false));
+            float skyVisible = giClumped(farFieldTransmittance(
+                farField, q, vec3(0.0, 1.0, 0.0), 0.0, kGiTreeDistance, false, ends));
             vec3 albedo = reflected + transmitted;
             vec3 single = sunAtProbe * sunVisible * leafPhase(dot(sun, direction), reflected, transmitted) +
                           albedo / (2.0 * kPi) * skyVisible * skyIrradiance;

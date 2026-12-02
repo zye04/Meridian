@@ -328,8 +328,10 @@ const uint kFarMaxRaySteps = 1024u;
 // skipTlasCells: M2b skips the cells its TLAS holds; in M2a no far ray
 // traces trees in the TLAS, so there is nothing to skip. wantAlbedo: see
 // farMarchCellImpl; scatter then holds the absorbed-weighted sums.
+// levelEnds: where the ray moves to L1 and L2 (kFarRayLevelEnd0/1 but for
+// the GI probes, whose rays are wide cones).
 float farFieldMarch(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
-                    float startDistance, float maxDistance, bool skipTlasCells,
+                    float startDistance, float maxDistance, bool skipTlasCells, vec2 levelEnds,
                     const bool wantAlbedo, inout FarScatterSum scatter) {
     // Heights (canopy extents included) relative to heightBase from here on.
     float heightBase = farField.field.heightBase;
@@ -378,9 +380,9 @@ float farFieldMarch(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
         float tExit = min(min(axisExit.x, axisExit.y), tEnd);
         float y0 = origin.y + direction.y * t;
         float y1 = origin.y + direction.y * tExit;
-        float pad = farCanopyPad(tExit < kFarRayLevelEnd0 ? 0u
-                                 : tExit < kFarRayLevelEnd1 ? 1u
-                                                            : 2u);
+        float pad = farCanopyPad(tExit < levelEnds.x ? 0u
+                                 : tExit < levelEnds.y ? 1u
+                                                       : 2u);
         bool below = blockTop + pad <= min(y0, y1);
         if (!below) {
             if (k > 0u) {
@@ -391,9 +393,9 @@ float farFieldMarch(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
                 // One level per march (a single call site, as the march is
                 // inlined); a cell the level changes in is revisited from
                 // the change on.
-                uint level = t < kFarRayLevelEnd0 ? 0u : t < kFarRayLevelEnd1 ? 1u : 2u;
-                float levelEnd = level == 0u ? kFarRayLevelEnd0
-                                 : level == 1u ? kFarRayLevelEnd1
+                uint level = t < levelEnds.x ? 0u : t < levelEnds.y ? 1u : 2u;
+                float levelEnd = level == 0u ? levelEnds.x
+                                 : level == 1u ? levelEnds.y
                                                : tExit;
                 float b = min(tExit, levelEnd);
                 uint voxel;
@@ -431,21 +433,29 @@ float farFieldMarch(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
 }
 
 float farFieldTransmittance(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
-                            float startDistance, float maxDistance, bool skipTlasCells) {
+                            float startDistance, float maxDistance, bool skipTlasCells,
+                            vec2 levelEnds) {
     FarScatterSum unused = FarScatterSum(vec3(0.0), vec3(0.0), 0.0);
     return farFieldMarch(farField, worldOrigin, direction, startDistance, maxDistance,
-                         skipTlasCells, false, unused);
+                         skipTlasCells, levelEnds, false, unused);
+}
+
+float farFieldTransmittance(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
+                            float startDistance, float maxDistance, bool skipTlasCells) {
+    return farFieldTransmittance(farField, worldOrigin, direction, startDistance, maxDistance,
+                                 skipTlasCells, vec2(kFarRayLevelEnd0, kFarRayLevelEnd1));
 }
 
 // Transmittance plus, over what the ray crossed and weighted by the light
 // each voxel absorbed, the mean palette reflected and transmitted rgb and the
 // mean distance (all 0 for a ray that crosses nothing).
 float farFieldTransmittanceScatter(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
-                                   float startDistance, float maxDistance, out vec3 reflected,
-                                   out vec3 transmitted, out float meanDistance) {
+                                   float startDistance, float maxDistance, vec2 levelEnds,
+                                   out vec3 reflected, out vec3 transmitted,
+                                   out float meanDistance) {
     FarScatterSum sum = FarScatterSum(vec3(0.0), vec3(0.0), 0.0);
     float transmittance = farFieldMarch(farField, worldOrigin, direction, startDistance,
-                                        maxDistance, false, true, sum);
+                                        maxDistance, false, levelEnds, true, sum);
     float absorbed = max(1.0 - transmittance, 1e-6);
     reflected = sum.reflected / absorbed;
     transmitted = sum.transmitted / absorbed;
