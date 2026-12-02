@@ -1,7 +1,9 @@
 # Visibility buffer — design
 
-Status: in progress (decided by the director 2026-11-27, technical calls
-delegated by the user). Stage 0 done: go
+Status: in progress (2026-12-02: stages 0-3 done on main behind `--visibility on`,
+default off; the default flip, plan T12, waits for the user's play session).
+Decided by the director 2026-11-27, technical calls
+delegated by the user. Stage 0 done: go
 (`docs/superpowers/research/2026-11-27-vb-stage0.md`). Plan:
 `docs/superpowers/plans/2026-11-27-visibility-buffer.md`, whose "Spec
 premises found false" section corrects the id layout below (it does not
