@@ -1,9 +1,113 @@
-# Resume here (entry point; rewritten 2026-12-02 after the night shift and the user's play session)
+# Resume here (entry point; rewritten 2026-12-02 after the night shift and the user's play session; section 0 added at the close of the evening shift, 20:15)
 
 Read this file first, top to bottom, before forming any opinion about what
 to do. It holds current truth only. History lives in git
 (`git log -- docs/superpowers/resume.md`) and in `docs/decisions.md`; known
 issues in `docs/backlog.md`. Update this file before a session ends.
+
+## 0. Evening shift 2026-12-02 (18:45-20:15): read this first
+
+Eight lanes for ninety minutes. Where this section and sections 2-5 or 8
+differ, this section is the newer truth. Lane reports, each with a closing
+section and the exact next command:
+`.superpowers/fable-review/reports/2026-12-02-evening-<lane>.md` (main
+checkout, git-ignored): shade, seam, ground, far, palette, clouds, and six
+Unreal readings `...-scout-unreal-<topic>.md`. Briefs and the common rules:
+`.superpowers/fable-review/prompts/2026-12-02-evening-*.md`.
+
+**What the user said (18:44).** The grass and the rocks are placeholders:
+off until the engine is good; new assets come later. Trees pop when flying
+toward them ("our voxel work is worse than his"). Build over measuring: no
+lane may wait on the GPU for long (5-10 minutes at most), and hours of
+measurement to find a dead end are not acceptable.
+
+**On main now (`git log`), all reviewed, defaults unchanged unless said:**
+- Rocks and ground cover off by default (`--rocks on`, `--ground-cover on`
+  bring them back); the sward covers the meadow from 0 m through a
+  density-only grass layer; olive meadow tint; clumps fade at grazing
+  views. Start view 12.50 -> 11.5-11.9 ms, resident 8994 -> 7876 MiB.
+- `--shade-light on`: the sward's sky no longer loses the blades' mean
+  transmission twice; the voxel crown fill without the self-shadow.
+- `--voxel-leaf-ambient crown`: leaf voxels take the triangles' crown term
+  near the camera; the brightness step at the voxel-to-triangle switch is
+  gone (crown box mean step +1.2 -> 0 in the fly-in). `--voxel-fine M` and
+  `--cascade-blend F` exist; neither removed a pop (voxel size is not the
+  pop; a wider blend was inconclusive).
+- `--foliage-roughness-floor R` and `--sky-reflection filtered`: A/B only.
+  The floor at 0.45 removes the sky flecks seen from above but only a
+  quarter of the flecks at the switch.
+- `--effects cloud-footprint=1` (the march's jitter over the whole 4-pixel
+  texel: the stair-stepped edges were that), `cloud-base-light=X`,
+  `cloud-cirrus=X`.
+- `--look clearings` now also sets `--shade-light on`, `--voxel-leaf-ambient
+  crown` and `cloud-footprint=1`.
+- The Debug abort of the preset ("GPU far field differs from the CPU
+  replica") is closed: it was the check (one voxel at the smallest
+  extinction code), not the forest.
+- `tools/gpu-run.sh LANE SECONDS -- command`: the GPU lock with a wall-time
+  budget and a log (`.superpowers/gpu-log.tsv`). `build-check` (CLAUDE.md
+  Commands): validation and every CPU-replica check at Release speed; use
+  it instead of Debug runs for validation.
+- The game's `N` panel for DLSS5VKLayer's neural rendering (a look
+  reference, not a path; decisions.md "Neural rendering as a look
+  reference").
+
+**Measured tonight, the causes (do not re-derive):**
+- Black tree shadows on the meadow, three causes. (1) Soil: around every
+  tree forestDensity > 0 turns the ground to the dark forest-floor role and
+  removes the grass layer and the sward, so a lone tree's shadow falls on
+  brown soil (base colour 0.054 0.057 0.020). (2) The aerial perspective
+  adds blue in-scatter over the shade (with it off the shade's R/B goes
+  0.64 -> 1.43). (3) The grade's contrast 1.4 pushes the shade down.
+  Shadow-on-sward over sunlit sward, display green: ours 0.110, his
+  `twitter-2026-11-25/3.jpg` 0.18-0.21 with R about B. Contrast 1.2 plus
+  `aerial-distance=0.5` gives 0.177 and R/B 0.90 (the lane's pick, NOT in
+  the preset: a whole-frame grade change the user must see; the grade is
+  `tools/grades/clearings-shade-c12-2026-12-02.json`).
+- Tree pop on approach, ranked: the switch at about 33 m (leaf ambient,
+  fixed; then the SUN's specular flecks on triangle leaves, open), the
+  shadow going from blob to dapple across the cascades (four cascades
+  stepping 4x in texel size; open), dark blob crowns far away.
+- Leaf flecks: the beech leaf atlas has perceptual roughness median 0.21
+  taken raw (the source material remaps it). Plastic trunks: bark albedo Y
+  0.058 against the sky's reflection at the rims, not low roughness. Olive
+  bark: not the texture and not reproduced in the ambient at one pose.
+- Unreal hides its triangle-to-voxel switch by size alone (voxels at about
+  1 pixel), has no forest patch proxy, and gets penumbra from the sun's
+  angle with 17 shadow clipmap levels at 2x steps.
+
+**Parked on branches (pushed), with a verdict each:**
+
+| Branch (worktree) | What | State | Next |
+|---|---|---|---|
+| `forest-patches` (`meridian-far`) 472a83b | Forest patch proxies stage 1, `--forest-patches on` | Look holds (0.68/255 at the aerial), cost FAILS: 49.89 ms against 36.59; traversal and cluster cull did vanish, but 101.7M patch voxels (1830 per cell, spec assumed 270) draw as full quads; bake 34 s, +2.2 GiB. Based on 78173f9 | Thin the patch at the bake (visible shell per column, coverage threshold), count voxels on the CPU first, then one launch |
+| `seam-2` (`meridian-seam`) ee62321 | Ratio-2 cascade ladder, `--cascade-ladder on` (9 cascades at 2048^2, SceneData 2848 -> 3040) | Built, one fly-in: +64 MiB, 6.86 -> 7.00 ms, shadow detail about 25 m earlier in smaller steps. Unreviewed, no validation run, not measured with placement or `--shadow-scroll` | Review, `build-check` run, a fly-in with trees and scroll |
+| `shared-palette` (`meridian-palette`) 642fe01 | Palette cook for bark and twigs with the leaf roughness floor baked in (`light1-bark1`, `chlorophyll1-bark1`; cooked, on disk under assets/) | Unreviewed, look not captured | `run56.sh` in its scratch (two launches), the trunk / twigs / crown sheet, review |
+| `clouds-wip` (`meridian-clouds`) 6f9180d | Half-resolution cloud reconstruction (Unreal's way) + shapes v1 patch | Builds, never run | A 10-frame turn sequence; then the sky capture must follow `cloud-base-light` (it fails under overcast without that) |
+| `shade-wip` (`meridian-shade`) 0820e7f | Leaf transmission through the crown (two varyings + one cascade lookup) | No visible effect at the pose tried; needs a backlit lone tree | After the shadow ratio is settled |
+
+**Where to resume, in order:**
+1. The user plays the command in section 2 (unchanged; the preset carries
+   tonight's fixes) and the shade A/B: the same command plus
+   `--grade tools/grades/clearings-shade-c12-2026-12-02.json --effects
+   cloud-shadow=0.6,cloud-footprint=1,shade-light=1,aerial-distance=0.5`
+   (`--effects` replaces the preset's whole set, hence the full list).
+2. Grass to the trunk under lone and skirt trees (the soil cause above;
+   the rule to try first is in the ground lane's report, "Next").
+3. Sun-specular flecks on triangle leaves at the switch (palette lane's
+   report, "Next": the visibility path's quad partner on the same triangle
+   leaves the foliage specular AA nothing to filter; premise test named).
+4. The cascade ladder: review and land.
+5. Patch proxies: thin the bake, re-measure.
+6. Clouds: reconstruction for the edges; shapes.
+
+**What the director got wrong tonight:** the first four launches were
+sized past their budget and died at the cap (startup with trees takes
+70-90 s while eight lanes compile, and it holds the lock): builds run under
+`nice -n 19` from the first minute next time, and every launch states its
+estimate. Three lanes took the same SceneData pad: hand out bytes in the
+briefs. The patch proxies went to the GPU before anyone counted their
+voxels on the CPU. 59 launches, longest wait 281 s, 15 not exit 0.
 
 ## 1. The reference: look at it before anything else
 
