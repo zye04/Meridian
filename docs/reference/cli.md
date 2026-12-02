@@ -54,8 +54,11 @@ summary, exits. `--route FILE` (only with `--benchmark`; camera_route.h,
 starts a segment). `python3 -I tools/bench-route.py bench.csv
 tools/routes/parity.route` prints per-segment avg / 1% low fps, avg ms
 and the 4 heaviest passes, flagging BELOW 180 (route) and BELOW 105
-(segment). The parity route (~60 s, run it with `--trees`): meadow,
-grass, forest-edge, forest-interior, aerial.
+(segment); hops (key intervals faster than 150 m/s) and the 3 frames
+after each are left out of the segment and route rows and reported as
+`hops`, while `route all` keeps every frame. The parity route (~60 s,
+run it with `--trees`): meadow, grass, forest-edge, forest-interior,
+aerial.
 
 ## Debug views and the report
 

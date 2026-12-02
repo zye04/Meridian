@@ -7205,3 +7205,24 @@ flowers, clover) read the nearest samples, stop at 35 degrees and left the
 banks bare (soil and rock roles). In the clearings those layers now read the
 same 24 m span; the banks are grass (sheet `reports/look/bank-sheet.jpg`).
 
+## Route hops out of the segment rows (lows lane, 2026-12-02)
+
+The performance gate counts the 1% low per segment "hop frames excluded"
+(2026-11-24), but `tools/bench-route.py` kept every frame: the parity
+route's transfers between segments (480-3000 m in 2-6 s, 252-489 m/s)
+belonged to the segment they left, and with `--visibility on` they were
+the whole of the grass, forest-edge, forest-interior and aerial 1% lows
+(sun shadows +15-29 ms as every cascade recentres each frame, stream
++7 ms; one run, main 0e64cce).
+
+- **Choice:** a hop is a key interval faster than 150 m/s (fly mode with
+  Shift, the fastest user speed); its frames and the 3 after it (the
+  frames in flight that still carry its GPU work) leave the segment and
+  route rows. A `hops` row reports them alone and `route all` keeps
+  every frame, so tonight's earlier route figures stay comparable.
+- Same CSV before and after: grass low1 21.7 -> 39.7 fps, forest-edge
+  21.0 -> 34.3, forest-interior 25.0 -> 34.1, aerial 17.5 -> 20.5, route
+  19.0 -> 20.8 (route all 19.0). What is left: aerial's static 4.3 km end
+  view (voxel bricks ~20 ms every frame) and cascade re-renders while
+  walking (cascade 0 every ~2.7 s at 1.5 m/s, 9-12 ms at the forest edge
+  and interior, 4.6 ms on the meadow).
