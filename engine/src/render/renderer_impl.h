@@ -215,6 +215,7 @@ struct Renderer::Impl {
   // Frames over the fresh budget so far: the periodic phase is the frame
   // index minus these, so a skipped share is deferred, not dropped.
   uint32_t giSkippedFrames = 0;
+  uint32_t giHalfRayFrames = 0;
   std::array<std::array<int32_t, 2>, kGiLevels> giOrigins{};
 
   VkCommandPool uploadPool = VK_NULL_HANDLE;

@@ -591,7 +591,9 @@ camera's move scrolls more than N fresh probes into the clipmap in one
 frame, that frame traces only the fresh probes and the periodic share
 waits for the next frame within the budget (its phase stands still), so
 motion doesn't stack both traces; past 2N the fresh probes trace 32 of
-their 64 rays (decisions.md "GI fresh-probe budget").
+their 64 rays (decisions.md "GI fresh-probe budget"); a capture with a
+budget prints `GI fresh budget N: F frames over it, H of them on the
+half-ray pipeline`.
 `--shadows raster|rt` (default raster; rt is an A/B, decisions.md): the
 sun's visibility of objects
 (trees, rocks, plants, models) from the cascaded shadow maps (lighting.glsl

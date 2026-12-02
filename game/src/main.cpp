@@ -2067,6 +2067,10 @@ int main(int argc, char **argv) {
                 drops.workItems, drops.clusters, drops.terrainNodes, drops.traversalNodes,
                 renderer.placedInstanceCount(),
                 validationErrors);
+    if (options.giFreshBudget > 0) {
+      std::printf("GI fresh budget %u: %u frames over it, %u of them on the half-ray pipeline\n",
+                  options.giFreshBudget, renderer.giOverBudgetFrames(), renderer.giHalfRayFrames());
+    }
     if (renderer.drawnVoxelQuadCount() > 0) {
       std::printf("voxel quads %u: area %.0f px = %.2f x the render's pixels, %.1f%% under 1 px\n",
                   renderer.drawnVoxelQuadCount(), renderer.drawnVoxelQuadArea(),

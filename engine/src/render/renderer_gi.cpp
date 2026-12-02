@@ -17,6 +17,10 @@ void Renderer::setGiMode(GiMode mode) {
 
 void Renderer::setGiFreshBudget(uint32_t probes) { impl_->giFreshBudget = probes; }
 
+uint32_t Renderer::giOverBudgetFrames() const { return impl_->giSkippedFrames; }
+
+uint32_t Renderer::giHalfRayFrames() const { return impl_->giHalfRayFrames; }
+
 void Renderer::enableAlbedoCapture() {
   impl_->albedoCapture = true;
   impl_->ensureDiffuseAlbedo();
@@ -155,6 +159,7 @@ void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
   // index.
   header.overBudget = giOverBudget(fresh, giFreshBudget, giReset);
   giSkippedFrames += header.overBudget != 0 ? 1 : 0;
+  giHalfRayFrames += header.overBudget == 2 ? 1 : 0;
   header.periodicPhase = frameIndex - giSkippedFrames;
   for (uint32_t k = 0; k < kGiGroundLevels; ++k) {
     const float texel = kGiGroundTexel0 * static_cast<float>(1u << k);

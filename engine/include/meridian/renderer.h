@@ -469,6 +469,10 @@ public:
   // trace on top of its periodic share; past it the share waits a period.
   // 0, the default: no budget.
   void setGiFreshBudget(uint32_t probes);
+  // Frames so far over the fresh budget, and of those the ones past twice
+  // it (traced on the half-ray pipeline).
+  uint32_t giOverBudgetFrames() const;
+  uint32_t giHalfRayFrames() const;
   // On by default: the voxel levels of the meshes' cluster DAGs replace their
   // triangles where the LOD cut picks them; off keeps the triangles at every
   // distance (an A/B: what the voxels stand in for).
