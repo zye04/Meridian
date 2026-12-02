@@ -143,7 +143,9 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
         if (far < 1.0) {
             MeshInfo mesh = scene.meshes.meshes[cluster.mesh];
             vec3 local = toLocal * (world - instance.transform[3].xyz);
-            float crown = mix(1.0, crownVisibility(mesh, local, normalize(toLocal * s.normal)),
+            // The lobe axis as cooked, not s.normal (flipped toward the camera),
+            // as the triangles pass their vertex normal.
+            float crown = mix(1.0, crownVisibility(mesh, local, voxelLobeAxis(voxel)),
                               scene.microShadowStrength);
             leafCrown = mix(crown, leafCrown, far);
             leafCrownR = mix(crown, leafCrownR, far);

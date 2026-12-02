@@ -143,9 +143,9 @@ void main() {
         return;
     }
     // A group whose members and replacement are both voxels switches at
-    // kVoxelPixels times the threshold; the one where triangles give way to
-    // voxels at the threshold, on both of its sides (CPU reference:
-    // meridian::clusterThresholds).
+    // voxelPixelsAt (kVoxelPixels unless --voxel-fine) times the threshold;
+    // the one where triangles give way to voxels at the threshold, on both
+    // of its sides (CPU reference: meridian::clusterThresholds).
     bool voxel = cluster.voxelEdge > 0.0;
     float voxelPixels = voxelPixelsAt(cull.scene, transform[3].xyz);
     float selfThreshold = voxel ? threshold * voxelPixels : threshold;
