@@ -16,11 +16,20 @@
 // projected on L1 SH and blended into the probe's history. A frame updates
 // every 8th probe of the finest level, every 16th of the next and every
 // 32nd of the coarser ones, plus any probe whose slot holds another column (it
-// scrolled in) or that was never traced.
+// scrolled in) or that was never traced. With a fresh-probe budget
+// (setGiFreshBudget) a frame over it traces only those fresh probes; past
+// twice the budget it binds the GI_HALF_RAYS variant, which traces them with
+// half the rays in a 32-wide workgroup (Lumen traces its new probes over
+// budget downsampled, never empty). The full variant keeps the trace code
+// as it was, so without a budget it is bit-exact with it.
 
+#ifdef GI_HALF_RAYS
+layout(local_size_x = 32) in;
+const uint kRays = 32u;
+#else
 layout(local_size_x = 64) in;
-
 const uint kRays = 64u;
+#endif
 const float kHysteresis = 0.95;
 
 shared vec3 partial[4][kRays];
@@ -67,8 +76,11 @@ void main() {
         // Spread over columns and slices, so no height level updates as one;
         // coarser levels (farther, slower to change on screen) less often.
         uint period = 8u << min(k, 2u);
-        traced = fresh || (uint(column.x + 3 * column.y + 5 * int(slice)) & (period - 1u)) ==
-                              (gi.frame & (period - 1u));
+        // Over the fresh budget the periodic share waits for the next frame
+        // within it: periodicPhase stands still meanwhile (renderer_gi.cpp).
+        traced = fresh || (gi.overBudget == 0u &&
+                           (uint(column.x + 3 * column.y + 5 * int(slice)) & (period - 1u)) ==
+                               (gi.periodicPhase & (period - 1u)));
         if (traced) {
             // The base is the terrain under the probe (not the column's
             // maximum, which would float coarse levels' bottom probes far

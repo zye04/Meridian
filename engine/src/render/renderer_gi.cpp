@@ -15,6 +15,12 @@ void Renderer::setGiMode(GiMode mode) {
   impl_->ensureDiffuseAlbedo();
 }
 
+void Renderer::setGiFreshBudget(uint32_t probes) { impl_->giFreshBudget = probes; }
+
+uint32_t Renderer::giOverBudgetFrames() const { return impl_->giSkippedFrames; }
+
+uint32_t Renderer::giHalfRayFrames() const { return impl_->giHalfRayFrames; }
+
 void Renderer::enableAlbedoCapture() {
   impl_->albedoCapture = true;
   impl_->ensureDiffuseAlbedo();
@@ -48,6 +54,7 @@ void Renderer::Impl::createGi() {
     vkCmdFillBuffer(cmd, giVolumeBuffer.buffer, 0, VK_WHOLE_SIZE, 0);
   });
   giProbesPipeline = createComputePipeline(dev, "gi_probes.comp", sceneLayout);
+  giProbesHalfPipeline = createComputePipeline(dev, "gi_probes_half.comp", sceneLayout);
   giGroundPipeline = createComputePipeline(dev, "gi_ground.comp", sceneLayout);
 
   VkDescriptorSetLayoutBinding bindings[2]{};
@@ -113,8 +120,8 @@ void Renderer::Impl::writeGiAlbedoSet() {
 
 void Renderer::Impl::destroyGi() {
   VkDevice dev = device.device;
-  for (VkPipeline *pipeline : {&giProbesPipeline, &giGroundPipeline, &giAlbedoScatterPipeline,
-                               &giAlbedoResolvePipeline}) {
+  for (VkPipeline *pipeline : {&giProbesPipeline, &giProbesHalfPipeline, &giGroundPipeline,
+                               &giAlbedoScatterPipeline, &giAlbedoResolvePipeline}) {
     if (*pipeline != VK_NULL_HANDLE) {
       vkDestroyPipeline(dev, *pipeline, nullptr);
       *pipeline = VK_NULL_HANDLE;
@@ -136,11 +143,26 @@ void Renderer::Impl::destroyGi() {
 void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
                                   uint32_t frameIndex) {
   GpuGiHeader header{};
+  uint32_t fresh = 0;
   for (uint32_t k = 0; k < kGiLevels; ++k) {
     const float spacing = giSpacing(k);
     const auto origin = giClipmapOrigin(spacing, kGiColumns, cameraPosition.x, cameraPosition.z);
     header.levels[k] = {origin[0], origin[1], spacing, giSliceBase(k)};
+    fresh += giScrolledColumns(giOrigins[k], origin, kGiColumns) * kGiSlices;
+    giOrigins[k] = origin;
   }
+  // Lumen's rule for new probes without its histogram: past the budget the
+  // frame's periodic share waits for the next frame within it (the phase
+  // stands still); past twice the budget the fresh probes take half the
+  // rays (the GI_HALF_RAYS pipeline: downsampled, never left empty). A reset
+  // traces everything in full, and so does the frame after
+  // kGiMaxOverBudgetRun over it in a row. Without a budget the phase is the
+  // frame index.
+  header.overBudget = giOverBudget(fresh, giFreshBudget, giReset, giOverBudgetRun);
+  giOverBudgetRun = header.overBudget != 0 ? giOverBudgetRun + 1 : 0;
+  giSkippedFrames += header.overBudget != 0 ? 1 : 0;
+  giHalfRayFrames += header.overBudget == 2 ? 1 : 0;
+  header.periodicPhase = frameIndex - giSkippedFrames;
   for (uint32_t k = 0; k < kGiGroundLevels; ++k) {
     const float texel = kGiGroundTexel0 * static_cast<float>(1u << k);
     const auto origin =
@@ -159,7 +181,8 @@ void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giProbesPipeline);
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                    header.overBudget == 2 ? giProbesHalfPipeline : giProbesPipeline);
   constexpr uint32_t kRowGroups = kGiColumns * kGiColumns * kGiSlices / 8;
   vkCmdDispatch(cmd, kRowGroups, 8 * kGiLevels, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,

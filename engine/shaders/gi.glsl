@@ -92,7 +92,11 @@ layout(buffer_reference, std430) buffer GiBuffer {
     uint reset;
     GiGroundBuffer groundBuffer;
     GiVolumeBuffer volumeBuffer;
-    uint pad[2];
+    // Non-zero: this frame traces only fresh probes (gi_probes.comp); the
+    // CPU binds the half-ray variant when it is 2.
+    uint overBudget;
+    // The periodic share's phase: frames within the budget (renderer_gi.cpp).
+    uint periodicPhase;
     GiProbe probes[];
 };
 

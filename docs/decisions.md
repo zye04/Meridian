@@ -7417,3 +7417,65 @@ Left: the shade's colour (g/b falls as the crown darkens: what remains is
 sky light through the crown's V_sky share and haze) and the voxels' green
 excess and missing neutral specular (lobe mix), backlog "Voxel crowns:
 shade colour and lobe mix".
+
+## GI fresh-probe budget
+
+2026-12-02, lane fixed. The probe trace is time-sliced (1/8 of the finest
+level per frame, 1/16 of the next, 1/32 of the coarser), but every probe
+the camera's move scrolls into the clipmap is traced on top, so the route's
+`gi probes` spiked (mean 1.72, p95 2.31, max 3.93 ms) while the still
+views read 1.5-1.6. Lumen's radiance cache bounds the same thing with a
+trace budget per frame
+(`r.Lumen.ScreenProbeGather.RadianceCache.NumProbesToTraceBudget`,
+LumenScreenProbeGather.cpp:626): never-traced probes first, then by age;
+old probes over budget wait, new probes over budget are traced
+downsampled, never left empty (LumenRadianceCacheUpdate.usf:267-285,
+:532-546).
+
+Ours without the histogram: the CPU counts the fresh probes from each
+level's origin delta (`giScrolledColumns`, gi.cpp). With
+`--gi-fresh-budget N`, a frame with more than N fresh probes traces only
+those; past 2N they trace 32 of their 64 rays: the frame binds a variant of
+the shader (`gi_probes_half.comp`, `GI_HALF_RAYS`) with 32-wide workgroups
+and a 32-point Fibonacci set weighted 4 pi / 32. A reset traces everything
+in full. A first version masked lanes 32-63 inside the 64-wide shader; the
+wrap alone changed the full trace's bits (budget 0 against main, `--placement
+off --camera-velocity 0 0 -30` at the start view: 0.1419/255; the budget
+logic without the wrap: 0.0000), so the full shader keeps its trace code.
+Default 0 (off). The periodic share is deferred, not dropped: its phase
+(`periodicPhase` in the GI header) is the frame index minus the frames
+over the budget, so it stands still while the budget is exceeded and
+equals the frame index without a budget. With the frame index as the phase
+(the first version), a straight flight at a fixed step aliased with the
+level periods: at 30 m/s along an axis the over-budget frames recur every
+16 frames and 1/16 of level 1 and 2/32 of levels 2-4 were never re-traced
+until they scrolled out (6.4-51 s; review
+`.superpowers/fable-review/reviewers/2026-12-02-gi-fresh-budget-review.md`
+F1). A model of the CPU count (fixed 1/60 s step, 7200 frames) now traces
+all 120 (level, residue) pairs, worst gap 35 / 36 frames at 30 m/s (axis /
+diagonal) and 59 / 67 at 150 m/s against periods of 8-32;
+tests/gi_test.cpp checks the same rule. The deferral needs frames within the
+budget to keep coming: with every frame over it (N <= 256 at 150 m/s,
+N = 1024 above ~240 m/s; fix-check X2) the share would stall for the whole
+flight, so after 32 over-budget frames in a row one frame is traced as if
+within the budget (all fresh probes in full plus the periodic share), and
+a residue waits at most 33 times its period (tested).
+
+Measured (parity route, `--benchmark 60 --trees --visibility on`, one run
+each, 2560x1440 DLSS, N = 1024):
+
+| | off | on |
+|---|---|---|
+| route avg ms / 1% low fps | 19.22 / 22.9 | 19.08 / 23.6 |
+| gi probes mean / p95 / p99 / max | 1.718 / 2.306 / 2.937 / 3.930 | 1.558 / 1.876 / 2.000 / 2.968 |
+| frames with gi probes > 2 ms | 264 of 3123 | 31 of 3145 |
+
+Picture: forest edge moving at 30 m/s (`--camera-velocity 0 0 -30`, 120
+frames), on minus off 0.3385 / 0.3386 against an off-off floor of 0.3365.
+
+The far-field march on probe rays, the larger share of a probe's cost
+(1.09 of 1.58 ms at the forest edge, mostly the 4 m level's steps), was
+tried at cone width (8 m voxels from 8 m and 16 m from 16 m, then from 32
+m and 128 m) and failed the look bar both times: coarser voxels darken the
+picture under canopy (edge 0.43-1.04 against a 0.19 floor). Closed; see
+backlog "Fixed per-frame costs".

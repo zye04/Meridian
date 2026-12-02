@@ -6,6 +6,7 @@
 #include "gpu_types.h"
 #include "vulkan_util.h"
 
+#include <meridian/gi.h>
 #include <meridian/placement.h>
 #include <meridian/renderer.h>
 #include <meridian/upscaler.h>
@@ -198,6 +199,8 @@ struct Renderer::Impl {
   // The probes' SH packed for the shading's reads (GpuGiHeader::volumeBuffer).
   Buffer giVolumeBuffer;
   VkPipeline giProbesPipeline = VK_NULL_HANDLE;
+  // Fresh probes with half the rays, past twice the fresh budget.
+  VkPipeline giProbesHalfPipeline = VK_NULL_HANDLE;
   VkPipeline giGroundPipeline = VK_NULL_HANDLE;
   VkPipeline giAlbedoScatterPipeline = VK_NULL_HANDLE;
   VkPipeline giAlbedoResolvePipeline = VK_NULL_HANDLE;
@@ -207,6 +210,15 @@ struct Renderer::Impl {
   VkDescriptorSet giAlbedoSet = VK_NULL_HANDLE;
   VkPipelineLayout giAlbedoLayout = VK_NULL_HANDLE;
   bool giReset = true;
+  // setGiFreshBudget; 0: off. giOrigins: last frame's level origins.
+  uint32_t giFreshBudget = 0;
+  // Frames over the fresh budget so far: the periodic phase is the frame
+  // index minus these, so a skipped share is deferred, not dropped.
+  uint32_t giSkippedFrames = 0;
+  uint32_t giHalfRayFrames = 0;
+  // Consecutive frames over the fresh budget (giOverBudget).
+  uint32_t giOverBudgetRun = 0;
+  std::array<std::array<int32_t, 2>, kGiLevels> giOrigins{};
 
   VkCommandPool uploadPool = VK_NULL_HANDLE;
   VkCommandBuffer uploadCommandBuffer = VK_NULL_HANDLE;
