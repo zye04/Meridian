@@ -90,6 +90,8 @@ tools/motion-clarity.sh build-release out-dir    # in-motion jitter (frame 120 v
 ./build/game/game --terrain assets/terrain/relief-0.5.height --score-forest assets/terrain/relief-forest-truth.bin   # forest rule vs swissSURFACE3D canopy: kappa, F1
 cmake -S . -B build-brute -DMERIDIAN_TERRAIN_MARCH_BRUTE_FORCE=ON   # A/B: terrain shadows by a 1 m linear march
 cmake -S . -B build-off -DMERIDIAN_DLSS=OFF      # licence-clean build: no NVIDIA SDK, TAA only
+cmake -S . -B build-check -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE=-O2 -DCMAKE_C_FLAGS_RELEASE=-O2   # checked build: -O2 without NDEBUG, so validation layers and every
+cmake --build build-check --target game           #   CPU-replica check (placement, far field, grade LUT) run without ASan; starts in ~1 min where Debug takes ~4
 python3 -I tools/region-luminance.py in.pfm X0 Y0 X1 Y1 [...]   # mean luminance per pixel rect (top-left origin, end exclusive) + ratio to the first
 python3 -I tools/reference-compare.py raster.pfm reference.pfm --ev EV_RASTER EV_REF [--regions FILE --view NAME] [X0 Y0 X1 Y1 ...]   # raster vs --reference: per-region luminance ratio + rgb/G (4x4 grid by default), exit 1 on NaN/Inf
 python3 -I tools/resemblance.py ours.png ref.png --regions docs/superpowers/research/matched-views/regions.json --view NAME   # OKLCh region stats, ours vs reference

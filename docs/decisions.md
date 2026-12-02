@@ -8146,3 +8146,22 @@ over a view every streak runs the same way.
   longer parallel (`.superpowers/evening/clouds/cirrus.png` in the clouds
   worktree); fainter overall, which may need more opacity: the user's
   call.
+
+
+## Far field check: extinction floor (ground lane, 2026-12-02)
+
+The checked run of `--look clearings` on the relief patch aborted with "GPU
+far field differs from the CPU replica" since the dome picks joined the
+preset. A checked build (`build-check`: -O2 without NDEBUG, CLAUDE.md
+Commands) printed the first mismatch: one voxel in 30848 (level 0, cell 49,
+52), the same normal and palette entry on both sides, and extinction 0 on
+the GPU against 0.0010149 (code 2) on the CPU, with a fixed-point unit of
+5.26e-5. The smallest extinction code is 2^-10 (about 18.6 units at that
+scale), and code 0 holds everything below it, so near the floor a deposit
+rounded a unit apart drops the GPU's voxel to 0. The check's 16-unit
+tolerance then sees the whole 19 units. Both voxels are invisible. The
+check now compares both sides clamped to the floor, and prints the first
+mismatching voxel's values (extinction, normal, palette entry, unit). The
+forest on screen was right all along. With `--forest-picks all` the same
+run passed before the fix (9 cells, 44672 voxels, 0 mismatches); why
+only the domes reach the floor was not checked.
