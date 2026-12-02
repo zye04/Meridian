@@ -756,6 +756,7 @@ struct Renderer::Impl {
   // Raster sun shadows (renderer_shadows.cpp). plan runs on the CPU before
   // the scene upload and fills scene.sunShadows; record renders what plan chose.
   void createSunShadows();
+  void createShadowMaps();
   void destroySunShadows();
   void planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 camera, Vec3 sunDirection);
   void recordSunShadows(VkCommandBuffer cmd, const FrameData &frame);

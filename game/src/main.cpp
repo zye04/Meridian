@@ -990,6 +990,7 @@ struct Options {
   bool shadeLight = false;
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
+  bool cascadeLadder = false;
   float voxelFine = 0.0f;
   meridian::Renderer::VoxelLeafAmbient voxelLeafAmbient = meridian::Renderer::VoxelLeafAmbient::Cooked;
   bool occlusion = true;
@@ -1490,6 +1491,12 @@ Options parseOptions(int argc, char **argv) {
       if (!(options.voxelFine >= 0.0f && options.voxelFine <= 1000.0f)) {
         throw std::runtime_error("--voxel-fine takes meters in 0..1000");
       }
+    } else if (arg == "--cascade-ladder" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "on" && mode != "off") {
+        throw std::runtime_error("--cascade-ladder takes on or off");
+      }
+      options.cascadeLadder = mode == "on";
     } else if (arg == "--cascade-blend" && i + 1 < argc) {
       options.cascadeBlend = std::stof(argv[++i]);
       if (!(options.cascadeBlend >= 0.05f && options.cascadeBlend <= 0.75f)) {
@@ -1565,7 +1572,7 @@ Options parseOptions(int argc, char **argv) {
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
-                               "--cascade-blend f, --voxel-fine m, --voxel-leaf-ambient cooked|crown, "
+                               "--cascade-blend f, --cascade-ladder on|off, --voxel-fine m, --voxel-leaf-ambient cooked|crown, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
                                "--dlss-mode dlaa|quality|balanced|performance, "
@@ -1835,6 +1842,7 @@ int main(int argc, char **argv) {
                          options.referenceSamples > 0);
   renderer.setShadowRefresh(options.shadowRefresh);
   renderer.setShadowScroll(options.shadowScroll);
+  renderer.setCascadeLadder(options.cascadeLadder);
   renderer.setVoxelFarShadows(options.voxelFarShadows);
   renderer.setDebugView(options.debugView);
   Report report(argc, argv);
