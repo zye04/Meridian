@@ -101,7 +101,11 @@ CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const Lig
   CascadeScroll scroll;
   const CascadeWindow needed = cascadeWindow(i, basis, camera, casterTop, sunDirection);
   const double keptSunward = dot(rendered.center, basis.d) - rendered.depthNear;
-  const double neededSunward = dot(camera, basis.d) - needed.depthNear;
+  // Past the ray length the box was clamped when it was widened, so it can
+  // only be asked for as much as that clamp left it (else every sunward
+  // step at a low sun renders whole).
+  const double neededSunward =
+      dot(camera, basis.d) - std::min(needed.depthNear, kShadowRayLength - rendered.halfSize);
   if (std::abs(dot(offset, basis.d)) > rendered.halfSize || keptSunward > neededSunward) {
     scroll.full = true;
     return scroll;
@@ -121,6 +125,8 @@ CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const Lig
   scroll.full = std::abs(scroll.du) >= half || std::abs(scroll.dv) >= half;
   return scroll;
 }
+
+double scrollCasterRadius(uint32_t i) { return cascadeHalfSize(i) / kShadowMapSize; }
 
 CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
                              CascadeScroll scroll) {

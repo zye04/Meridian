@@ -257,7 +257,7 @@ TEST_CASE("scroll keeps the casters' sunward reach while the camera descends") {
   for (const float elevation : {15.0f, 30.0f}) {
     const float e = elevation * 3.14159265f / 180.0f;
     const Vec3 sun = normalize(Vec3{std::cos(e) * 0.6f, std::sin(e), std::cos(e) * -0.8f});
-    for (uint32_t i = 0; i < 2; ++i) {
+    for (uint32_t i = 0; i < 4; ++i) {
       CHECK(scrollShortfall(i, sun, {0, 1300, 0}, {0, 1100, 0}, 400) <= 0.0);
       CHECK(scrollShortfall(i, sun, {0, 1300, 0}, {480, 1100, 360}, 800) <= 0.0);
       CHECK(scrollShortfall(i, sun, {0, 1300, 0}, {-480, 1300, -360}, 800) <= 0.0);
@@ -268,7 +268,7 @@ TEST_CASE("scroll keeps the casters' sunward reach while the camera descends") {
 TEST_CASE("scroll moves by negative and diagonal shifts onto the full render's grid") {
   const Vec3 sun = kSuns[0];
   const LightBasis b = lightBasis(sun);
-  for (uint32_t i = 0; i < 2; ++i) {
+  for (uint32_t i = 0; i < 4; ++i) {
     CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun);
     widenDepth(w);
     const double margin = cascadeHalfSize(i) - cascadeRadius(i);
@@ -286,4 +286,37 @@ TEST_CASE("scroll moves by negative and diagonal shifts onto the full render's g
       }
     }
   }
+}
+
+TEST_CASE("scroll at a low sun does not render whole on every sunward step") {
+  // 3 and 5 degrees, camera at 800 m: cascades 2-3 reach the ray length clamp.
+  for (const float degrees : {3.0f, 5.0f}) {
+    const float e = degrees * 3.14159265f / 180.0f;
+    const Vec3 sun = normalize(Vec3{std::cos(e) * 0.6f, std::sin(e), std::cos(e) * -0.8f});
+    const LightBasis b = lightBasis(sun);
+    for (uint32_t i = 2; i < 4; ++i) {
+      DVec3 camera{0, 800, 0};
+      CascadeWindow w = cascadeWindow(i, b, camera, 1558.0, sun);
+      widenDepth(w);
+      int whole = 0;
+      for (int k = 0; k < 1800; ++k) {  // 30 m/s toward the sun for 30 s
+        camera = camera + DVec3{0.3, 0.0, -0.4};
+        const CascadeScroll s = cascadeScroll(i, w, b, camera, 1558.0, sun);
+        if (s.full) {
+          ++whole;
+          w = cascadeWindow(i, b, camera, 1558.0, sun);
+          widenDepth(w);
+        } else {
+          w = scrolledWindow(w, b, s);
+        }
+      }
+      CHECK(whole <= 5);
+    }
+  }
+}
+
+TEST_CASE("scroll caster radius is half a texel of each cascade") {
+  // A 1 m boulder at scale 0.8 casts in cascade 3 (1.57 m texels).
+  CHECK(0.8 * 1.026 >= scrollCasterRadius(3));
+  CHECK(scrollCasterRadius(3) == doctest::Approx(0.5 * 2.0 * cascadeHalfSize(3) / kShadowMapSize));
 }

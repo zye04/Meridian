@@ -6,7 +6,6 @@
 
 #include <cmath>
 #include <cstring>
-#include <limits>
 
 namespace meridian {
 namespace {
@@ -153,14 +152,8 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
   toFloat3(out.v, shadowBasis.v);
   toFloat3(out.d, shadowBasis.d);
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    // A scrolling cascade draws its casters at any distance, so its kept
-    // texels don't depend on where they were rendered from. Only cascades
-    // whose window lies inside the shortest draw distance of a placed layer
-    // scroll, where that barely adds casters: none before placement, never
-    // the far-cells cascade.
-    const bool scrolling = shadowScroll && i + 1 < kShadowCascades &&
-                           shadowCasterDistance > 0.0f &&
-                           std::sqrt(2.0) * cascadeHalfSize(i) <= shadowCasterDistance;
+    // None before placement; never the far-cells cascade.
+    const bool scrolling = shadowScroll && i + 1 < kShadowCascades && placedCount > 0;
     bool recenter = full || !shadowRendered[i];
     CascadeScroll scroll;
     if (!recenter && scrolling) {
@@ -244,9 +237,11 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
       // (decisions.md "Caster LOD of one texel in every cascade").
       copy.lodErrorPixels = 1.0f;
       copy.shadowDrawMargin =
-          scrolling ? std::numeric_limits<float>::max()
-                    : static_cast<float>(0.5 * (cascadeHalfSize(i) - cascadeRadius(i)) *
-                                         std::sqrt(3.0));
+          static_cast<float>(0.5 * (cascadeHalfSize(i) - cascadeRadius(i)) * std::sqrt(3.0));
+      // A scrolling cascade's kept texels must not depend on where they were
+      // rendered from, so its draw-distance casters are chosen by size, not
+      // distance (scrollCasterRadius).
+      copy.shadowCasterRadius = scrolling ? static_cast<float>(scrollCasterRadius(i)) : 0.0f;
       Buffer &buffer = shadowScenes[frameSlot][2 * i + r];
       std::memcpy(buffer.mapped, &copy, sizeof(copy));
       check(vmaFlushAllocation(allocator, buffer.allocation, 0, VK_WHOLE_SIZE),

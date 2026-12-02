@@ -250,16 +250,17 @@ around the camera, 2048^2 D32 each, texel-snapped on a fixed light-space
 grid; a cascade re-renders only when the camera's offset from its centre
 passes half its margin, or on the first frame, a sun change or an
 instance change, or every frame with `--shadow-refresh` (with
-`--shadow-scroll on`, the cascades whose window corner, sqrt(2) halfSize,
-lies within the shortest draw distance of a static placed layer, never
-cascade 4 (cascades 0-1 in the game), scroll instead: their depth box is a
-halfSize deeper on both sides and they draw casters at any distance; each
-axis moves, once the camera passes half the margin along it, by whole
-texels, scratch copy and back, and only the entering column and row
-render, each render area cleared first, scissored to it and culled a
-texel wider; a shift of half the map or more, a camera more than a
-halfSize from the centre along the sun, or a kept box whose sunward face
-falls short of the one the camera needs now re-renders it whole); each re-render (or strip) runs the cell cull -> cull -> traverse ->
+`--shadow-scroll on`, cascades 0-3, never cascade 4 and not before
+placement exists, scroll instead: their depth box is a halfSize deeper on
+both sides; their casters with a draw distance are chosen by size,
+`shadowCasterRadius`, half a texel of the cascade, not by distance, so
+kept texels do not depend on where they were rendered from; each axis
+moves, once the camera passes half the margin along it, by whole texels,
+scratch copy and back, and only the entering column and row render, each
+render area cleared first, scissored to it and culled a texel wider; a
+shift of half the map or more, a camera more than a halfSize from the
+centre along the sun, or a kept box whose sunward face falls short of the
+one the camera needs now re-renders it whole); each re-render (or strip) runs the cell cull -> cull -> traverse ->
 cluster cull chain on a copy of SceneData with `shadowView` set (light
 box planes, no curvature, orthographic LOD of 1 texel, no occlusion, no
 visibility writes, no streamed layers, no far switch,

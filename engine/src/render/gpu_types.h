@@ -657,7 +657,11 @@ struct SceneData {
   // GiMode::Hybrid: the texture table index of last frame's near field
   // (lighting.glsl nearFieldAt); its bounce is at nearField + 1.
   uint32_t nearField = 0;
-  uint32_t nearFieldPad = 0;
+  // A scrolling cascade's copy (--shadow-scroll): instances with a draw
+  // distance cast at any distance if their bounding radius is at least
+  // this, else not at all, so its texels don't depend on where they were
+  // rendered from (0: the draw distance plus shadowDrawMargin applies).
+  float shadowCasterRadius = 0.0f;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -691,6 +695,7 @@ static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 2808);
 static_assert(offsetof(SceneData, terrainShadowFarTexel) == 2816);
 static_assert(offsetof(SceneData, terrainShadowFarSize) == 2820);
 static_assert(offsetof(SceneData, nearField) == 2824);
+static_assert(offsetof(SceneData, shadowCasterRadius) == 2828);
 static_assert(sizeof(SceneData) == 2832);
 
 // Must match MeshInfo in common.glsl.

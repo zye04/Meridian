@@ -90,10 +90,14 @@ void main() {
 
     vec3 relative = (instance.transform * vec4(center, 1.0)).xyz - scene.cameraPosition;
     vec4 sphere = displayedSphere(relative, radius * instance.scale);
-    bool visibleInFrustum = inFrustum(sphere.xyz, sphere.w) &&
-                            (maxDistance == 0.0 ||
-                             length(relative) - radius * instance.scale <=
-                                 maxDistance + scene.shadowDrawMargin);
+    // A scrolling cascade sizes its draw-distance casters instead
+    // (SceneData::shadowCasterRadius).
+    bool drawn = maxDistance == 0.0 ||
+                 (scene.shadowCasterRadius > 0.0
+                      ? radius * instance.scale >= scene.shadowCasterRadius
+                      : length(relative) - radius * instance.scale <=
+                            maxDistance + scene.shadowDrawMargin);
+    bool visibleInFrustum = inFrustum(sphere.xyz, sphere.w) && drawn;
 
     bool occlusion = occlusionEnabled();
     bool wasVisible = occlusion && cull.visibility.visible[id] != 0u;

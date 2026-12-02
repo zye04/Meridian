@@ -709,13 +709,7 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
 
   float margin = 0.0f, drawDistance = 0.0f;
   bool unlimited = false;
-  r.shadowCasterDistance = 0.0f;
   for (const PlacementLayer &layer : layers) {
-    if (layer.streamFullDensity == 0.0f && layer.maxDrawDistance > 0.0f) {
-      r.shadowCasterDistance = r.shadowCasterDistance == 0.0f
-                                   ? layer.maxDrawDistance
-                                   : std::min(r.shadowCasterDistance, layer.maxDrawDistance);
-    }
     unlimited = unlimited || layer.maxDrawDistance <= 0.0f;
     drawDistance = std::max(drawDistance, layer.maxDrawDistance);
     margin = std::max(margin, layerMargin(layer, bounds));
