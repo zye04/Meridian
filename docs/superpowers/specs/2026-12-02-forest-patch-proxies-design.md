@@ -1,6 +1,55 @@
 # Forest patch proxies (far forest drawn per patch, not per tree)
 
-Status: draft (steps 1 and 2 measured; the user decides with the frames)
+Status: decided (2026-12-02 evening, director; plan
+`docs/superpowers/plans/2026-12-02-forest-patch-proxies.md`)
+
+## Decisions (2026-12-02 evening, lane far)
+
+Answered by the director:
+
+1. **Stage 1 is one 4 m level switching where a 4 m voxel projects to
+   `kVoxelPixels` x `lodErrorPixels` (3.66 km at 2560x1440).** That is where
+   the trees already draw their 4 m voxel roots, so the switch changes the
+   lattice (tree-local to world) and the merge, not the resolution. Stage 2
+   is the 2 m level at 1.83 km in a ring around the camera: the route's
+   aerial ceiling (5.9 ms) needs it, and its memory (~650 MB crop-wide,
+   estimate) needs the ring.
+2. **Hard per-cell switch** (a cell is trees or a patch, never both), judged
+   in a fly-in across the switch. A dither band only if the pop shows.
+   Unreal's HLOD hand-over is a hard swap too (scout report
+   `2026-12-02-evening-scout-unreal-far.md`).
+3. **Bake at load** (`setPlacement`, CPU). Over 3 s it moves to the
+   placement cache.
+
+Decided in the lane:
+
+- **Source: the trees' own 1 m far voxels** (`meshFarVoxels`, the full
+  `VoxelPayload`: per-axis optical depth, albedo, transmission, normal
+  moment, roughness), not the splat's 4 B voxels and palette. Per far
+  prototype its meshes combine (`combineVoxelGrids`) and merge twice
+  (`mergeVoxelGrid`) to a 4 m template in its own frame. Each placed tree
+  deposits its template voxels into the world 4 m lattice at the nearest
+  voxel: depths rotate with the tree (squared rotation weights), the moment
+  rotates as a tensor, and the scale s widens the projected coverage by
+  s^2. Coincident deposits combine as independent media (`combineVoxels`).
+- **Hidden voxels:** per voxel the optical depth out of the patch along the
+  six axes (`ClusterLod::voxelAxis`, as `bakeModelAxisDepths` does for a
+  model), so `voxel_bricks.comp` skips voxels hidden from the camera by the
+  same rule as a tree's; voxels deeper than `kVoxelHiddenDepth` from every
+  direction but below are dropped at the bake (the far view never looks up
+  into the canopy).
+- **Path:** the patch clusters are one mesh (world lattice, identity
+  instance `kPatchInstance`). Past the switch `cell_cull` skips the cell's
+  trees and appends its patch clusters as work items to `cluster_cull`
+  (phase 0, so they get the two-phase occlusion test and the retest), then
+  `voxel_bricks` and the quads as any voxel cluster. No instance cull, no
+  BVH traversal.
+- **Clusters:** a cell's bricks grouped into clusters of at most 64 present
+  voxels (one `voxel_bricks` workgroup's listing).
+- **Range:** crop cells only; past `kFarSwitchPixels` the far cells stay.
+- **Shadows and GI unchanged** (cascades 0-3 end at 1.28 km, cascade 4 casts
+  far cells, the probes march the splat).
+- **Flag:** `--forest-patches on`, default off; off builds nothing (no VRAM).
 
 Lane "fixed", 2026-12-02 night. No code yet. Every figure below is either a
 measurement with its source, or marked *estimate* with its arithmetic. The
