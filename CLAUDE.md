@@ -101,6 +101,10 @@ Every run of the game binary (interactive, capture, perf; Debug or
 Release) goes through `flock /tmp/meridian-gpu.lock`, because two Claude
 instances may render in parallel and GPU timings would collide. Hold it
 only for the run, never for builds. Examples below omit the prefix.
+Lanes use `tools/gpu-run.sh LANE SECONDS -- command` instead: the same lock,
+a wall-time budget for the run, and a line per run (wait, hold, exit) in the
+main checkout's `.superpowers/gpu-log.tsv`, which the director reads to keep
+lanes from queueing.
 
 Automated visual check (deterministic, ~4 s, exit code 1 on any Vulkan
 validation error; all flags and views: `docs/reference/cli.md`):
