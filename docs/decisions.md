@@ -6954,3 +6954,27 @@ Not adopted now, kept as candidates: voxels drawn after the triangles with
 a front-to-back cluster order; Unreal's offline coverage collapse in place
 of the runtime coverage hash (fewer voxels, deterministic; a look change
 and a cook change, so it needs its own spec).
+
+## Far window of the shadow-height map, harvested for voxel bricks (bricks lane, 2026-12-02)
+
+- Measured first (Release, `--trees --visibility on`, `Render 2560x1440`):
+  `voxel_bricks` at the high aerial view (1119 4354 -431) was 21.66 ms,
+  of which 11.05 ms was the per-cluster terrain sun march (a variant with
+  the sun bit fixed to lit: 10.61 ms). The near window covers +-4.1 km, so
+  far voxel clusters marched the height pyramid. At overview, s1 and o4
+  the march is 0.0-0.35 ms.
+- Choice: the far tile tier lane's far window (2e9b54e on `archive/far-tier`,
+  "Far pass cost: a far window of the terrain shadow-height map" above),
+  taken as it was: 3072^2 texels of 16 m, 49 km, rebuilt when the camera
+  moves 4 km or the sun turns; `terrainShadowVisibility` reads near, else
+  far, else marches, for every caller. +72 MiB device-local.
+- Result: high aerial view voxel bricks 21.64 -> 13.20 ms, frame 49.63 ->
+  39.83 ms; overview, s1, o4 unchanged. Parity route `--visibility on`
+  (bench-route.py with hops excluded): route 20.15 -> 19.91 ms, aerial
+  segment 25.14 -> 24.15 ms (1 % low 20.5 -> 25.2 fps); off: route all
+  28.82 ms against main's 29.59 / 29.80.
+- Picture: overview, s1, o4, high aerial view at the placement floor. At a
+  low sun (2.9 degrees) from 3 km up, `--placement off`, 0.1364/255 against
+  a 0.0000 floor: a third of the pixels move by ~0.4/255 on lit ridge
+  flanks (16 m texels against the exact march), signed mean -0.007; not
+  visible side by side.

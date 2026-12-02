@@ -638,6 +638,12 @@ struct SceneData {
   // Renderer::setCrownFill.
   uint32_t crownFill = 0;
   uint32_t crownFillPad[2] = {};
+  // The far window of the shadow-height map (same axes and penumbra; size
+  // 0: none): texels, origin, texel meters, size.
+  VkDeviceAddress terrainShadowFarTexels = 0;
+  float terrainShadowFarOrigin[2] = {};
+  float terrainShadowFarTexel = 0.0f;
+  uint32_t terrainShadowFarSize = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -666,7 +672,9 @@ static_assert(offsetof(SceneData, foliageSpecularAa) == 2776);
 static_assert(offsetof(SceneData, leafLight) == 2780);
 static_assert(offsetof(SceneData, voxelShadowOffset) == 2784);
 static_assert(offsetof(SceneData, crownFill) == 2788);
-static_assert(sizeof(SceneData) == 2800);
+static_assert(offsetof(SceneData, terrainShadowFarTexels) == 2800);
+static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 2808);
+static_assert(sizeof(SceneData) == 2832);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {

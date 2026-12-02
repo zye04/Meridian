@@ -723,6 +723,12 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint crownFill;
     uint crownFillPad0;
     uint crownFillPad1;
+    // The far window of the shadow-height map (same axes and penumbra):
+    // texels, origin, texel meters, size.
+    TerrainShadowBuffer terrainShadowFarTexels;
+    vec2 terrainShadowFarOrigin;
+    float terrainShadowFarTexel;
+    uint terrainShadowFarSize;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the
