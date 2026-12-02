@@ -7341,19 +7341,32 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
   m) as well as the small plants, so with the flag on rocks lost their sun
   shadows from ~68 m to ~1280 m and cast again in cascade 4. Now every
   scrolling cascade (0-3) chooses those casters by size, fixed in the
-  world: an instance whose bounding radius x scale is at least one texel
-  of the cascade (`scrollCasterRadius`: 2.4 cm, 9.8 cm, 39 cm, 1.57 m;
-  SceneData `shadowCasterRadius`) casts at any distance, smaller ones not
-  at all, the casters' LOD of one texel per instance. Rocks, the cliff
-  and most scree cast in every cascade (scree under 1.57 m radius not in
-  cascade 3); the plants drop out of cascade 3, or already 2, by size
-  (radii per prototype not listed). Also:
-  at a sun below ~6-7.5 degrees the descent check compared against a box
-  the 20 km ray-length clamp had already capped, so cascade 3 rendered
-  whole on every sunward step (simulated 30 m/s fly: 1800 whole renders
-  against 5 with the flag off); the needed reach is now capped the same
-  way (unit test "scroll at a low sun"; the review's simulation now gives
-  0).
+  world: an instance whose bounding radius x scale is at least half a
+  texel of the cascade (`scrollCasterRadius`: 1.2 cm, 4.9 cm, 20 cm,
+  78 cm; SceneData `shadowCasterRadius`) casts at any distance, smaller
+  ones not at all. What casts (fix-check radii): cascades 0-2 every placed
+  caster, so ferns, goldenrod and poppies cast across cascade 2's whole
+  800 m window, more than with the flag off (about 270 m); cascade 3 the
+  cliff, nearly all of the rocks layer (boulder_01 from scale 0.77,
+  rock_moss_set_02 about half), about half the scree and most ferns; the
+  smaller plants not. A/B of the threshold, flag on against off, all
+  cascades rendered every frame (`--shadow-refresh`), whole frames:
+  cliff view one texel 0.4000, half 0.4004 against a 0.3993 floor (sun
+  shadows 33.00 / 33.30 / 32.39 ms); summit ridge view 0.4995 / 0.4995
+  against 0.4977 (34.67 / 33.75 / 27.30 ms). No rock shadow visibly lost
+  with either; fly 30 m/s route frames over 1 ms 67 at one texel, 69 at
+  half, so half a texel, which keeps the boulders (one texel dropped
+  anything under two texels across: two thirds of the rocks layer and
+  92 % of the scree in cascade 3).
+  Also: at a sun below ~6-7.5 degrees the descent check compared against
+  a box the 20 km ray-length clamp had already capped, so cascade 3
+  rendered whole on every sunward step (simulated 30 m/s fly: 1800 whole
+  renders against 5 with the flag off); the needed reach is now capped
+  the same way (unit test "scroll at a low sun", 3 and 5 degrees; GPU at
+  5 degrees: 11 whole renders against 71 off).
+- **Fly 30 m/s route under the final rule** (30 s, on / off): frames with
+  sun shadows over 1 ms 69 / 249, p99 2.92 / 7.64 ms, 1% low 36.4 / 32.6
+  fps. Not re-measured under it: sprint and parity routes (backlog).
 - **Default off** until the user has played it; open: fewer whole renders
   for cascades 0-1 (the depth drift and descent) and the window dependence
   (backlog).

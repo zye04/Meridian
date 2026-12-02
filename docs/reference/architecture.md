@@ -244,7 +244,7 @@ instance change (with `--shadow-scroll on`, cascades 0-3 instead shift
 their texels by whole texels, scratch copy and back, and render only the
 entering column and row, each render area cleared first, culled and
 scissored to them; their casters with a draw distance are chosen by
-size, `shadowCasterRadius`, one texel of the cascade, not by distance); each re-render runs the cell cull -> cull -> traverse ->
+size, `shadowCasterRadius`, half a texel of the cascade, not by distance); each re-render runs the cell cull -> cull -> traverse ->
 cluster cull chain on a copy of SceneData with `shadowView` set (light
 box planes, no curvature, orthographic LOD of 1 texel, no occlusion, no
 visibility writes, no streamed layers, no far switch,

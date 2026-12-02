@@ -126,7 +126,7 @@ CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const Lig
   return scroll;
 }
 
-double scrollCasterRadius(uint32_t i) { return 2.0 * cascadeHalfSize(i) / kShadowMapSize; }
+double scrollCasterRadius(uint32_t i) { return cascadeHalfSize(i) / kShadowMapSize; }
 
 CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
                              CascadeScroll scroll) {
