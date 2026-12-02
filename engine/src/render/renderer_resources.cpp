@@ -474,6 +474,14 @@ void Renderer::setTerrainMaterial(const TerrainMaterial &material) {
   terrain.swardExtinction = material.sward.extinction;
   terrain.swardTransmission = material.sward.transmission;
   terrain.swardFullDistance = material.sward.fullDistance;
+  terrain.swardMottle = std::clamp(material.swardMottle, 0.0f, 1.0f);
+  terrain.swardFarDistance = std::max(material.swardFarDistance, 0.0f);
+  const auto bits10 = [](float v) {
+    return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 2.0f) * 511.5f));
+  };
+  terrain.swardNearScale = bits10(material.swardNearScale.x) |
+                           bits10(material.swardNearScale.y) << 10 |
+                           bits10(material.swardNearScale.z) << 20;
   terrain.enabled = 1;
 }
 

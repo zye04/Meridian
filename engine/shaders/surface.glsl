@@ -895,9 +895,27 @@ Surface terrainSurface(vec3 normal) {
                       ? (1.0 - exp(-swardDensity(terrain) * terrain.swardCoverScale)) *
                             (1.0 - min(full * full, 1.0))
                       : 0.0;
-    ground.baseColor = mix(ground.baseColor,
-                           vec3(terrain.swardColor[0], terrain.swardColor[1], terrain.swardColor[2]),
-                           sward);
+    vec3 swardColor = vec3(terrain.swardColor[0], terrain.swardColor[1], terrain.swardColor[2]);
+    if (terrain.swardFarDistance > 0.0) {
+        uint packed = terrain.swardNearScale;
+        vec3 nearScale = vec3(packed & 1023u, (packed >> 10) & 1023u, (packed >> 20) & 1023u) / 511.5;
+        float far = smoothstep(0.25 * terrain.swardFarDistance, terrain.swardFarDistance,
+                               length(surfaceIn.relativePosition));
+        swardColor *= mix(nearScale, vec3(1.0), far);
+    }
+    ground.baseColor = mix(ground.baseColor, swardColor, sward);
+    // Uneven growth: 25 m and 8 m patches of lusher and drier sward, the
+    // hollows lusher; each octave fades out before it gets under ~8 pixels
+    // so the mottling never shimmers.
+    if (terrain.swardMottle > 0.0 && sward > 0.0) {
+        float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
+        float coarse = 1.0 - smoothstep(1.5, 3.0, footprint);
+        float fine = 1.0 - smoothstep(0.5, 1.0, footprint);
+        float t = 0.5 + 1.0 * coarse * (rotatedFbm(p, 1.6, 41u) - 0.5) +
+                  0.7 * fine * (groundNoise(p, 5.0, 42u) - 0.5) - 25.0 * curvature;
+        vec3 tint = mix(vec3(0.45, 0.58, 0.5), vec3(1.35, 1.2, 0.6), clamp(t, 0.0, 1.0));
+        ground.baseColor *= mix(vec3(1.0), tint, terrain.swardMottle * sward);
+    }
 
     // Large-scale brightness and hue variation (~400 m and ~160 m), so no
     // stretch of one layer looks uniform.

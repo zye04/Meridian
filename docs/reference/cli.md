@@ -403,7 +403,11 @@ real` and places the real forest. `--score-forest` scores the chosen rule.
 `--forest-rule clearings --grade tools/grades/clearings-2026-12-02.json --haze clean
 --effects cloud-shadow=0.6 --sward-tint 2.4 1.9 0.8 --voxel-crown-light on` (the grade path from the source
 tree); in the clearings the hawkbit (yellow flower) patches are larger, more frequent and
-orange-yellow. It sets them where it
+orange-yellow; the meadow's colour is mottled (lusher hollows, drier rises, 8-25 m
+patches, `TerrainMaterial::swardMottle`) and the sward tint holds only from 400 m out,
+back to the blade-matched colour by 100 m (`swardNearScale`, `swardFarDistance`), so a
+`--sward-tint` given anywhere brightens the meadow seen from afar but not at the walker's
+feet. It sets them where it
 stands, so flags after it win; an `--effects` after it replaces the preset's
 effects (add `cloud-shadow=0.6` to keep it). The default stays the real forest
 and main's look; the route and the named views are defined on the real forest.

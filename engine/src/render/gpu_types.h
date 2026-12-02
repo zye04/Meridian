@@ -313,7 +313,12 @@ struct GpuTerrain {
   float swardCoverScale = 0.0f;
   // Effects::swardCanopy: 1 = the canopy BRDF, 0 = Lambert.
   float swardCanopy = 1.0f;
-  float swardPad[3] = {}; // ends the struct on a 16-byte boundary
+  // TerrainMaterial::swardMottle (surface.glsl).
+  float swardMottle = 0.0f;
+  // TerrainMaterial::swardNearScale, 10:10:10 bits of 0..2 (surface.glsl
+  // terrainSurface), and swardFarDistance; 0 = one colour at every distance.
+  uint32_t swardNearScale = 0;
+  float swardFarDistance = 0.0f; // ends the struct on a 16-byte boundary
 };
 static_assert(sizeof(GpuTerrain) == 1088);
 

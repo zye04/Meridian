@@ -174,6 +174,16 @@ struct TerrainMaterial {
   // Meters above sea level; snow fades in over the 40 m above it.
   float snowLine = 4000.0f;
   Sward sward;
+  // 0..1: how strongly the sward's colour varies in 8-25 m patches, lusher
+  // in hollows and drier on convex ground (a meadow's uneven growth); 0 = one
+  // colour.
+  float swardMottle = 0.0f;
+  // The sward's colour (Sward::color) holds from swardFarDistance out; nearer
+  // than a quarter of it the colour is Sward::color x swardNearScale (each
+  // 0..2), ramping between by view distance: a far meadow tinted for the air
+  // keeps its near colour for the walker. swardFarDistance 0 = one colour.
+  Vec3 swardNearScale{1.0f, 1.0f, 1.0f};
+  float swardFarDistance = 0.0f;
 };
 
 // A planet's atmosphere, in kilometers and per-kilometer coefficients.

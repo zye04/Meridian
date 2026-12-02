@@ -7479,3 +7479,30 @@ tried at cone width (8 m voxels from 8 m and 16 m from 16 m, then from 32
 m and 128 m) and failed the look bar both times: coarser voxels darken the
 picture under canopy (edge 0.43-1.04 against a 0.19 floor). Closed; see
 backlog "Fixed per-frame costs".
+
+## The clearings' meadow at eye height: mottle and a distance-weighted tint (look lane, 2026-12-02)
+
+At eye height the clearings' meadow read as a lawn: one flat lime green from
+30 m to the forest, where the reference's is uneven, darker grass. Levers
+tried with controls (relief w2, w4, m1): drawing the blades and flowers 2x
+or 3x further fails at load on the 24-bit instance id space (backlog row);
+the sward's own mottling at first amplitude was invisible after AgX (1.5/255).
+Kept, in `--look clearings` only:
+
+- `TerrainMaterial::swardMottle`: the sward's base colour times a tint between
+  a darker blue-green and a warm dry yellow, driven by 25 m and 8 m noise
+  plus the ground's curvature (hollows lusher). Each octave fades out by its
+  pixel footprint, so it never gets under ~8 pixels; the crawl check (camera
+  creeping over the meadow band) moved the frame-to-frame difference 0.368 ->
+  0.377/255, within noise.
+- The `--sward-tint` (2.4 1.9 0.8, for the meadow from the air) applies only
+  from 400 m out and ramps back to the blade-matched sward colour by 100 m
+  (`swardNearScale` = 1/tint, packed 10:10:10 into GpuTerrain's former pad;
+  `swardFarDistance`). The aerial rows (relief r3, Napf n2, n4) keep their
+  bright meadows; no ring shows at w2.
+
+A deeper blade colour toward his foreground (`--grass-tint 0.95 1.6 0.85`)
+darkened the w2 foreground (mean RGB of the bottom band 75 110 22 -> 71 104
+22/255) and did not read closer; not taken. Cost: GPU 13.23 -> 13.36, 13.88 -> 14.15, 15.02 ->
+15.05, 17.78 -> 18.55 ms at w2, w4, m1, r3 (one 120-frame capture each).
+Sheet: `reports/look/T-sheet.jpg` (now | candidate | blade tint | his).

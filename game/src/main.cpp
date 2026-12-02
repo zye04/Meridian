@@ -1848,6 +1848,14 @@ int main(int argc, char **argv) {
   }
   if (options.trees) {
     material.forestLayerId = kForestLayerId;
+    // The clearings' meadows grow unevenly, as the reference's do.
+    material.swardMottle = options.forestClearings ? 1.0f : 0.0f;
+    // A --sward-tint is for the meadow seen from afar: from 400 m out, back
+    // to the blade-matched colour by 100 m.
+    if (gSwardTint.x != 1.0f || gSwardTint.y != 1.0f || gSwardTint.z != 1.0f) {
+      material.swardNearScale = {1.0f / gSwardTint.x, 1.0f / gSwardTint.y, 1.0f / gSwardTint.z};
+      material.swardFarDistance = 400.0f;
+    }
   }
   bool layersLoaded = true;
   for (const Role &role : roles) {
