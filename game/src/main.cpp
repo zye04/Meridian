@@ -1395,12 +1395,14 @@ Options parseOptions(int argc, char **argv) {
       if (mode != "off" && mode != "on") {
         throw std::runtime_error("--voxel-crown-light takes off or on");
       }
-      options.crownFill = meridian::Renderer::CrownFill::On;
+      if (mode == "on") {
+        options.crownFill = meridian::Renderer::CrownFill::On;
+      }
       options.voxelSelfShadow = mode == "on" ? kVoxelCrownLightSelfShadow : 0.0f;
     } else if (arg == "--voxel-self-shadow" && i + 1 < argc) {
       options.voxelSelfShadow = std::stof(argv[++i]);
-      if (!(options.voxelSelfShadow >= 0.0f)) {
-        throw std::runtime_error("--voxel-self-shadow takes a strength >= 0");
+      if (!(options.voxelSelfShadow >= 0.0f && options.voxelSelfShadow <= 4.0f)) {
+        throw std::runtime_error("--voxel-self-shadow takes a strength in 0..4");
       }
     } else if (arg == "--voxel-shadow-offset" && i + 1 < argc) {
       const std::string mode = argv[++i];

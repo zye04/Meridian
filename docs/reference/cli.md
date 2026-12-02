@@ -555,7 +555,8 @@ exp(-K x the model's optical depth toward the sun from the voxel,
 `voxelBoxDepth` of the cooked 6-axis depths), weighted in by the same cascade
 footprint as the crown fill (0 to ~68 m, full past ~270 m): crowns at distance
 get a lit top, a dark flank and a dark inside. `--voxel-self-shadow K` (default
-0) sets the strength alone, for A/B; flags after `--voxel-crown-light` win.
+0, range 0..4) sets the strength alone, for A/B; flags after `--voxel-crown-light` win;
+`--voxel-crown-light off` leaves the crown fill as it was set.
 `--leaf-light off|on|gi-weighted` (default on; `off` for A/B): leaf triangles and leaf
 voxels alike (lighting.glsl `setLeafLight`) keep the sun highlight and the
 ambient specular on the face seen as adaxial only, share 0.5 + 0.5 N.y of

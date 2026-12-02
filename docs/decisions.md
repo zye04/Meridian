@@ -7335,10 +7335,19 @@ exp(-0.5 x the model's optical depth toward the sun from the voxel), from
 the cooked 6-axis depths every voxel already carries (`voxelBoxDepth`,
 until now used only for the sky occlusion), weighted in by the crown
 fill's cascade footprint (0 to ~68 m, full past ~270 m), so it adds only
-where the cascades stop resolving a crown and leaves the
-triangle/voxel switch alone. The crown fill stays on and, since it follows
-the voxel's own sun, is gated by the same self-shadow: its green light
-moves to the lit side. No cook change, no new per-voxel data.
+where the cascades stop resolving a crown; at the triangle/voxel switch it
+is absent only while the switch is nearer than ~68 m (weight ~0.12 at
+80 m, ~0.57 at 150 m with `--voxel-lod near`; seam figures below). The
+crown fill stays on and, since it follows the voxel's own sun, is gated by
+the same self-shadow: its green light moves to the lit side. That
+attenuates the fill twice, since it already falls off by exp(-sunDepth)
+toward the sun (lighting.glsl `addCrownFill`) with its strength 2.0
+fitted before the self-shadow existed; the look judged on the sheets is
+this double-dimmed one, and a re-fit belongs to the lobe-mix work (backlog
+"Voxel crowns: shade colour and lobe mix"). Trees past the far switch
+(far cells, voxel.frag) get neither the fill nor the self-shadow (backlog
+"Crown fill stops at the far switch"). No cook change, no new per-voxel
+data.
 
 How it differs from the earlier sun attempts: fix 1 (2026-11-25) tried one
 global exp(-0.4 selfDepth) in place of the cascades at the 12-30 m stops
@@ -7376,8 +7385,9 @@ EV100 12.22 in every run):
   crowns too, and "equal to our triangles" is a proxy that errs bright.
 - Full strength (K 1) overshoots: crown sun 0.34-0.44x of the triangles'.
 - Seam at the switch (fill off, voxels / triangles, crown box luminance at
-  40 / 50 / 60 / 80 m): 0.991 / 0.992 / 1.000 / 0.989; the self-shadow's
-  weight is 0 there.
+  40 / 50 / 60 / 80 m): 0.991 / 0.992 / 1.000 / 0.989. With the flag on
+  the self-shadow's weight is ~0.12 at 80 m: seam with the flag on not
+  measured yet.
 
 Whole frames decide, because exposure does. Wall-to-wall forest (overview
 `700 1450 -400 -1.55 -0.5`, n4 `2669.6 1348.6 4371.0 0.313 -0.338 --sun
