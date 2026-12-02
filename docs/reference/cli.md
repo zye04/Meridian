@@ -597,17 +597,21 @@ blended into the next over the outer 15%), or `rt` from one TLAS ray per
 pixel toward a point on the sun disk (`rt` builds the TLAS and BLAS, which
 the raster default doesn't). Either way the terrain march,
 cloud shadow, contact shadows and the far path stay. Capture runs print
-`sun shadows: N cascade renders, max X ms` (the slowest shadow pass of
-the run: the re-render hitch). `--shadow-refresh` re-renders all five
+`sun shadows: N cascade renders, max X ms, S strips` (whole renders;
+the slowest shadow pass of the run, the re-render hitch; strips rendered
+by scrolling cascades). `--shadow-refresh` re-renders all five
 cascades every frame (normally only when the camera or sun moves), to
 measure their cost and cull list need in the averaged frames.
 `--shadow-scroll on|off` (default off): a moving cascade keeps its texels,
 shifted by whole texels through a scratch copy, and renders only the
 column and row that enter, culled to them; each axis moves once the
-camera passes half the margin along it. Only cascades whose window
-corner (sqrt(2) halfSize) lies within the shortest draw distance of a
-static placed layer scroll (cascades 0-1 with ferns at 150 m), and they
-draw their casters at any distance, so kept texels never depend on
-where they were rendered from; their depth box is a halfSize deeper on
-both sides (a full render once the camera drifts that far along the
-sun). Decisions.md "Sun cascades scroll".
+camera passes half the margin along it. Scrolling cascades draw their
+casters at any distance (no draw-distance cut), so kept texels never
+depend on where they were rendered from; which cascades scroll is chosen
+so that this barely adds casters: those whose window corner (sqrt(2)
+halfSize) lies within the shortest draw distance of a static placed
+layer (cascades 0-1 with ferns at 150 m; none without placement, never
+the far-cells cascade). Their depth box is a halfSize deeper on both
+sides; they render whole once the camera drifts that far along the sun
+or the box's sunward face falls short of what the camera needs now
+(descending). Decisions.md "Sun cascades scroll".

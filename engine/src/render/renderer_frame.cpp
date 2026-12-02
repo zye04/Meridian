@@ -773,11 +773,11 @@ void Renderer::Impl::readCounters(FrameData &frame) {
   std::copy(std::begin(counters->drops), std::end(counters->drops), drops.begin());
   uint32_t overflow = counters->overflow;
   accumulateNeed(mainNeed, *counters);
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    if (frame.cascadesRead & (1u << i)) {
-      const DrawCounters &cascade = counters[1 + i];
+  for (uint32_t slot = 0; slot < 2 * kShadowCascades; ++slot) {
+    if (frame.cascadesRead & (1u << slot)) {
+      const DrawCounters &cascade = counters[1 + slot];
       accumulateNeed(cascadeNeed, cascade);
-      accumulateNeed(cascadeNeeds[i], cascade);
+      accumulateNeed(cascadeNeeds[slot % kShadowCascades], cascade);
       overflow += cascade.overflow;
       for (size_t list = 0; list < drops.size(); ++list) {
         drops[list] += cascade.drops[list];
@@ -847,6 +847,7 @@ void Renderer::resetStatistics() {
   r.cascadeNeed = {};
   r.cascadeNeeds = {};
   r.shadowRenderCount = 0;
+  r.shadowStripCount = 0;
   r.shadowMaxMs = 0.0f;
 }
 
@@ -1185,6 +1186,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   frame.cascadesRead = 0;
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
     frame.cascadesRead |= impl_->shadowPlanned[i] ? 1u << i : 0u;
+    frame.cascadesRead |= impl_->shadowStrips[i] > 1 ? 1u << (kShadowCascades + i) : 0u;
   }
   impl_->recordSunShadows(cmd, frame);
   endPass("sun shadows");

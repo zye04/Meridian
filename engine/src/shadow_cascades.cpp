@@ -96,10 +96,13 @@ void widenDepth(CascadeWindow &window) {
 }
 
 CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
-                            DVec3 camera) {
+                            DVec3 camera, double casterTop, Vec3 sunDirection) {
   const DVec3 offset = camera - rendered.center;
   CascadeScroll scroll;
-  if (std::abs(dot(offset, basis.d)) > rendered.halfSize) {
+  const CascadeWindow needed = cascadeWindow(i, basis, camera, casterTop, sunDirection);
+  const double keptSunward = dot(rendered.center, basis.d) - rendered.depthNear;
+  const double neededSunward = dot(camera, basis.d) - needed.depthNear;
+  if (std::abs(dot(offset, basis.d)) > rendered.halfSize || keptSunward > neededSunward) {
     scroll.full = true;
     return scroll;
   }
@@ -117,15 +120,6 @@ CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const Lig
   const int32_t half = static_cast<int32_t>(kShadowMapSize / 2);
   scroll.full = std::abs(scroll.du) >= half || std::abs(scroll.dv) >= half;
   return scroll;
-}
-
-CascadeWindow atCameraDepth(const CascadeWindow &window, const LightBasis &basis, DVec3 camera) {
-  const double shift = dot(camera - window.center, basis.d);
-  CascadeWindow moved = window;
-  moved.center = window.center + basis.d * shift;
-  moved.depthNear = window.depthNear + shift;
-  moved.depthFar = window.depthFar - shift;
-  return moved;
 }
 
 CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,

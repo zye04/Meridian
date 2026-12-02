@@ -1397,8 +1397,9 @@ struct FrameData {
   Buffer instanceStaging;
   Buffer instanceBuffer;
   // This frame's DrawCounters, copied back for statistics: the main view's,
-  // then each sun shadow cascade's; cascadesRead marks the cascades this
-  // frame rendered.
+  // then each sun shadow cascade's (its first strip when it scrolls), then
+  // each scrolling cascade's second strip; bit k of cascadesRead marks slot
+  // 1 + k as written this frame.
   Buffer drawCountReadback;
   uint32_t cascadesRead = 0;
   // Submitted, its counters not read yet (readCounters).

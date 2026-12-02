@@ -183,15 +183,16 @@ TEST_CASE("scroll moves only the axis past the margin, onto the snapped grid") {
   const Vec3 sun = kSuns[0];
   const LightBasis b = lightBasis(sun);
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    const CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun);
+    CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun);
+    widenDepth(w);
     const double margin = cascadeHalfSize(i) - cascadeRadius(i);
-    const CascadeScroll still = cascadeScroll(i, w, b, w.center + b.u * (0.49 * margin));
+    const CascadeScroll still = cascadeScroll(i, w, b, w.center + b.u * (0.49 * margin), 2000.0, sun);
     CHECK_FALSE(still.full);
     CHECK(still.du == 0);
     CHECK(still.dv == 0);
 
     const DVec3 camera = w.center + b.u * (0.51 * margin) + b.v * (0.3 * margin);
-    const CascadeScroll s = cascadeScroll(i, w, b, camera);
+    const CascadeScroll s = cascadeScroll(i, w, b, camera, 2000.0, sun);
     CHECK_FALSE(s.full);
     CHECK(s.du == static_cast<int32_t>(std::floor(0.51 * margin / w.texel)));
     CHECK(s.dv == 0);
@@ -212,26 +213,77 @@ TEST_CASE("scroll renders whole past the widened depth or half the map") {
   const double depthFar = w.depthFar;
   widenDepth(w);
   CHECK(w.depthFar == doctest::Approx(depthFar + w.halfSize));
-  CHECK_FALSE(cascadeScroll(0, w, b, w.center + b.d * (0.99 * w.halfSize)).full);
-  CHECK(cascadeScroll(0, w, b, w.center + b.d * (1.01 * w.halfSize)).full);
-  CHECK(cascadeScroll(0, w, b, w.center + b.v * (1.01 * w.halfSize)).full);
-  CHECK_FALSE(cascadeScroll(0, w, b, w.center + b.v * (0.99 * w.halfSize)).full);
+  CHECK_FALSE(cascadeScroll(0, w, b, w.center + b.d * (0.99 * w.halfSize), 2000.0, sun).full);
+  CHECK(cascadeScroll(0, w, b, w.center + b.d * (1.01 * w.halfSize), 2000.0, sun).full);
+  CHECK(cascadeScroll(0, w, b, w.center + b.v * (1.01 * w.halfSize), 2000.0, sun).full);
+  CHECK_FALSE(cascadeScroll(0, w, b, w.center + b.v * (0.99 * w.halfSize), 2000.0, sun).full);
 }
 
-TEST_CASE("atCameraDepth keeps the box and its depth mapping") {
+namespace {
+
+// Steps the camera from start to end the way planSunShadows does with
+// scrolling on, and returns the largest shortfall of a scrolled window's
+// sunward face against the one a full render would give the camera.
+double scrollShortfall(uint32_t i, Vec3 sun, DVec3 start, DVec3 end, int steps) {
+  const LightBasis b = lightBasis(sun);
+  CascadeWindow w = cascadeWindow(i, b, start, 2000.0, sun);
+  widenDepth(w);
+  double worst = 0.0;
+  for (int k = 1; k <= steps; ++k) {
+    const DVec3 camera = start + (end - start) * (static_cast<double>(k) / steps);
+    const CascadeScroll s = cascadeScroll(i, w, b, camera, 2000.0, sun);
+    if (s.full) {
+      w = cascadeWindow(i, b, camera, 2000.0, sun);
+      widenDepth(w);
+      continue;
+    }
+    w = scrolledWindow(w, b, s);
+    const CascadeWindow needed = cascadeWindow(i, b, camera, 2000.0, sun);
+    const double kept = dot(w.center, b.d) - w.depthNear;
+    const double want = dot(camera, b.d) - needed.depthNear;
+    worst = std::max(worst, kept - want);
+    // The window still covers the camera's radius (depth may drift by design).
+    const double limit = 0.5 * (cascadeHalfSize(i) - cascadeRadius(i));
+    CHECK(std::abs(dot(camera - w.center, b.u)) <= limit + w.texel);
+    CHECK(std::abs(dot(camera - w.center, b.v)) <= limit + w.texel);
+  }
+  return worst;
+}
+
+} // namespace
+
+TEST_CASE("scroll keeps the casters' sunward reach while the camera descends") {
+  // 15 and 30 degree suns from the side; down 200 m straight and across the sun.
+  for (const float elevation : {15.0f, 30.0f}) {
+    const float e = elevation * 3.14159265f / 180.0f;
+    const Vec3 sun = normalize(Vec3{std::cos(e) * 0.6f, std::sin(e), std::cos(e) * -0.8f});
+    for (uint32_t i = 0; i < 2; ++i) {
+      CHECK(scrollShortfall(i, sun, {0, 1300, 0}, {0, 1100, 0}, 400) <= 0.0);
+      CHECK(scrollShortfall(i, sun, {0, 1300, 0}, {480, 1100, 360}, 800) <= 0.0);
+      CHECK(scrollShortfall(i, sun, {0, 1300, 0}, {-480, 1300, -360}, 800) <= 0.0);
+    }
+  }
+}
+
+TEST_CASE("scroll moves by negative and diagonal shifts onto the full render's grid") {
   const Vec3 sun = kSuns[0];
   const LightBasis b = lightBasis(sun);
-  CascadeWindow w = windowFor(1, b, {0, 1300, 0}, sun);
-  widenDepth(w);
-  const DVec3 camera = w.center + b.d * (0.7 * w.halfSize) + b.u * 3.0;
-  const CascadeWindow m = atCameraDepth(w, b, camera);
-  CHECK(dot(m.center - camera, b.d) == doctest::Approx(0.0).epsilon(1e-9));
-  const Mat4 pw = cascadeProjection(w, b), pm = cascadeProjection(m, b);
-  for (double s : {-0.9, 0.0, 0.9}) {
-    const DVec3 p = point(w, b, s, -s, 0.3 * s * w.halfSize);
-    const Clip a = project(pw, p - w.center), c = project(pm, p - m.center);
-    CHECK(c.x == doctest::Approx(a.x).epsilon(1e-5));
-    CHECK(c.y == doctest::Approx(a.y).epsilon(1e-5));
-    CHECK(c.z == doctest::Approx(a.z).epsilon(1e-5));
+  for (uint32_t i = 0; i < 2; ++i) {
+    CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun);
+    widenDepth(w);
+    const double margin = cascadeHalfSize(i) - cascadeRadius(i);
+    for (const double su : {-0.6, 0.6}) {
+      for (const double sv : {-0.7, 0.7}) {
+        const DVec3 camera = w.center + b.u * (su * margin) + b.v * (sv * margin);
+        const CascadeScroll s = cascadeScroll(i, w, b, camera, 2000.0, sun);
+        CHECK_FALSE(s.full);
+        CHECK((s.du < 0) == (su < 0));
+        CHECK((s.dv < 0) == (sv < 0));
+        const CascadeWindow scrolled = scrolledWindow(w, b, s);
+        const CascadeWindow fresh = windowFor(i, b, camera, sun);
+        CHECK(dot(scrolled.center, b.u) == doctest::Approx(dot(fresh.center, b.u)).epsilon(1e-12));
+        CHECK(dot(scrolled.center, b.v) == doctest::Approx(dot(fresh.center, b.v)).epsilon(1e-12));
+      }
+    }
   }
 }

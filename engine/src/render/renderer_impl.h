@@ -185,6 +185,7 @@ struct Renderer::Impl {
   VkPipeline shadowPipeline = VK_NULL_HANDLE;
   VkPipeline shadowMaskedPipeline = VK_NULL_HANDLE;
   uint32_t shadowRenderCount = 0;
+  uint32_t shadowStripCount = 0;
   float shadowMaxMs = 0.0f;
   // The highest world y that casts into a cascade (setTerrain).
   double shadowCasterTop = 2500.0;

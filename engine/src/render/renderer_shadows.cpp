@@ -51,6 +51,8 @@ void Renderer::setShadowScroll(bool scroll) {
 
 uint32_t Renderer::sunShadowRenderCount() const { return impl_->shadowRenderCount; }
 
+uint32_t Renderer::sunShadowStripCount() const { return impl_->shadowStripCount; }
+
 float Renderer::sunShadowMaxMs() const { return impl_->shadowMaxMs; }
 
 void Renderer::Impl::createSunShadows() {
@@ -151,16 +153,19 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
   toFloat3(out.v, shadowBasis.v);
   toFloat3(out.d, shadowBasis.d);
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    // A cascade scrolls only if its kept texels can't depend on where they
-    // were rendered from: with no caster's draw distance cutting through
-    // its window, which then draws its casters at any distance.
-    const bool scrolling =
-        shadowScroll && (shadowCasterDistance == 0.0f ||
-                         std::sqrt(2.0) * cascadeHalfSize(i) <= shadowCasterDistance);
+    // A scrolling cascade draws its casters at any distance, so its kept
+    // texels don't depend on where they were rendered from. Only cascades
+    // whose window lies inside the shortest draw distance of a placed layer
+    // scroll, where that barely adds casters: none before placement, never
+    // the far-cells cascade.
+    const bool scrolling = shadowScroll && i + 1 < kShadowCascades &&
+                           shadowCasterDistance > 0.0f &&
+                           std::sqrt(2.0) * cascadeHalfSize(i) <= shadowCasterDistance;
     bool recenter = full || !shadowRendered[i];
     CascadeScroll scroll;
     if (!recenter && scrolling) {
-      scroll = cascadeScroll(i, shadowWindows[i], shadowBasis, eye);
+      scroll = cascadeScroll(i, shadowWindows[i], shadowBasis, eye, shadowCasterTop,
+                             sunDirection);
       recenter = scroll.full;
     } else if (!recenter) {
       recenter = needsRecenter(i, shadowWindows[i], shadowBasis, eye);
@@ -201,11 +206,14 @@ void Renderer::Impl::planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 c
       }
       shadowRendered[i] = true;
       shadowPlanned[i] = true;
-      ++shadowRenderCount;
+      if (shadowStrips[i] > 0) {
+        shadowStripCount += shadowStrips[i];
+      } else {
+        ++shadowRenderCount;
+      }
     }
     for (uint32_t r = 0; shadowPlanned[i] && r < std::max(shadowStrips[i], 1u); ++r) {
-      const CascadeWindow window =
-          scrolling ? atCameraDepth(shadowWindows[i], shadowBasis, eye) : shadowWindows[i];
+      const CascadeWindow &window = shadowWindows[i];
       SceneData copy = scene;
       copy.cameraPosition = {static_cast<float>(window.center.x),
                              static_cast<float>(window.center.y),
@@ -282,9 +290,7 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
       traverseClusters(cmd, frame, 1, &cull);
       cullClusters(cmd, frame, 1, &cull);
       expandVoxelBricks(cmd, frame, 1, &cull);
-      if (r == 0) {
-        readBackCounters(cmd, frame, shadowCounters, 1 + i);
-      }
+      readBackCounters(cmd, frame, shadowCounters, 1 + i + r * kShadowCascades);
 
       if (!strips) {
         // Contents are cleared, so the old layout is discarded; earlier frames'

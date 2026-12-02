@@ -7250,15 +7250,26 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
   rendered with the cull planes and scissor of the strip; the render area
   is cleared first (the strip still holds the depths from before the
   shift). The depth box is a halfSize deeper on both sides, so the window
-  follows the camera that far along the sun before a full render; each
-  render places its centre at the camera's depth with the same box and
-  mapping (`atCameraDepth`), so the casters' draw distances are measured
-  from near the camera. Only cascades whose window corner (sqrt(2)
-  halfSize) lies inside the shortest draw distance of a static placed
-  layer scroll (ferns at 150 m: cascades 0-1), and they draw casters at
-  any distance: kept texels then never depend on where they were rendered
-  from. Cascades 2-4 keep the whole re-render. +16 MiB (the scratch, only
-  with the flag).
+  follows the camera that far along the sun before a full render, and it
+  renders whole as soon as its sunward face falls short of the face
+  `cascadeWindow` gives the camera now: a descending camera needs casters
+  from higher up, and the sideways scroll alone has no bound on that
+  (independent review I1: at a 15 degree sun a 200 m descent left cascade
+  1's box 621 m short, ~161 m of caster height clipped; unit test
+  "scroll keeps the casters' sunward reach"). Scrolling cascades draw
+  their casters at any distance (no draw-distance cut), which is what
+  makes kept texels independent of where they were rendered from. Only
+  cascades whose window corner (sqrt(2) halfSize) lies inside the
+  shortest draw distance of a static placed layer scroll (ferns at 150 m:
+  cascades 0-1; none without placement; never the far-cells cascade), so
+  that dropping the cut barely adds casters. Accepted: a fern, poppy or
+  goldenrod beyond its 150-200 m draw distance, but inside the box (which
+  reaches far toward the sun), now casts in cascades 0-1 although the
+  main view does not draw it. Its shadow lands within a few metres of it
+  (1 m plant, 1/tan e), so it reaches the 20-80 m receivers only on
+  ground that falls away from the sun at about the sun's elevation; with
+  the flag off the cut sits 17 m past the draw distance. Cascades 2-4 keep
+  the whole re-render. +16 MiB (the scratch, only with the flag).
 - **Picture:** forest edge, end frame of a capture in motion against the
   same with the flag off, `--trees --visibility on`: sprint 5 m/s (600
   frames, 50 m) 0.3815/255 against an off/off floor of 0.3810; fly 30 m/s
@@ -7277,7 +7288,35 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
   26.0 / 25.7, 26.5 low (the route low is the aerial end view); route all
   52.6, 52.4 / 51.8, 51.7. The walk segments' lows were cascade 0 and 1
   re-renders; the average does not move.
-- **Default off** until the user has played it; open: a deeper depth box
-  for cascades 0-1 and a world-locked rule for draw-distance casters so
-  cascades 2-4 scroll too (backlog "Sun cascades re-render together in
+- **Review round (2026-12-02):** a descent at a 15 degree side sun (fly
+  30 m/s and 40 m/s down, 200 m, 300 frames) is exact: on vs off 0.3517
+  against an off/off floor of 0.3547. At the look preset's sun (-0.495
+  0.500 -0.710, 30 degrees, level fly) on vs off is 0.3819 against 0.3710
+  (pixels over 32/255: 564 against 176, a few leaf clusters). Bisected,
+  pixels over 32/255 against off and against scroll on:
+
+  | variant | vs off | vs scroll on |
+  |---|---|---|
+  | scroll on, second run | 560 | 165 |
+  | E1 whole renders on the scrolled windows | 630 | 253 |
+  | E4 whole render when both axes shift | 551 | 176 |
+  | E5 scroll with the normal draw-distance margin | 541 | 146 |
+  | E6 cascades 0-1 whole every frame, no wider box | 622 | 260 |
+  | E7 both axes recentred together | 547 | 195 |
+  | E8 flag off, cascades 0-1 recentred every frame | 606 | 274 |
+
+  E8 has no scroll code: at this sun the cascades' picture already depends
+  on where and when a window was rendered, so the flag lands inside that
+  spread, not outside it (backlog "Cascade picture depends on the
+  window"). Not the cull lists (0 dropped in both modes) and not the
+  caster LOD (orthographic, a texel, independent of the centre). With no
+  draw-distance cut, scroll on also draws plants beyond their main-view
+  draw distance into cascades 0-1; E5 shows that this is not what moves
+  the preset-sun picture.
+- Capture runs print strips apart from whole renders (`sun shadows: N
+  cascade renders, max X ms, S strips`); the second strip's cull counters
+  have their own readback slots.
+- **Default off** until the user has played it; open: fewer whole renders
+  for cascades 0-1 (the depth drift and descent) and a world-locked rule
+  for draw-distance casters so cascades 2-4 scroll too (backlog "Sun cascades re-render together in
   motion").

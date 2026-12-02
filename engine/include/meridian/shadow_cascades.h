@@ -78,14 +78,11 @@ struct CascadeScroll {
 };
 
 // Each axis moves only once the camera leaves half the margin along it (as
-// needsRecenter), to the camera's snapped texel.
+// needsRecenter), to the camera's snapped texel. Whole once the kept box's
+// sunward face falls short of the one cascadeWindow gives the camera now
+// (a descending camera needs casters from higher up along the sun).
 CascadeScroll cascadeScroll(uint32_t i, const CascadeWindow &rendered, const LightBasis &basis,
-                            DVec3 camera);
-
-// The same box and depth mapping, its center moved along the sun to the
-// camera's depth: the casters' draw distances are measured from the center,
-// which a widened depth box would otherwise let drift a halfSize away.
-CascadeWindow atCameraDepth(const CascadeWindow &window, const LightBasis &basis, DVec3 camera);
+                            DVec3 camera, double casterTop, Vec3 sunDirection);
 
 CascadeWindow scrolledWindow(const CascadeWindow &rendered, const LightBasis &basis,
                              CascadeScroll scroll);

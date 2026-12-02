@@ -2040,8 +2040,9 @@ int main(int argc, char **argv) {
   auto printStats = [&](int frameCount, uint32_t validationErrors) {
     renderer.drainStatistics();
     renderer.printAmbient();
-    std::printf("sun shadows: %u cascade renders, max %.2f ms\n", renderer.sunShadowRenderCount(),
-                renderer.sunShadowMaxMs());
+    std::printf("sun shadows: %u cascade renders, max %.2f ms, %u strips\n",
+                renderer.sunShadowRenderCount(), renderer.sunShadowMaxMs(),
+                renderer.sunShadowStripCount());
     const meridian::CullDrops drops = renderer.droppedCullEntries();
     std::printf("Rendered %d frames, GPU %.2f ms, %u drawn instances, %u clusters, "
                 "%u triangles, %u terrain nodes, cells %u, far cells %u, voxel trees %u (bricks %u, voxels %u), bvh nodes %u, "

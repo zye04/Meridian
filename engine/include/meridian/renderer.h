@@ -439,8 +439,10 @@ public:
   // Median over 16x16-pixel tiles of the relative standard error of the
   // tile's mean luminance (waits for the GPU).
   double referenceNoise();
-  // Cascade renders so far (a frame can render several).
+  // Whole cascade renders so far (a frame can render several).
   uint32_t sunShadowRenderCount() const;
+  // Strips rendered by scrolling cascades so far (--shadow-scroll).
+  uint32_t sunShadowStripCount() const;
   // Re-render every cascade every frame (measures the cascades' cost and
   // list need; normally they re-render only when the camera or sun moves).
   void setShadowRefresh(bool refresh);
