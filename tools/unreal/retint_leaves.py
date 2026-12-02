@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""Retint the Megascans Trees' leaf atlas toward a palette colour (cook input).
+"""Retint the Megascans Trees' textures toward a shared palette (cook input).
 
     python3 -I tools/unreal/retint_leaves.py PALETTE.json SRC_DIR OUT_DIR
 
 SRC_DIR is a cook_ready.py output (<species>/: glTFs + textures/). OUT_DIR
-gets the same glTFs, the leaf atlas (*_Summer_color.png) retinted, and
-every other texture as a symlink, so meridian-cook --tree can cook it
-unchanged. The leaf's transmission colour is its base colour times a factor
-(cook_ready.py, tree.cpp cookTexturedMaterial), so it follows the retint.
+gets the same glTFs, the textures of each part the palette names changed,
+and every other texture as a symlink, so meridian-cook --tree can cook it
+unchanged. Parts (PARTS): "leaf" the leaf atlas, "bark" the trunk and the
+tileable branch bark, "twig" the decoration cards (twigs and leaf stalks).
+A part's entry may give a colour target (L, C, h: the colour texture is
+retinted toward it; each texture moves on its own, so a species' trunk
+textures all land on the one bark colour) and "roughnessFloor": R (the
+roughness channel r becomes max(r, R): the Unreal materials remap the
+channel with Roughness Min/Max, which the export does not carry). The leaf's transmission colour is its base
+colour times a factor (cook_ready.py, tree.cpp cookTexturedMaterial), so it
+follows the retint.
 
 The retint is a transform of the whole atlas in OKLab, not a flat fill: the
 leaf texels' alpha-weighted mean (linear) moves to the palette's target
@@ -28,6 +35,14 @@ import subprocess
 import sys
 
 import numpy as np
+
+# Palette part -> its textures, by the lower-case name before _color.png /
+# _orm.png.
+PARTS = {
+    "leaf": lambda stem: stem.endswith("_summer"),
+    "bark": lambda stem: "trunk" in stem or stem.endswith("_tileable"),
+    "twig": lambda stem: stem.endswith("_decoration"),
+}
 
 # Texels below this alpha are outside the leaf cards (cook_ready.py writes
 # the Mask's opacity as the atlas alpha; the glTF cutoff is 0.5).
@@ -102,6 +117,17 @@ def retint(path, out, target, strength):
           f"L {L1:.3f} C {C1:.3f} h {h1 % 360:.1f}")
 
 
+def floor_roughness(path, out, floor):
+    rgba = read_rgba(path)
+    g = rgba[..., 1] / 255.0
+    rgba = rgba.copy()
+    rgba[..., 1] = np.rint(np.maximum(g, floor) * 255.0).astype(np.uint8)
+    h, w = rgba.shape[:2]
+    subprocess.run(["magick", "-size", f"{w}x{h}", "-depth", "8", "rgba:-", out],
+                   input=rgba.tobytes(), check=True)
+    print(f"{os.path.basename(path)}: roughness mean {g.mean():.3f} -> {rgba[..., 1].mean() / 255.0:.3f}")
+
+
 def main():
     if len(sys.argv) != 4:
         sys.exit(__doc__)
@@ -116,8 +142,12 @@ def main():
         target = os.path.join(out, "textures", name)
         if os.path.lexists(target):
             os.remove(target)
-        if name.lower().endswith("_summer_color.png"):
-            retint(source, target, palette["leaf"], palette["strength"])
+        stem, _, kind = name.lower().rpartition("_")
+        part = next((palette[p] for p, match in PARTS.items() if p in palette and match(stem)), {})
+        if kind == "color.png" and "L" in part:
+            retint(source, target, part, palette["strength"])
+        elif kind == "orm.png" and "roughnessFloor" in part:
+            floor_roughness(source, target, part["roughnessFloor"])
         else:
             os.symlink(source, target)
 
