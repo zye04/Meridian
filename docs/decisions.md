@@ -7197,3 +7197,11 @@ in patches >= 0.09 km2 (was 22 % open at 34 degrees over the nearest
 samples); Napf 54 / 18 / 27 %, 87 %. 16 m gave relief 33 %, 24 m with 36
 degrees 44 % and Napf 58 %: the relief patch, the core, sets the choice.
 
+The pale band at the clearings' forest foot (relief w2, w4, eye height) was
+not the forest floor: with the floor and path off (control) nothing visible
+changed. It was short, steep cut banks: the clearing rule reads them over
+24 m as gentle and opens them, while the meadow layers (grass mat, tufts,
+flowers, clover) read the nearest samples, stop at 35 degrees and left the
+banks bare (soil and rock roles). In the clearings those layers now read the
+same 24 m span; the banks are grass (sheet `reports/look/bank-sheet.jpg`).
+

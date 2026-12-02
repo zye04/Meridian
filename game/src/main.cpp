@@ -326,6 +326,7 @@ constexpr uint32_t kForestLayerId = 1;
 // factor at zero opens the ground.
 constexpr float kClearingsMaskFrequency = 1.0f / 700.0f; // 1/m
 constexpr float kClearingsMaskThreshold = 0.70f;
+constexpr float kClearingsSlopeSpan = 24.0f; // m
 meridian::DensityRule forestRule(bool clearings = false) {
   namespace geo = meridian::geo;
   if (clearings) {
@@ -333,7 +334,7 @@ meridian::DensityRule forestRule(bool clearings = false) {
                                kClearingsMaskThreshold, 0.06f, 0.0f, 0.0f};
     rule.channels[0] = geo::ramp(geo::kWetness, geo::encodeWetness(10.0f), geo::encodeWetness(8.0f));
     rule.maskSlopeMaxDeg = 35.0f;
-    rule.slopeSpanM = 24.0f;
+    rule.slopeSpanM = kClearingsSlopeSpan;
     return rule;
   }
   meridian::DensityRule rule{14.0f, 90.0f, -1e9f, 1e9f, 20.0f / 76.0f, 0.0f, 0.0f, 0.0f, 0.0f,
@@ -683,6 +684,12 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
                            patch.streamFullDensity};
       layer.rule.channels[0] = patch.ground[0];
       layer.rule.channels[1] = patch.ground[1];
+      // In the clearings the meadow layers read the slope over the forest
+      // rule's span: narrow steep banks the forest leaves open (it reads them
+      // over 24 m as gentle) get grass and sward instead of bare soil.
+      if (forestClearings) {
+        layer.rule.slopeSpanM = kClearingsSlopeSpan;
+      }
       // The clearings' meadows carry the reference's yellow drifts: larger,
       // more frequent hawkbit patches.
       if (forestClearings && patch.id == 5) {
