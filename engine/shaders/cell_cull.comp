@@ -53,6 +53,12 @@ uint farSwitch(SceneBuffer scene, uint index, uvec2 gridIndex) {
     float pixelsPerMeter =
         shadow ? scene.orthoPixelsPerMeter
                : abs(scene.projectionScale.y) * 0.5 / scene.inverseResolution.y / distance;
+#ifdef TREE_MAX_DISTANCE
+    // Throwaway premise flag: trees past D are gone (not drawn, not far cells).
+    if (!shadow && distance > TREE_MAX_DISTANCE) {
+        return far.treeCount;
+    }
+#endif
     float height = far.treeCount > 0u ? far.treeHeight : far.top - far.bottom;
     if (!shadow && height * pixelsPerMeter >= kFarSwitchPixels) {
         return 0u;
