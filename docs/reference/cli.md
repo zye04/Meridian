@@ -33,8 +33,16 @@ greens -10 deg x1.5) for A/B. A grade file's `highlightChroma` (0..1, default 0 
 "highlight chroma") brings display chroma back toward the graded colour's
 own saturation where AgX's shoulder takes it, from display OKLab L 0.55 to
 0.85, hue kept (the clear sky; decisions.md "Highlight chroma through
-AgX's shoulder"); `--overlay grade|perf` opens a panel at startup (it is in captures;
-repeat the flag for both).
+AgX's shoulder"); `--overlay grade|perf|nr` opens a panel at startup (it is in captures;
+repeat the flag for several).
+`N` toggles the neural rendering panel (cursor free, like `G`): the settings of
+DLSS5VKLayer's helper (enabled, passes, working scale, style, intensity, tone,
+structure, the edit's detail / colour / guard, split view, debug view), each
+change sent with `dlssnr-shmctl /tmp/dlssnr-<uid>/shm.bin set KEY VALUE`
+(sliders on release). It needs the helper running (`dlssnr-helper start`) and
+the game launched with `VKLayer_DLSS5=1`; otherwise the panel says so. A look
+reference only (decisions.md "Neural rendering as a look reference"). The
+model edits the presented frame, panels included.
 `F3` toggles the performance overlay (passive, top right, the cursor stays
 captured): FPS, frame / CPU / GPU ms, per-pass GPU ms, a 5 s frame-time
 graph, AVG / 0.1% / 1% / 5% low / MAX FPS over the last 10 s. x% low =

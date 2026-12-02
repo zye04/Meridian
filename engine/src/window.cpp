@@ -24,6 +24,8 @@ int toGlfwKey(Key key) {
     return GLFW_KEY_F;
   case Key::G:
     return GLFW_KEY_G;
+  case Key::N:
+    return GLFW_KEY_N;
   case Key::F3:
     return GLFW_KEY_F3;
   case Key::F4:

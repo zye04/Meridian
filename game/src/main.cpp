@@ -1,3 +1,4 @@
+#include "nr_panel.h"
 #include "overlay.h"
 #include "perf_overlay.h"
 #include "report.h"
@@ -915,6 +916,7 @@ struct Options {
   std::optional<std::filesystem::path> scoreForestPath;
   bool overlayGrade = false;
   bool overlayPerf = false;
+  bool overlayNr = false;
   // Timed run with real frame times and no input; the CSV goes to benchmarkPath.
   float benchmarkSeconds = 0.0f;
   std::filesystem::path benchmarkPath;
@@ -1090,10 +1092,11 @@ Options parseOptions(int argc, char **argv) {
       options.gradePath = argv[++i];
     } else if (arg == "--overlay" && i + 1 < argc) {
       const std::string_view panel = argv[++i];
-      if (panel != "grade" && panel != "perf") {
-        throw std::runtime_error("--overlay takes grade or perf");
+      if (panel != "grade" && panel != "perf" && panel != "nr") {
+        throw std::runtime_error("--overlay takes grade, perf or nr");
       }
-      (panel == "grade" ? options.overlayGrade : options.overlayPerf) = true;
+      (panel == "grade" ? options.overlayGrade : panel == "perf" ? options.overlayPerf
+                                                                 : options.overlayNr) = true;
     } else if (arg == "--benchmark" && i + 2 < argc) {
       options.benchmarkSeconds = std::stof(argv[++i]);
       if (!(options.benchmarkSeconds > 0.0f)) {
@@ -1486,7 +1489,7 @@ Options parseOptions(int argc, char **argv) {
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "
-                               "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf, --benchmark seconds file.csv, --route file.route, "
+                               "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
                                "--dlss-mode dlaa|quality|balanced|performance, "
                                "--dlss-preset E|F|J|K|L|M, --rr on|off, "
@@ -1984,6 +1987,12 @@ int main(int argc, char **argv) {
     gradePanel.setVisible(window, true);
   }
   PerfOverlay perf;
+  NrPanel nrPanel;
+  if (options.overlayNr) {
+    nrPanel.setVisible(true);
+    window.setCursorCaptured(false);
+  }
+  bool panelOpen = gradePanel.visible() || nrPanel.visible(); // either panel: cursor free, camera still
   perf.setVisible(options.overlayPerf);
   meridian::Camera camera = start;
   camera.position = ground(0.0f, 0.0f) + meridian::Vec3{0.0f, 1.7f, 0.0f};
@@ -2199,9 +2208,14 @@ int main(int argc, char **argv) {
 
     if (interactive) {
       gradePanel.handleToggle(window);
+      nrPanel.handleToggle(window);
+      if (const bool open = gradePanel.visible() || nrPanel.visible(); open != panelOpen) {
+        panelOpen = open;
+        window.setCursorCaptured(!open);
+      }
       perf.handleKeys(window);
       const bool fDown = window.isKeyDown(meridian::Key::F);
-      if (fDown && !fWasDown && !gradePanel.visible()) {
+      if (fDown && !fWasDown && !panelOpen) {
         walking = !walking;
       }
       fWasDown = fDown;
@@ -2226,7 +2240,7 @@ int main(int argc, char **argv) {
         startFilter((filterStep + 1) % int(std::size(kFilterSteps)));
       }
       f8WasDown = f8Down;
-      if (!gradePanel.visible()) {
+      if (!panelOpen) {
         updateFlyCamera(camera, window, deltaSeconds,
                         walking ? &terrain : nullptr);
       }
@@ -2284,7 +2298,7 @@ int main(int argc, char **argv) {
       report.begin(renderer);
     }
     const bool crosshair = renderer.debugView() != meridian::DebugView::None;
-    if (gradePanel.visible() || perf.visible() || crosshair) {
+    if (panelOpen || perf.visible() || crosshair) {
       renderer.beginOverlay();
       if (crosshair) {
         // The pixel the report picks: the render's centre.
@@ -2314,8 +2328,11 @@ int main(int argc, char **argv) {
           renderer.setBloom(gradePanel.look().bloom);
         }
       }
+      if (nrPanel.visible()) {
+        nrPanel.draw();
+      }
       if (perf.visible()) {
-        perf.draw(gradePanel.visible());
+        perf.draw(panelOpen);
       }
     }
     // Game time (wind, clouds, weather) stands still while the reference accumulates.

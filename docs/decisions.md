@@ -7743,3 +7743,36 @@ default 1) scales the distance surfaces read the aerial-perspective LUT at,
 as Unreal's AerialPerspectiveViewDistanceScale does; the sky and the LUT
 are unchanged (GpuAtmosphere's former pad). Default 1 and not in
 `--look clearings`: an A/B for how much of a far value is the air.
+
+## Neural rendering as a look reference (director, 2026-12-02)
+
+The user wanted DLSS neural rendering (NGX feature 18, "DLSS 5 NR") on our
+own scene, as they use it in other games through OptiScaler. It is a tool
+for judging lighting and tone on our camera and scene, never a shipping
+path; the frame gates are unchanged.
+
+- OptiScaler does not apply: it is a Windows DLL injected into a Windows
+  process, and NVIDIA ships no Linux runtime for feature 18 (our pinned SDK
+  310.9.16 lists it as `NVSDK_NGX_Feature_Reserved18`; the driver has only
+  the `dlssd` builtin). A Windows build of the game under Proton was the
+  director's first proposal; the user said to search first.
+- **Choice:** DLSS5VKLayer 0.3.2-1 (github.com/bmitch87/DLSS5VKLayer,
+  AGPL-3.0): an implicit Vulkan layer on the native binary hands each
+  presented frame to a helper under Proton, which runs the model and hands
+  it back. No engine change, nothing linked. Enabled per launch by
+  `VKLayer_DLSS5=1`. Local install notes (the machine's, not the repo's):
+  the helper needs the upstream issue #19 workaround under Proton-GE
+  (DllCharacteristics 0x160 -> 0x100 on `dlssnr_helper.exe`), and the
+  installer's global `VK_INSTANCE_LAYERS` pin was removed.
+- Limits: the layer sees the finished frame only. Depth is absent and
+  motion comes from `VK_NV_optical_flow`, not our vectors, so in motion it
+  is weaker than a game that feeds the model its guides; it edits our
+  panels too.
+- Measured (RTX 4080, the user's start view with `--look clearings`,
+  2560x1440, 1 pass): `eval=7.68 ms`, `flow_gpu=1.51 ms`; before against
+  after 9.34/255 mean. Frames in the main checkout,
+  `.superpowers/fable-review/reports/dlssnr-2026-12-02/`.
+- The game's `N` panel (`game/src/nr_panel.cpp`, `--overlay nr`) changes
+  the helper's settings at runtime through its `dlssnr-shmctl` tool: the
+  in-game equivalent of OptiScaler's menu. Game side only; the engine
+  gained `Key::N`.
