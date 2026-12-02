@@ -1007,9 +1007,9 @@ void Renderer::Impl::createScene() {
 
 // The pipelines that draw into the scene attachments; with debugId, the set
 // with attachment 7 and the DEBUG_ID shader variants; otherwise, with the
-// visibility buffer on, the set whose cluster lists write only depth and the
-// id (attachment 7), and whose forward pipelines write id 0 there (terrain,
-// far field, voxel quads) or leave its clear value (sky, blended).
+// visibility buffer on, the set whose cluster lists and voxel quads write
+// only depth and the id (attachment 7), and whose forward pipelines write id
+// 0 there (terrain, far field) or leave its clear value (sky, blended).
 void Renderer::Impl::createScenePipelines(bool debugId) {
   VkDevice dev = device.device;
   const bool visibility = visibilityBuffer && !debugId;

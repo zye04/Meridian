@@ -218,11 +218,13 @@ void Renderer::Impl::uploadInstances(VkCommandBuffer cmd, FrameData &frame) {
 // Clears the DrawCounters before the terrain selection and both culling
 // phases count into them. The counters, work items and draw lists (the
 // terrain's too) are shared by both frames in flight, so this first waits
-// for the previous frame's use of them.
+// for the previous frame's use of them (the fragment stage too: the
+// visibility resolve reads the voxel list there).
 void Renderer::Impl::resetDrawCounters(VkCommandBuffer cmd, const Buffer &counters) {
   memoryBarrier(cmd,
                 VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
                     VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
+                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
                 0, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
   DrawCounters initial{};
@@ -1537,7 +1539,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   endPass("voxel trees late");
 
   // The visibility resolve: shade every pixel whose id names a cluster
-  // triangle, once, into attachments 0-6; then the blended surfaces over it.
+  // triangle or a voxel, once, into attachments 0-6; then the blended
+  // surfaces over it.
   if (visibility) {
     vkCmdEndRendering(cmd);
     transitionImage(cmd, {impl_->visibilityId.image, VK_IMAGE_ASPECT_COLOR_BIT,
