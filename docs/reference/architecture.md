@@ -338,7 +338,9 @@ world normal + roughness; null views unless the upscaler wants them, the diffuse
 sun's exposed radiance, for contact shadows) + D32 depth
 (sky fullscreen, then the masked lists depth-only (mesh_masked_depth.frag:
 the alpha test alone, its texture fetch biased by `Effects::cutoutMipBias`, default +1 mip), then the terrain (terrain.mesh, 16 workgroups of 8x8 quads per node, so hills
-reach the depth pyramid; not drawn again late), then
+reach the depth pyramid; not drawn again late; with `--visibility on`
+after the opaque lists and the phase-0 voxel quads, which then write only
+depth and the id, so early depth skips the terrain they cover), then
 vkCmdDrawMeshTasksIndirectEXT per list, mesh.mesh, one workgroup per
 cluster: the opaque lists, then the masked lists shaded with depth EQUAL,
 no discard and early fragment tests, so hidden grass and the terrain

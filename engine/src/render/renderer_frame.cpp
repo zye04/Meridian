@@ -1494,15 +1494,28 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   beginScene(sceneRendering);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->skyPipeline);
   vkCmdDraw(cmd, 3, 1, 0, 0);
+  endPass("scene sky");
   drawCulled(0, true, true);
-  impl_->drawTerrain(cmd);
-  drawCulled(0, false, false);
-  if (!visibility) {
+  endPass("scene masked");
+  // With the visibility buffer the opaque lists and the voxel quads write
+  // only depth and the id, so drawing them before the forward-shaded terrain
+  // lets early depth skip the terrain they cover.
+  if (visibility) {
+    drawCulled(0, false, false);
+    endPass("scene opaque");
+    drawVoxelTrees(0);
+    endPass("voxel trees");
+    impl_->drawTerrain(cmd);
+    endPass("scene terrain");
+  } else {
+    impl_->drawTerrain(cmd);
+    endPass("scene terrain");
+    drawCulled(0, false, false);
     drawCulled(0, true, false);
+    endPass("scene opaque");
+    drawVoxelTrees(0);
+    endPass("voxel trees");
   }
-  endPass("scene early");
-  drawVoxelTrees(0);
-  endPass("voxel trees");
   impl_->drawFarField(cmd);
   vkCmdEndRendering(cmd);
   endPass("far field");
