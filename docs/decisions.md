@@ -7011,3 +7011,12 @@ and a cook change, so it needs its own spec).
 - Read against Unreal: Nanite's voxel raster is also one workgroup per
   voxel cluster, one thread per brick (up to 128 bricks per cluster); it
   has no per-voxel listing because it ray-casts bricks per pixel.
+- Review fix: Vulkan ties a subgroup scan's order neither to
+  gl_LocalInvocationIndex nor to full subgroups, so starts stored by
+  thread index need not ascend. The brick scan carries the kept count in
+  its high 16 bits, so each kept brick also gets its rank in scan order,
+  and bricks and starts are stored by rank. A simulator of the old and new
+  loops with shuffled lanes and subgroups of 8-64, full and partial
+  (bricks lane scratch `sim/sim.cpp`), shows 0 mismatches. A rank over all
+  64 threads instead cost the high aerial view 1.3 ms. Device selection
+  now requires subgroup basic and arithmetic operations in compute.

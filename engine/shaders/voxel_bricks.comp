@@ -30,8 +30,10 @@ layout(local_size_x = 64) in;
 shared uint keptCount;
 shared uint keptFirst;
 shared uint keptPool[64];
-// The first present voxel of each kept brick in the flattened list, and the
-// list's length at [kept].
+// The kept bricks in scan order (their rank among the kept bricks, from
+// workgroupScan), each with its first present voxel in the flattened list;
+// the list's length at [kept].
+shared uint rankedPool[64];
 shared uint brickStart[65];
 // Each subgroup's sum, per workgroupScan call site.
 shared uint subgroupSums[2][64];
@@ -40,8 +42,12 @@ shared uint quadFirst;
 shared uint areaSum;
 shared uint subpixelSum;
 
-// The workgroup's exclusive prefix sum of x, and its total. The two call
-// sites (0, 1) keep separate scratch, so no barrier is needed between them.
+// The workgroup's exclusive prefix sum of x in scan order (subgroups by
+// gl_SubgroupID, then invocations within each), and its total. Vulkan ties
+// that order neither to gl_LocalInvocationIndex nor to full subgroups, so a
+// caller that needs sums ascending by position counts its own rank in the
+// same scan. The two call sites (0, 1) keep separate scratch, so no barrier
+// is needed between them.
 uint workgroupScan(uint site, uint x, out uint total) {
     uint below = subgroupExclusiveAdd(x);
     uint sum = subgroupAdd(x);
@@ -58,8 +64,8 @@ uint workgroupScan(uint site, uint x, out uint total) {
     return below;
 }
 
-// Item j of the kept bricks' flattened present voxels: its kept brick k and
-// its voxel (the brick's (j - brickStart[k])-th set occupancy bit).
+// Item j of the kept bricks' flattened present voxels: its rank k and its
+// voxel (the brick's (j - brickStart[k])-th set occupancy bit).
 void presentVoxel(uint j, uint kept, out uint k, out uint voxel) {
     uint lo = 0u, hi = kept;
     while (hi - lo > 1u) {
@@ -72,7 +78,7 @@ void presentVoxel(uint j, uint kept, out uint k, out uint voxel) {
     }
     k = lo;
     uint r = j - brickStart[k];
-    VoxelBrick brick = cull.scene.voxelPools.bricks.bricks[keptPool[k]];
+    VoxelBrick brick = cull.scene.voxelPools.bricks.bricks[rankedPool[k]];
     uint bits = brick.occupiedLo;
     uint base = 0u;
     if (r >= bitCount(bits)) {
@@ -176,10 +182,14 @@ void main() {
             VoxelBrick brick = pools.bricks.bricks[keptPool[i]];
             present = bitCount(brick.occupiedLo) + bitCount(brick.occupiedHi);
         }
-        uint items;
-        uint start = workgroupScan(0u, present, items);
+        // Present voxels in the low 16 bits (at most 64 x 64), kept bricks
+        // in the high: one scan gives each kept brick its start and its rank.
+        uint scanned;
+        uint start = workgroupScan(0u, i < kept ? present | 1u << 16 : 0u, scanned);
+        uint items = scanned & 0xFFFFu;
         if (i < kept) {
-            brickStart[i] = start;
+            rankedPool[start >> 16] = keptPool[i];
+            brickStart[start >> 16] = start & 0xFFFFu;
         }
         if (i == 0u) {
             brickStart[kept] = items;
@@ -190,7 +200,7 @@ void main() {
         for (uint t = 0u; i + t * 64u < items; ++t) {
             uint k, voxel;
             presentVoxel(i + t * 64u, kept, k, voxel);
-            VoxelBrick brick = pools.bricks.bricks[keptPool[k]];
+            VoxelBrick brick = pools.bricks.bricks[rankedPool[k]];
             uint slot = voxelSlot(brick, voxel);
             vec3 local = (vec3(voxelCoords(brick, voxel)) + 0.5) * v;
             // A cascade looks along the sun (orthographic).
@@ -233,10 +243,11 @@ void main() {
             while (drawnMask[w] != 0u && slot < quadCount) {
                 uint t = w * 32u + uint(findLSB(drawnMask[w]));
                 drawnMask[w] &= drawnMask[w] - 1u;
+                // Found again: up to 64 items per thread leave no room to keep it.
                 uint k, voxel;
                 presentVoxel(i + t * 64u, kept, k, voxel);
                 scene.voxelInstances.entries[quadBase + quadFirst + slot++] =
-                    uvec2(clusterEntry | sun, keptPool[k] << 6 | voxel);
+                    uvec2(clusterEntry | sun, rankedPool[k] << 6 | voxel);
             }
         }
         barrier();

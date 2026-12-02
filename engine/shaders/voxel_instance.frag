@@ -27,7 +27,7 @@ layout(early_fragment_tests) in;
 // phase, gi.glsl). The sun reaches it as it reaches a leaf, from one voxel
 // toward the sun, its own model among the casters; the model shades itself
 // toward the sky through the voxel's optical depth out of it; the terrain's
-// sun visibility comes per brick from voxel_bricks.comp.
+// sun visibility comes per voxel cluster from voxel_bricks.comp.
 
 layout(location = 0) flat in vec3 inRelative;
 layout(location = 1) flat in uvec4 inVoxel;

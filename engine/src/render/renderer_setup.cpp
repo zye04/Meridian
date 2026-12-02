@@ -1362,6 +1362,21 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   if (!physical) {
     throw std::runtime_error(physical.error().message());
   }
+  {
+    // voxel_bricks.comp's prefix sums.
+    VkPhysicalDeviceSubgroupProperties subgroup{};
+    subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
+    VkPhysicalDeviceProperties2 properties{};
+    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    properties.pNext = &subgroup;
+    vkGetPhysicalDeviceProperties2(physical.value().physical_device, &properties);
+    const VkSubgroupFeatureFlags needed =
+        VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
+    if ((subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) == 0 ||
+        (subgroup.supportedOperations & needed) != needed) {
+      throw std::runtime_error("GPU lacks subgroup arithmetic in compute shaders");
+    }
+  }
   if (provider) {
     for (const char *extension : provider->deviceExtensions(
              impl_->instance.instance, physical.value().physical_device)) {
