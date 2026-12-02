@@ -681,6 +681,12 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
                            patch.streamFullDensity};
       layer.rule.channels[0] = patch.ground[0];
       layer.rule.channels[1] = patch.ground[1];
+      // The clearings' meadows carry the reference's yellow drifts: larger,
+      // more frequent hawkbit patches.
+      if (forestClearings && patch.id == 5) {
+        layer.rule.maskFrequency = 1.0f / 30.0f;
+        layer.rule.maskThreshold = 0.35f;
+      }
       if (patch.open && forestLayer) {
         layer.parent = meridian::parentRamp(*forestLayer, 0.6f, 0.2f);
       }
@@ -1231,6 +1237,7 @@ Options parseOptions(int argc, char **argv) {
       meridian::Effects effects;
       effects.cloudShadowStrength = 0.6f;
       options.effects = effects;
+      gSwardTint = {2.4f, 1.9f, 0.8f};
     } else if (arg == "--forest-rule" && i + 1 < argc) {
       const std::string rule = argv[++i];
       if (rule != "real" && rule != "clearings") {

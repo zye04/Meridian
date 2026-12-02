@@ -7170,6 +7170,11 @@ sward off (`sward=0`) L 0.484 C 0.031 h 146, brighter and greyer.
 blades): 1.8 1.5 0.8 gives L 0.450 C 0.049 h 137, 2.4 1.9 0.8 gives L 0.470
 C 0.055 h 133, and the e4 near meadow stays h 128-129. This lets the
 far ground be brighter than the blades it was matched to at eye height
-("Far ground matched to the blades"), a look choice for the aerial view;
-A/B flag, default 1 1 1.
+("Far ground matched to the blades"), a deliberate look choice for the
+aerial view: checked at e4 (eye height, forest edge 330 m out), where the
+near blades stay h 128-129 and the meadow past them lifts slightly with no
+seam. `--look clearings` sets 2.4 1.9 0.8; the flag's default stays 1 1 1.
+In the clearings the hawkbit layer's patches open more (mask 1/30 m instead
+of 1/15 m, threshold 0.35 instead of 0.50) for the reference's yellow drifts
+(2.jpg, 3.jpg).
 
