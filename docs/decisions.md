@@ -8165,3 +8165,20 @@ mismatching voxel's values (extinction, normal, palette entry, unit). The
 forest on screen was right all along. With `--forest-picks all` the same
 run passed before the fix (9 cells, 44672 voxels, 0 mismatches); why
 only the domes reach the floor was not checked.
+
+## Sun cascade ladder: built, one fly-in (lane seam, 2026-12-02 evening)
+
+- Spec `docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`
+  (decided, option A). `--cascade-ladder on|off` (default off): 9 cascades
+  of 20 x 2^i m. kShadowCascades is the array bound (9), SceneData 2848 ->
+  3040 B; the quad layout uses 5 slots, the ladder's 4 extra maps exist only
+  once it is on.
+- Fly-in, lone hornbeam, `--placement off` (so no scroll), user preset
+  flags, `Render 2560x1440, display 2560x1440, jitter phases 8, mip bias 0,
+  DLSS`: `Loaded: resident 3868 MiB` off, `3932 MiB` on (+64); last-frame
+  GPU 6.86 / 7.00 ms; 0 dropped in every cascade (cascade 1 need 533
+  drawn clusters on, the old 80 m cascade's 71 now in cascade 2). The tree
+  shadow turns from blob to dapple about three frames (0.75 s, ~25 m)
+  earlier on, in smaller steps (`meridian-seam/.superpowers/evening/seam/tiles-ladder-009-017.jpg`).
+- Not checked: review, Debug validation, placement on with
+  `--shadow-scroll on` (the scroll cost), the forest views. Not merged.
