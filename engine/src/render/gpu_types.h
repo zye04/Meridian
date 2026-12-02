@@ -647,7 +647,8 @@ struct SceneData {
   uint32_t crownFill = 0;
   // Renderer::setVoxelSelfShadow.
   float voxelSelfShadow = 0.0f;
-  uint32_t crownFillPad = 0;
+  // Renderer::setCascadeBlend.
+  float cascadeBlend = 0.15f;
   // The far window of the shadow-height map (same axes and penumbra; size
   // 0: none): texels, origin, texel meters, size.
   VkDeviceAddress terrainShadowFarTexels = 0;

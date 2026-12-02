@@ -677,3 +677,10 @@ and most ferns cast, the smaller plants do not. Their depth box is a halfSize de
 sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".
+`--cascade-blend F` (default 0.15, range 0.05..0.75): the share of each sun
+cascade's radius (20, 80, 320, 1280 m) over which it cross-fades into the
+next (lighting.glsl `cascadeVisibility`; the voxel sun lookup's offset ramp
+at cascade 3 uses the same band). Each cascade's filter is 4x wider in
+meters than the one inside it, so with a narrow band shadows snap from soft
+to sharp at 80 m and 320 m while flying in; 0.5 spreads the change over
+the outer half of each cascade (decisions.md "Cascade blend band").

@@ -160,7 +160,7 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
         float offset = 1.0;
         if (scene.voxelShadowOffset == 0u && scene.shadowMode == 0u && !farShadowReceiver(origin)) {
             float radius = scene.sunShadows.cascades[kShadowCascades - 2u].radius;
-            offset = smoothstep(radius * (1.0 - kCascadeBlendFraction), radius, length(relative));
+            offset = smoothstep(radius * (1.0 - scene.cascadeBlend), radius, length(relative));
         }
         // A select at the ends keeps `on` and the far range bit-exact under any
         // lowering of mix.

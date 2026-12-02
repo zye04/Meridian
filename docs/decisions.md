@@ -7817,3 +7817,32 @@ far sward stay; only the game's default content goes.
   clearings' far `--sward-tint 2.4 1.9 0.8` turns the far meadow a little
   more yellow than his; near the camera after 56 68 10 against his 63 76 21.
   Not tuned further (one constant, no rounds).
+
+## Cascade blend band (lane seam, 2026-12-02 evening)
+
+- **Problem:** the user, flying in: "popping on trees when I am flying from
+  a further point to a closer point"; tree shadows turn from smudges to
+  sharp (screenshots 5-7, `.superpowers/fable-review/reports/user-2026-12-02-evening/`).
+  The cascades are 20 x 4^i m in radius at 2048^2 (texels 2.4, 9.8, 39,
+  157 cm) and every one filters with the same 3x3-texel tent, so the
+  penumbra in meters is 4x wider in each cascade than in the one inside
+  it. Within a cascade the blur grows on screen as the camera nears, then
+  drops 4x at 80 m and 320 m over the 15 % blend band.
+- **Not a world-space filter:** the sun's own penumbra (0.53 degrees,
+  0.0093 x blocker distance, ~9 cm under a crown 10 m up) is under the
+  tent from cascade 1 out, so a filter floored at the texel keeps the
+  step. Unreal (VSM) avoids it by resolution: the texel-to-pixel ratio
+  stays within 2x over 17 clipmap levels, the penumbra comes from the sun
+  angle (scout reading, `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-shadows.md`).
+  The real fix is texel density (backlog "Sun cascades: a ratio-2 ladder").
+- **Built:** `--cascade-blend F` (`Renderer::setCascadeBlend`,
+  `SceneData::cascadeBlend` in the former `crownFillPad` slot; default
+  0.15, main's constant), the share of a cascade's radius over which it
+  cross-fades into the next; the voxel sun lookup's offset ramp at
+  cascade 3 follows the same band.
+- **Measured (fly-in at 30 m/s toward a lone hornbeam, 170 -> 20 m, user
+  preset flags with `--placement off`, Render 2560x1440 DLSS):** at 0.5
+  the shadow's blob-to-dapple change at 80 m moves closer and is not
+  smaller (crop edge energy per 0.2 s, f_014..f_018: 3.74 4.64 5.72 6.34
+  7.14 at 0.15, 3.64 3.73 3.88 4.69 6.39 at 0.5); last-frame GPU 6.94 vs
+  7.01 ms. Default and the preset stay 0.15; the flag stays for A/B.

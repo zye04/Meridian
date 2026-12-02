@@ -982,6 +982,7 @@ struct Options {
   meridian::Renderer::VoxelShadowOffset voxelShadowOffset = meridian::Renderer::VoxelShadowOffset::Off;
   meridian::Renderer::CrownFill crownFill = meridian::Renderer::CrownFill::On;
   float voxelSelfShadow = 0.0f;
+  float cascadeBlend = 0.15f;
   bool occlusion = true;
   bool shadowRefresh = false;
   bool shadowScroll = false;
@@ -1445,6 +1446,11 @@ Options parseOptions(int argc, char **argv) {
       if (!(options.voxelSelfShadow >= 0.0f && options.voxelSelfShadow <= 4.0f)) {
         throw std::runtime_error("--voxel-self-shadow takes a strength in 0..4");
       }
+    } else if (arg == "--cascade-blend" && i + 1 < argc) {
+      options.cascadeBlend = std::stof(argv[++i]);
+      if (!(options.cascadeBlend >= 0.05f && options.cascadeBlend <= 0.75f)) {
+        throw std::runtime_error("--cascade-blend takes a fraction in 0.05..0.75");
+      }
     } else if (arg == "--voxel-shadow-offset" && i + 1 < argc) {
       const std::string mode = argv[++i];
       const char *names[] = {"off", "on"};
@@ -1799,6 +1805,7 @@ int main(int argc, char **argv) {
   renderer.setVoxelShadowOffset(options.voxelShadowOffset);
   renderer.setCrownFill(options.crownFill);
   renderer.setVoxelSelfShadow(options.voxelSelfShadow);
+  renderer.setCascadeBlend(options.cascadeBlend);
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);

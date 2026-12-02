@@ -725,7 +725,9 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     // Renderer::setCrownFill (lighting.glsl addCrownFill).
     uint crownFill;
     float voxelSelfShadow;
-    uint crownFillPad;
+    // Renderer::setCascadeBlend: the share of each cascade's radius over
+    // which it fades into the next (lighting.glsl cascadeVisibility).
+    float cascadeBlend;
     // The far window of the shadow-height map (same axes and penumbra):
     // texels, origin, texel meters, size.
     TerrainShadowBuffer terrainShadowFarTexels;
