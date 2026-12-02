@@ -1231,8 +1231,10 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--look takes clearings");
       }
       options.forestClearings = true;
-      options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR) / ".." / "tools" / "grades" /
-                          "clearings-2026-12-02.json";
+      // The source tree's tools/, lexically beside assets/ (which a worktree
+      // links to another checkout, so "assets/.." would leave this one).
+      options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() / "tools" /
+                          "grades" / "clearings-2026-12-02.json";
       options.haze = Haze::Clean;
       meridian::Effects effects;
       effects.cloudShadowStrength = 0.6f;
