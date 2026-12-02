@@ -66,10 +66,13 @@ struct ForestPatches {
 // (cellsX * cellsZ + 1 offsets). templates: by prototype (empty: not drawn).
 // A tree deposits each template voxel at the nearest world voxel, its
 // depths and normal moment rotated with it and its projected coverage
-// scaled by scale^2; deposits in one voxel combine (combineVoxels). Trees
-// reach into neighbouring cells. Each voxel gets its optical depth out of
-// the patch along the six axes (ClusterLod::voxelAxis); voxels hidden from
-// every direction but below are dropped (the far view never looks up).
+// scaled by scale^2; deposits in one voxel combine (combineVoxels). A cell's
+// patch holds its own trees whole, crowns over the border included, so a
+// cell switches whole trees and neighbouring patches may share lattice
+// voxels. Each voxel gets its optical depth out of the forest (every tree's
+// voxels, the neighbours' too) along the six axes (ClusterLod::voxelAxis);
+// voxels hidden from every direction but below are dropped (the far view
+// never looks up).
 ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemplate> templates,
                                 std::span<const DecodedInstance> trees,
                                 std::span<const uint32_t> cellTrees);

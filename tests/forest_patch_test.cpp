@@ -135,7 +135,7 @@ TEST_CASE("a quarter turn swaps a voxel's x and z depths") {
   CHECK(v.depth[2] == doctest::Approx(2.0f).epsilon(0.05));
 }
 
-TEST_CASE("a tree on a cell border lands in both cells") {
+TEST_CASE("a tree on a cell border stays whole in its own cell's patch") {
   int lo[3] = {-8, 0, -8}, size[3] = {16, 8, 16};
   const VoxelGrid grid = block(lo, size, payload(0.3f, 0.3f, 0.3f, {0.1f, 0.1f, 0.1f}));
   const std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&grid, 1))};
@@ -144,8 +144,8 @@ TEST_CASE("a tree on a cell border lands in both cells") {
   // The tree belongs to cell 1 (x 0..64).
   const std::vector<uint32_t> cellTrees = {0, 0, 1};
   const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees);
-  CHECK(cellTotals(p, 0).voxels == templates[0].voxels.size() / 2);
-  CHECK(cellTotals(p, 1).voxels == templates[0].voxels.size() / 2);
+  CHECK(cellTotals(p, 0).voxels == 0);
+  CHECK(cellTotals(p, 1).voxels == templates[0].voxels.size());
 }
 
 TEST_CASE("voxels hidden inside a dense canopy are dropped") {
@@ -166,4 +166,25 @@ TEST_CASE("voxels hidden inside a dense canopy are dropped") {
   }
   CHECK(top == 12 * 12);
   CHECK(p.lod.voxels.size() + p.droppedHidden == templates[0].voxels.size());
+}
+
+TEST_CASE("a neighbour's canopy counts toward the axis depths") {
+  int lo[3] = {-8, 0, -8}, size[3] = {16, 8, 16};
+  const VoxelGrid grid = block(lo, size, payload(1.0f, 1.0f, 1.0f, {0.1f, 0.1f, 0.1f}));
+  const std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&grid, 1))};
+  const PatchGrid patchGrid{0.0f, 0.0f, 2, 1};
+  // Cell 0's tree at its east border; cell 1's tree right beside it.
+  const std::vector<DecodedInstance> trees = {tree({56.0f, 0.0f, 32.0f}),
+                                              tree({72.0f, 0.0f, 32.0f})};
+  const std::vector<uint32_t> alone = {0, 1, 1};
+  const std::vector<uint32_t> both = {0, 1, 2};
+  const ForestPatches a = bakeForestPatches(patchGrid, templates, std::span(trees).first(1), alone);
+  const ForestPatches b = bakeForestPatches(patchGrid, templates, trees, both);
+  REQUIRE(a.lod.voxelAxis.size() > 0);
+  // Cell 0's voxels see more forest toward +x with the neighbour there.
+  uint32_t deeperPlusX = 0;
+  for (size_t i = 0; i < std::min(a.lod.voxelAxis.size(), b.lod.voxelAxis.size()); ++i) {
+    deeperPlusX += (b.lod.voxelAxis[i] & 15u) > (a.lod.voxelAxis[i] & 15u) ? 1 : 0;
+  }
+  CHECK(deeperPlusX > 0);
 }

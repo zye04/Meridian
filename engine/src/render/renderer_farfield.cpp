@@ -19,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace meridian {
@@ -946,12 +947,17 @@ void Renderer::buildForestPatches(std::span<const Prototype> prototypes,
   const double bakeMs = msSince(bakeStart);
 
   const auto uploadStart = Clock::now();
-  MaterialId material{0};
-  for (uint32_t m = 0; m < r.materials.size(); ++m) {
-    if (r.materials[m].diffuseTransmission > 0.0f) {
-      material.index = m;
-      break;
+  // A leaf material for the patch mesh: transmissive (the leaf shading) and
+  // not blended (uploadMesh clusters only opaque and masked meshes).
+  std::optional<MaterialId> material;
+  for (uint32_t m = 0; m < r.materials.size() && !material; ++m) {
+    if (r.materials[m].diffuseTransmission > 0.0f && r.materials[m].alphaMode != AlphaMode::Blend) {
+      material = MaterialId{m};
     }
+  }
+  if (!material) {
+    std::fprintf(stderr, "Forest patches: no transmissive clustered material; not built\n");
+    return;
   }
   const auto clusters = static_cast<uint32_t>(patches.lod.clusters.size());
   const auto bricks = static_cast<uint32_t>(patches.lod.bricks.size());
@@ -962,7 +968,7 @@ void Renderer::buildForestPatches(std::span<const Prototype> prototypes,
   mesh.indices = {0, 1, 2};
   mesh.voxelSeed = 0x70617463u;
   mesh.clusters = std::move(patches.lod);
-  uploadMesh(mesh, material);
+  uploadMesh(mesh, *material);
   std::vector<uint32_t> table(size_t{cellCount} * 2);
   uint32_t patchedCells = 0;
   for (uint32_t c = 0; c < cellCount; ++c) {
