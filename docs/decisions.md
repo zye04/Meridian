@@ -7176,7 +7176,8 @@ near blades stay h 128-129 and the meadow past them lifts slightly with no
 seam. `--look clearings` sets 2.4 1.9 0.8; the flag's default stays 1 1 1.
 In the clearings the hawkbit layer's patches open more (mask 1/30 m instead
 of 1/15 m, threshold 0.35 instead of 0.50) for the reference's yellow drifts
-(2.jpg, 3.jpg).
+(2.jpg, 3.jpg), tinted toward their orange-yellow (1.3 1.0 0.35 instead of
+the cream 1.1 1.0 0.6; the real forest's meadows keep the cream).
 
 ## Clearings: the slope over 24 m (look lane, 2026-12-02)
 

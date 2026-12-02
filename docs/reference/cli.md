@@ -399,7 +399,8 @@ real` and places the real forest. `--score-forest` scores the chosen rule.
 `--look clearings` is the look lane's candidate (2026-12-02) in one flag:
 `--forest-rule clearings --grade tools/grades/clearings-2026-12-02.json --haze clean
 --effects cloud-shadow=0.6 --sward-tint 2.4 1.9 0.8` (the grade path from the source
-tree); in the clearings the hawkbit (yellow flower) patches are larger and more frequent. It sets them where it
+tree); in the clearings the hawkbit (yellow flower) patches are larger, more frequent and
+orange-yellow. It sets them where it
 stands, so flags after it win; an `--effects` after it replaces the preset's
 effects (add `cloud-shadow=0.6` to keep it). The default stays the real forest
 and main's look; the route and the named views are defined on the real forest.

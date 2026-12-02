@@ -569,7 +569,8 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
   };
   tint(grassMat, gGrassTint);
   tint(grassTufts, gGrassTint);
-  tint(hawkbit, {1.1f, 1.0f, 0.6f});
+  // The clearings' flowers toward the reference's orange-yellow (2.jpg, 3.jpg).
+  tint(hawkbit, forestClearings ? meridian::Vec3{1.3f, 1.0f, 0.35f} : meridian::Vec3{1.1f, 1.0f, 0.6f});
 
   // Causal layers: each reads the ground's geo channels (geo_channels.h)
   // and, where one layer grows in another's shade or gaps, that layer's
