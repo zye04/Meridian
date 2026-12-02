@@ -599,7 +599,13 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
       loneTrees.rule.clusterAmount = 0.8f;
     }
     loneTrees.farField = farField;
-    loneTrees.parent = meridian::parentRamp(layers.front(), 0.5f, 0.1f);
+    // In the clearings the parent is the forest without its wetness factor,
+    // so the wet valley floors stay open meadow instead of filling with groups.
+    PlacementLayer loneParent = layers.front();
+    if (forestClearings) {
+      loneParent.rule.channels = {};
+    }
+    loneTrees.parent = meridian::parentRamp(loneParent, 0.5f, 0.1f);
     layers.push_back(loneTrees);
     forestLayer = layers.front();
   }
@@ -835,6 +841,9 @@ meridian::Effects parseEffects(const std::string &text) {
     }
     const std::string name = item.substr(0, eq);
     const float value = std::stof(item.substr(eq + 1));
+    if (!std::isfinite(value)) {
+      throw std::runtime_error("--effects: " + name + " needs a finite value");
+    }
     if (name == "pom") e.parallax = value != 0.0f;
     else if (name == "pom-depth") e.parallaxDepth = value;
     else if (name == "pom-shadow") e.parallaxSelfShadow = value != 0.0f;
@@ -1187,9 +1196,30 @@ Options parseOptions(int argc, char **argv) {
       options.forestPicks = static_cast<ForestPicks>(it - std::begin(names));
     } else if (arg == "--forest-footprint" && i + 1 < argc) {
       gForestFootprint = std::stof(argv[++i]);
+      // Below 1 m the dither pattern's point count ((64 / footprint)^2) explodes.
+      if (!(gForestFootprint >= 1.0f && gForestFootprint <= 64.0f)) {
+        throw std::runtime_error("--forest-footprint takes meters in 1..64");
+      }
     } else if (arg == "--grass-tint" && i + 3 < argc) {
       gGrassTint = {std::stof(argv[i + 1]), std::stof(argv[i + 2]), std::stof(argv[i + 3])};
       i += 3;
+      for (const float c : {gGrassTint.x, gGrassTint.y, gGrassTint.z}) {
+        if (!(c >= 0.0f && c <= 4.0f)) {
+          throw std::runtime_error("--grass-tint takes three multipliers in 0..4");
+        }
+      }
+    } else if (arg == "--look" && i + 1 < argc) {
+      // A named look: sets these flags where it stands, so later ones win.
+      if (std::string_view(argv[++i]) != "clearings") {
+        throw std::runtime_error("--look takes clearings");
+      }
+      options.forestClearings = true;
+      options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR) / ".." / "tools" / "grades" /
+                          "clearings-2026-12-02.json";
+      options.haze = Haze::Clean;
+      meridian::Effects effects;
+      effects.cloudShadowStrength = 0.6f;
+      options.effects = effects;
     } else if (arg == "--forest-rule" && i + 1 < argc) {
       const std::string rule = argv[++i];
       if (rule != "real" && rule != "clearings") {
@@ -1384,7 +1414,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --tree-palette name|none, --forest-picks all|open|domes, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --leaf-light off|on|gi-weighted, "
@@ -1605,7 +1635,7 @@ int scoreForest(const Options &options) {
 }
 
 int main(int argc, char **argv) {
-  const Options options = parseOptions(argc, argv);
+  Options options = parseOptions(argc, argv);
   if (options.scoreForestPath) {
     return scoreForest(options);
   }
@@ -1698,6 +1728,13 @@ int main(int argc, char **argv) {
       std::printf("%s; ignored\n", error.what());
     }
   }
+  if (options.forestClearings && !geoChannels) {
+    // The clearings read the wetness channel; without it only their lone
+    // trees would place, as a field over every gentle slope.
+    std::printf("--forest-rule clearings needs the terrain's .geo; using real\n");
+    options.forestClearings = false;
+  }
+
   const float floorKm = valleyFloorKm(terrain);
   // Megascans surfaces (docs/assets.md has what each one shows and why it
   // got its role): per role, the variants with their real-world tile sizes

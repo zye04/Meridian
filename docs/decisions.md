@@ -7066,7 +7066,10 @@ edge 2.08 / 2.06 ms.
   opens the ground. In clearings mode the lone trees become the forest's
   skirt: the same seed-shared mask with a threshold 0.08 below the forest's
   puts them in a band just outside its edge, 22 m spacing grouped by 1/60 m
-  cluster noise, and the open meadow stays empty. Saplings, grass and the
+  cluster noise, and the open meadow stays empty. Their parent ramp reads
+  the forest without its wetness factor (review F3), else groups filled the
+  wet valley floors where the mask noise is high. Without a `.geo` the
+  clearings fall back to the real rule with a warning (review F4). Saplings, grass and the
   forest floor follow the forest layer as they do with the real rule.
 - **Engine:** `DensityRule::maskSlopeMaxDeg` (default 90 = as before): the
   mask holds only on ground gentler than that and lets go over the last 5

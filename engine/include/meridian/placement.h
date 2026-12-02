@@ -49,7 +49,8 @@ struct DensityRule {
   float clusterFrequency, clusterAmount;
   std::array<ChannelRamp, kMaxChannelRamps> channels{};
   // The mask holds only on ground gentler than this; it lets go over the
-  // last kMaskSlopeFadeDeg below it (steeper ground keeps its density).
+  // last kMaskSlopeFadeDeg below it (steeper ground keeps its density). Below
+  // kMaskSlopeFadeDeg the fade starts at flat ground.
   float maskSlopeMaxDeg = 90.0f;
 };
 constexpr float kMaskSlopeFadeDeg = 5.0f;

@@ -183,6 +183,16 @@ TEST_CASE("the mask holds below maskSlopeMaxDeg and lets go above it") {
   const PlacementLayer layer = makeLayer(rule);
   CHECK(densityAt(planeField(65, 2.0f, 10.0f), nullptr, layer, 1, fixed(10), fixed(3)) == 0);
   CHECK(densityAt(planeField(65, 2.0f, 40.0f), nullptr, layer, 1, fixed(10), fixed(3)) == 65535);
+  // The fade band, kMaskSlopeFadeDeg below the limit: monotonic from 0 to full.
+  CHECK(densityAt(planeField(65, 2.0f, 25.0f), nullptr, layer, 1, fixed(10), fixed(3)) == 0);
+  CHECK(densityAt(planeField(65, 2.0f, 27.0f), nullptr, layer, 1, fixed(10), fixed(3)) == 19725);
+  CHECK(densityAt(planeField(65, 2.0f, 30.0f), nullptr, layer, 1, fixed(10), fixed(3)) == 65535);
+  uint16_t previous = 0;
+  for (float slope = 25.0f; slope <= 30.0f; slope += 0.25f) {
+    const uint16_t d = densityAt(planeField(65, 2.0f, slope), nullptr, layer, 1, fixed(10), fixed(3));
+    CHECK(d >= previous);
+    previous = d;
+  }
   rule.maskSlopeMaxDeg = 90.0f;
   CHECK(densityAt(planeField(65, 2.0f, 40.0f), nullptr, makeLayer(rule), 1, fixed(10), fixed(3)) ==
         0);

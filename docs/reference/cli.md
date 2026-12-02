@@ -390,10 +390,20 @@ back to the Megaplants, as without the Megascans Trees.
 and on wet valley floors (wetness index above 8-10), wood on everything steeper;
 saplings, grass and the forest floor follow it as they follow the real
 forest, and the lone trees become the forest's skirt (grouped, in a band just
-outside its edge, from the same mask). `--score-forest` scores the chosen rule.
-`--forest-footprint M` overrides the forest layer's spacing at full density
+outside its edge, from the same mask; their parent is the forest without its
+wetness factor, so wet valley floors stay open). It needs the terrain's `.geo`:
+without one it prints `--forest-rule clearings needs the terrain's .geo; using
+real` and places the real forest. `--score-forest` scores the chosen rule.
+`--look clearings` is the look lane's candidate (2026-12-02) in one flag:
+`--forest-rule clearings --grade tools/grades/clearings-2026-12-02.json --haze clean
+--effects cloud-shadow=0.6` (the grade path from the source tree). It sets them where it
+stands, so flags after it win; an `--effects` after it replaces the preset's
+effects (add `cloud-shadow=0.6` to keep it). The default stays the real forest
+and main's look; the route and the named views are defined on the real forest.
+Fly it: `flock /tmp/meridian-gpu.lock ./build-release/game/game --trees --look clearings`.
+`--forest-footprint M` (1..64) overrides the forest layer's spacing at full density
 (default: the picks' own, 6 m for `all`, 9 m for `open`/`domes`).
-`--grass-tint R G B` replaces the grass tint (default 1.15 1.9 0.95; linear
+`--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.
 `--lone-tree PATH X Z` (test view): one model from `assets/` (e.g.
