@@ -13,6 +13,9 @@ layout(push_constant) uniform CloudConstants {
     uint inLayer;
     // Sharpening of the composited clouds, 0 = off.
     float outline;
+    // The view march jitters over its whole texel and picks the detail
+    // noise mip by the texel's footprint (Effects::cloudFootprint).
+    uint footprint;
 } pc;
 
 // The unjittered view ray through uv, as the march builds it.

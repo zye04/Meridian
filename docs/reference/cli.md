@@ -15,7 +15,7 @@ opens a 1280x720 window instead (the compositor may resize it, so its size varie
 sun azimuth/elevation, haze, bloom (intensity, scatter) and an Effects
 section (`Effects`, renderer.h, `Renderer::setEffects`: parallax on/off + depth x0..4,
 parallax self-shadow, terrain detail on/off (the 0.3 m noise on the two finest levels; off by default since the relief test), micro shadows on/off + strength (also darkens plant bases: architecture.md "Plant micro occlusion"), contact shadows on/off
-(off skips the dispatch) + length x0..3, bloom on/off, cloud outline strength 0..3, cut-out mip bias -2..2, stable TAA on/off), with Save, Load, Reset and a "show built-in
+(off skips the dispatch) + length x0..3, bloom on/off, cloud outline strength 0..3, cloud footprint on/off (view march only), cut-out mip bias -2..2, stable TAA on/off), with Save, Load, Reset and a "show built-in
 grade" A/B box. It frees the cursor and freezes the camera while open;
 changes apply at once. Save writes the grade file,
 `$XDG_CONFIG_HOME/meridian/grade.json` (default
@@ -317,7 +317,7 @@ show one game minute of drift.
 
 `--lod-error PX` sets the LOD threshold (default 1 pixel; 0 = full
 detail, for A/B); `--bloom INTENSITY SCATTER` sets the glare (default
-0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0`
+0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-footprint=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0`
 sets the live effect toggles (defaults = normal rendering; for A/B; `cloud-shadow` (0..1, default 1) is how much of the clouds' sun shadow surfaces, GI and the sky irradiance take, `mix(1, T, S)` (Unreal's cloud shadow on surface strength; the clouds' own self-shadow keeps all of it); `aerial-distance` (0..4, default 1) scales the distance surfaces read the aerial perspective at (Unreal's aerial perspective view distance scale): below 1 less haze between the camera and the ground, the sky unchanged, 0 none (an A/B for how much of a far value is the air); `gi-clumping` is the clumping index on the GI's paths through the far-field canopy: 0, the default, measures it from the loaded trees' far-field bakes (startup prints `Far field clumping index`), a value 0.3..1 overrides it, and 1 is the uniform medium as before, decisions.md "GI canopy clumping"); `--far-sward on|off`
 (default on) sets the terrain's sward past the grass mat (`TerrainMaterial::sward`:
 canopy light, clumps and no plane sheen where the grass mat grows; `sward=0` in

@@ -1360,8 +1360,7 @@ struct PushConstants {
 };
 static_assert(sizeof(PushConstants) == 16);
 
-// Must match CloudConstants in clouds_temporal.glsl; the cloud march reads
-// only the scene buffer.
+// Must match CloudConstants in clouds_temporal.glsl.
 struct CloudConstants {
   VkDeviceAddress sceneBuffer = 0;
   // 0 on the first frame at this cloud resolution (no usable history).
@@ -1369,7 +1368,8 @@ struct CloudConstants {
   uint32_t inLayer = 0;
   // Effects::cloudOutline (the composite's sharpening).
   float outline = 0.0f;
-  uint32_t pad = 0;
+  // Effects::cloudFootprint (the view march's jitter and detail noise mip).
+  uint32_t footprint = 0;
 };
 static_assert(sizeof(CloudConstants) == 24);
 

@@ -250,6 +250,7 @@ struct Effects {
   float contactLength = 1.0f;       // multiplier on the ray length, 0..3
   bool bloom = true;                // off skips the pass
   float cloudOutline = 0.0f;        // cloud silhouette and lobe sharpening, 0 = off, 0..3
+  bool cloudFootprint = false;      // cloud march jitter over the whole texel, detail noise mip by its footprint
   // How much of the clouds' sun shadow surfaces, GI and the sky irradiance
   // take, 0..1 (Unreal's cloud shadow on surface strength; the clouds' own
   // self-shadow keeps all of it).

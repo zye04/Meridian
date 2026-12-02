@@ -1,6 +1,8 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #include "common.glsl"
+#include "clouds_temporal.glsl"
 #include "atmosphere.glsl"
 #include "weather.glsl"
 #include "clouds.glsl"
@@ -68,9 +70,15 @@ void main() {
     // centers stair-stepped cloud edges and broke thin cirrus streaks into
     // dashes, while offsets over the whole texel swung edge texels between
     // clear and opaque, which the resolve passed on as flicker.
-    vec2 offset =
-        0.25 + 0.5 * fract(0.5 + float(pc.scene.frameIndex % 64u) * vec2(0.7548776662, 0.5698402910));
+    // With Effects::cloudFootprint the offsets cover the whole texel: over
+    // the central half the texels were 2-px samples 4 px apart, and sharp
+    // rims stair-stepped along the texel rows.
+    vec2 r2 = fract(0.5 + float(pc.scene.frameIndex % 64u) * vec2(0.7548776662, 0.5698402910));
+    vec2 offset = pc.footprint != 0u ? r2 : 0.25 + 0.5 * r2;
     vec2 uv = (vec2(id) + offset) / vec2(size);
+    if (pc.footprint != 0u) {
+        cloudTexelAngle = 2.0 / (pc.scene.projectionScale.x * float(size.x));
+    }
 
     // View ray without the camera's jitter, as the aerial perspective LUT
     // builds it.

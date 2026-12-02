@@ -7988,3 +7988,42 @@ the change, `tools/image-gates.py diff`): w4 1.93/255 (the streaks at the
 feet gone, `.superpowers/evening/ground/grazing/w4.png` in the ground
 worktree), r3 0.18/255 (the aerial, inside the placement capture noise);
 GPU w4 11.48 -> 11.52 ms, r3 14.06 -> 13.90 ms.
+
+## Cloud rims: march jitter over the whole texel, detail mip by footprint (clouds lane, 2026-12-02)
+
+User report (evening play session, `.superpowers/fable-review/reports/user-2026-12-02-evening/2.jpg`):
+cloud rims cut out and stair-stepped. Reproduced at the user's start
+pose looking up (`--placement off`, `-801.5 1079.7 -107.5 0.6 0.4`, sun
+`0.198 0.643 -0.740`): steps 8-10 px along sunlit rims, stacked along
+the march texel rows.
+
+- **Cause, by elimination (one launch each):** at `--fov 31` (2.3x zoom
+  on the same rim) the steps vanish, so they are tied to the screen
+  (the quarter-resolution march, 4 px texels), not to the noise volumes'
+  trilinear cells, which would have grown with the zoom. A soft outer
+  shell (density^(1 + 2x)) left the steps and erased the small
+  fragments: dropped. The march's sub-texel jitter covered only each
+  texel's central half ("Cloud march sub-texel jitter"), so each texel
+  was a 2-px sample 4 px from the next, and detail finer than the texel
+  aliased into it.
+- **Choice (`--effects cloud-footprint=1`, default off):** the R2 offsets
+  cover the whole texel, so each texel converges to its full area (a box
+  filter at the march resolution, as TAA does with the camera jitter),
+  and the detail noise mip follows the texel's footprint at each sample's
+  distance (`cloudDetailLod`, 2 / (projectionScale.x x width) rad per
+  texel), so the erosion carries nothing finer than a texel. View march
+  only: the shadow map and the sky capture keep the old lookups.
+  Unreal reconstructs a half-resolution target from a rotating 2x2 trace
+  over four frames instead (scout report
+  `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-clouds.md`);
+  the whole-texel jitter is the cheaper step that uses our existing
+  resolve.
+- **Measured** (Release, 2560x1440, DLSS DLAA, `--look clearings`,
+  `--placement off`; flicker = frames 60 vs 61 of a still view, sky rows
+  0-45%, 4x4 box, |difference| /255): off p99 1.69 / p99.9 4.44, on 1.71 /
+  4.47 (the 2026-11-20 concern, edge texels swinging between clear and
+  opaque, does not show at today's resolve). `clouds` ms: toward the sun
+  0.51-0.52 off, 0.49 on; away 0.90 off, 0.94 on (single runs, spread
+  ~0.05). Rims smoother at 100%, the remaining steps softer
+  (`.superpowers/evening/clouds/zoomJ.png` in the clouds worktree); not
+  gone, so the default stays off until the user judges it in motion.

@@ -28,6 +28,10 @@ const vec2 kAmbientBottom = vec2(0.35, 0.05);
 // its optical depth over the probe scaled by kAmbientOcclusion.
 const float kAmbientProbe = 100.0;
 const float kAmbientOcclusion = 0.5;
+// The view march's texel footprint per meter of distance (rad; 0 = off,
+// Effects::cloudFootprint): cloudDetailLod follows it per sample.
+float cloudTexelAngle = 0.0;
+const float kDetailNoiseTexels = 64.0;
 const float kMaxDistance = 300000.0;
 const float kOpaque = 0.01;
 // Sun march: steps doubling from kLightStep (6 steps cover 1.26 km).
@@ -175,6 +179,9 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
         vec3 rel = direction * sampleT;
         vec3 world = cloudPoint(rel, radius);
         float lod = max(0.0, log2(dt / 100.0));
+        if (cloudTexelAngle > 0.0) {
+            cloudDetailLod = max(0.0, log2(sampleT * cloudTexelAngle * kDetailNoiseTexels / c.detailNoisePeriod));
+        }
         float heightFraction;
         float density = cloudDensity(world, lod, true, heightFraction);
         if (density > 0.0) {
