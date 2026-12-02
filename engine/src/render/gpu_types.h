@@ -586,7 +586,8 @@ struct SceneData {
   float farShadowTexel = 0.0f, farShadowDepth = 0.0f;
   uint32_t farShadowWidth = 0, farShadowHeight = 0;
   uint32_t farShadowMode = 0;
-  uint32_t pad7 = 0;
+  // Renderer::setFoliageRoughnessFloor.
+  float foliageRoughnessFloor = 0.0f;
   // Raster sun shadows: 1 in a cascade's own copy (orthographic view: no
   // curvature, no occlusion culling), the copy's pixels per meter (0 =
   // perspective), the sun shadow mode (0 raster, 1 rt) and the cascades.
@@ -667,6 +668,9 @@ struct SceneData {
   float voxelFine = 0.0f;
   // Renderer::setVoxelLeafAmbient.
   uint32_t voxelLeafAmbient = 0;
+  // Renderer::setSkyReflection.
+  uint32_t skyReflection = 0;
+  uint32_t pad2844 = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -702,6 +706,7 @@ static_assert(offsetof(SceneData, terrainShadowFarSize) == 2820);
 static_assert(offsetof(SceneData, nearField) == 2824);
 static_assert(offsetof(SceneData, shadowCasterRadius) == 2828);
 static_assert(offsetof(SceneData, voxelFine) == 2832);
+static_assert(offsetof(SceneData, skyReflection) == 2840);
 static_assert(sizeof(SceneData) == 2848);
 
 // Must match MeshInfo in common.glsl.

@@ -981,6 +981,8 @@ struct Options {
   meridian::Renderer::LeafLight leafLight = meridian::Renderer::LeafLight::On;
   meridian::Renderer::VoxelShadowOffset voxelShadowOffset = meridian::Renderer::VoxelShadowOffset::Off;
   meridian::Renderer::CrownFill crownFill = meridian::Renderer::CrownFill::On;
+  meridian::Renderer::SkyReflection skyReflection = meridian::Renderer::SkyReflection::Mix;
+  float foliageRoughnessFloor = 0.0f;
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   float voxelFine = 0.0f;
@@ -1434,6 +1436,19 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--crown-fill takes off or on");
       }
       options.crownFill = static_cast<meridian::Renderer::CrownFill>(it - std::begin(names));
+    } else if (arg == "--sky-reflection" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      const char *names[] = {"mix", "filtered"};
+      const auto it = std::find(std::begin(names), std::end(names), mode);
+      if (it == std::end(names)) {
+        throw std::runtime_error("--sky-reflection takes mix or filtered");
+      }
+      options.skyReflection = static_cast<meridian::Renderer::SkyReflection>(it - std::begin(names));
+    } else if (arg == "--foliage-roughness-floor" && i + 1 < argc) {
+      options.foliageRoughnessFloor = std::stof(argv[++i]);
+      if (!(options.foliageRoughnessFloor >= 0.0f && options.foliageRoughnessFloor <= 1.0f)) {
+        throw std::runtime_error("--foliage-roughness-floor takes a perceptual roughness in 0..1");
+      }
     } else if (arg == "--voxel-crown-light" && i + 1 < argc) {
       const std::string mode = argv[++i];
       if (mode != "off" && mode != "on") {
@@ -1534,7 +1549,7 @@ Options parseOptions(int argc, char **argv) {
                                "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
-                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "
+                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
                                "--dlss-mode dlaa|quality|balanced|performance, "
@@ -1608,7 +1623,8 @@ Options parseOptions(int argc, char **argv) {
 constexpr std::string_view kViewOptions[] = {
     "--camera",     "--sun",           "--grade",      "--haze",         "--fov",
     "--bloom",      "--effects",       "--game-time",  "--freeze-time",  "--time-scale",
-    "--weather",    "--weather-front", "--debug-view", "--debug-filter", "--frames"};
+    "--weather",    "--weather-front", "--debug-view", "--debug-filter", "--frames",
+    "--sky-reflection", "--foliage-roughness-floor"};
 
 struct CaptureView {
   std::string name;
@@ -1818,6 +1834,8 @@ int main(int argc, char **argv) {
   renderer.setFoliageSpecularAa(options.foliageSpecularAa);
   renderer.setVoxelShadowOffset(options.voxelShadowOffset);
   renderer.setCrownFill(options.crownFill);
+  renderer.setSkyReflection(options.skyReflection);
+  renderer.setFoliageRoughnessFloor(options.foliageRoughnessFloor);
   renderer.setVoxelSelfShadow(options.voxelSelfShadow);
   renderer.setCascadeBlend(options.cascadeBlend);
   renderer.setVoxelFine(options.voxelFine);
@@ -2130,6 +2148,8 @@ int main(int argc, char **argv) {
     gameSeconds = run->gameTime;
     timeFrozen = run->freezeTime;
     renderer.setDebugView(run->debugView);
+    renderer.setSkyReflection(run->skyReflection);
+    renderer.setFoliageRoughnessFloor(run->foliageRoughnessFloor);
     if (filterPickPending) {
       renderer.keepDebugTargets(false);
     }

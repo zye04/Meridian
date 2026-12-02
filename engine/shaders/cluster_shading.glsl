@@ -92,6 +92,9 @@ SceneOutputs shadeClusterPixel(ClusterPixel p) {
     float facing = p.frontFacing ? 1.0 : -1.0;
     vec3 normal = normalize(p.normal) * facing;
     Surface s = materialSurface(material, normal);
+    if (material.diffuseTransmission > 0.0) {
+        s.perceptualRoughness = max(s.perceptualRoughness, pc.scene.foliageRoughnessFloor);
+    }
     vec3 fadeNormal = vec3(0.0);
     if (p.streamFade < 1.0) {
         fadeNormal = terrainNormal();

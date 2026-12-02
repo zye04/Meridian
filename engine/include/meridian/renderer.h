@@ -532,6 +532,19 @@ public:
   // addCrownFill); leaf voxels only, weighted by the cascades' footprint.
   enum class CrownFill : uint32_t { Off, On };
   void setCrownFill(CrownFill mode);
+  // The sharp sky in the ambient reflection: Mix (the default) blends it
+  // with the probes' rough irradiance by alpha, so a surface of perceptual
+  // roughness 0.6 still mirrors 64 % sharp sky; Filtered keeps the sharp
+  // sky only below roughness 0.4 (fading over 0.3-0.4, Unreal's reflection
+  // roughness cut-off), rougher surfaces reflect the filtered irradiance.
+  enum class SkyReflection : uint32_t { Mix, Filtered };
+  void setSkyReflection(SkyReflection mode);
+  // Foliage (materials with diffuse transmission, and the leaf voxels)
+  // shades with at least this perceptual roughness (0, the default: the
+  // texture's). Scanned leaf atlases can carry roughness far below measured
+  // leaves (adaxial beech: Beckmann slope ~0.35, perceptual ~0.6), which
+  // turns sunlit leaves into white glints.
+  void setFoliageRoughnessFloor(float perceptualRoughness);
   // Leaf voxels' sun self-shadow (0 = off): the sun scaled by
   // exp(-strength x the model's optical depth toward it), weighted in where
   // the cascades stop resolving a crown (as the crown fill).
