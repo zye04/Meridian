@@ -721,8 +721,8 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint voxelShadowOffset;
     // Renderer::setCrownFill (lighting.glsl addCrownFill).
     uint crownFill;
-    uint crownFillPad0;
-    uint crownFillPad1;
+    float voxelSelfShadow;
+    uint crownFillPad;
     // The far window of the shadow-height map (same axes and penumbra):
     // texels, origin, texel meters, size.
     TerrainShadowBuffer terrainShadowFarTexels;

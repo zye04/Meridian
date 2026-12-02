@@ -7320,3 +7320,87 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
   for cascades 0-1 (the depth drift and descent) and a world-locked rule
   for draw-distance casters so cascades 2-4 scroll too (backlog "Sun cascades re-render together in
   motion").
+
+## Voxel crown light: the crown's own shade on far voxel crowns (2026-12-02)
+
+The user, 2026-12-01: "His far away trees look almost exactly the same as
+close ones ... theirs look much better than ours" on a clearly voxelized
+tree. At 22-130 px a voxel crown read as a soft, even, pale-green blob,
+where our own triangle crown at the same size is a dark body with light
+flecks, and his far crowns are darker still: lit tops, dark flanks, dark
+gaps.
+
+`--voxel-crown-light on` (default off): the leaf voxel's sun is scaled by
+exp(-0.5 x the model's optical depth toward the sun from the voxel), from
+the cooked 6-axis depths every voxel already carries (`voxelBoxDepth`,
+until now used only for the sky occlusion), weighted in by the crown
+fill's cascade footprint (0 to ~68 m, full past ~270 m), so it adds only
+where the cascades stop resolving a crown and leaves the
+triangle/voxel switch alone. The crown fill stays on and, since it follows
+the voxel's own sun, is gated by the same self-shadow: its green light
+moves to the lit side. No cook change, no new per-voxel data.
+
+How it differs from the earlier sun attempts: fix 1 (2026-11-25) tried one
+global exp(-0.4 selfDepth) in place of the cascades at the 12-30 m stops
+("worse at every stop"); the seam fix tried the mesh-box exit x 0.19 past
+cascade 3 (matched the mean, compressed p10/p90). This multiplies the
+cascades, per voxel and per sun direction, only past the cascades' crown
+resolution, and is judged on whole frames under `--look clearings`, not on
+a mean. The backlog row "Leaf-scale sun variation on voxel crowns" (a
+per-voxel all-or-nothing sun inside a voxel) is a different scale; it
+stays closed.
+
+Measured (2560x1440 DLSS, `--visibility on`). Lone hornbeam
+(`SM_EuropeanHornbeam_Field_01`, light1, relief patch, `--placement off`,
+sun 0.707 0.700 -0.707, camera 15 degrees above it at 213 / 533 / 1280 m:
+crowns ~130 / 55 / 22 px; tree pixels from each run's `--debug-view lod`;
+EV100 12.22 in every run):
+
+- The split, voxels / triangles (`--voxel-near 5000`), debug views before
+  the upscaler: ambient 1.40x / 1.84x / 2.06x, almost all of it the crown
+  fill (with `--crown-fill off` 0.80x / 0.90x / 1.00x); sun mean 0.96x /
+  0.82x / 0.96x but flat (sun cv at 22 px 0.30 against 0.65); specular
+  0.5-0.66x; albedo 1.12-1.17x and greener.
+- Crown Y / cv / g/r, final image:
+
+| | 130 px | 55 px | 22 px |
+|---|---|---|---|
+| main (fill on) | 0.0759 / 0.69 / 1.47 | 0.1075 / 0.49 / 1.50 | 0.0891 / 0.20 / 1.57 |
+| fill off | 0.0672 / 0.70 / 1.38 | 0.0939 / 0.49 / 1.42 | 0.0799 / 0.22 / 1.50 |
+| fill on, K 0.3 | 0.0614 / 0.77 / 1.47 | 0.0860 / 0.59 / 1.52 | 0.0717 / 0.34 / 1.60 |
+| triangles | 0.0679 / 0.75 / 1.31 | 0.1047 / 0.43 / 1.27 | 0.0792 / 0.27 / 1.34 |
+
+- `--shadows rt` (voxels trace their own model) darkens our triangle
+  crowns as much: at 22 px their sun falls to 0.45x of the raster's (cv
+  0.65 -> 1.49), so the raster cascades leak sun into distant triangle
+  crowns too, and "equal to our triangles" is a proxy that errs bright.
+- Full strength (K 1) overshoots: crown sun 0.34-0.44x of the triangles'.
+- Seam at the switch (fill off, voxels / triangles, crown box luminance at
+  40 / 50 / 60 / 80 m): 0.991 / 0.992 / 1.000 / 0.989; the self-shadow's
+  weight is 0 there.
+
+Whole frames decide, because exposure does. Wall-to-wall forest (overview
+`700 1450 -400 -1.55 -0.5`, n4 `2669.6 1348.6 4371.0 0.313 -0.338 --sun
+0.677 0.643 0.359`, `--trees`): crown fill off greys the forest (overview
+sRGB saturation 24.9 -> 20.9, g/b 1.63 -> 1.41) and the meter lifts what
+any darkening removes (EV100 11.35 -> 10.75 at K 0.5, p10 up). With
+`--look clearings` the meadows pin the exposure (n3 / n4 EV100 11.97 /
+11.96 main, 11.97 / 11.95 at K 0.5) and the forest stays darker (pixels
+that change, display Y / p10 / g/b / saturation):
+
+| view | main | fill off | fill on, K 0.3 | fill on, K 0.5 |
+|---|---|---|---|---|
+| n3 | 0.0795 / 0.0192 / 1.10 / 22.7 | 0.0702 / 0.0170 / 0.98 / 21.2 | 0.0649 / 0.0144 / 0.98 / 23.7 | 0.0584 / 0.0125 / 0.92 / 24.7 |
+| n4 | 0.1142 / 0.0343 / 1.25 / 24.0 | 0.1006 / 0.0304 / 1.10 / 20.9 | 0.0924 / 0.0256 / 1.12 / 23.9 | 0.0814 / 0.0210 / 1.05 / 24.4 |
+| overview | 0.1393 / 0.0133 / 1.68 / 29.2, EV 11.25 | 0.1389, EV 11.09 | 0.1396, EV 10.94 | 0.1406 / 0.0185 / 1.42 / 29.6, EV 10.76 |
+
+K 0.5 is chosen: darker and still saturated under the clearings look,
+toward the reference's dark mass. Cost within one-run noise (clearings
+overview / n3 / n4 GPU 17.55 / 21.84 / 23.19 ms main, 17.55 / 21.69 /
+23.32 on; resolve +0.02 ms). Default off; on in `--look clearings`, whose meadows pin the exposure it was
+tuned under: on a wall-to-wall forest the meter takes most of the darkening
+back (the overview's EV figures above). The user rules on the look.
+Left: the shade's colour (g/b falls as the crown darkens: what remains is
+sky light through the crown's V_sky share and haze) and the voxels' green
+excess and missing neutral specular (lobe mix), backlog "Voxel crowns:
+shade colour and lobe mix".

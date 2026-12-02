@@ -401,7 +401,7 @@ without one it prints `--forest-rule clearings needs the terrain's .geo; using
 real` and places the real forest. `--score-forest` scores the chosen rule.
 `--look clearings` is the look lane's candidate (2026-12-02) in one flag:
 `--forest-rule clearings --grade tools/grades/clearings-2026-12-02.json --haze clean
---effects cloud-shadow=0.6 --sward-tint 2.4 1.9 0.8` (the grade path from the source
+--effects cloud-shadow=0.6 --sward-tint 2.4 1.9 0.8 --voxel-crown-light on` (the grade path from the source
 tree); in the clearings the hawkbit (yellow flower) patches are larger, more frequent and
 orange-yellow. It sets them where it
 stands, so flags after it win; an `--effects` after it replaces the preset's
@@ -548,6 +548,14 @@ voxel gets up to ~2x its direct reflection in green; `kCrownFillStrength`
 2.0 was fitted to the path tracer's whole missing ambient and so also stands
 in for missing sky light, which vanishes with the sun in cloud or hill
 shadow (decisions.md "Crown fill").
+`--voxel-crown-light off|on` (default off, on in `--look clearings`; decisions.md "Voxel crown light"): `on`
+sets `--crown-fill on` and a leaf-voxel sun self-shadow of strength 0.5: the sun
+(and so the crown fill, which follows the voxel's own sun) is scaled by
+exp(-K x the model's optical depth toward the sun from the voxel,
+`voxelBoxDepth` of the cooked 6-axis depths), weighted in by the same cascade
+footprint as the crown fill (0 to ~68 m, full past ~270 m): crowns at distance
+get a lit top, a dark flank and a dark inside. `--voxel-self-shadow K` (default
+0) sets the strength alone, for A/B; flags after `--voxel-crown-light` win.
 `--leaf-light off|on|gi-weighted` (default on; `off` for A/B): leaf triangles and leaf
 voxels alike (lighting.glsl `setLeafLight`) keep the sun highlight and the
 ambient specular on the face seen as adaxial only, share 0.5 + 0.5 N.y of

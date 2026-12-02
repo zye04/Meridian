@@ -43,6 +43,9 @@ constexpr float kSprintMultiplier = 5.0f;
 constexpr float kMouseSensitivity = 0.002f;
 constexpr float kMaxPitch = 1.55f;
 constexpr float kWalkSpeed = 1.4f;
+// --voxel-crown-light on: the leaf voxels' sun self-shadow strength, judged on whole
+// frames under --look clearings (decisions.md "Voxel crown light").
+constexpr float kVoxelCrownLightSelfShadow = 0.5f;
 constexpr float kWalkSprintSpeed = 5.0f;
 constexpr float kEyeHeight = 1.7f;
 
@@ -954,6 +957,7 @@ struct Options {
   meridian::Renderer::LeafLight leafLight = meridian::Renderer::LeafLight::On;
   meridian::Renderer::VoxelShadowOffset voxelShadowOffset = meridian::Renderer::VoxelShadowOffset::Off;
   meridian::Renderer::CrownFill crownFill = meridian::Renderer::CrownFill::On;
+  float voxelSelfShadow = 0.0f;
   bool occlusion = true;
   bool shadowRefresh = false;
   bool shadowScroll = false;
@@ -1256,6 +1260,8 @@ Options parseOptions(int argc, char **argv) {
       effects.cloudShadowStrength = 0.6f;
       options.effects = effects;
       gSwardTint = {2.4f, 1.9f, 0.8f};
+      options.crownFill = meridian::Renderer::CrownFill::On;
+      options.voxelSelfShadow = kVoxelCrownLightSelfShadow;
     } else if (arg == "--forest-rule" && i + 1 < argc) {
       const std::string rule = argv[++i];
       if (rule != "real" && rule != "clearings") {
@@ -1384,6 +1390,18 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--crown-fill takes off or on");
       }
       options.crownFill = static_cast<meridian::Renderer::CrownFill>(it - std::begin(names));
+    } else if (arg == "--voxel-crown-light" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "off" && mode != "on") {
+        throw std::runtime_error("--voxel-crown-light takes off or on");
+      }
+      options.crownFill = meridian::Renderer::CrownFill::On;
+      options.voxelSelfShadow = mode == "on" ? kVoxelCrownLightSelfShadow : 0.0f;
+    } else if (arg == "--voxel-self-shadow" && i + 1 < argc) {
+      options.voxelSelfShadow = std::stof(argv[++i]);
+      if (!(options.voxelSelfShadow >= 0.0f)) {
+        throw std::runtime_error("--voxel-self-shadow takes a strength >= 0");
+      }
     } else if (arg == "--voxel-shadow-offset" && i + 1 < argc) {
       const std::string mode = argv[++i];
       const char *names[] = {"off", "on"};
@@ -1453,7 +1471,7 @@ Options parseOptions(int argc, char **argv) {
                                "--scatter n, --placement off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
-                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --leaf-light off|on|gi-weighted, "
+                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --voxel-crown-light off|on, --voxel-self-shadow K, --leaf-light off|on|gi-weighted, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
                                "--dlss-mode dlaa|quality|balanced|performance, "
@@ -1733,6 +1751,7 @@ int main(int argc, char **argv) {
   renderer.setFoliageSpecularAa(options.foliageSpecularAa);
   renderer.setVoxelShadowOffset(options.voxelShadowOffset);
   renderer.setCrownFill(options.crownFill);
+  renderer.setVoxelSelfShadow(options.voxelSelfShadow);
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);

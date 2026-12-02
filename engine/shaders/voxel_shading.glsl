@@ -168,6 +168,10 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
         float visibility = traceSunVisibility(origin, origin, rayDirection, 0.0, false,
                                               lookup - scene.cameraPosition, rayDirection * offset);
         visibility *= float(info.y & 1u);
+        if (scene.voxelSelfShadow > 0.0 && isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
+            float self = exp(-scene.voxelSelfShadow * voxelBoxDepth(axisWord, normalize(toLocal * rayDirection)));
+            visibility *= mix(1.0, self, crownFillWeight(scene, relative));
+        }
         fillBeam = visibility;
         if (sh.NoL > 0.0) {
             addSunLight(sh, visibility * aligned, 1.0);

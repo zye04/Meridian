@@ -509,6 +509,10 @@ public:
   // addCrownFill); leaf voxels only, weighted by the cascades' footprint.
   enum class CrownFill : uint32_t { Off, On };
   void setCrownFill(CrownFill mode);
+  // Leaf voxels' sun self-shadow (0 = off): the sun scaled by
+  // exp(-strength x the model's optical depth toward it), weighted in where
+  // the cascades stop resolving a crown (as the crown fill).
+  void setVoxelSelfShadow(float strength);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
   // and the ambient specular on the face seen as adaxial only (measured
   // leaves: the abaxial face is diffuse), and where the crown hides the sky
