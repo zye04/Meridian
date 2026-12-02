@@ -75,6 +75,37 @@ NearField nearFieldAt(vec4 previousClip, vec3 normal, vec3 V) {
     r.bounce = bounce.rgb * fade;
     return r;
 }
+#else
+// The surface the depth samples lie on at `pixel` (camera-relative `p`, view
+// `v`): the normal from depth (the nearer neighbour on each axis), facing the
+// viewer; `fallback` where depth gives none (sky or an edge on both sides).
+// The trace's horizon and the filter's plane both use it: a normal-mapped
+// normal tilts the plane into the ground's own samples.
+vec3 nearFieldGeometricNormal(ivec2 pixel, vec3 p, vec3 v, vec3 fallback, mat4 inverseViewProjection) {
+    vec2 inverseSize = 1.0 / vec2(pc.size);
+    vec3 axes[2];
+    for (int a = 0; a < 2; ++a) {
+        ivec2 step_ = a == 0 ? ivec2(1, 0) : ivec2(0, 1);
+        ivec2 pa = clamp(pixel + step_, ivec2(0), pc.size - 1);
+        ivec2 pb = clamp(pixel - step_, ivec2(0), pc.size - 1);
+        float da = texelFetch(depthImage, pa, 0).r;
+        float db = texelFetch(depthImage, pb, 0).r;
+        if (da == 0.0 && db == 0.0) {
+            return fallback;
+        }
+        vec4 wa = inverseViewProjection * vec4(((vec2(pa) + 0.5) * inverseSize) * 2.0 - 1.0, da, 1.0);
+        vec4 wb = inverseViewProjection * vec4(((vec2(pb) + 0.5) * inverseSize) * 2.0 - 1.0, db, 1.0);
+        vec3 qa = da > 0.0 ? wa.xyz / wa.w - p : vec3(1e30);
+        vec3 qb = db > 0.0 ? p - wb.xyz / wb.w : vec3(1e30);
+        axes[a] = dot(qa, qa) < dot(qb, qb) ? qa : qb;
+    }
+    vec3 geometric = cross(axes[0], axes[1]);
+    if (dot(geometric, geometric) <= 1e-12) {
+        return fallback;
+    }
+    geometric = normalize(geometric);
+    return dot(geometric, v) < 0.0 ? -geometric : geometric;
+}
 #endif
 
 #endif

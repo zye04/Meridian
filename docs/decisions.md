@@ -7626,7 +7626,12 @@ the near field is open") and the GI spec's unbuilt hybrid. Spec
   count it twice.
 - **Cost** (Release, `--trees --visibility on`, `Render 2560x1440` DLSS):
   `gi screen` 0.56-0.59 ms at ground views (meadow, interior, forest edge),
-  0.34 ms overcast. **VRAM:** +59 MB with hybrid (normal guide 29.5 MB when
+  0.34 ms overcast; 0.19 ms at the clearings start frame (w4, most of it
+  past the fade), GPU 12.56 ms probes vs 13.00 ms hybrid there. **probes =
+  main:** `--placement off` start view after a warm-up view, main 17ae529's
+  binary vs this branch with `--gi probes`: `image-gates.py diff` 0.0000.
+  The filter's plane is the geometric normal, as the trace's horizon (a
+  normal-mapped one failed every tap on far ground past ~14 deg). **VRAM:** +59 MB with hybrid (normal guide 29.5 MB when
   the upscaler does not already want it, four half-size RGBA16F 29.5 MB), 0
   with probes.
 - **What it does** (ambient debug view, hybrid / probes): open meadow

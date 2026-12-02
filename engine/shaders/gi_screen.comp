@@ -2,8 +2,6 @@
 #extension GL_GOOGLE_include_directive : require
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #include "common.glsl"
-#define NEAR_FIELD_PASS
-#include "near_field.glsl"
 
 // The GI near field's trace (near_field.glsl): a screen-space visibility
 // bitmask (Therrien, Levesque, Gilet 2023) at half the render size, after
@@ -25,6 +23,9 @@ layout(push_constant) uniform GiScreenConstants {
     ivec2 size;
     ivec2 halfSize;
 } pc;
+
+#define NEAR_FIELD_PASS
+#include "near_field.glsl"
 
 const float kRadius = 1.5;
 const int kSlices = 2;
@@ -86,35 +87,10 @@ void main() {
     vec2 uv = (vec2(pixel) + 0.5) * inverseSize;
     vec3 p = relativeAt(uv, depth, inverseViewProjection);
     vec3 v = normalize(-p);
-    // The horizon is measured from the surface the depth samples lie on:
-    // the geometric normal (from depth, the nearer neighbour on each axis),
-    // not the normal-mapped one, which tilts the tangent plane into the
-    // ground's own samples. Facing the viewer; the shading normal where
-    // depth gives none (sky or an edge on both sides).
-    vec3 normal = shadingNormal;
-    {
-        vec3 axes[2];
-        bool valid = true;
-        for (int a = 0; a < 2; ++a) {
-            ivec2 step_ = a == 0 ? ivec2(1, 0) : ivec2(0, 1);
-            ivec2 pa = clamp(pixel + step_, ivec2(0), pc.size - 1);
-            ivec2 pb = clamp(pixel - step_, ivec2(0), pc.size - 1);
-            float da = texelFetch(depthImage, pa, 0).r;
-            float db = texelFetch(depthImage, pb, 0).r;
-            if (da == 0.0 && db == 0.0) {
-                valid = false;
-                break;
-            }
-            vec3 qa = da > 0.0 ? relativeAt((vec2(pa) + 0.5) * inverseSize, da, inverseViewProjection) - p : vec3(1e30);
-            vec3 qb = db > 0.0 ? p - relativeAt((vec2(pb) + 0.5) * inverseSize, db, inverseViewProjection) : vec3(1e30);
-            axes[a] = dot(qa, qa) < dot(qb, qb) ? qa : qb;
-        }
-        vec3 geometric = valid ? cross(axes[0], axes[1]) : vec3(0.0);
-        if (dot(geometric, geometric) > 1e-12) {
-            geometric = normalize(geometric);
-            normal = dot(geometric, v) < 0.0 ? -geometric : geometric;
-        }
-    }
+    // The horizon is measured from the geometric normal, not the
+    // normal-mapped one, which tilts the tangent plane into the ground's own
+    // samples.
+    vec3 normal = nearFieldGeometricNormal(pixel, p, v, shadingNormal, inverseViewProjection);
     vec3 toRelative = 1.0 / (pc.scene.sunIlluminance * pc.scene.exposure.exposure + 1e-12);
 
     // A fixed 4x4 pattern (not rotated per frame): 16 cells x 2 slices = 32

@@ -25,6 +25,9 @@ layout(push_constant) uniform GiScreenConstants {
     ivec2 halfSize;
 } pc;
 
+#define NEAR_FIELD_PASS
+#include "near_field.glsl"
+
 const float kNormalPower = 8.0;
 
 vec3 relativeAt(ivec2 pixel, mat4 inverseViewProjection) {
@@ -47,8 +50,12 @@ void main() {
     }
     mat4 inverseViewProjection = inverse(pc.scene.viewProjection);
     ivec2 pixel = min(half_ * 2, pc.size - 1);
-    vec3 normal = texelFetch(normalImage, pixel, 0).xyz;
     vec3 position = relativeAt(pixel, inverseViewProjection);
+    // The plane is the geometric one, as the trace's horizon: a normal-mapped
+    // normal tilted past ~14 deg fails every tap on far ground.
+    vec3 shadingNormal = texelFetch(normalImage, pixel, 0).xyz;
+    vec3 plane = nearFieldGeometricNormal(pixel, position, normalize(-position), shadingNormal,
+                                          inverseViewProjection);
     float tolerance = 0.02 * centre.w + 0.05;
     vec3 bentSum = vec3(0.0);
     vec4 bounceSum = vec4(0.0);
@@ -61,10 +68,10 @@ void main() {
                 continue;
             }
             ivec2 tapPixel = min(tap * 2, pc.size - 1);
-            float plane = abs(dot(normal, relativeAt(tapPixel, inverseViewProjection) - position));
-            float planeWeight = max(1.0 - plane / tolerance, 0.0);
+            float offset = abs(dot(plane, relativeAt(tapPixel, inverseViewProjection) - position));
+            float planeWeight = max(1.0 - offset / tolerance, 0.0);
             vec3 tapNormal = texelFetch(normalImage, tapPixel, 0).xyz;
-            float w = planeWeight * pow(max(dot(normal, tapNormal), 0.0), kNormalPower);
+            float w = planeWeight * pow(max(dot(shadingNormal, tapNormal), 0.0), kNormalPower);
             if (w <= 0.0) {
                 continue;
             }

@@ -27,7 +27,7 @@ flowchart LR
     T --> F[gi screen filter<br/>4x4 bilateral]
     F --> U[upscaler]
   end
-  F -->|near field N:<br/>bent normal x V, depth; bounce B| S2
+  F -->|near field N:<br/>bent normal, depth; bounce B, V| S2
   subgraph N1["frame N+1"]
     S2[scene / resolve<br/>addAmbientLight reprojects<br/>into frame N's near field]
   end
@@ -102,8 +102,15 @@ flowchart LR
     near = reprojected (bent, B, V)        // fallback V 1, B 0
     fade = 1 at 60 m -> 0 at 100 m
     N'   = normalize(mix(bent, N, V))      // Lumen's probe normal
-    E    = giIrradiance(probes, N') * V + B * pi
-    specular occlusion *= V                // rough sky reflection
+    open = min(V, multiBounce(occlusion))  // the material's own occlusion
+    E    = giIrradiance(probes, N') * open + B * pi
+    specular occlusion = min(V, occlusion) // rough sky reflection
+
+The material's occlusion (a tuft's darker base, baked crevices) sees the
+same near blades the trace does, so V and it take the tighter, not the
+product (2026-12-02: the product darkened the forest interior's floor
+plants twice). No multi-bounce fit on V: B is the occluders' outgoing
+light, all its bounces included.
 
 V multiplies the probe light only: the analytic sky + ground fallback
 outside the clipmap (beyond ~770 m) never meets the near field.

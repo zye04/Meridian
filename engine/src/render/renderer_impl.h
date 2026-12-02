@@ -220,8 +220,8 @@ struct Renderer::Impl {
   uint32_t giOverBudgetRun = 0;
   std::array<std::array<int32_t, 2>, kGiLevels> giOrigins{};
   // GiMode::Hybrid's near field (gi_screen.comp, gi_screen_filter.comp), at
-  // half the render size: raw and filtered, each a pair (bent normal x open
-  // share + view depth; bounce). The next frame's shading reads the filtered
+  // half the render size: raw and filtered, each a pair (bent normal + view
+  // depth; bounce + open share). The next frame's shading reads the filtered
   // pair from the texture table at giScreenTexture and giScreenTexture + 1.
   std::array<Image, 2> giScreenRaw;
   std::array<Image, 2> giScreenNear;
