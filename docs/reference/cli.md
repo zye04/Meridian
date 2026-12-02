@@ -377,7 +377,7 @@ on the dome picks, the rest chlorophyll1). A variant missing there loads
 its original cook, with one warning; a named palette with no
 `<species>-NAME/` directory at all is an error; `none` loads the original cooks
 (main's leaf colours before 2026-11-28).
-`--forest-picks all|open|domes` (default all): which Megascans variants
+`--forest-picks all|open|domes` (default all; `domes` in `--look clearings`): which Megascans variants
 make the forest. `all`: every forest-grown variant at a 6 m footprint
 (poles among broad crowns); `open`: the broad, round-crowned variants
 (beech Field_01 + Forest_03, hornbeam Field_01 + Forest_02, alder Field_02
@@ -401,8 +401,9 @@ without one it prints `--forest-rule clearings needs the terrain's .geo; using
 real` and places the real forest. `--score-forest` scores the chosen rule.
 `--look clearings` is the look lane's candidate (2026-12-02) in one flag:
 `--forest-rule clearings --grade tools/grades/clearings-2026-12-02.json --haze clean
---effects cloud-shadow=0.6 --sward-tint 2.4 1.9 0.8 --voxel-crown-light on` (the grade path from the source
-tree); in the clearings the hawkbit (yellow flower) patches are larger, more frequent and
+--effects cloud-shadow=0.6 --sward-tint 2.4 1.9 0.8 --voxel-crown-light on --forest-picks domes` (the grade
+path from the source tree; the forest is the closed dome crowns, decisions.md "Clearings forest:
+dome picks"); in the clearings the hawkbit (yellow flower) patches are larger, more frequent and
 orange-yellow; the meadow's colour is mottled (lusher hollows, drier rises, 8-25 m
 patches, `TerrainMaterial::swardMottle`) and the sward tint holds only from 400 m out,
 back to the blade-matched colour by 100 m (`swardNearScale`, `swardFarDistance`), so a

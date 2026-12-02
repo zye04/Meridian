@@ -7506,3 +7506,36 @@ darkened the w2 foreground (mean RGB of the bottom band 75 110 22 -> 71 104
 22/255) and did not read closer; not taken. Cost: GPU 13.23 -> 13.36, 13.88 -> 14.15, 15.02 ->
 15.05, 17.78 -> 18.55 ms at w2, w4, m1, r3 (one 120-frame capture each).
 Sheet: `reports/look/T-sheet.jpg` (now | candidate | blade tint | his).
+
+## Clearings forest: dome picks (2026-12-02)
+
+`--look clearings` now sets `--forest-picks domes` (beech Field_01, hornbeam Field_01,
+alder Field_02 + Field_01, leaf area index 4.3-4.8, at 9 m); the default stays `all`.
+The voxel look lane's grain measure: the log-luminance band std of forest crops at
+1-2 / 2-4 / 4-8 / 8-16 / 16-32 px. Ours had his crown-scale bands (n4 0.135 / 0.135
+at 8-32 px against 1.jpg's 0.134 / 0.135) and an excess only at 1-2 px (0.202 against
+0.177), from the open crowns' branches and gaps, not from voxel size. Fine / crown
+ratio (1-2 px over the 8-32 px mean) and HSV saturation of the crops, `--look
+clearings` (before 66d0663's meadow change), all -> domes; his 1.jpg 1.32 / 44.0,
+aerial-forest-slope-river 1.19 / 44.4:
+
+| view | fine / crown | saturation | GPU ms (120 frames) | EV100 |
+|---|---|---|---|---|
+| n4 | 1.50 -> 1.38 | 32.1 -> 35.0 | 20.24 -> 17.16 | 11.95 -> 12.01 |
+| n3 | 1.53 -> 1.32 | 47.0 -> 50.5 | 18.94 -> 16.31 | 12.00 -> 12.04 |
+| overview | 1.47 -> 1.34 | 37.6 -> 36.0 | 16.96 -> 16.00 | 10.88 -> 11.19 |
+| relief r3 | 1.30 -> 1.06 | 62.7 -> 64.4 | 18.77 -> 16.45 | 11.93 -> 11.93 |
+| relief start | | | 13.81 -> 13.37 | 12.30 -> 12.53 |
+| eye-height forest `595.5 989.2 495.3 -0.785 0.0` (relief) | | | 15.08 -> 16.66 | 10.21 -> 10.51 |
+
+Resident memory 11089 -> 9294 MiB (Napf), 10626 -> 8978 MiB (relief). The domes read
+as closed, dark, round crowns with lit tops at every distance, and the start frame's
+forest edge stays a forest (sheet `meridian-vb/.superpowers/night/voxel-look/picks-sheet.jpg`).
+
+Why this differs from 2026-11-28 ("Default: leaf palette light1; forest picks stay
+all"): `all` stayed the default because the open picks cost the walker (eye-height
+forest view 22.57 -> 27.13 ms) on the real forest rule, wall to wall at a high sun.
+The clearings preset is a look of its own; in it the same view costs +1.58 ms (voxel
+bricks 1.46 -> 2.49, voxel trees 1.22 -> 1.90), and every aerial is cheaper. Left:
+at n4 the 9 m footprint lines the ridges' trees up in rows with meadow between,
+which belongs to the clearing rule (lane look).
