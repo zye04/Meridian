@@ -1,6 +1,6 @@
 # Sun cascade ladder: ratio 2 instead of ratio 4
 
-Status: draft (lane seam, 2026-12-02 evening; the director decides)
+Status: decided (director, 2026-12-02 evening: option A, grow the array bound; one code path)
 
 ## Why
 
