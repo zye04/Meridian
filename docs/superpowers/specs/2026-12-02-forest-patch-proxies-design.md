@@ -146,23 +146,11 @@ needs the premise test's split by distance.
 
 ## Memory and build time (estimates)
 
-- **Crop forest cells.** About 34k (70% of about 48k).
-- **Per voxel.** About 16 B of payload (albedo, coverage, normal), plus a
-  24 B `VoxelBrickRef` per brick.
-
-| Level | Memory |
-|---|---|
-| 4 m | 34k × 270 × 16 B ≈ 150 MB |
-| 8 m | ~40 MB |
-| 2 m | ~600 MB: too much for the whole crop. Build it only in a ring, or start at 4 m |
-
-- **Mirrored cells.** 0 MB.
-- **Starting point.** 4 m and 8 m only, about 190 MB.
-- **Comparison.** The frozen tier's 4 m level alone was 895 MiB, because it
-  stored whole volumes, not surfaces.
-- **Build time.** Not measured. It is one GPU pass over the existing splat
-  (surface test plus compaction) at `setPlacement`. *Estimate:* well under a
-  second, beside the far field's own build.
+About 230 MB resident for the 4, 8 and 16 m levels over the crop, plus about
+100 MB for a 2 m ring. Mirrored cells cost 0 MB. The frozen tier's 4 m level
+alone was 895 MiB, because it stored whole volumes, not surfaces. The
+breakdown by level and the build are in "Build at load" below. Build time is
+not measured.
 
 ## The seam
 
@@ -191,6 +179,118 @@ needs the premise test's split by distance.
 - **GI.** The probes march the far-field bricks, the same splat that the
   patches come from, so the GI and the drawn far forest describe the same
   trees. Unchanged.
+
+## Build at load (detail for a plan)
+
+The existing pieces this builds from, as read on main 2c7b1f0:
+
+- **Far-field splat** (farfield.h, `farfield_splat.comp`). Per 64 m cell and
+  level (4/8/16 m) it holds sparse brick columns (`BrickColumn`, 8 B: first
+  brick, base height, count). Each brick is a `BrickHeader` (12 B: 64-bit
+  occupancy, first voxel) plus a compact pool of 4 B voxels (extinction code,
+  octahedral normal 2 x u8, albedo palette index). Each cell also has a
+  `FarCell` (16 B: bottom, top, treeCount, treeHeight).
+- **Tree voxel clusters** (voxelize.h, gpu_types.h). Each is a `ClusterInfo`
+  (80 B) with `voxelEdge > 0`. Its bricks are `VoxelBrickRef` (24 B: lattice
+  origin, first voxel, 64-bit occupancy) in the voxel brick pool, and each
+  voxel is a `PackedVoxel` (16 B: optical depth x/y/z plus lobe alignment,
+  sqrt albedo plus roughness, transmission, octahedral normal 2 x 16 bits).
+  Clusters hang off `ClusterNodeInfo` BVH nodes (48 B) per DAG level.
+
+### Data per 64 m cell
+
+A patch is a mesh-like entry, one per crop cell that holds trees:
+
+| Level | Voxel edge | Bricks (4^3, edge) | Columns per cell | Source |
+|---|---|---|---|---|
+| P0 | 2 m | 8 m | 8 x 8 | new 2 m splat level, from the same 1 m templates |
+| P1 | 4 m | 16 m | 4 x 4 | far-field L0 |
+| P2 | 8 m | 32 m | 2 x 2 | far-field L1 |
+| P3 | 16 m | 64 m | 1 | far-field L2 (the patch's root) |
+
+- Per level: kept bricks as `VoxelBrickRef` and voxels as `PackedVoxel`,
+  appended to the existing voxel brick pool, plus one `ClusterInfo` per group
+  of bricks (at most 64 present voxels, the `voxel_bricks.comp` workgroup).
+  There is one BVH node per cell and level.
+- Patch clusters set `mesh` to a patch mesh id range. `firstVertex` is the
+  coverage seed, hashed from the cell coordinates.
+- A patch instance is 24 B (the `PlacedInstance` shape): the cell origin, no
+  rotation, scale 1, and a mirror flag in place of the rotation for cells past
+  the crop.
+
+### From the splat's 4 B voxel to the brick path's 16 B voxel
+
+- **Optical depth.** Extinction × edge, equal on all three axes. The splat
+  stores one extinction per voxel. A tree voxel's per-axis depths come from
+  `bruteForceOpticalDepth`-like rays, which are not available here.
+- **Albedo and transmission.** From the palette slot's mean albedo and the
+  prototype's mean transmission. Both are per mesh slot (`kFarSlots` 8) and
+  are computed once from the template voxels.
+- **Normal and alignment.** The splat's octahedral normal, with a low
+  alignment (wide lobe), as for the trees' coarse levels.
+
+### Surface cut
+
+A voxel is kept when its optical depth from above, accumulated down its
+column, is under about 4 (opaque at the 2% level). Voxels the camera cannot
+see from any direction above the horizon are dropped. *Estimate:* about 1.5
+voxels per column, as in the counts above.
+
+### Selection
+
+This replaces the far-cell box draw in the view.
+
+- `cell_cull`'s `farSwitch` now emits a patch instance at the cell's level
+  instead of appending the far cell. The level is the coarsest whose voxel is
+  at most `kVoxelPixels` (2 px).
+- Past the switch, the trees are skipped as today. P0 starts where a 2 m
+  voxel is 2 px, which is 1.83 km.
+- The parent-error rule: P_k's error is its voxel edge, and the trees' parent
+  error is P0's. So a cell is either trees or a patch, never both. This is
+  the rule Nanite Assemblies write back as `ParentLODError`.
+- Cells outside the crop are mirrored (MIRRORED_REPEAT) and use the mirror
+  cell's patch with the flag. `voxel_instance.mesh` flips the stored normal's
+  x or z, and quads face the camera, so nothing else changes.
+
+### Memory by level (estimate)
+
+Each voxel is a 16 B `PackedVoxel`, plus 24 B per brick, plus 80 B per
+cluster. There are about 34k crop forest cells.
+
+| Level | Voxels per full cell (est.) | Bytes per cell (est.) | Crop total |
+|---|---|---|---|
+| P0 2 m | ~1,100 | ~19 KB | ~650 MB (whole crop: no). Ring 1.8-3.7 km: ~5.4k cells, ~100 MB |
+| P1 4 m | ~270 | ~5 KB | ~170 MB |
+| P2 8 m | ~70 | ~1.3 KB | ~45 MB |
+| P3 16 m | ~20 | ~0.4 KB | ~14 MB |
+
+Resident without P0 is about 230 MB. With the P0 ring it is about 330 MB.
+Mirrored cells cost 0 MB. For comparison, the far field's own splat is
+394 MiB resident (decisions.md M2a) and stays for GI and the far shadow map.
+
+### Streaming
+
+- P1-P3 are built once at `setPlacement`, for the whole crop, beside the
+  splat. *Estimate:* a GPU pass per level over the splat's bricks, well under
+  a second.
+- P0 lives in a ring of cells around the camera, between the 2 m and 4 m
+  switch distances, rebuilt from the 1 m templates as cells enter it. It uses
+  the far-field splat's own compute shape (instances of the cell → template
+  voxels → bricks) on a budget of N cells per frame, the way the grass ring
+  streams. Until a cell's P0 is built, that cell stays as trees.
+
+### What the cascades and GI read
+
+- **Cascades 0-3.** They end at 1.28 km, before any patch, so they are
+  unchanged.
+- **Cascade 4.** Today it casts far cells marched along the sun. A later step
+  can cast P2/P3 patch clusters through `voxel_bricks` instead, the same path
+  as cascades 0-3, so that what is seen and what casts agree.
+- **Far shadow map.** Unchanged.
+- **GI probes.** They keep marching the splat (`farFieldTransmittanceScatter`),
+  which is the same source as the patches. The probes and the drawn far
+  forest therefore describe the same trees, which they do not today (the
+  drawn trees are the instances' own voxel levels).
 
 ## Premise test (one GPU hour, one control each)
 
