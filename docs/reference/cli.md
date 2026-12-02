@@ -628,13 +628,13 @@ measure their cost and cull list need in the averaged frames.
 `--shadow-scroll on|off` (default off): a moving cascade keeps its texels,
 shifted by whole texels through a scratch copy, and renders only the
 column and row that enter, culled to them; each axis moves once the
-camera passes half the margin along it. Scrolling cascades draw their
-casters at any distance (no draw-distance cut), so kept texels never
-depend on where they were rendered from; which cascades scroll is chosen
-so that this barely adds casters: those whose window corner (sqrt(2)
-halfSize) lies within the shortest draw distance of a static placed
-layer (cascades 0-1 with ferns at 150 m; none without placement, never
-the far-cells cascade). Their depth box is a halfSize deeper on both
+camera passes half the margin along it. Cascades 0-3 scroll (none
+without placement, never the far-cells cascade 4). A scrolling cascade
+has no draw-distance cut, so kept texels never depend on where they were
+rendered from: if its window corner (sqrt(2) halfSize) lies within the
+shortest draw distance of a static placed layer (cascades 0-1 with ferns
+at 150 m) it draws those layers at any distance, otherwise (cascades
+2-3) not at all. Their depth box is a halfSize deeper on both
 sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".

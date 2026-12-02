@@ -7316,10 +7316,26 @@ texels are new. Premise, same view: cascade 0 culled and scissored to a
 - Capture runs print strips apart from whole renders (`sun shadows: N
   cascade renders, max X ms, S strips`); the second strip's cull counters
   have their own readback slots.
+- **Cascades 2-3 scroll too (2026-12-02):** a world-locked rule for the
+  layers with a draw distance: cascades whose window crosses the shortest
+  one (2-3) leave those layers out entirely (draw margin -FLT_MAX: the
+  layer and cell distance tests fail, unlimited layers such as the trees
+  pass), as Chlorophyll leaves small ground cover out of the shadow pass;
+  cascade 4 (far cells) still re-renders whole. Ferns, poppies and
+  goldenrod at ~80-200 m lose their cascade shadows with the flag on:
+  meadow start view still, on vs off 0.5004/255 against an off/off floor
+  of 0.4991; forest-edge fly 30 m/s 0.3722 against 0.3702. Fly capture:
+  8 whole renders + 77 strips (off: 53 whole). Straight routes, 30 s,
+  on / off: fly 30 m/s frames with sun shadows over 1 ms 69 / 247, p99
+  2.90 / 7.64 ms, max 9.10 / 18.81, 1% low 37.0 / 32.2 fps (cascades 0-1
+  only: 75, 6.60, 15.61, 33.9); sprint 5 m/s 19 / 47, p99 1.03 / 7.87,
+  1% low 42.8 / 37.0. What is left: whole renders on depth drift and
+  descent (sprint: 3 in 30 s, 4.4-9.4 ms) and cascade 4. The first frame's full
+  render costs more with the flag on (meadow 32.87 against 26.66 ms:
+  cascades 0-1 draw more and the box is deeper).
 - **Default off** until the user has played it; open: fewer whole renders
-  for cascades 0-1 (the depth drift and descent) and a world-locked rule
-  for draw-distance casters so cascades 2-4 scroll too (backlog "Sun cascades re-render together in
-  motion").
+  for cascades 0-1 (the depth drift and descent) and the window dependence
+  (backlog).
 
 ## Voxel crown light: the crown's own shade on far voxel crowns (2026-12-02)
 
