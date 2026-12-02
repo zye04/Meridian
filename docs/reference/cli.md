@@ -560,7 +560,8 @@ gi_probes.comp; decisions.md "GI probe rays march the far field at cone
 width"). `--gi-fresh-budget N` (default 0, off): when the camera's move
 scrolls more than N fresh probes into the clipmap in one frame, that
 frame skips the periodic share (those probes wait a period), so motion
-doesn't stack both traces (decisions.md "GI fresh-probe budget").
+doesn't stack both traces; past 2N the fresh probes trace 32 of their 64
+rays (decisions.md "GI fresh-probe budget").
 `--shadows raster|rt` (default raster; rt is an A/B, decisions.md): the
 sun's visibility of objects
 (trees, rocks, plants, models) from the cascaded shadow maps (lighting.glsl

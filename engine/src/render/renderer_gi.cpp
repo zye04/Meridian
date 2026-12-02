@@ -146,10 +146,13 @@ void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
     fresh += giScrolledColumns(giOrigins[k], origin, kGiColumns) * kGiSlices;
     giOrigins[k] = origin;
   }
-  // Lumen's rule for new probes (they are traced, never left empty) without
-  // its histogram: past the budget the frame's periodic share waits a
-  // period, so motion doesn't stack both. A reset traces everything anyway.
-  header.skipPeriodic = giFreshBudget > 0 && !giReset && fresh > giFreshBudget ? 1 : 0;
+  // Lumen's rule for new probes without its histogram: past the budget the
+  // frame's periodic share waits a period; past twice the budget the fresh
+  // probes take half the rays (downsampled, never left empty). A reset
+  // traces everything in full.
+  if (giFreshBudget > 0 && !giReset && fresh > giFreshBudget) {
+    header.overBudget = fresh > 2 * giFreshBudget ? 2 : 1;
+  }
   for (uint32_t k = 0; k < kGiGroundLevels; ++k) {
     const float texel = kGiGroundTexel0 * static_cast<float>(1u << k);
     const auto origin =
