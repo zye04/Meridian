@@ -30,6 +30,10 @@ float giSliceCoordinate(uint32_t level, float height);
 // probe columns and the ground cache texels.
 std::array<int32_t, 2> giClipmapOrigin(float spacing, int32_t columns, float x, float z);
 uint32_t giToroidal(int32_t column, int32_t columns);
+// Columns of a columns x columns window that hold a different column after
+// its origin moved from `previous` to `current` (they scroll in, untraced).
+uint32_t giScrolledColumns(std::array<int32_t, 2> previous, std::array<int32_t, 2> current,
+                           int32_t columns);
 
 // Radiance projected on L1 SH, per colour channel: c[0] is Y00, c[1..3] are
 // Y1m ordered {y, z, x}.

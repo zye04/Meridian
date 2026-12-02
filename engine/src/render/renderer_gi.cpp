@@ -15,6 +15,8 @@ void Renderer::setGiMode(GiMode mode) {
   impl_->ensureDiffuseAlbedo();
 }
 
+void Renderer::setGiFreshBudget(uint32_t probes) { impl_->giFreshBudget = probes; }
+
 void Renderer::enableAlbedoCapture() {
   impl_->albedoCapture = true;
   impl_->ensureDiffuseAlbedo();
@@ -136,11 +138,18 @@ void Renderer::Impl::destroyGi() {
 void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
                                   uint32_t frameIndex) {
   GpuGiHeader header{};
+  uint32_t fresh = 0;
   for (uint32_t k = 0; k < kGiLevels; ++k) {
     const float spacing = giSpacing(k);
     const auto origin = giClipmapOrigin(spacing, kGiColumns, cameraPosition.x, cameraPosition.z);
     header.levels[k] = {origin[0], origin[1], spacing, giSliceBase(k)};
+    fresh += giScrolledColumns(giOrigins[k], origin, kGiColumns) * kGiSlices;
+    giOrigins[k] = origin;
   }
+  // Lumen's rule for new probes (they are traced, never left empty) without
+  // its histogram: past the budget the frame's periodic share waits a
+  // period, so motion doesn't stack both. A reset traces everything anyway.
+  header.skipPeriodic = giFreshBudget > 0 && !giReset && fresh > giFreshBudget ? 1 : 0;
   for (uint32_t k = 0; k < kGiGroundLevels; ++k) {
     const float texel = kGiGroundTexel0 * static_cast<float>(1u << k);
     const auto origin =

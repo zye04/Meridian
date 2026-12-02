@@ -92,7 +92,9 @@ layout(buffer_reference, std430) buffer GiBuffer {
     uint reset;
     GiGroundBuffer groundBuffer;
     GiVolumeBuffer volumeBuffer;
-    uint pad[2];
+    // 1: this frame traces only fresh probes (gi_probes.comp).
+    uint skipPeriodic;
+    uint pad;
     GiProbe probes[];
 };
 

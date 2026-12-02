@@ -76,8 +76,9 @@ void main() {
         // Spread over columns and slices, so no height level updates as one;
         // coarser levels (farther, slower to change on screen) less often.
         uint period = 8u << min(k, 2u);
-        traced = fresh || (uint(column.x + 3 * column.y + 5 * int(slice)) & (period - 1u)) ==
-                              (gi.frame & (period - 1u));
+        traced = fresh || (gi.skipPeriodic == 0u &&
+                           (uint(column.x + 3 * column.y + 5 * int(slice)) & (period - 1u)) ==
+                               (gi.frame & (period - 1u)));
         if (traced) {
             // The base is the terrain under the probe (not the column's
             // maximum, which would float coarse levels' bottom probes far

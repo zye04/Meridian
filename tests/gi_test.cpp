@@ -50,6 +50,16 @@ TEST_CASE("gi clipmap origin and toroidal wrap") {
   CHECK(giToroidal(48, 48) == 0);
 }
 
+TEST_CASE("gi scrolled columns count the window's new columns") {
+  CHECK(giScrolledColumns({3, 4}, {3, 4}, 48) == 0);
+  CHECK(giScrolledColumns({3, 4}, {4, 4}, 48) == 48);
+  CHECK(giScrolledColumns({3, 4}, {1, 4}, 48) == 96);
+  // One column and one row share a corner.
+  CHECK(giScrolledColumns({3, 4}, {4, 3}, 48) == 95);
+  CHECK(giScrolledColumns({0, 0}, {100, 0}, 48) == 48 * 48);
+  CHECK(giScrolledColumns({0, 0}, {-60, 70}, 48) == 48 * 48);
+}
+
 TEST_CASE("gi sh irradiance of uniform radiance is pi L") {
   ShL1 sh;
   const auto dirs = fibonacciDirections(4096);

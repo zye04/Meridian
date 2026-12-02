@@ -554,7 +554,13 @@ pyramid (`terrainRayDistance`) and, with `--trees`, the far-field voxels;
 ground hits read a ground radiance cache (4 levels of 256^2 texels at 1-8
 m, albedo from the rendered image, relit by the sun with terrain, tree and
 cloud shadow plus the probes' own irradiance), misses the sky-view LUT + sky
-capture. No ray tracing.
+capture. No ray tracing. Probe rays march the far-field voxels at cone
+width: 4 m voxels to 8 m, 8 m to 16 m, 16 m beyond (`kGiFarLevelEnds`,
+gi_probes.comp; decisions.md "GI probe rays march the far field at cone
+width"). `--gi-fresh-budget N` (default 0, off): when the camera's move
+scrolls more than N fresh probes into the clipmap in one frame, that
+frame skips the periodic share (those probes wait a period), so motion
+doesn't stack both traces (decisions.md "GI fresh-probe budget").
 `--shadows raster|rt` (default raster; rt is an A/B, decisions.md): the
 sun's visibility of objects
 (trees, rocks, plants, models) from the cascaded shadow maps (lighting.glsl
