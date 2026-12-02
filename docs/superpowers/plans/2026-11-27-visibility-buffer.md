@@ -1,6 +1,6 @@
 # Visibility Buffer Implementation Plan
 
-Status: in progress. Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
+Status: in progress (stage 3: T10 done 2026-12-01; T11 gated 2026-12-01, o4 look open, Step 1b not run; T12 next after the review). Done: T1 (c03b527), T2 (14e0dde), T3 (494efe0), T4
 (9e3f0c6); stopped before T5 for the director. Notes from doing them:
 - T2 put forward back to bit-exact with main at `--placement off`; the
   0.169/255 start-view "textureGrad gap" T1 measured was T1's own
@@ -305,20 +305,21 @@ Not run by the implementer. The director dispatches an independent reviewer over
 - Consumes: `loadVoxelQuad`, `shadeVoxelPixel` (Task 2); `packVoxel` (Task 4).
 - Premise check before Step 1: the phase-0 voxel list must still hold this frame's entries when the resolve runs. The late expansion writes phase 1's region (`voxelQuadListStart(2)`); the cascades write theirs before the main view (architecture.md "sun shadows"). Confirm by reading `expandVoxelBricks` and the cascade path, and record the line numbers in the commit message.
 
-- [ ] **Step 1:** Implement.
-- [ ] **Step 2: Debug capture at the overview, `--visibility on`.** Expected: 0 validation errors.
-- [ ] **Step 3: Quick look at the overview and s1.** Expected: below floor + 0.3/255 (off twice for the floor).
-- [ ] **Step 4: Commit** (`Visibility buffer: voxel quads`)
+- [x] **Step 1:** Implement. The forward fragment shader serves as the voxel id writer (`visibility.frag`, location 15 per primitive), so no `voxel_visibility.frag`; `voxel_instance_vt.frag` was a CMake variant of voxel_instance.frag, removed with its `VISIBILITY_TARGET` blocks. The crown fill's inputs moved from the mesh shader into `voxelShadingInfo` (voxel_shading.glsl), which the resolve calls per pixel from the id.
+- [x] **Step 2: Debug capture at the overview, `--visibility on`.** 20 frames: `0 validation errors`, 0 dropped.
+- [x] **Step 3: Quick look at the overview and s1.** Floor (off twice) overview 0.4001, s1 0.3501; on minus off overview 0.4004 / 0.3991, s1 0.3497 / 0.3498. GPU overview 28.43 / 28.65 -> 20.49 / 20.52 ms (voxel trees 11.41 / 11.49 -> 3.21 / 3.19, resolve 1.67), s1 25.30 / 25.18 -> 18.30 / 18.35.
+- [x] **Step 4: Commit** (`Visibility buffer: voxel quads`)
 
 ### Task 11: Stage 3 gates
 
-- [ ] **Step 1:** Repeat Task 8 Steps 1-8 in full, with o4 (`-1090.3 1254.6 1245.4 0.2 -0.24`) added to the views. Expected: as there, and now the overview gains at least 4.0 ms. Voxel pixels gate tighter than triangles (director, 2026-11-28): they shade flat at the voxel centre with no barycentrics, so on equals off within the placement floor (on minus off at most the floor at overview, s1 and o4; exact at `--placement off`).
+- [x] **Step 1:** Repeat Task 8 Steps 1-8 in full, with o4 (`-1090.3 1254.6 1245.4 0.2 -0.24`) added to the views. Expected: as there, and now the overview gains at least 4.0 ms. Voxel pixels gate tighter than triangles (director, 2026-11-28): they shade flat at the voxel centre with no barycentrics, so on equals off within the placement floor (on minus off at most the floor at overview, s1 and o4; exact at `--placement off`).
 - [ ] **Step 1b: o4 baseline.** o4 has no stage 0 data: on the stage 0 build (`vb-stage0` 9c79d1f) capture o4 with `--debug-view lod` (coverage, `.superpowers/vb0/coverage.py`) and with `MERIDIAN_VB0_STRIP_VOXELS=ON` (the geometry floor), and add both to the research file's stage 0 tables.
-- [ ] **Step 2: Voxel switch seam.**
+- [x] **Step 2: Voxel switch seam.**
   - Find the 27 m beech from `--scatter 100` (`1115.47 1366.85 -429.72 1.223 0`, cli.md) with `--debug-view lod`, then step the camera back along −forward until its crown draws blue, as voxels. That is about 150 m (decisions.md "lone beech at 150 m"); record the pose.
   - At that pose capture `--voxel-near 1000` (triangles) and the default (voxels), each with `--visibility off` and `on`, and measure the crown crop with `tools/region-luminance.py` (linear `.pfm` captures).
   - Expected: tri/vox ratio on within 0.01 of off.
-- [ ] **Step 3: Commit** the ledger section "Stage 3 gates".
+- [x] **Step 3: Commit** the ledger section "Stage 3 gates".
+- Result (research file "Stage 3 gates"): every bar met except o4's look, on minus off 0.7032 against a 0.3959 floor, bisected to stage 2's triangle resolve (on vs main-on 0.3954); open, with the reviewer. Overview 29.39 -> 20.50 ms, route 33.7 -> 45.6 fps, seam tri/vox 1.1964 off, 1.1955 on. Step 1b not run.
 
 ---
 
