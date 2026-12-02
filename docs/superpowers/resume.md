@@ -141,30 +141,11 @@ accepted) except where it says so. Categories are literal.
 - A/B flags from the night, default neutral: `--grass-tint`, `--sward-tint`,
   `--forest-footprint`, `--voxel-self-shadow`.
 
-**Known defect on main, open (found 2026-12-02 about 14:00, not isolated)**
-- A Debug run of the preset on the relief patch aborts with "GPU far field
-  differs from the CPU replica" (`./build/game/game --terrain
-  assets/terrain/relief-0.5.height --trees --look clearings --camera
-  -889.6 1035.4 542.9 -2.356 0.02 --frames 20`, exit 134). The same run
-  passed on 66d0663, before `--forest-picks domes` joined the preset, so
-  the dome picks are the suspect: either the GPU far field is built from
-  another tree set than the CPU reference expects (then the forest past
-  the far switch is wrong on screen), or the check does not know about
-  the picks. Release, which the user played, does not run that check.
-  Read from the code, not run (look lane): `checkFarField`
-  (renderer_farfield.cpp:58-146) re-splats up to 9 sampled far cells on
-  the CPU from the same placed instances, with the GPU's own templates,
-  palette and scales, and compares per column the height and count, then
-  per voxel extinction (+-1 or within 16 units), normal and albedo (64
-  units). So both sides get the picks through the same instances; a stale
-  tree set in the replica is unlikely. Guess, unproven: the denser dome
-  templates push a column count or a deposit past the rounding tolerance.
-  First thing to do before trusting the preset further: rerun that command
-  under `stdbuf -oL` (the "first mismatch at cell, level: column|voxel"
-  line is lost in the buffered log on abort), then Debug with `--trees
-  --forest-picks domes` alone and with `--trees --forest-rule clearings`
-  alone. Backlog row "Debug far
-  field check fails with the clearings preset".
+**Known defect found 2026-12-02 about 14:00: closed the same evening**
+- The checked run of the preset aborted with "GPU far field differs from
+  the CPU replica". It was the check, not the forest: one voxel in 30848, at
+  the extinction code's floor (decisions.md "Far field check: extinction
+  floor"). The forest on screen was right all along.
 
 **Work in progress, not on main**
 - Nothing in code.

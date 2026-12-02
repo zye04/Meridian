@@ -121,8 +121,13 @@ void checkFarField(const FarFieldGrid &grid, uint32_t ring,
             // 64 units of empty compare by extinction only.
             const Voxel va = unpackVoxel(a), vb = unpackVoxel(b);
             const float unit = 1.0f / scales[level];
+            // Code 0 holds everything under the smallest code's extinction
+            // (2^-10, packVoxel), so near that floor a rounding a unit apart
+            // can drop one side to 0: compare both clamped to the floor.
+            constexpr float kExtinctionFloor = 0x1p-10f;
             bool same = std::abs(byte(a, 0) - byte(b, 0)) <= 1 ||
-                        std::abs(va.extinction - vb.extinction) <= 16.0f * unit;
+                        std::abs(std::max(va.extinction, kExtinctionFloor) -
+                                 std::max(vb.extinction, kExtinctionFloor)) <= 16.0f * unit;
             if (vb.extinction > 64.0f * unit) {
               const Vec3 albedo = palette[va.albedoIndex] - palette[vb.albedoIndex];
               // Normals by angle, not by octahedral byte: across the fold
@@ -131,6 +136,15 @@ void checkFarField(const FarFieldGrid &grid, uint32_t ring,
                      dot(albedo, albedo) < 2.5e-3f;
             }
             if (!same) {
+              if (mismatches == 0) {
+                const Vec3 ca = palette[va.albedoIndex], cb = palette[vb.albedoIndex];
+                std::printf("far field check: GPU voxel extinction %.6g normal (%.4f %.4f %.4f) "
+                            "albedo %u (%.4f %.4f %.4f), CPU %.6g (%.4f %.4f %.4f) %u (%.4f %.4f "
+                            "%.4f), unit %.6g\n",
+                            va.extinction, va.normal.x, va.normal.y, va.normal.z,
+                            va.albedoIndex, ca.x, ca.y, ca.z, vb.extinction, vb.normal.x,
+                            vb.normal.y, vb.normal.z, vb.albedoIndex, cb.x, cb.y, cb.z, unit);
+              }
               report(level, "voxel");
             }
           }
