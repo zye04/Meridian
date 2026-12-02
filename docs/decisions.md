@@ -7988,3 +7988,71 @@ the change, `tools/image-gates.py diff`): w4 1.93/255 (the streaks at the
 feet gone, `.superpowers/evening/ground/grazing/w4.png` in the ground
 worktree), r3 0.18/255 (the aerial, inside the placement capture noise);
 GPU w4 11.48 -> 11.52 ms, r3 14.06 -> 13.90 ms.
+## Shade light: the sward's sky without the blades' mean loss (lane shade, 2026-12-02)
+
+The user's loudest finding of the day: tree shadows on open meadow are
+solid black-green. Measured at the user's start frame (w4, relief,
+`--look clearings`, `--debug-view sun` and `ambient`, the neutral tonemap
+inverted): ambient over sun on the meadow ground 0.018-0.022, against 0.20
+on the near grass blades and 0.23 on the crowns. Under open sky the
+ground's shade got a tenth of what it should against its sun.
+
+Cause, read from `applySward` (surface.glsl): the sward's sky was scaled
+by the blades' mean loss, exp(-a/2) with a = 1.66 x 0.5 LAI (2.5): 0.37,
+while the sun kept its mean through the canopy BRDF. That BRDF,
+c p(b) / (mu_s + mu_v), is the single scattering of a semi-infinite canopy:
+its 1 / (mu_s + mu_v) is the depth integral of exp(-k z / mu_s)
+exp(-k z / mu_v), so it already holds the loss through the blades for any
+light direction. The sky's mean loss on top counted the blades twice for
+the sky and not for the sun. By reciprocity a uniform sky over a canopy
+seen from above gives its hemispherical reflectance under an overhead sun,
+which c makes Lambert's, so Lambert is the sky's right mean (within ~10 %
+at 30 degrees, more at grazing views: not added, see below).
+
+`--shade-light on` (default off; `--effects shade-light=1` per view):
+the sky's mean loss is dropped; the clumps' redistribution of the sky
+(tops brighter, gaps darker, mean 1) stays. Measured (same pose, EV100
+12.82 / 12.83, `shade-light` off / on in one binary for the ambient):
+meadow ambient over sun 0.018 -> 0.046 (x2.51) and 0.022 -> 0.050
+(x2.24, partial sward cover at the grass mat's edge); near grass blades
+0.204 -> 0.202 (untouched); crowns 0.230 -> 0.260 (the GI's ground
+bounce off the brighter sward, not checked further). Aerial meadow pose:
+whole-frame ambient x2.20.
+
+What stays dark is the canopy's hotspot, physics, not a loss: at w4's
+meadow (scattering angle 136 degrees, mu_s 0.64, mu_v 0.1) the sun term is
+2.37x Lambert, which is the whole remaining factor against an open-sky
+Lambert ground (0.108 / 0.046 = 2.35). With the sun behind the camera the
+shadows are mostly hidden anyway; the fix shows where the sun comes from
+the side. Not done: the sky's own view dependence (the canopy seen at
+grazing angles is brighter under a diffuse sky too, by its hemispherical
+reflectance at mu_v, >1); a candidate if the far meadow's shade still
+reads dark.
+
+Not in the tracer's reach: `--reference` has no sward, so this was decided
+from the model, not against the tracer.
+
+Review fix (same day): without the mean, the clumps' sky redistribution
+(sky.x / sky.y, mean 1) rose above 1 on resolved clump tops (1.8 at
+c = 0.81, 2.7 at c = 1), so under open sky a top took more than the open
+plane's sky; with the sward now from 0 m that is at the player's feet.
+Under shade light it is capped at 1, which lowers the resolved sward's
+sky mean slightly below 1 (the gaps keep their loss).
+
+Second part of `--shade-light on` (same day): the crown fill's beam leaves
+out the voxel self-shadow (`--voxel-crown-light`, in `--look clearings`).
+The fill already falls off with the crown's depth toward the sun,
+exp(-sunDepth) in addCrownFill, and decisions.md "Voxel crown light"
+recorded that the self-shadow on its beam dimmed it twice, with strength
+2.0 fitted before the self-shadow existed. Against the path tracer
+(lane light, 2026-12-02, `--look clearings`) shaded voxel crowns at w4
+were -0.38 log2 (1.30x too dark). Measured at w4 (EV100 12.82 / 12.86):
+shaded voxel-crown ambient x1.27, lit crown ambient x1.43, display mean
+of the crown region (25.5, 35.8, 19.6) -> (26.0, 37.5, 19.5).
+
+Tried and dropped: counting the leaves' canopy term once with GI (the
+weighting of `--leaf-light gi-weighted`). At w4 it lifted shaded crown
+ambient x2.57 against the tracer's 1.12-1.30 and turned the forest
+blue-grey: the probes (2-32 m columns, 4 m far-field voxels) do not
+resolve a crown's own occlusion, so the canopy term is not a double count
+for crowns.

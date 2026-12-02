@@ -674,6 +674,7 @@ void Renderer::setVoxelFine(float meters) { impl_->voxelFine = meters; }
 void Renderer::setVoxelLeafAmbient(VoxelLeafAmbient mode) {
   impl_->voxelLeafAmbient = static_cast<uint32_t>(mode);
 }
+void Renderer::setShadeLight(bool on) { impl_->shadeLight = on; }
 
 void Renderer::Impl::setAaSettings(const AaSettings &settings) {
   if (!(settings.renderScale > 0.0f && settings.renderScale <= 1.0f)) {
@@ -1143,6 +1144,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.cascadeBlend = impl_->cascadeBlend;
   scene.voxelFine = impl_->voxelFine;
   scene.voxelLeafAmbient = impl_->voxelLeafAmbient;
+  scene.shadeLight = impl_->shadeLight || impl_->effects.shadeLight ? 1u : 0u;
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);

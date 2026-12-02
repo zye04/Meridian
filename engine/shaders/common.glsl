@@ -745,7 +745,8 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint voxelLeafAmbient;
     // Renderer::setSkyReflection (lighting.glsl addAmbientLight).
     uint skyReflection;
-    uint pad2844;
+    // Renderer::setShadeLight.
+    uint shadeLight;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the
