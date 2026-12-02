@@ -608,7 +608,8 @@ the layouts behind them.
   march targets, the history to read (sampled) and to write, HDR and
   motion (storage), all GENERAL; one set per resolution and frame parity
   (`r * 2 + frameNumber % 2`), shared by the march, resolve and composite
-  (push constants `CloudConstants`: scene, historyValid, inLayer, outline).
+  (push constants `CloudConstants`: scene, historyValid, inLayer, outline,
+  footprint, baseLight, cirrusBreakup).
 - Terrain: the heightfield's quadtree is centered on the origin (shifted
   under one sample so level 2's 2 m vertices land on samples); level 0
   nodes are 16 m of 32x32 quads, level 0's LOD range is 80 m, ranges

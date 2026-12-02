@@ -28,6 +28,17 @@ const vec2 kAmbientBottom = vec2(0.35, 0.05);
 // its optical depth over the probe scaled by kAmbientOcclusion.
 const float kAmbientProbe = 100.0;
 const float kAmbientOcclusion = 0.5;
+// Light inside clouds (Effects::cloudBaseLight; the view march sets it, the
+// sky capture keeps 0): x divides the diffuse term's falloff by 1 + x (a
+// more forward effective phase, so more light diffuses down to the bases),
+// scales its weight by 1 + x (1 - exp(-optical depth)), so lit surfaces
+// keep theirs, and raises the clear-sky ambient at the base by
+// kBaseLightAmbient x x (Unreal: 0.5 at the base).
+float cloudBaseLight = 0.0;
+const float kBaseLightAmbient = 0.15;
+// The view march's texel footprint per meter of distance (rad; 0 = off,
+// Effects::cloudFootprint): cloudDetailLod follows it per sample.
+float cloudTexelAngle = 0.0;
 const float kMaxDistance = 300000.0;
 const float kOpaque = 0.01;
 // Sun march: steps doubling from kLightStep (6 steps cover 1.26 km).
@@ -162,7 +173,9 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
     vec3 ground = pc.scene.atmosphere.groundAlbedo * (groundSun * (1.0 - c.groundCoverage) + ambient);
     // Isotropic in-scattering of a uniform hemisphere of irradiance E: E / 2 pi.
     ambient /= 2.0 * kPi;
-    float ambientBottom = mix(kAmbientBottom.x, kAmbientBottom.y, c.groundCoverage);
+    float ambientBottom = mix(kAmbientBottom.x + kBaseLightAmbient * cloudBaseLight, kAmbientBottom.y,
+                              c.groundCoverage);
+    float diffuseFalloff = kDiffuse.y / (1.0 + cloudBaseLight);
     ground /= 2.0 * kPi;
 
     float depthSum = 0.0;
@@ -175,6 +188,12 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
         vec3 rel = direction * sampleT;
         vec3 world = cloudPoint(rel, radius);
         float lod = max(0.0, log2(dt / 100.0));
+        // The sun march below inherits this sample's mip floor: its fine
+        // steps are short, so the view texel's footprint fits them too.
+        if (cloudTexelAngle > 0.0) {
+            float texels = float(textureSize(textures3D[c.detailNoise], 0).x);
+            cloudDetailLod = max(0.0, log2(sampleT * cloudTexelAngle * texels / c.detailNoisePeriod));
+        }
         float heightFraction;
         float density = cloudDensity(world, lod, true, heightFraction);
         if (density > 0.0) {
@@ -232,7 +251,8 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
                 a *= kOctaveScale.x;
                 b *= kOctaveScale.y;
             }
-            scattered += kDiffuse.x / (4.0 * kPi * (1.0 + kDiffuse.y * opticalDepth));
+            float diffuseWeight = kDiffuse.x * (1.0 + cloudBaseLight * (1.0 - exp(-opticalDepth)));
+            scattered += diffuseWeight / (4.0 * kPi * (1.0 + diffuseFalloff * opticalDepth));
 
             vec3 source = kAlbedo * (sunLight * scattered +
                                     ambient * mix(ambientBottom, 1.0, heightFraction) * ambientVisibility +
@@ -272,6 +292,17 @@ const vec4 kCirrusScale = vec4(16384.0, 1024.0, 16384.0, 32768.0);
 const float kCirrusOpacity = 0.6;
 // Ice crystals scatter strongly forward.
 const float kCirrusPhase = 0.75;
+// Breakup (Effects::cloudCirrusBreakup, 0..1): the across-wind warp at
+// kCirrusScale.z grows by up to kCirrusTurnWarp (m), so streaks turn by up
+// to about half a radian across a patch (a warp, not a rotation: a rotation
+// about the origin would stretch with the distance from it), a second warp
+// kCirrusFineWarp (m) at kCirrusScale.y x 4 bends each streak, and a fibre
+// noise kCirrusFibre (m along, across) cuts the streaks into lengths that
+// fade at their ends.
+float cloudCirrusBreakup = 0.0;
+const float kCirrusTurnWarp = 5000.0;
+const float kCirrusFineWarp = 700.0;
+const vec2 kCirrusFibre = vec2(3072.0, 768.0);
 
 // The cirrus sheet along a ray from the camera: in-scattered luminance (sun
 // illuminance 1), transmittance and distance (m; 0 = none).
@@ -296,11 +327,19 @@ CloudMarch cirrusLayer(vec3 direction, vec3 ambient) {
     vec2 wind = normalize(pc.scene.wind.direction + vec2(1e-6, 0.0));
     vec2 p = world.xz - c.windOffset * 2.0;
     ivec3 period = ivec3(1 << 12);
+    float b = cloudCirrusBreakup;
     vec2 r = vec2(dot(p, wind), dot(p, vec2(-wind.y, wind.x)));
-    r.y += 3000.0 * (gradientNoise(vec3(p / kCirrusScale.z, 0.5), period) - 0.5);
+    r.y += (3000.0 + b * kCirrusTurnWarp) * (gradientNoise(vec3(p / kCirrusScale.z, 0.5), period) - 0.5);
+    if (b > 0.0) {
+        r.y += b * kCirrusFineWarp * (gradientNoise(vec3(p / (kCirrusScale.y * 4.0), 4.5), period) - 0.5) * 2.0;
+    }
     float streaks = gradientOctaves(vec3(r / kCirrusScale.xy, 1.5), period, 3);
     float patches = gradientOctaves(vec3(p / kCirrusScale.w, 2.5), period, 2);
     float density = smoothstep(0.5, 0.72, streaks) * smoothstep(0.45, 0.6, patches) * amount;
+    if (b > 0.0 && density > 0.0) {
+        float fibres = gradientOctaves(vec3(r / kCirrusFibre, 5.5), period, 2);
+        density *= mix(1.0, smoothstep(0.4, 0.65, fibres), b);
+    }
     if (density <= 0.0) {
         return result;
     }

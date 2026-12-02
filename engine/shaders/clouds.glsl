@@ -58,6 +58,11 @@ const float kShapeSquash = 2.0;
 const float kDensityGain = 6.0;
 // Extinction (1/m) at density 1.
 const float kCloudExtinction = 0.06;
+// Lowest mip of the detail noise (its own texels; billows two fewer): the
+// view march sets it per sample from its texel's footprint
+// (Effects::cloudFootprint), so the erosion has nothing finer than a march
+// texel to alias into the rim.
+float cloudDetailLod = 0.0;
 
 float remap(float v, float lo, float hi, float newLo, float newHi) {
     return newLo + (v - lo) * (newHi - newLo) / (hi - lo);
@@ -272,7 +277,8 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     if (billowErosion > 0.0) {
         // lod - 2: texels 4x the detail's, so the footprint spans two mips fewer.
         vec3 billowNoise = textureLod(textures3D[c.detailNoise],
-                                      shapePoint / (c.detailNoisePeriod * kBillowScale), max(0.0, lod - 2.0)).rgb;
+                                      shapePoint / (c.detailNoisePeriod * kBillowScale),
+                                      max(0.0, max(lod, cloudDetailLod) - 2.0)).rgb;
         float billows = 1.0 - dot(billowNoise, vec3(0.5, 0.3, 0.2));
         shape = clamp(remap(shape, billows * billowErosion, 1.0, 0.0, 1.0), 0.0, 1.0);
     }
@@ -285,7 +291,7 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     if (fine) {
         vec2 curl = textureLod(textures[c.curlNoise], p.xz / c.curlNoisePeriod, 0.0).xy;
         vec3 q = p + vec3(curl.x, 0.0, curl.y) * (kCurlDistortion * (1.0 - h));
-        detail = dot(textureLod(textures3D[c.detailNoise], q / c.detailNoisePeriod, lod).rgb,
+        detail = dot(textureLod(textures3D[c.detailNoise], q / c.detailNoisePeriod, max(lod, cloudDetailLod)).rgb,
                      vec3(0.625, 0.25, 0.125));
     }
     // Cumulus billowy (inverted Worley) throughout: wispy bases cut by the

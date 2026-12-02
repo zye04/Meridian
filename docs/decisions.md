@@ -8056,3 +8056,93 @@ ambient x2.57 against the tracer's 1.12-1.30 and turned the forest
 blue-grey: the probes (2-32 m columns, 4 m far-field voxels) do not
 resolve a crown's own occlusion, so the canopy term is not a double count
 for crowns.
+
+
+## Cloud rims: march jitter over the whole texel, detail mip by footprint (clouds lane, 2026-12-02)
+
+User report (evening play session, `.superpowers/fable-review/reports/user-2026-12-02-evening/2.jpg`):
+cloud rims cut out and stair-stepped. Reproduced at the user's start
+pose looking up (`--placement off`, `-801.5 1079.7 -107.5 0.6 0.4`, sun
+`0.198 0.643 -0.740`): steps 8-10 px along sunlit rims, stacked along
+the march texel rows.
+
+- **Cause, by elimination (one launch each):** at `--fov 31` (2.3x zoom
+  on the same rim) the steps vanish, so they are tied to the screen
+  (the quarter-resolution march, 4 px texels), not to the noise volumes'
+  trilinear cells, which would have grown with the zoom. A soft outer
+  shell (density^(1 + 2x)) left the steps and erased the small
+  fragments: dropped. The march's sub-texel jitter covered only each
+  texel's central half ("Cloud march sub-texel jitter"), so each texel
+  was a 2-px sample 4 px from the next, and detail finer than the texel
+  aliased into it.
+- **Choice (`--effects cloud-footprint=1`, default off):** the R2 offsets
+  cover the whole texel, so each texel converges to its full area (a box
+  filter at the march resolution, as TAA does with the camera jitter),
+  and the detail noise mip follows the texel's footprint at each sample's
+  distance (`cloudDetailLod`, 2 / (projectionScale.x x width) rad per
+  texel), so the erosion carries nothing finer than a texel. View march
+  only: the shadow map and the sky capture keep the old lookups. The
+  scene depth is read at the texel's center, not the jittered ray's
+  (review: a texel over a silhouette would flip between cut and not cut).
+  Unreal reconstructs a half-resolution target from a rotating 2x2 trace
+  over four frames instead (scout report
+  `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-clouds.md`);
+  the whole-texel jitter is the cheaper step that uses our existing
+  resolve.
+- **Measured** (Release, 2560x1440, DLSS DLAA, `--look clearings`,
+  `--placement off`; flicker = frames 60 vs 61 of a still view, sky rows
+  0-45%, 4x4 box, |difference| /255): off p99 1.69 / p99.9 4.44, on 1.71 /
+  4.47 (the 2026-11-20 concern, edge texels swinging between clear and
+  opaque, does not show at today's resolve). `clouds` ms: toward the sun
+  0.51-0.52 off, 0.49 on; away 0.90 off, 0.94 on (single runs, spread
+  ~0.05). Rims smoother at 100%, the remaining steps softer
+  (`.superpowers/evening/clouds/zoomJ.png` in the clouds worktree); not
+  gone, so the default stays off until the user judges it in motion.
+
+## Cloud bases: more light diffusing through (clouds lane, 2026-12-02)
+
+User report (same screenshot): bellies a uniform flat grey; the
+Chlorophyll skies have white cumulus with light-grey bases. Ours: the
+diffuse term ("Cloud look development") at a 1.2 km cumulus base (sun
+optical depth ~72) is 0.8 / (4 pi (1 + 0.3 x 72)) = 0.0028 / sr, against
+a two-stream slab's T / pi = 0.035 (g 0.85): the bases get about a tenth
+of what a diffusing slab passes. Unreal's base ambient is the sky x
+(0.5 + 0.5 x height in the layer) (scout report); ours 0.35 at the base.
+
+- **Choice (`--effects cloud-base-light=X`, 0..2, default off):** the
+  diffuse term's weight x(1 + X) and its falloff /(1 + X) (a more forward
+  effective phase: g_eff 0.6 -> 0.8 at X = 1; the extra weight scales by
+  1 - exp(-sun optical depth), so sunlit surfaces keep theirs: review fix,
+  the first version brightened tops 6.0 -> 8.0), and the clear-sky ambient
+  at the base +0.15 X (0.5 at X = 1, Unreal's). View march only (the sky
+  capture keeps the old lighting). 2026-11-20 rejected g_eff 0.85 at
+  weight 1 because every sunset cloud lit flat orange: X = 1 at sunset is
+  not checked.
+- **Measured** (`tools/cloud-metrics.py photo` on half-size PNGs, same
+  launch, views as "Cloud rims" above): away from the sun base / sky 1.52
+  -> 2.49 (the photos' bases 2.1-3.4, "Cloud look development"), tops
+  6.0 -> 8.0, mid 0.55 -> 0.58; toward the sun base 2.86 -> 3.79, mid 0.40
+  -> 0.38 (tops brighten with the bases). `clouds` ms unchanged (0.51 /
+  0.93). Look: `.superpowers/evening/clouds/rimA.png` (sun0 vs sunB) and
+  `brk_small.jpg` (`--weather broken`) in the clouds worktree.
+
+## Cirrus streaks broken up (clouds lane, 2026-12-02)
+
+User report (same screenshot): the cirrus a set of ruler-straight
+parallel lines (backlog "Cloud look gaps vs the Chlorophyll frames").
+The streak noise is 16:1 along the wind with one 3 km warp at 16 km, so
+over a view every streak runs the same way.
+
+- **Choice (`--effects cloud-cirrus=X`, 0..1, default off):** the 3 km
+  across-wind warp at 16 km grows by 5 X km, so streaks turn by up to about
+  half a radian across a patch (review: a rotation by a spatially varying
+  angle about the origin stretched with |p|, which reaches ~5e5 m with the
+  wind offset: streaks shrank and slid after play time), a second
+  warp of 700 X m at 4 km bends each streak, and a fibre noise (3 km along,
+  768 m across) cuts streaks into lengths that fade at their ends. Three
+  gradient-noise lookups more, per cirrus pixel.
+- **Measured:** `clouds` ms 0.95 -> 0.93 on the view away from the sun
+  (single runs, within spread). Look: fewer and shorter streaks, no
+  longer parallel (`.superpowers/evening/clouds/cirrus.png` in the clouds
+  worktree); fainter overall, which may need more opacity: the user's
+  call.
