@@ -1,7 +1,7 @@
 # GI near field: screen-space visibility bitmask (`--gi hybrid`)
 
-**Status:** in progress (director, night shift 2026-12-01/02; lane "light",
-branch `ssilvb`). Probes stay the default; `hybrid` is opt-in.
+**Status:** in progress (on main behind `--gi hybrid` since 2026-12-02; motion
+gates owed before any preset or default). Probes stay the default.
 
 ## Why
 

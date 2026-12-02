@@ -33,7 +33,7 @@ What he states, and where we stand on each (2026-12-02):
 | Far forest: HLOD voxel proxies for whole patches, trees no longer processed one by one | Not built. Premise measured (ceiling 25.4 ms at the high aerial view; a stand-in keeps most of it but shows flat mats and a seam). 12-14 lane days; the user decides. Spec draft: `docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md` |
 | No hardware ray tracing; "rather high resolution VSM" plus screen-space shadows | Cached cascades; `--shadow-scroll` keeps texels across motion (cascades 0-3, behind the flag). Screen-space contact shadows exist, small |
 | GI: screen-space near field (visibility bitmask, SSILVB) + world-space voxel cone far field | Far half: SH L1 probes (default). Near half: `--gi hybrid`, on main behind the flag since 2026-12-02, motion not gated (see section 4) |
-| All asset textures to mid-grey, recoloured from one shared palette | Leaves only (`light1`). Bark, ground, rocks keep their own colour. The leaf palette also tints beech bark olive: a defect |
+| All asset textures to mid-grey, recoloured from one shared palette | Leaves only (`light1`). Bark, ground, rocks keep their own colour. Beech bark reads olive; the leaf palette is the suspect (cause not checked) |
 | AgX with added contrast and input colour ratio preservation | AgX, contrast 1.4, highlight chroma (on in the clearings grade) |
 | Rule-based scattering in Houdini: size gradient on the skirt, full canopy outside, sparse bottom | Causal placement layers; `--forest-rule clearings` |
 | Clouds 2.5D, art-directed | Volumetric, kept by the user's choice |
@@ -45,7 +45,9 @@ From the main checkout, Release build (`cmake -S . -B build-release -DCMAKE_BUIL
 
     flock /tmp/meridian-gpu.lock ./build-release/game/game --terrain assets/terrain/relief-0.5.height --trees --visibility on --look clearings --shadow-scroll on --gi-fresh-budget 1024 --camera -801.5 1079.7 -107.5 2.356 0.02 --sun 0.198 0.643 -0.740
 
-About 12.6 ms at that start view, 78-130 fps on the ground in the user's
+Rebuild `build-release` first: it may be older than main. About 12.6 ms at
+that start pose (the user's start frame, `w4` in `views-relief2.txt`; not
+CLAUDE.md's Napf "Start view"), 78-130 fps on the ground in the user's
 session (2560x1440 DLAA). `--look clearings` is one flag for the whole
 candidate look (cli.md lists what it sets). Without `--look clearings` you
 get main's default look, which is what every older document describes.
@@ -73,8 +75,9 @@ the points right". Largest first:
    at the voxel switch, a lone tree with white branches and sparkle (4, 6, 7).
 6. Not the renderer: the banding in screenshots 2, 3, 4, 6 and 7. Those
    files are 256-colour PNGs (`file` says "8-bit colormap"); 1 and 5 are
-   RGBA. It is the capture tool. Ask the user for full-colour captures
-   next time.
+   RGBA and shows none. Almost certainly the capture tool; confirm
+   with one truecolour capture of the same view and ask the user for
+   full-colour captures next time.
 
 The user then noted, correctly, that proper ambient occlusion (GTAO or the
 bitmask), more GI work, contact shadows and micro shadows are all still to
@@ -103,8 +106,9 @@ accepted) except where it says so. Categories are literal.
 **On main behind a flag: built, reviewed, waiting for the user's default call**
 - `--visibility on`: visibility buffer stages 0-3 (0e64cce), the resolve's
   specular AA (2c7b1f0), opaque lists and phase-0 voxel quads before the
-  terrain (d0b13a3). Parity route with trees 33.7 fps off -> about 52 fps
-  on (`route all`; about 56 with teleport frames out). Owed before default
+  terrain (d0b13a3). Parity route with trees, `route all`: at midnight 33.7 fps off
+  and 45.6 on; now about 38 off (one run, before the last merges) and
+  about 52 on (about 56 with teleport frames out). Owed before default
   on: `tools/motion-gates.sh` and the rest of `motion-clarity.sh` on vs off.
 - `--look clearings` (0379695 .. 17ae529): `--forest-rule clearings`
   (meadows on gentle ground and wet floors, slope read over 24 m), the
@@ -164,11 +168,11 @@ accepted) except where it says so. Categories are literal.
 
 **Work in progress, not on main**
 - Nothing in code.
-- The forest patch proxy spec is a draft in `docs/superpowers/specs/`
-  (measured premise, no code).
 
 **Measured, deliberately not built**
-- Forest patch proxies (his HLOD): see the table in section 1.
+- Forest patch proxies (his HLOD): measured, spec draft in
+  `docs/superpowers/specs/`, waiting for the user's build / no-build call
+  (table in section 1).
 - Terrain through the visibility buffer: ceiling about 0.2 ms after the
   draw-order change.
 - Tall grass past 120 m: blocked by the 24-bit instance id space.
@@ -176,8 +180,8 @@ accepted) except where it says so. Categories are literal.
 **Barely started or not started**
 - Shade energy under and inside canopy; leaf back-face transmission as the
   user sees it (section 5: this is where to resume).
-- Bark: roughness, texel density / detail layer, geometry facets, palette
-  leak. Leaves up close: shape variety, sheen, twigs.
+- Bark: roughness, texel density / detail layer, geometry facets, olive
+  tint (palette suspected). Leaves up close: shape variety, sheen, twigs.
 - Cloud upsample quality.
 - Ambient occlusion on the resolve beyond the near field; contact and
   micro shadows re-tuned on the final GI image.
@@ -196,7 +200,12 @@ accepted) except where it says so. Categories are literal.
 
 ## 5. Where to resume, why, and how
 
-**First: shade energy.** Why: it is the user's largest finding, it is the
+**Before anything, ask the user once** which near-view item bothers them
+most (backlog section "Near view (user play session 2026-12-02)" has one
+row per item with the evidence and what earlier rows measured). Unless
+they name another, the first work is:
+
+**Shade energy.** Why: it is the user's largest finding, it is the
 frame the player stands in, and every later lighting pass (AO, contact
 shadows, micro shadows, the near field's occlusion half) removes light, so
 tuning them on a shade that is already too dark bakes the error in.
@@ -205,19 +214,30 @@ How, in order:
 1. Reproduce the user's frames: the command in section 2, walk into the
    forest from the start pose; find capture poses matching 5.png (inside
    the canopy), 2.png and 3.png (leaves against sky and in shade). Save
-   them as named views.
+   them as lines of a `--capture-views` file (`name --camera X Y Z YAW
+   PITCH --sun X Y Z`, as in `tools-2026-12-02/views-relief2.txt`), all run
+   with `--terrain assets/terrain/relief-0.5.height --trees --visibility
+   on --look clearings`.
 2. Measure before touching anything, raster against `--reference` at the
    same pixels and the same `--frames` warm-up, both `EV` lines quoted
    (lane light's method and scripts, copied to the main checkout:
    `.superpowers/fable-review/tools-2026-12-02/shade-split.py`, with the
    night's view lists `views-relief2.txt` and `views-page.txt`; and the
-   `--debug-view` splits: sun, ambient, specular, albedo). Separate four
+   `--debug-view` splits: sun, ambient, specular, base-color; method and
+   commands in `.superpowers/fable-review/reports/2026-12-02-light.md`:
+   `--effects pom=0 --bloom 0 0 [--reference 64]`, then
+   `tools/reference-compare.py ... --ev`; `shade-split.py` has crop rows
+   hard-coded for the views w4, e4 and r3 only; `views-relief2.txt` is for
+   the relief patch, `views-page.txt` for the default Napf terrain).
+   Separate four
    things, one control each: ambient arriving under and inside canopy
    (probes: spacing, leak-proofing, the canopy visibility terms);
    transmission through leaves on back faces and in shade; bounce from
    sunlit neighbours; auto exposure when the view is all shade.
-3. Fix the largest, behind a flag, judged on whole frames at those poses
-   and at the start frame, then by the user in motion.
+3. Fix the largest, behind a flag, judged at a pinned EV at those poses
+   (both `EV` lines quoted: an all-shade frame lets auto exposure undo the
+   change, section 6), then on whole frames with meadow in view (the
+   user's start frame), then by the user in motion.
 4. Only then: land the near field on that base, then contact and micro
    shadows.
 
@@ -225,9 +245,7 @@ In parallel, no dependency on lighting: bark (roughness and the palette
 leak are quick; texel density and facets are not), leaf sheen and twigs,
 cloud upsample. One lane each at most.
 
-Ask the user first, once: which of the near-view items bothers them most.
-Backlog section "Near view (user play session 2026-12-02)" has one row per
-item with the evidence and what earlier rows already measured.
+
 
 ## 6. Tested and false: do not re-derive these
 
@@ -297,8 +315,8 @@ branch. Deleting a branch or a worktree needs the user's word.
 | `meridian-main` | detached | the merge worktree of the night | remove (nothing in it that main lacks) |
 | `meridian-light` | `ssilvb` (merged) | | remove with its branch |
 | `meridian-look` | `look-night` (merged) | | remove with its branch |
-| `meridian-ceiling` | `tmp-tree-max-distance` | throwaway of the patch-proxy premise; its uncommitted stand-in is saved as `tools-2026-12-02/standin.patch`; tagged `archive/tmp-tree-max-distance` | keep until the user rules on patch proxies |
-| `meridian-vpremise` | `bricks-voxel-premise` | throwaway, the voxel-pass premise that was started (`vp/run.sh` resumes it); tagged `archive/bricks-voxel-premise` | keep until that lever is taken or dropped |
+| `meridian-ceiling` | `tmp-tree-max-distance` | throwaway of the patch-proxy premise; its uncommitted stand-in is in its tree and saved as `.superpowers/fable-review/tools-2026-12-02/standin.patch` in the main checkout; tagged `archive/tmp-tree-max-distance` | keep until the user rules on patch proxies |
+| `meridian-vpremise` | `bricks-voxel-premise` | throwaway, the voxel-pass premise that was started (`.superpowers/night/bricks/vp/run.sh` in it resumes it); tagged `archive/bricks-voxel-premise` | keep until that lever is taken or dropped |
 
 Removed on the user's "delete approved" (2026-12-02): the worktrees
 `meridian-vb`, `-motion`, `-lows`, `-fixed`, `-forest-spec`, `-scatter`,

@@ -117,11 +117,11 @@ git-ignored; decisions in `docs/decisions.md`).
   backdrop, no near-field quality bar. (Baseline F10's "10M trees over 15
   km^2" is second hand and 15 km^2 is about 3.9 x 3.9 km; which the author
   meant is unverified and does not change the decision.)
-- Gates: frame time and VRAM, `../resume.md` "Gates".
+- Gates: frame time and VRAM, `../resume.md` section 7.
 
 Needed for "done" and covered by no spec yet, in the order they land
-(after the g1, measurement, cascade, compression, visibility buffer and
-ambient occlusion work in `../resume.md`):
+(after the work `../resume.md` section 5 orders; on 2026-12-02 that is
+shade energy first, then the near field and the darkening passes):
 
 1. Far forest respec: forest past the crop as a horizon ring at <= 1-1.5
    ms GPU at a1 and H1 from the air, shown by a stage 0 probe before
