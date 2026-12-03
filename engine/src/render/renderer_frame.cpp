@@ -1102,6 +1102,15 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     scene.terrain.swardDepth = 0.0f;
   }
   scene.terrain.swardCanopy = effects.swardCanopy ? 1.0f : 0.0f;
+  // swardEnabled's upper bits: the blade-field table's mode (bits 1-2) and
+  // texture (from bit 8), when the generator is on and the table baked.
+  if (impl_->grass && effects.grassTable != 0) {
+    if (impl_->grassTableTexture == 0) {
+      impl_->bakeGrassTable();
+    }
+    scene.terrain.swardEnabled |= (std::min(effects.grassTable, 3u) << 1) |
+                                  (impl_->grassTableTexture << 8);
+  }
   scene.microShadowStrength = effects.microShadows ? effects.microShadowStrength : 0.0f;
   scene.contactLengthScale = effects.contactLength;
   scene.cutoutMipBias = effects.cutoutMipBias;

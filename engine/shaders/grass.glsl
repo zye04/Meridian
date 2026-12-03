@@ -192,26 +192,45 @@ float bladeShadeT(bool herb, float t) {
     return herb ? 0.5 + 0.3 * t : t;
 }
 
-#ifdef LIGHTING_GLSL
-// The blade's surface: albedo darker and less lit toward the root, where
-// the mat's neighbours hide sky and sun. n faces the viewer.
-Surface grassBladeSurface(vec3 albedo, float t, float clumpShade, vec3 n) {
-    Surface s;
-    s.baseColor = albedo * mix(0.85, 1.0, t);
-    s.alpha = 1.0;
-    s.metallic = 0.0;
-    s.perceptualRoughness = 0.75;
-    s.occlusion = mix(0.7, 1.0, t) * clumpShade;
-    s.microOcclusion = 1.0;
-    s.emissive = vec3(0.0);
-    s.normal = n;
-    s.sunShadow = mix(0.55, 1.0, smoothstep(0.0, 0.8, t));
-    return s;
+// The blade's shading along it at height t, as grassBladeSurface applies it:
+// x its albedo's scale, y its occlusion, z its sun shadow (darker and less
+// lit toward the root, where the mat's neighbours hide sky and sun).
+vec3 bladeShade(float t, float clumpShade) {
+    return vec3(mix(0.85, 1.0, t), mix(0.7, 1.0, t) * clumpShade,
+                mix(0.55, 1.0, smoothstep(0.0, 0.8, t)));
 }
-
+const float kBladeRoughness = 0.75;
 // Sun through the blade from behind (thin-leaf transmission), per unit
 // sun radiance, as mesh.frag adds it.
 const float kBladeTransmission = 0.35;
+
+// The blade-field table (grass_table.comp): kGrassTableViews view elevations
+// (u = sqrt(sin e), rows at u = i / 7) x kGrassTableSuns sun elevations (sin,
+// rows at i / 7) across, kGrassTableAzimuths sun azimuths relative to the
+// view (0 = the sun ahead, rows at pi i / 7) down, then a row of the ambient
+// terms. RGBA32F: the mean sun response per unit sun radiance and E[lum^2].
+const uint kGrassTableViews = 8u;
+const uint kGrassTableSuns = 8u;
+const uint kGrassTableAzimuths = 8u;
+const uint kGrassTableWidth = kGrassTableViews * kGrassTableSuns;
+const uint kGrassTableHeight = kGrassTableAzimuths + 1u;
+
+#ifdef LIGHTING_GLSL
+// The blade's surface. n faces the viewer.
+Surface grassBladeSurface(vec3 albedo, float t, float clumpShade, vec3 n) {
+    vec3 shade = bladeShade(t, clumpShade);
+    Surface s;
+    s.baseColor = albedo * shade.x;
+    s.alpha = 1.0;
+    s.metallic = 0.0;
+    s.perceptualRoughness = kBladeRoughness;
+    s.occlusion = shade.y;
+    s.microOcclusion = 1.0;
+    s.emissive = vec3(0.0);
+    s.normal = n;
+    s.sunShadow = shade.z;
+    return s;
+}
 #endif
 
 #endif

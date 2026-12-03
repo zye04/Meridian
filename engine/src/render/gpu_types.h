@@ -1276,6 +1276,23 @@ struct GrassConstants {
   VkDeviceAddress patches = 0;
 };
 
+// Must match the push constants in grass_table.comp.
+struct GrassTableConstants {
+  VkDeviceAddress blades = 0;
+  VkDeviceAddress cells = 0;
+  VkDeviceAddress hits = 0;
+  VkDeviceAddress table = 0;
+  float albedo[4] = {}; // w: the pass
+  float soil[4] = {};
+};
+static_assert(sizeof(GrassTableConstants) == 64);
+// grass_table.comp's and grass.glsl's sizes.
+constexpr uint32_t kGrassTableTileBlades = 21 * 21 * 32;
+constexpr uint32_t kGrassTableCells = 21 * 21 * (256 + 1);
+constexpr uint32_t kGrassTableRays = 8 * 16384;
+constexpr uint32_t kGrassTableWidth = 64;
+constexpr uint32_t kGrassTableHeight = 9;
+
 // Must match the push constants in terrain_select.comp.
 struct TerrainSelectConstants {
   VkDeviceAddress sceneBuffer = 0;

@@ -920,6 +920,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "grass") e.grass = value != 0.0f;
     else if (name == "grass-range") e.grassRange = value;
     else if (name == "grass-hiz") e.grassHiZ = value != 0.0f;
+    else if (name == "grass-table") e.grassTable = static_cast<uint32_t>(value);
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;

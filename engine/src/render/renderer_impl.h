@@ -351,6 +351,10 @@ struct Renderer::Impl {
   VkPipelineLayout grassPatchesLayout = VK_NULL_HANDLE;
   VkPipeline grassPatchesPipeline = VK_NULL_HANDLE;
   VkPipeline grassPipeline = VK_NULL_HANDLE;
+  // The blade-field table (bakeGrassTable, once, when Effects::grassTable
+  // first asks for it): RGBA32F, its texture index 0 until baked.
+  Image grassTableImage;
+  uint32_t grassTableTexture = 0;
 
   // A copy of setTerrain's heightfield: placement reads its samples.
   Heightfield heightfield;
@@ -837,6 +841,7 @@ struct Renderer::Impl {
   void selectTerrain(VkCommandBuffer cmd, const FrameData &frame);
   void drawTerrain(VkCommandBuffer cmd);
   void generateGrass(VkCommandBuffer cmd, const FrameData &frame);
+  void bakeGrassTable();
   void drawGrass(VkCommandBuffer cmd, const FrameData &frame);
   void buildDepthPyramid(VkCommandBuffer cmd);
   void createDepthPyramid();

@@ -87,6 +87,8 @@ void Renderer::Impl::uploadTerrainHeights(const Heightfield &field) {
                               VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
   });
   destroyBuffer(staging);
   writeTexture(terrain.heightTexture, terrainHeightImage.view, nearestSampler);
@@ -424,6 +426,109 @@ void Renderer::Impl::drawGrass(VkCommandBuffer cmd, const FrameData &frame) {
   PushConstants scenePush;
   scenePush.sceneBuffer = frame.sceneBuffer.address;
   vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(scenePush), &scenePush);
+}
+
+// The blade-field table (grass_table.comp): build and bin a tile of the
+// generator's blades, trace rays into it from every table view elevation,
+// reduce the hits per texel; once, ~0.1-1 s.
+void Renderer::Impl::bakeGrassTable() {
+  VkDevice dev = device.device;
+  VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GrassTableConstants)};
+  VkPipelineLayoutCreateInfo layoutInfo{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
+  layoutInfo.pushConstantRangeCount = 1;
+  layoutInfo.pPushConstantRanges = &range;
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  check(vkCreatePipelineLayout(dev, &layoutInfo, nullptr, &layout), "vkCreatePipelineLayout");
+  VkPipeline pipeline = createComputePipeline(dev, "grass_table.comp", layout);
+  constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                        VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                        VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
+                                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+  Buffer blades = createBuffer(VkDeviceSize{kGrassTableTileBlades} * 17 * 16, kUsage, 0);
+  constexpr VmaAllocationCreateFlags kReadback =
+      VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
+  Buffer cells = createBuffer(VkDeviceSize{kGrassTableCells} * 4, kUsage, kReadback);
+  Buffer hits = createBuffer(VkDeviceSize{kGrassTableRays} * 2 * 16, kUsage, 0);
+  Buffer table =
+      createBuffer(VkDeviceSize{kGrassTableWidth} * kGrassTableHeight * 16, kUsage, kReadback);
+  if (textures.size() + 1 > kMaxTextures) {
+    throw std::runtime_error("texture table is full");
+  }
+  const uint32_t texture = static_cast<uint32_t>(textures.size());
+  textures.resize(textures.size() + 1);
+  grassTableImage = createImage(VK_FORMAT_R32G32B32A32_SFLOAT,
+                                {kGrassTableWidth, kGrassTableHeight, 1},
+                                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                                VK_IMAGE_ASPECT_COLOR_BIT);
+  GrassTableConstants constants;
+  constants.blades = blades.address;
+  constants.cells = cells.address;
+  constants.hits = hits.address;
+  constants.table = table.address;
+  constants.albedo[0] = grassAlbedo.x;
+  constants.albedo[1] = grassAlbedo.y;
+  constants.albedo[2] = grassAlbedo.z;
+  std::copy(std::begin(terrain.swardColor), std::end(terrain.swardColor), constants.soil);
+  submitNow([&](VkCommandBuffer cmd) {
+    vkCmdFillBuffer(cmd, cells.buffer, 0, VK_WHOLE_SIZE, 0);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    const uint32_t groups[3] = {(kGrassTableTileBlades + 255) / 256, kGrassTableRays / 256,
+                                kGrassTableWidth * (kGrassTableHeight - 1)};
+    for (uint32_t pass = 0; pass < 3; ++pass) {
+      constants.albedo[3] = static_cast<float>(pass);
+      vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                         &constants);
+      vkCmdDispatch(cmd, groups[pass], 1, 1);
+      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
+                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
+    }
+    transitionImage(cmd, {grassTableImage.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                          VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COPY_BIT,
+                          VK_ACCESS_2_TRANSFER_WRITE_BIT});
+    VkBufferImageCopy region{};
+    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageExtent = {kGrassTableWidth, kGrassTableHeight, 1};
+    vkCmdCopyBufferToImage(cmd, table.buffer, grassTableImage.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    transitionImage(cmd, {grassTableImage.image, VK_IMAGE_ASPECT_COLOR_BIT,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                          VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
+  });
+  // The overflow check and the table for the log: the counts and texels back.
+  const auto *counts = static_cast<const uint32_t *>(cells.mapped);
+  const auto *texels = static_cast<const float *>(table.mapped);
+  uint32_t fullest = 0;
+  for (uint32_t c = 0; c < kGrassTableCells; c += 257) {
+    fullest = std::max(fullest, counts[c]);
+  }
+  std::printf("Grass table: fullest cell %u of 256 blades; sun response (lum) at view rows 0, 3, 7, sun 0.57 ahead / behind:",
+              fullest);
+  for (uint32_t view : {0u, 3u, 7u}) {
+    for (uint32_t az : {0u, 7u}) {
+      const float *t = &texels[(az * kGrassTableWidth + view * 8 + 4) * 4];
+      std::printf(" %.4f", 0.2126f * t[0] + 0.7152f * t[1] + 0.0722f * t[2]);
+    }
+  }
+  std::printf("\n");
+  vkDestroyPipeline(dev, pipeline, nullptr);
+  vkDestroyPipelineLayout(dev, layout, nullptr);
+  destroyBuffer(blades);
+  destroyBuffer(cells);
+  destroyBuffer(hits);
+  destroyBuffer(table);
+  writeTexture(texture, grassTableImage.view, linearSampler);
+  grassTableTexture = texture;
 }
 
 } // namespace meridian

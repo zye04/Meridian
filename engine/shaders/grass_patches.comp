@@ -35,7 +35,7 @@ float grassCover(Terrain terrain, vec2 p) {
     if (any(greaterThan(abs(p), halfSize))) {
         return 0.0;
     }
-    if (terrain.swardEnabled != 0u) {
+    if ((terrain.swardEnabled & 1u) != 0u) {
         vec2 uv = (p / terrain.spacing + 0.5 * size) / size;
         float density = textureLod(textures[terrain.swardTexture], uv, 0.0).r;
         return 1.0 - exp(-density * terrain.swardCoverScale);

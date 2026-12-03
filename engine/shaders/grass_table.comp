@@ -1,0 +1,327 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "grass.glsl"
+
+// The blade-field table (decisions.md "Grass blade-field table"): the mean
+// sun response of the real blades (grass.glsl, as grass.mesh builds them
+// and mesh.frag shades them) over soil, per view elevation, sun elevation
+// and sun azimuth relative to the view, so the ground past the blades is
+// the near field prefiltered by construction. Three passes over a periodic
+// tile of level-0 blades without wind: build and bin the blades, trace rays
+// from above into hit records, reduce the records per table texel.
+
+layout(local_size_x = 256) in;
+
+const uint kTileCells = 21u;
+const float kTilePeriod = float(kTileCells) * kGrassPatchSize;
+const uint kTileBlades = kTileCells * kTileCells * kGrassBladesPerPatch;
+const uint kCellCapacity = 256u;
+const uint kRaysPerView = 16384u;
+// Where rays start (above the tallest blade, kBladeHeight x 1.6 x 1.3).
+const float kRayTop = 0.8;
+// The lowest view elevation's sine: below it a ray crosses ~30 m of tile.
+const float kMinViewSine = 0.03;
+
+struct TableBlade {
+    vec4 position[8]; // xyz, w = the shade's t (bladeShadeT)
+    vec4 normal[8];
+    vec4 albedo; // rgb = albedo x variation, w = clump shade
+};
+
+layout(buffer_reference, std430) buffer TableBlades { TableBlade blades[]; };
+// Per cell: a count, then kCellCapacity entries (blade | wrap << 16).
+layout(buffer_reference, std430) buffer TableCells { uint cells[]; };
+// Per ray: (albedo, shade t or -1 for soil), (normal in the view frame, clump shade).
+layout(buffer_reference, std430) buffer TableHits { vec4 hits[]; };
+layout(buffer_reference, std430) buffer TableOut { vec4 texels[]; };
+
+// Must match GrassTableConstants in C++.
+layout(push_constant) uniform GrassTableConstants {
+    TableBlades blades;
+    TableCells cells;
+    TableHits hits;
+    TableOut table;
+    vec4 albedo; // w: the pass
+    vec4 soil;
+} pc;
+
+uint wrapCell(int c) {
+    return uint(((c % int(kTileCells)) + int(kTileCells)) % int(kTileCells));
+}
+
+void buildBlades(uint i) {
+    if (i >= kTileBlades) {
+        return;
+    }
+    uint cell = i / kGrassBladesPerPatch;
+    uint rank = i % kGrassBladesPerPatch;
+    vec2 corner = vec2(cell % kTileCells, cell / kTileCells) * kGrassPatchSize;
+    GrassBlade blade = grassBlade(corner, rank);
+    vec3 root = vec3(blade.root.x, -0.02, blade.root.y);
+    vec3 leanDir = vec3(blade.lean.x, 0.0, blade.lean.y);
+    vec3 p1;
+    vec3 p2;
+    bladeSpine(root, blade.height, blade.bend, leanDir, vec2(0.0), p1, p2);
+    vec3 side = bladeSide(blade.lean);
+    vec2 lo = vec2(1e9);
+    vec2 hi = vec2(-1e9);
+    for (uint r = 0u; r < 4u; ++r) {
+        float t = kRows4[r];
+        vec3 spine = bezier(root, p1, p2, t);
+        vec3 faceNormal = normalize(cross(side, normalize(bezierTangent(root, p1, p2, t))));
+        float w = blade.halfWidth * bladeWidthAt(blade.herb, t);
+        for (uint e = 0u; e < 2u; ++e) {
+            float sideSign = e == 0u ? -1.0 : 1.0;
+            vec3 p = spine + side * (sideSign * w);
+            pc.blades.blades[i].position[2u * r + e] = vec4(p, bladeShadeT(blade.herb, t));
+            pc.blades.blades[i].normal[2u * r + e] =
+                vec4(bladeEdgeNormal(faceNormal, side, sideSign), 0.0);
+            lo = min(lo, p.xz);
+            hi = max(hi, p.xz);
+        }
+    }
+    pc.blades.blades[i].albedo = vec4(pc.albedo.rgb * blade.variation, blade.clumpShade);
+    ivec2 c0 = ivec2(floor(lo / kGrassPatchSize));
+    ivec2 c1 = ivec2(floor(hi / kGrassPatchSize));
+    for (int y = c0.y; y <= c1.y; ++y) {
+        for (int x = c0.x; x <= c1.x; ++x) {
+            uint wx = wrapCell(x);
+            uint wy = wrapCell(y);
+            // The blade as seen from the canonical tile's cell: shifted by
+            // whole periods (-1, 0 or 1, stored + 1).
+            uint shiftX = uint((x - int(wx)) / int(kTileCells) + 1);
+            uint shiftY = uint((y - int(wy)) / int(kTileCells) + 1);
+            uint base = (wy * kTileCells + wx) * (kCellCapacity + 1u);
+            uint slot = atomicAdd(pc.cells.cells[base], 1u);
+            if (slot < kCellCapacity) {
+                pc.cells.cells[base + 1u + slot] = i | (shiftX << 16) | (shiftY << 18);
+            }
+        }
+    }
+}
+
+float viewSine(uint row) {
+    float u = float(row) / float(kGrassTableViews - 1u);
+    return max(u * u, kMinViewSine);
+}
+
+// Moller-Trumbore; returns (distance, b1, b2) or distance -1.
+vec3 intersectTriangle(vec3 o, vec3 d, vec3 a, vec3 b, vec3 c) {
+    vec3 e1 = b - a;
+    vec3 e2 = c - a;
+    vec3 p = cross(d, e2);
+    float det = dot(e1, p);
+    if (abs(det) < 1e-12) {
+        return vec3(-1.0);
+    }
+    float inv = 1.0 / det;
+    vec3 s = o - a;
+    float u = dot(s, p) * inv;
+    vec3 q = cross(s, e1);
+    float v = dot(d, q) * inv;
+    float t = dot(e2, q) * inv;
+    return u < 0.0 || v < 0.0 || u + v > 1.0 || t <= 0.0 ? vec3(-1.0) : vec3(t, u, v);
+}
+
+void traceRay(uint gid) {
+    uint view = gid / kRaysPerView;
+    if (view >= kGrassTableViews) {
+        return;
+    }
+    vec4 h = hash4(uvec3(gid, 0x7AB1u, 17u));
+    float sinE = viewSine(view);
+    float cosE = sqrt(1.0 - sinE * sinE);
+    float phi = 6.2831853 * h.z;
+    vec3 d = vec3(cosE * cos(phi), -sinE, cosE * sin(phi));
+    vec3 o = vec3(h.x * kTilePeriod, kRayTop, h.y * kTilePeriod);
+    float groundT = (kRayTop - 0.0) / sinE;
+
+    // 2-D DDA over the cells under the ray.
+    ivec2 cell = ivec2(floor(o.xz / kGrassPatchSize));
+    vec2 dir = d.xz;
+    ivec2 stepDir = ivec2(sign(dir));
+    vec2 inv = 1.0 / max(abs(dir), vec2(1e-9));
+    vec2 next = (vec2(cell) + max(vec2(stepDir), vec2(0.0))) * kGrassPatchSize;
+    vec2 tMax = abs(next - o.xz) * inv;
+    vec2 tDelta = kGrassPatchSize * inv;
+    float best = groundT;
+    uint bestBlade = ~0u;
+    uint bestTriangle = 0u;
+    vec2 bestBary = vec2(0.0);
+    float tEnter = 0.0;
+    for (uint steps = 0u; steps < 512u && tEnter < best; ++steps) {
+        ivec2 tile = ivec2(floor(vec2(cell) / float(kTileCells)));
+        ivec2 wrapped = cell - tile * int(kTileCells);
+        vec3 local = o - vec3(tile.x, 0.0, tile.y) * kTilePeriod;
+        uint base = (uint(wrapped.y) * kTileCells + uint(wrapped.x)) * (kCellCapacity + 1u);
+        uint count = min(pc.cells.cells[base], kCellCapacity);
+        for (uint k = 0u; k < count; ++k) {
+            uint entry = pc.cells.cells[base + 1u + k];
+            uint b = entry & 0xFFFFu;
+            vec3 shift = vec3(float((entry >> 16) & 3u) - 1.0, 0.0, float((entry >> 18) & 3u) - 1.0) *
+                         kTilePeriod;
+            vec3 ro = local + shift;
+            for (uint r = 0u; r < 3u; ++r) {
+                vec3 a = pc.blades.blades[b].position[2u * r].xyz;
+                vec3 bb = pc.blades.blades[b].position[2u * r + 1u].xyz;
+                vec3 c = pc.blades.blades[b].position[2u * r + 2u].xyz;
+                vec3 e = pc.blades.blades[b].position[2u * r + 3u].xyz;
+                vec3 hit = intersectTriangle(ro, d, a, bb, c);
+                if (hit.x > 0.0 && hit.x < best) {
+                    best = hit.x;
+                    bestBlade = b;
+                    bestTriangle = 2u * r;
+                    bestBary = hit.yz;
+                }
+                hit = intersectTriangle(ro, d, bb, e, c);
+                if (hit.x > 0.0 && hit.x < best) {
+                    best = hit.x;
+                    bestBlade = b;
+                    bestTriangle = 2u * r + 1u;
+                    bestBary = hit.yz;
+                }
+            }
+        }
+        if (tMax.x < tMax.y) {
+            tEnter = tMax.x;
+            tMax.x += tDelta.x;
+            cell.x += stepDir.x;
+        } else {
+            tEnter = tMax.y;
+            tMax.y += tDelta.y;
+            cell.y += stepDir.y;
+        }
+    }
+
+    vec4 surface = vec4(pc.soil.rgb, -1.0);
+    vec4 frame = vec4(0.0, 1.0, 0.0, 1.0);
+    if (bestBlade != ~0u) {
+        uint r = bestTriangle >> 1;
+        uvec3 v = (bestTriangle & 1u) == 0u ? uvec3(2u * r, 2u * r + 1u, 2u * r + 2u)
+                                             : uvec3(2u * r + 1u, 2u * r + 3u, 2u * r + 2u);
+        vec3 w = vec3(1.0 - bestBary.x - bestBary.y, bestBary);
+        TableBlade blade = pc.blades.blades[bestBlade];
+        float t = w.x * blade.position[v.x].w + w.y * blade.position[v.y].w +
+                  w.z * blade.position[v.z].w;
+        vec3 n = normalize(w.x * blade.normal[v.x].xyz + w.y * blade.normal[v.y].xyz +
+                           w.z * blade.normal[v.z].xyz);
+        // Faces the viewer, as mesh.frag turns it.
+        n = dot(n, d) > 0.0 ? -n : n;
+        // Into the view frame: the view's horizontal direction is +x.
+        vec3 nv = vec3(n.x * cos(phi) + n.z * sin(phi), n.y, -n.x * sin(phi) + n.z * cos(phi));
+        surface = vec4(blade.albedo.rgb, t);
+        frame = vec4(nv, blade.albedo.w);
+    }
+    pc.hits.hits[2u * gid] = surface;
+    pc.hits.hits[2u * gid + 1u] = frame;
+}
+
+const float kPi = 3.14159265;
+
+// The sun terms of lighting.glsl (not included here: it needs the scene).
+float distributionGgx(float NoH, float a) {
+    float a2 = a * a;
+    float f = (NoH * a2 - NoH) * NoH + 1.0;
+    return a2 / (kPi * f * f);
+}
+
+float visibilitySmithGgxCorrelated(float NoV, float NoL, float a) {
+    float a2 = a * a;
+    float ggxL = NoV * sqrt((NoL - NoL * a2) * NoL + a2);
+    float ggxV = NoL * sqrt((NoV - NoV * a2) * NoV + a2);
+    return 0.5 / (ggxV + ggxL);
+}
+
+vec3 fresnelSchlick(vec3 f0, float VoH) {
+    float f = pow(1.0 - VoH, 5.0);
+    return f + f0 * (1.0 - f);
+}
+
+shared vec4 sums[256];
+shared vec4 extra[256];
+
+// One workgroup per texel: x = view x 8 + sun elevation row, y = relative
+// azimuth row; row y = kGrassTableAzimuths holds per view the ambient
+// albedo x occlusion (rgb) and its weighted normal y (x = view x 8).
+void reduceTexel(uint group, uint thread) {
+    uint view = group / (kGrassTableSuns * kGrassTableAzimuths);
+    uint sun = (group / kGrassTableAzimuths) % kGrassTableSuns;
+    uint azimuth = group % kGrassTableAzimuths;
+    float sinE = viewSine(view);
+    vec3 V = vec3(-sqrt(1.0 - sinE * sinE), sinE, 0.0);
+    float sinS = float(sun) / float(kGrassTableSuns - 1u);
+    float cosS = sqrt(max(1.0 - sinS * sinS, 0.0));
+    float a = kPi * float(azimuth) / float(kGrassTableAzimuths - 1u);
+    vec3 L = vec3(cosS * cos(a), sinS, cosS * sin(a));
+    vec3 H = normalize(V + L);
+    vec4 sum = vec4(0.0);
+    vec4 ambient = vec4(0.0);
+    for (uint k = thread; k < kRaysPerView; k += 256u) {
+        uint ray = view * kRaysPerView + k;
+        vec4 surface = pc.hits.hits[2u * ray];
+        vec4 frame = pc.hits.hits[2u * ray + 1u];
+        vec3 response;
+        vec3 shaded;
+        float ny;
+        if (surface.w < 0.0) {
+            response = surface.rgb / kPi * max(L.y, 0.0);
+            shaded = surface.rgb;
+            ny = 1.0;
+        } else {
+            vec3 shade = bladeShade(surface.w, frame.w);
+            vec3 base = surface.rgb * shade.x;
+            vec3 n = frame.xyz;
+            float NoL = dot(n, L);
+            response = vec3(0.0);
+            if (NoL > 0.0) {
+                float rough = kBladeRoughness * kBladeRoughness;
+                float NoV = max(dot(n, V), 1e-4);
+                vec3 specular = vec3(distributionGgx(clamp(dot(n, H), 0.0, 1.0), rough) *
+                                     visibilitySmithGgxCorrelated(NoV, NoL, rough)) *
+                                fresnelSchlick(vec3(0.04), clamp(dot(L, H), 0.0, 1.0));
+                response = (base / kPi + specular) * (NoL * shade.z);
+            } else {
+                response = kBladeTransmission * base / kPi * (-NoL * shade.z);
+            }
+            shaded = base * shade.y;
+            ny = n.y;
+        }
+        float l = dot(response, vec3(0.2126, 0.7152, 0.0722));
+        sum += vec4(response, l * l);
+        float ls = dot(shaded, vec3(0.2126, 0.7152, 0.0722));
+        ambient += vec4(shaded, ls * ny);
+    }
+    sums[thread] = sum;
+    extra[thread] = ambient;
+    barrier();
+    for (uint stride = 128u; stride > 0u; stride >>= 1) {
+        if (thread < stride) {
+            sums[thread] += sums[thread + stride];
+            extra[thread] += extra[thread + stride];
+        }
+        barrier();
+    }
+    if (thread == 0u) {
+        uint x = view * kGrassTableSuns + sun;
+        pc.table.texels[azimuth * kGrassTableWidth + x] = sums[0] / float(kRaysPerView);
+        if (sun == 0u && azimuth == 0u) {
+            vec4 e = extra[0];
+            float ls = dot(e.rgb, vec3(0.2126, 0.7152, 0.0722));
+            pc.table.texels[kGrassTableAzimuths * kGrassTableWidth + view * kGrassTableSuns] =
+                vec4(e.rgb / float(kRaysPerView), e.w / max(ls, 1e-6));
+        }
+    }
+}
+
+void main() {
+    uint pass = uint(pc.albedo.w);
+    if (pass == 0u) {
+        buildBlades(gl_GlobalInvocationID.x);
+    } else if (pass == 1u) {
+        traceRay(gl_GlobalInvocationID.x);
+    } else {
+        reduceTexel(gl_WorkGroupID.x, gl_LocalInvocationIndex);
+    }
+}

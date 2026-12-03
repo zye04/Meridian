@@ -294,6 +294,11 @@ struct Effects {
   float grassRange = 1.0f;
   // Grass patches behind last frame's depth are not drawn (for A/B).
   bool grassHiZ = true;
+  // The blade-field table (grass_table.comp) under the sward with the
+  // generator on: 0 off (the sward as without it), 1 the ground under the
+  // blades is their soil (the table's), 2 the ground is the table (A/B with
+  // grass off: the table's proof).
+  uint32_t grassTable = 0;
 };
 
 // GPU time of one named frame pass.

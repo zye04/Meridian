@@ -204,6 +204,16 @@ void main() {
                         s.sunShadow);
         sunRadiance = sh.diffuseLight + sh.specularLight;
     }
+#ifndef GRASS
+    // The blade-field table's sward: its sun response in place of the
+    // surface's sun terms, under the same visibility.
+    if (grassTableWeight > 0.0) {
+        vec3 table = grassTableSun * sh.sunAtSurface * sunVisibility(worldPosition, normal);
+        sh.diffuseLight = mix(sh.diffuseLight, table, grassTableWeight);
+        sh.specularLight *= 1.0 - grassTableWeight;
+        sunRadiance = sh.diffuseLight + sh.specularLight;
+    }
+#endif
 #ifdef GRASS
     // Sun through the blade from behind (thin-leaf transmission).
     float backNoL = -dot(sh.N, pc.scene.sunDirection);

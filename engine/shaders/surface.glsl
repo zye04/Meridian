@@ -86,6 +86,7 @@ vec3 terrainNormal() {
 }
 
 #if defined(TERRAIN) || defined(SURFACE_ALL)
+#include "grass.glsl"
 // Flat ground above the snow line, fading in over 40 m.
 float snowCover(vec3 normal) {
     float snowLine = pc.scene.terrain.snowLine;
@@ -515,7 +516,7 @@ float forestDensity(Terrain terrain) {
 float swardDensity(Terrain terrain) {
     vec2 size = vec2(terrain.width, terrain.height);
     vec2 halfSize = 0.5 * (size - 1.0) * terrain.spacing;
-    if (terrain.swardEnabled == 0u ||
+    if ((terrain.swardEnabled & 1u) == 0u ||
         any(greaterThan(abs(surfaceIn.worldPosition.xz), halfSize))) {
         return 0.0;
     }
@@ -766,6 +767,43 @@ vec2 swardTransmittance(float a, float c, float variance) {
 // blades don't send).
 float terrainSpecular = 1.0;
 
+// The blade-field table (grass_table.comp; Effects::grassTable): its mode
+// (0 off, 1 the ground under the blades is their soil, 2 the ground is the
+// table) and, in mode 2, the sward's share of the pixel and its sun
+// response per unit sun radiance (mesh.frag lights it with this in place
+// of the surface's sun terms).
+uint grassTableMode(Terrain terrain) {
+    return (terrain.swardEnabled >> 1) & 3u;
+}
+float grassTableWeight = 0.0;
+vec3 grassTableSun = vec3(0.0);
+
+// The table at this pixel: its sun response, and the ambient albedo x
+// occlusion with its weighted normal y (w).
+vec3 grassTableLookup(Terrain terrain, vec3 normal, out vec4 ambient) {
+    uint texture = terrain.swardEnabled >> 8;
+    vec3 V = normalize(-surfaceIn.relativePosition);
+    vec3 L = pc.scene.sunDirection;
+    float views = float(kGrassTableViews - 1u);
+    float viewCoord = sqrt(max(dot(normal, V), 0.0)) * views;
+    float sunCoord = clamp(dot(normal, L), 0.0, 1.0) * float(kGrassTableSuns - 1u);
+    vec3 ahead = -V - normal * dot(-V, normal);
+    vec3 sun = L - normal * dot(L, normal);
+    float cosAzimuth = dot(ahead, sun) * inversesqrt(max(dot(ahead, ahead) * dot(sun, sun), 1e-12));
+    float azimuthCoord = acos(clamp(cosAzimuth, -1.0, 1.0)) / kPi * float(kGrassTableAzimuths - 1u);
+    uint v0 = min(uint(viewCoord), kGrassTableViews - 2u);
+    float f = clamp(viewCoord - float(v0), 0.0, 1.0);
+    vec2 size = vec2(kGrassTableWidth, kGrassTableHeight);
+    vec2 uv0 = (vec2(float(v0 * kGrassTableSuns) + sunCoord, azimuthCoord) + 0.5) / size;
+    vec2 uv1 = uv0 + vec2(float(kGrassTableSuns) / size.x, 0.0);
+    vec3 response = mix(textureLod(textures[texture], uv0, 0.0).rgb,
+                        textureLod(textures[texture], uv1, 0.0).rgb, f);
+    ivec2 a = ivec2(int(v0 * kGrassTableSuns), int(kGrassTableAzimuths));
+    ambient = mix(texelFetch(textures[texture], a, 0),
+                  texelFetch(textures[texture], a + ivec2(kGrassTableSuns, 0), 0), f);
+    return response;
+}
+
 void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     vec3 V = normalize(-surfaceIn.relativePosition);
     float muS = max(dot(normal, pc.scene.sunDirection), 0.0);
@@ -1002,11 +1040,23 @@ Surface terrainSurface(vec3 normal) {
                       ? (1.0 - exp(-swardDensity(terrain) * terrain.swardCoverScale)) *
                             (1.0 - min(full * full, 1.0))
                       : 0.0;
-    ground.baseColor = mix(ground.baseColor, swardColorAt(terrain, length(surfaceIn.relativePosition)), sward);
+    uint tableMode = grassTableMode(terrain);
+    if (tableMode != 0u) {
+        // Where the blades grow (grass_patches.comp grassCover): without a
+        // bake, ground gentler than ~35 degrees; the blades reach the camera.
+        float ny = max(normal.y, 1e-3);
+        sward = (terrain.swardEnabled & 1u) != 0u
+                    ? 1.0 - exp(-swardDensity(terrain) * terrain.swardCoverScale)
+                    : 1.0 - smoothstep(0.6, 0.75, sqrt(1.0 - ny * ny) / ny);
+    }
+    vec3 swardColor = tableMode != 0u
+                          ? vec3(terrain.swardColor[0], terrain.swardColor[1], terrain.swardColor[2])
+                          : swardColorAt(terrain, length(surfaceIn.relativePosition));
+    ground.baseColor = mix(ground.baseColor, swardColor, sward);
     // Uneven growth: 25 m and 8 m patches of lusher and drier sward, the
     // hollows lusher; each octave fades out before it gets under ~8 pixels
     // so the mottling never shimmers.
-    if (terrain.swardMottle > 0.0 && sward > 0.0) {
+    if (terrain.swardMottle > 0.0 && sward > 0.0 && tableMode == 0u) {
         float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
         float coarse = 1.0 - smoothstep(1.5, 3.0, footprint);
         float fine = 1.0 - smoothstep(0.5, 1.0, footprint);
@@ -1016,7 +1066,7 @@ Surface terrainSurface(vec3 normal) {
         ground.baseColor *= mix(vec3(1.0), tint, terrain.swardMottle * sward);
     }
 
-    if (sward > 0.0 && (terrain.swardNearScale >> 30) != 0u) {
+    if (sward > 0.0 && (terrain.swardNearScale >> 30) != 0u && tableMode == 0u) {
         ground.baseColor *= swardGrain(p, normal, float(terrain.swardNearScale >> 30) / 3.0 * sward);
     }
     ground.baseColor *= groundMacroTint(p);
@@ -1033,7 +1083,23 @@ Surface terrainSurface(vec3 normal) {
     s.normal = normalize(mix(s.normal, normal, snow));
     s.sunShadow = mix(sunShadow, 1.0, snow);
     sward *= 1.0 - snow;
-    if (sward > 0.0) {
+    if (sward > 0.0 && tableMode == 2u) {
+        // The blades' mean in place of the sward: the table's ambient albedo
+        // (the macro tint as on the blades) on its bent normal, leaning
+        // toward the viewer as the blades seen are turned to it.
+        vec4 ambient;
+        grassTableSun = grassTableLookup(terrain, normal, ambient) * groundMacroTint(p);
+        grassTableWeight = sward;
+        vec3 toViewer = normalize(-surfaceIn.relativePosition);
+        vec3 across = toViewer - normal * dot(toViewer, normal);
+        across = dot(across, across) > 1e-8 ? normalize(across) : vec3(0.0);
+        float ny = clamp(ambient.w, 0.0, 1.0);
+        vec3 bent = normalize(normal * ny + across * sqrt(1.0 - ny * ny));
+        s.baseColor = mix(s.baseColor, ambient.rgb * groundMacroTint(p), sward);
+        s.occlusion = mix(s.occlusion, 1.0, sward);
+        s.perceptualRoughness = mix(s.perceptualRoughness, kBladeRoughness, sward);
+        s.normal = normalize(mix(s.normal, bent, sward));
+    } else if (sward > 0.0 && tableMode == 0u) {
         applySward(s, sward, normal, p);
     }
     s.alpha = 1.0;

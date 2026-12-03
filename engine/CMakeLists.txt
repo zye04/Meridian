@@ -106,7 +106,7 @@ foreach(source
     cloud_noise.comp weather_map.comp
     clouds_march.comp clouds_resolve.comp clouds_composite.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
-    debug_view.frag grass_patches.comp grass.mesh)
+    debug_view.frag grass_patches.comp grass.mesh grass_table.comp)
   add_shader(${source} ${source})
 endforeach()
 add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})
