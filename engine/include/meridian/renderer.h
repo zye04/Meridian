@@ -11,6 +11,7 @@
 #include <meridian/voxel_shape.h>
 
 #include <array>
+#include <functional>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -330,6 +331,11 @@ public:
 
   // Uploads a texture into the bindless table; materials refer to it by id.
   TextureId uploadTexture(const TextureData &texture);
+  // The texture uploaded earlier under `contentKey` (a hash of its source
+  // bytes and colour space, chosen by the caller), or `load()`'s, uploaded
+  // and kept under that key: models whose files hold the same texture share
+  // one copy.
+  TextureId uploadTexture(uint64_t contentKey, const std::function<TextureData()> &load);
 
   MaterialId createMaterial(const MaterialData &material);
 

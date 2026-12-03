@@ -8,9 +8,11 @@
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <map>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <variant>
 
@@ -213,6 +215,22 @@ Mat4 toMat4(const fastgltf::math::fmat4x4 &m) {
   return result;
 }
 
+// FNV-1a over 8-byte words (and the tail), with the colour space: tree
+// variants ship byte-identical copies of their species' maps.
+uint64_t contentKey(std::span<const uint8_t> bytes, ColorSpace colorSpace) {
+  uint64_t hash = 14695981039346656037ull ^ static_cast<uint64_t>(colorSpace);
+  size_t i = 0;
+  for (; i + 8 <= bytes.size(); i += 8) {
+    uint64_t word;
+    std::memcpy(&word, bytes.data() + i, 8);
+    hash = (hash ^ word) * 1099511628211ull;
+  }
+  for (; i < bytes.size(); ++i) {
+    hash = (hash ^ bytes[i]) * 1099511628211ull;
+  }
+  return (hash ^ bytes.size()) * 1099511628211ull;
+}
+
 // Uploads textures on first use. The same image can be sampled as color
 // (sRGB) by one material and as data (linear) by another, so the color
 // space is part of the key.
@@ -236,9 +254,10 @@ public:
     if (auto it = cache_.find(key); it != cache_.end()) {
       return it->second;
     }
-    TextureId id = renderer_.uploadTexture(loadKtx2(
-        imageBytes(asset_, asset_.images[*texture.basisuImageIndex], directory_),
-        colorSpace));
+    const std::vector<uint8_t> bytes =
+        imageBytes(asset_, asset_.images[*texture.basisuImageIndex], directory_);
+    TextureId id = renderer_.uploadTexture(contentKey(bytes, colorSpace),
+                                           [&] { return loadKtx2(bytes, colorSpace); });
     cache_.emplace(key, id);
     return id;
   }
