@@ -55,6 +55,25 @@ const uint kStatsEveryFrames = 16u;
 // Renderer::FoliageSpecularAa::Neighbours.
 const uint kFoliageSpecularAaNeighbours = 2u;
 
+// Whether a partner pixel's id shows another surface than this triangle's:
+// a triangle of the same cluster that shares a vertex with it is the same
+// leaf (a card's other half, a bent leaf's strip), not a neighbouring one.
+bool anotherSurface(SceneBuffer scene, ClusterContext c, uvec2 id, uint packed, uvec2 partner) {
+    if (partner == id) {
+        return false;
+    }
+    if (visibilityKind(partner) != kVisibilityClusterTriangle ||
+        visibilityInstance(partner) != visibilityInstance(id) ||
+        visibilityCluster(partner) != visibilityCluster(id)) {
+        return true;
+    }
+    uint other = scene.clusterTriangles.triangles[c.cluster.firstTriangle + visibilityTriangle(partner)];
+    uvec3 a = uvec3(packed & 0xFFu, (packed >> 8) & 0xFFu, packed >> 16);
+    uvec3 b = uvec3(other & 0xFFu, (other >> 8) & 0xFFu, other >> 16);
+    bvec3 sameVertex = bvec3(any(equal(a, b.xxx)), any(equal(a, b.yyy)), any(equal(a, b.zzz)));
+    return !any(sameVertex);
+}
+
 void main() {
     uvec2 id = texelFetch(visibilityIds, ivec2(gl_FragCoord.xy), 0).xy;
     uint kind = visibilityKind(id);
@@ -129,7 +148,8 @@ void main() {
         ivec2 partner = pixel ^ 1;
         uvec2 idX = texelFetch(visibilityIds, ivec2(min(partner.x, last.x), pixel.y), 0).xy;
         uvec2 idY = texelFetch(visibilityIds, ivec2(pixel.x, min(partner.y, last.y)), 0).xy;
-        p.partnerEdge = vec2(idX != id, idY != id);
+        p.partnerEdge = vec2(anotherSurface(scene, c, id, packed, idX),
+                             anotherSurface(scene, c, id, packed, idY));
     }
 
     SceneOutputs o = shadeClusterPixel(p);

@@ -29,7 +29,11 @@ LightBasis lightBasis(Vec3 sunDirection) {
 }
 
 double cascadeRadius(uint32_t i, const CascadeLayout &layout) {
-  return 20.0 * std::pow(layout.ratio, i);
+  double radius = 20.0;
+  for (uint32_t k = 0; k < i; ++k) {
+    radius *= radius < kFarCellCascadeRadius ? layout.ratio : 4.0;
+  }
+  return radius;
 }
 
 double cascadeHalfSize(uint32_t i, const CascadeLayout &layout) {

@@ -245,7 +245,7 @@ through the window (2 m near, 8 m far) and every 4 m upstream as far as the terr
 elevation) (at most 20 km), a parallel prefix max of H + a tanE storing
 per texel the height h above which the sun gets through and the distance
 to the occluder) ->
-sun shadows (raster, the default; renderer_shadows.cpp: 5 cascades, 20 * 4^i m (`--cascade-ladder on`: 9, 20 * 2^i m; SunShadows holds kShadowCascades = 9 slots, unused ones invalid)
+sun shadows (raster, the default; renderer_shadows.cpp: 5 cascades, 20 * 4^i m (`--cascade-ladder on`: 8, 20 * 2^i m to 1280 m, then 5120 m; SunShadows holds kShadowCascades = 8 slots, unused ones invalid)
 around the camera, 2048^2 D32 each, texel-snapped on a fixed light-space
 grid; a cascade re-renders only when the camera's offset from its centre
 passes half its margin, or on the first frame, a sun change or an

@@ -8276,6 +8276,15 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   Checked build (`build-check`) at the start view, ladder on: 0 validation
   errors, placement and far-field replica checks 0 mismatches.
 - Not checked: the route; forest interior views.
+- Amended 2026-12-03 night (review): with radii 20 x 2^i to 5120 m two
+  cascades cast the far cells (2560, 5120), and a cascade re-centres when
+  the camera passes half its margin (~0.125 x its radius), so the 2560 m
+  one re-rendered the far cells every ~330 m against every ~650 m for the
+  quad's 5120 m: about 3x as many ~25-31 ms re-renders in a straight
+  flight. The ladder now ends at 1280 m and keeps the quad's 5120 m as its
+  last cascade: 8 cascades, one far-cells cascade, 48 MiB instead of 64,
+  SceneData 3040 -> 2992 B (kShadowCascades 8). Steps stay 2x out to
+  1280 m; past it the far cells' texel is about an L0 voxel either way.
 
 ## Foliage specular AA: neighbouring leaves (lane seam, 2026-12-03 night)
 
@@ -8297,6 +8306,16 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   105.3 -> 84.3; frame mean 47.62 -> 47.57. p20 (voxels) unchanged. Start
   view mean difference 0.15/255. Cost: two texel fetches per triangle
   pixel; frame time within noise (7.0-7.3 ms either way).
+- Review fix (2026-12-03): the whole-id compare also took another triangle
+  of the same leaf (a card's diagonal) as another leaf. A partner on the
+  same instance and cluster now counts only when its triangle shares no
+  vertex with this one (visibility_resolve.frag `anotherSurface`, one
+  packed-index fetch). Near leaves (2-5 m, `near1`/`near2` in
+  `meridian-seam/.superpowers/night3/seam/views-near.txt`): no rough lines
+  along card diagonals at 1:1 (`near1-crop.jpg`), mean difference on vs
+  neighbours 0.43 and 0.37/255; at p21 pixels over 180: 6 (5 with the
+  whole-id rule). `Render 2560x1440, display 2560x1440, jitter phases 8,
+  mip bias 0, DLSS`, 0 validation errors.
 - Not checked: in motion across the switch; forest views.
 
 ## Cloud base light: the sky capture follows it (clouds lane, 2026-12-03)

@@ -588,14 +588,17 @@ fractional part of P p by its hash, placed at a stable-hash point inside
 the full quad; wood draws whole quads by the hash (chance f, always at
 f >= 0.5). hash (A/B, main's rule): every voxel draws its whole quad with
 chance f, wood also always at f >= 0.5. The cascades always take hash.
-`--foliage-specular-aa off|on` (default on; `off` for A/B): leaves widen
+`--foliage-specular-aa off|on|neighbours` (default on; `off` for A/B): leaves widen
 their specular lobe by the normal variation a pixel covers (lighting.glsl
 `specularAaRoughness`, Tokuyoshi-Kaplanyan): triangle leaves by the shading
 normal's screen derivatives, voxels by `kVoxelNeighbourNormalChange` over
 the voxel's size in pixels (voxel_instance.frag).
 `neighbours` (also a view option) adds, with `--visibility on`, a normal
 change of 1 (`kLeafNeighbourNormalChange`) on each axis whose pixel-quad
-partner holds another triangle, a voxel or nothing (visibility_resolve.frag):
+partner holds another surface (visibility_resolve.frag `anotherSurface`:
+a voxel, nothing, another instance or cluster, or a triangle of the same
+cluster that shares no vertex with this one; a card's other half is the
+same leaf):
 neighbouring leaves face every way, which one triangle's derivatives never
 see, so leaves a few pixels across stop sparkling at the voxel switch.
 Without the visibility buffer it acts as `on`.
@@ -734,11 +737,13 @@ sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".
 `--cascade-ladder on|off` (default off; spec
-`docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`): 9 sun cascades of
-radius 20 x 2^i m (20 .. 5120) instead of 5 of 20 x 4^i, so the texel halves in
-every second octave and shadows step 2x, not 4x, between cascades. Cascades past
-1280 m cast far cells and never scroll in both layouts. On adds four 2048^2
-maps (64 MiB), created when turned on; meant with `--shadow-scroll on`.
+`docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`): 8 sun cascades,
+radius 20 x 2^i m to 1280 m, then the quad layout's 5120 m, instead of 5 of
+20 x 4^i, so shadows step 2x, not 4x, between cascades out to 1280 m. The
+cascade past 1280 m casts far cells and never scrolls in both layouts (one
+far-cells cascade, so its costly re-render comes as rarely as without the
+ladder). On adds three 2048^2 maps (48 MiB), created when turned on; meant
+with `--shadow-scroll on`.
 `--cascade-blend F` (default 0.15, range 0.05..0.75): the share of each sun
 cascade's radius (20, 80, 320, 1280 m) over which it cross-fades into the
 next (lighting.glsl `cascadeVisibility`; the voxel sun lookup's offset ramp

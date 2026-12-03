@@ -1,6 +1,7 @@
 # Sun cascade ladder: ratio 2 instead of ratio 4
 
 Status: decided (director, 2026-12-02 evening: option A, grow the array bound; one code path)
+Amended 2026-12-03 night (director): the ladder ends at 1280 m and keeps the quad layout's 5120 m as its last cascade (8 cascades): with two far-cells cascades (2560, 5120) the costly far-cell re-render came about 3x as often in a straight flight (cascade 7 re-centres every ~330 m, cascade 4 every ~650 m).
 
 ## Why
 

@@ -9,7 +9,7 @@
 namespace meridian {
 
 // Slots for the largest layout (kLadderCascades); kQuadCascades uses 5.
-constexpr uint32_t kShadowCascades = 9;
+constexpr uint32_t kShadowCascades = 8;
 constexpr uint32_t kShadowMapSize = 2048;
 // Must match kShadowRayLength in common.glsl.
 constexpr double kShadowRayLength = 20000.0;
@@ -33,16 +33,18 @@ struct LightBasis {
 
 LightBasis lightBasis(Vec3 sunDirection);
 
-// The cascades' radii: 20 x ratio^i m for i < count. Quad (the default) is
-// 20 .. 5120 m in 5; the ladder (--cascade-ladder, spec
-// 2026-12-02-cascade-ladder-design.md) the same range in 9, so each
-// cascade's texel is half the one outside it instead of a quarter.
+// The cascades' radii: from 20 m, each ratio x the last up to
+// kFarCellCascadeRadius, then 4x. Quad (the default) is 20 .. 5120 m in 5;
+// the ladder (--cascade-ladder, spec 2026-12-02-cascade-ladder-design.md)
+// 20 .. 1280 m in 7, so each cascade's texel is half the one outside it
+// instead of a quarter, then the quad's 5120 m: one far-cells cascade, as
+// quad, so the far cells re-render as rarely in motion.
 struct CascadeLayout {
   uint32_t count = 5;
   double ratio = 4.0;
 };
 inline constexpr CascadeLayout kQuadCascades{5, 4.0};
-inline constexpr CascadeLayout kLadderCascades{9, 2.0};
+inline constexpr CascadeLayout kLadderCascades{8, 2.0};
 // Cascades of a larger radius cast trees as their far cells (a texel there
 // is about an L0 voxel; every tree as clusters cost a 51 ms re-render),
 // and do not scroll.
