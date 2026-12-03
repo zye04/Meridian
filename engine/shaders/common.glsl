@@ -757,6 +757,8 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint groundCanopy;
     // Effects::canopySun (gi_probes.comp).
     uint canopySun;
+    // Effects::leafThrough (cluster_shading.glsl leafThroughIrradiance).
+    uint leafThrough;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

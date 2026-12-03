@@ -286,6 +286,9 @@ struct Effects {
   // GI probes light the foliage a ray crosses by the sun at the front and
   // back of its absorption, not at the mean depth (gi_probes.comp).
   bool canopySun = false;
+  // Near triangle leaves the cascades shade take the sun through the one or
+  // two leaf layers in its way (cluster_shading.glsl leafThroughIrradiance).
+  bool leafThrough = false;
 };
 
 // GPU time of one named frame pass.

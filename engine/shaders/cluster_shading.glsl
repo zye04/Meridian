@@ -60,22 +60,49 @@ struct ClusterPixel {
 const float kLeafNeighbourNormalChange = 1.0;
 
 // The sun's visibility at a point on the triangle (traceSunVisibility),
-// offset along the triangle's normal.
-float clusterSunVisibility(ClusterPixel p, vec3 position, vec3 normal) {
-    vec3 origin = position + normal * max(kShadowRayBias, p.lodError);
+// offset along the triangle's normal and `towardSun` metres toward the sun.
+float clusterSunVisibilityAt(ClusterPixel p, vec3 position, vec3 normal, float towardSun) {
+    vec3 sun = sampleSunDirection(pc.scene, SHADING_PIXEL);
+    vec3 origin = position + normal * max(kShadowRayBias, p.lodError) + sun * towardSun;
+    vec3 relative = p.relative + sun * towardSun;
     if (p.terrainSun == 0.0) {
         return 0.0;
     }
     if (p.terrainSun > 0.0) {
-        return traceSunVisibility(origin, origin, sampleSunDirection(pc.scene, SHADING_PIXEL),
-                                  0.0, false, p.relative, normal);
+        return traceSunVisibility(origin, origin, sun, 0.0, false, relative, normal);
     }
     // An object's base can sit below the bilinear heightfield (detail
     // displacement, coarse ridges), where the march would hit at once.
     vec3 marchOrigin = origin;
     marchOrigin.y = max(origin.y, terrainHeight(pc.scene.terrain, origin.xz) + kShadowRayBias);
-    return traceSunVisibility(origin, marchOrigin, sampleSunDirection(pc.scene, SHADING_PIXEL),
-                              0.0, true, p.relative, normal);
+    return traceSunVisibility(origin, marchOrigin, sun, 0.0, true, relative, normal);
+}
+
+float clusterSunVisibility(ClusterPixel p, vec3 position, vec3 normal) {
+    return clusterSunVisibilityAt(p, position, normal, 0.0);
+}
+
+// Where the cascades say the sun is blocked, the blocker is often one or two
+// leaves just sunward, each of which passes on its transmitted share as a
+// diffuse glow (alpha-tested shadow maps make every leaf opaque). The
+// visibility tested kLeafLayer1 / kLeafLayer2 metres toward the sun tells
+// how many layers are in the way; light through one layer is the sun times
+// `layer` (the leaf's own transmitted albedo), through two `layer` squared.
+// Returns that irradiance as from a lit sheet facing the sun: a side with
+// normal n receives it times (1 + n.L) / 2. Raster cascades only.
+const float kLeafLayer1 = 0.5;
+const float kLeafLayer2 = 1.5;
+vec3 leafThroughIrradiance(ClusterPixel p, vec3 position, vec3 sunwardNormal, vec3 sunAtSurface,
+                           vec3 layer) {
+    float v0 = clusterSunVisibility(p, position, sunwardNormal);
+    if (v0 >= 1.0) {
+        return vec3(0.0);
+    }
+    float v1 = clusterSunVisibilityAt(p, position, sunwardNormal, kLeafLayer1);
+    float v2 = clusterSunVisibilityAt(p, position, sunwardNormal, kLeafLayer2);
+    float one = max(v1 - v0, 0.0);
+    float two = max(v2 - max(v1, v0), 0.0);
+    return sunAtSurface * (one * layer + two * layer * layer);
 }
 
 SceneOutputs shadeClusterPixel(ClusterPixel p) {
@@ -184,6 +211,14 @@ SceneOutputs shadeClusterPixel(ClusterPixel p) {
             addTransmittedSun(sh, sh.diffuseColor, min(-NoL, 1.0),
                               clusterSunVisibility(p, worldPosition, geometricNormal));
         }
+    }
+
+    if (leaf && pc.scene.leafThrough != 0u && pc.scene.shadowMode == 0u && sh.L.y > 0.0) {
+        vec3 sunward = dot(geometricNormal, sh.L) >= 0.0 ? geometricNormal : -geometricNormal;
+        vec3 through = leafThroughIrradiance(p, worldPosition, sunward, sh.sunAtSurface, transmitted);
+        float NoL = clamp(dot(sh.N, sh.L), -1.0, 1.0);
+        sh.diffuseLight += (sh.diffuseColor * (1.0 + NoL) + transmitted * (1.0 - NoL)) *
+                           (0.5 / kPi) * through;
     }
 
     // The leaf light's canopy ambient holds the crown itself.
