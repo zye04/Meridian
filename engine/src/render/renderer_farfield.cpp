@@ -9,6 +9,7 @@
 #include "renderer_impl.h"
 
 #include <meridian/farfield.h>
+#include <meridian/forest_patch.h>
 #include <meridian/placement.h>
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 namespace meridian {
@@ -202,7 +204,8 @@ void Renderer::Impl::destroyFarField() {
     destroyBuffer(farColumns[level]);
     destroyBuffer(farVoxels[level]);
   }
-  for (Buffer *buffer : {&farCells, &farPyramid, &farPalette, &farFieldInfo, &farCellList}) {
+  for (Buffer *buffer :
+       {&farCells, &farPyramid, &farPalette, &farFieldInfo, &farCellList, &patchCells}) {
     destroyBuffer(*buffer);
   }
   destroyFarShadow();
@@ -875,6 +878,141 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
       throw std::runtime_error("GPU far field transmittance differs from the CPU replica");
     }
   }
+}
+
+void Renderer::setForestPatches(bool enabled) { impl_->forestPatches = enabled; }
+
+// The far prototypes' 4 m templates from their meshes' 1 m far voxels, the
+// far layers' trees read back from the placed table, the bake
+// (forest_patch.h), then one mesh of patch clusters on the world lattice and
+// the per-cell table the cell cull reads (GpuFarField::patches).
+void Renderer::buildForestPatches(std::span<const Prototype> prototypes,
+                                  std::span<const PlacementLayer> layers,
+                                  const std::vector<uint32_t> &offsets,
+                                  const std::filesystem::path &cacheDir) {
+  Impl &r = *impl_;
+  if (!r.forestPatches || r.farFieldInfo.buffer == VK_NULL_HANDLE || r.placedCount == 0) {
+    return;
+  }
+  const auto start = Clock::now();
+  std::vector<PatchTemplate> templates(prototypes.size());
+  uint32_t farLayers = 0;
+  while (farLayers < layers.size() && layers[farLayers].farField) {
+    for (const auto &[prototype, weight] : layers[farLayers].prototypes) {
+      if (!templates[prototype].voxels.empty()) {
+        continue;
+      }
+      std::vector<VoxelGrid> grids;
+      for (const MeshId mesh : prototypes[prototype].meshes) {
+        const Impl::MeshFarVoxels &source = r.meshFarVoxels[mesh.index];
+        if (!source.bricks.empty()) {
+          grids.push_back(unpackVoxelBricks(source.bricks, source.voxels, kFarTemplateVoxel));
+        }
+      }
+      templates[prototype] = makePatchTemplate(grids);
+      // The trees' voxels take their prototype's tint at shading
+      // (voxel_shading.glsl), as the GPU stores it (8 bits over 0..2).
+      Vec3 tint = prototypes[prototype].tint;
+      for (float *c : {&tint.x, &tint.y, &tint.z}) {
+        *c = std::lround(std::clamp(*c * 0.5f, 0.0f, 1.0f) * 255.0f) * (2.0f / 255.0f);
+      }
+      for (PatchTemplateVoxel &v : templates[prototype].voxels) {
+        v.voxel.albedo = {v.voxel.albedo.x * tint.x, v.voxel.albedo.y * tint.y,
+                          v.voxel.albedo.z * tint.z};
+        v.voxel.transmission = {v.voxel.transmission.x * tint.x, v.voxel.transmission.y * tint.y,
+                                v.voxel.transmission.z * tint.z};
+      }
+    }
+    ++farLayers;
+  }
+  const double templateMs = msSince(start);
+
+  const VkDeviceSize instanceBytes = VkDeviceSize{r.placedCount} * sizeof(PlacedInstance);
+  Buffer readback = r.createBuffer(instanceBytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+                                   VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
+                                       VMA_ALLOCATION_CREATE_MAPPED_BIT);
+  r.submitNow([&](VkCommandBuffer cmd) {
+    const VkBufferCopy copy{0, 0, instanceBytes};
+    vkCmdCopyBuffer(cmd, r.placedInstances.buffer, readback.buffer, 1, &copy);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
+  });
+  check(vmaInvalidateAllocation(r.allocator, readback.allocation, 0, VK_WHOLE_SIZE),
+        "vmaInvalidateAllocation");
+  const auto *placed = static_cast<const PlacedInstance *>(readback.mapped);
+  const PlacementGrid &pg = r.placementGrid;
+  const uint32_t cellCount = pg.columns * pg.rows;
+  const auto layerCount = static_cast<uint32_t>(layers.size());
+  std::vector<DecodedInstance> trees;
+  std::vector<uint32_t> cellTrees(size_t{cellCount} + 1, 0);
+  for (uint32_t c = 0; c < cellCount; ++c) {
+    cellTrees[c] = static_cast<uint32_t>(trees.size());
+    for (uint32_t i = offsets[size_t{c} * layerCount];
+         i < offsets[size_t{c} * layerCount + farLayers]; ++i) {
+      trees.push_back(decodePlacedInstance(placed[i]));
+    }
+  }
+  cellTrees[cellCount] = static_cast<uint32_t>(trees.size());
+  r.destroyBuffer(readback);
+
+  const auto bakeStart = Clock::now();
+  const PatchGrid grid{static_cast<float>(pg.firstX) * kCellSize,
+                       static_cast<float>(pg.firstZ) * kCellSize, pg.columns, pg.rows};
+  ForestPatches patches = cachedForestPatches(grid, templates, trees, cellTrees, cacheDir);
+  const double bakeMs = msSince(bakeStart);
+
+  const auto uploadStart = Clock::now();
+  // A leaf material for the patch mesh: transmissive (the leaf shading) and
+  // not blended (uploadMesh clusters only opaque and masked meshes).
+  std::optional<MaterialId> material;
+  for (uint32_t m = 0; m < r.materials.size() && !material; ++m) {
+    if (r.materials[m].diffuseTransmission > 0.0f && r.materials[m].alphaMode != AlphaMode::Blend) {
+      material = MaterialId{m};
+    }
+  }
+  if (!material) {
+    std::fprintf(stderr, "Forest patches: no transmissive clustered material; not built\n");
+    return;
+  }
+  const auto clusters = static_cast<uint32_t>(patches.lod.clusters.size());
+  const auto bricks = static_cast<uint32_t>(patches.lod.bricks.size());
+  const auto voxels = static_cast<uint32_t>(patches.lod.voxels.size());
+  const uint32_t firstCluster = r.clusterCount;
+  MeshData mesh;
+  mesh.vertices.resize(3);
+  mesh.indices = {0, 1, 2};
+  mesh.voxelSeed = 0x70617463u;
+  mesh.clusters = std::move(patches.lod);
+  uploadMesh(mesh, *material);
+  std::vector<uint32_t> table(size_t{cellCount} * 2);
+  uint32_t patchedCells = 0;
+  for (uint32_t c = 0; c < cellCount; ++c) {
+    table[2 * c] = firstCluster + patches.cells[c].firstCluster;
+    table[2 * c + 1] = patches.cells[c].clusterCount;
+    patchedCells += patches.cells[c].clusterCount > 0 ? 1 : 0;
+  }
+  r.patchCells = r.uploadStorage(table.data(), table.size() * sizeof(uint32_t));
+  const VkDeviceAddress address = r.patchCells.address;
+  r.submitNow([&](VkCommandBuffer cmd) {
+    vkCmdUpdateBuffer(cmd, r.farFieldInfo.buffer, offsetof(GpuFarField, patches), sizeof(address),
+                      &address);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+  });
+  // The upload grew the pools by up to 1.5x; give the slack back.
+  r.trimPools();
+  const double bytes = double(clusters) * sizeof(ClusterInfo) +
+                       double(bricks) * sizeof(GpuVoxelBrick) +
+                       double(voxels) * (sizeof(PackedVoxel) + sizeof(uint32_t)) +
+                       double(r.patchCells.size);
+  std::printf("Forest patches: %u of %u cells, %zu trees, %u clusters, %u bricks, %u voxels "
+              "(%llu deposits, %llu hidden dropped, %llu thinned); %.1f MiB; templates %.0f ms, bake %.0f ms, "
+              "upload %.0f ms\n",
+              patchedCells, cellCount, trees.size(), clusters, bricks, voxels,
+              static_cast<unsigned long long>(patches.deposits),
+              static_cast<unsigned long long>(patches.droppedHidden),
+              static_cast<unsigned long long>(patches.thinned), bytes * kMiB, templateMs,
+              bakeMs, msSince(uploadStart));
 }
 
 } // namespace meridian

@@ -85,6 +85,11 @@ layout(buffer_reference, std430) readonly buffer FarPaletteBuffer {
     vec4 albedo[];
 };
 
+// Per grid cell, its forest patch clusters: (first cluster, count).
+layout(buffer_reference, std430) readonly buffer PatchCellBuffer {
+    uvec2 cells[];
+};
+
 // Must match GpuFarField in gpu_types.h.
 struct FarField {
     BrickColumnBuffer columns[3];
@@ -103,6 +108,7 @@ struct FarField {
     uint paletteSize;
     uint pad;
     uint pyramidOffsets[16];
+    PatchCellBuffer patches;
 };
 
 layout(buffer_reference, std430) readonly buffer FarFieldBuffer {

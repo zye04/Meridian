@@ -412,6 +412,10 @@ struct Renderer::Impl {
   Buffer farFieldInfo;
   // The far cells the cell cull appends each frame (one uint per cell).
   Buffer farCellList;
+  // Forest patches (Renderer::setForestPatches): built at setPlacement when
+  // on; per grid cell its (first cluster, count) of the patch mesh.
+  bool forestPatches = false;
+  Buffer patchCells;
   // The far field's clumping index at kFarClumpingZeniths (farClumpingIndex),
   // from the loaded prototypes' bakes; 1 without a far field.
   std::array<float, 3> farClumping = {1.0f, 1.0f, 1.0f};

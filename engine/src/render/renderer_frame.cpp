@@ -1119,7 +1119,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.streamCoords = impl_->stream.coords.address;
   scene.cellDrawDistance = impl_->cellDrawDistance;
   scene.cellMargin = impl_->cellMargin;
-  scene.farFieldEnabled = impl_->farFieldInfo.buffer != VK_NULL_HANDLE ? 1 : 0;
+  scene.farFieldEnabled = impl_->farFieldInfo.buffer == VK_NULL_HANDLE ? 0
+                          : impl_->patchCells.buffer != VK_NULL_HANDLE && impl_->effects.forestPatches
+                              ? 3
+                              : 1;
   scene.farField = impl_->farFieldInfo.address;
   scene.farCellList = impl_->farCellList.address;
   scene.voxelFarShadows = scene.farFieldEnabled != 0 && impl_->voxelFarShadows ? 1 : 0;
@@ -1154,6 +1157,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.voxelFine = impl_->voxelFine;
   scene.voxelLeafAmbient = impl_->voxelLeafAmbient;
   scene.shadeLight = impl_->shadeLight || impl_->effects.shadeLight ? 1u : 0u;
+  scene.farMatte = impl_->effects.farMatte ? 1u : 0u;
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);

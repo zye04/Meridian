@@ -539,7 +539,8 @@ struct SceneData {
   // far instances' bounds reach past their cell horizontally.
   float cellDrawDistance = 0.0f;
   float cellMargin = 0.0f;
-  // Whether farField is set: cells past the far switch draw their voxels.
+  // Bit 0: farField is set, cells past the far switch draw their voxels.
+  // Bit 1: forest patches draw (built, and Effects::forestPatches).
   uint32_t farFieldEnabled = 0;
   // Streamed placement: the ring's instances, the streamed cell records
   // (after the grid's cells in `cells`), and per streamed layer
@@ -673,6 +674,8 @@ struct SceneData {
   uint32_t skyReflection = 0;
   // Renderer::setShadeLight.
   uint32_t shadeLight = 0;
+  // Effects::farMatte.
+  uint32_t farMatte = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -711,7 +714,8 @@ static_assert(offsetof(SceneData, voxelFine) == 2976);
 static_assert(offsetof(SceneData, voxelLeafAmbient) == 2980);
 static_assert(offsetof(SceneData, skyReflection) == 2984);
 static_assert(offsetof(SceneData, shadeLight) == 2988);
-static_assert(sizeof(SceneData) == 2992);
+static_assert(offsetof(SceneData, farMatte) == 2992);
+static_assert(sizeof(SceneData) == 3008);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {
@@ -900,6 +904,8 @@ static_assert(sizeof(InstanceData) == 80);
 constexpr uint32_t kMaxInstanceId = (1u << 24) - 1;
 // Must match kPlacedBase in common.glsl.
 constexpr uint32_t kPlacedBase = kMaxInstances;
+// The forest patches' identity instance id (common.glsl kPatchInstance).
+constexpr uint32_t kPatchInstance = kPlacedBase - 1;
 static_assert(kPlacedBase - 1 <= kMaxInstanceId);
 static_assert([] {
   VkAccelerationStructureInstanceKHR instance{};
@@ -1031,8 +1037,10 @@ struct GpuFarField {
   uint32_t paletteSize = 0;
   uint32_t pad = 0;
   uint32_t pyramidOffsets[16] = {};
+  // Per grid cell, its patch clusters: (first cluster, count).
+  VkDeviceAddress patches = 0;
 };
-static_assert(sizeof(GpuFarField) == 168);
+static_assert(sizeof(GpuFarField) == 176);
 
 // Must match FarTemplateInfo in farfield.glsl; one per (prototype, level).
 struct FarTemplateInfo {

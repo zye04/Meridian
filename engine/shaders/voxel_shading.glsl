@@ -53,7 +53,19 @@ uvec4 voxelShadingInfo(SceneBuffer scene, VoxelQuad q, bool cascade) {
     // Fill weight 0 (near the camera, or ray-traced shadows): no fill, no work.
     if (scene.crownFill != 0u && !cascade && crownFillWeight(scene, q.relative) > 0.0) {
         MeshInfo mesh = scene.meshes.meshes[q.cluster.mesh];
-        if (mesh.halfExtentY >= kCrownMinHalfHeight && isLeafMesh(scene, mesh)) {
+        if (q.clusterEntry.x == kPatchInstance) {
+            // A forest patch has no crown shape of its own: the optical
+            // depths out of the patch along the axes (its axis word) stand in,
+            // toward the sun and up the three directions crownVisibility
+            // takes, outward by the lobe axis.
+            vec3 axis = voxelLobeAxis(q.packed);
+            vec2 outward = dot(axis.xz, axis.xz) > 1e-6 ? normalize(axis.xz) : vec2(0.0);
+            float up = voxelBoxDepth(q.info.z, vec3(0.0, 1.0, 0.0));
+            float steep = voxelBoxDepth(q.info.z, normalize(vec3(outward.x, 1.0, outward.y)));
+            float low = voxelBoxDepth(q.info.z, normalize(vec3(outward.x, 0.3, outward.y)));
+            crown = vec2(voxelBoxDepth(q.info.z, scene.sunDirection),
+                         (exp(-up) + exp(-steep) + exp(-low)) / 3.0);
+        } else if (mesh.halfExtentY >= kCrownMinHalfHeight && isLeafMesh(scene, mesh)) {
             vec3 meshSun = normalize(transpose(mat3(q.instance.transform)) * scene.sunDirection);
             crown = vec2(crownSunDepth(mesh, q.local, meshSun),
                          crownVisibility(mesh, q.local, voxelLobeAxis(q.packed)));
@@ -71,6 +83,9 @@ uvec4 voxelShadingInfo(SceneBuffer scene, VoxelQuad q, bool cascade) {
 // apart (|N1 - N2|^2 = 2 - 2 cos). The value stands for the squared normal
 // change over both screen axes together (the sum the function expects).
 const float kVoxelNeighbourNormalChange = 1.0;
+// The forest patch voxel edge (forest_patch.h kPatchVoxelEdge): where it
+// projects to kVoxelPixels x the LOD threshold the patches take over.
+const float kFarMatteVoxelEdge = 4.0;
 
 SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
     SceneBuffer scene = pc.scene;
@@ -133,7 +148,23 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
         s.normal = -s.normal;
     }
 
+    // Far matte: from a quarter of the patch switch distance out to it, a
+    // leaf voxel turns as matte as the Megaplants far representation
+    // (roughness 0.85, a fifth of the specular), so far crowns lose the
+    // blue-grey sheen the patch voxels (several trees' lobes in one) never
+    // had, and the two agree at the switch.
+    float matte = 0.0;
+    if (scene.farMatte != 0u && isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
+        float switchDistance = kFarMatteVoxelEdge * abs(scene.projectionScale.y) * 0.5 /
+                               (scene.inverseResolution.y * kVoxelPixels * scene.lodErrorPixels);
+        matte = smoothstep(0.25 * switchDistance, switchDistance, length(relative));
+        s.perceptualRoughness = mix(s.perceptualRoughness, max(s.perceptualRoughness, 0.85), matte);
+    }
     Shading sh = beginShading(s, relative);
+    if (matte > 0.0) {
+        sh.f0 *= mix(1.0, 0.2, matte);
+        sh.energyCompensation = 1.0 + sh.f0 * (1.0 / max(sh.dfg.y, 1e-4) - 1.0);
+    }
     if (scene.leafLight != 0u && isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
         float leafCrownR = mix(1.0, exp(-voxelBoxDepth(axisWord, normalize(toLocal * reflect(-sh.V, sh.N)))),
                                scene.microShadowStrength);

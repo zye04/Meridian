@@ -138,7 +138,10 @@ void main() {
     float threshold = cull.scene.lodErrorPixels;
     // With voxel LOD off, voxel clusters never draw and the triangles they
     // replace never give way (terminal).
-    bool voxelLod = voxelLodAt(cull.scene, transform[3].xyz);
+    // The patches' identity origin is no distance to test: cell_cull already
+    // switched them by distance.
+    bool voxelLod = instanceIndex == kPatchInstance ? cull.scene.voxelLod != 0u
+                                                    : voxelLodAt(cull.scene, transform[3].xyz);
     if (!voxelLod && cluster.voxelEdge > 0.0) {
         return;
     }

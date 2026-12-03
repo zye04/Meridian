@@ -8558,3 +8558,130 @@ ours look like melted wax. Each tried behind a flag, one launch each
   The softness is the quarter-resolution march with its whole-texel box
   filter (backlog "Cloud detail limited to quarter resolution").
 
+
+## Forest patch proxies, stage 1: one 4 m level per cell from the trees' own voxels (lane far, 2026-12-02)
+
+Spec `docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md`
+(decided), plan `docs/superpowers/plans/2026-12-02-forest-patch-proxies.md`.
+Behind `--forest-patches on`, default off.
+
+- **His way.** "At far distances the HLOD system draws voxel proxies for
+  whole patches of forest" (FAQ); "after a certain screen footprint
+  individual instance data gets streamed out of the gpu, only the voxel
+  hierarchy of the tile gets traversed"; "since the proxy tiles are unique
+  they cost VRAM and disk space"; "Currently those proxy tiles are being
+  built on the player hardware" ("10M Trees" video description,
+  `docs/superpowers/research/2026-12-02-chlorophyll-new-material.md` on
+  branch scout-notes). Ours follows: a per-cell tile, switched by screen
+  footprint, baked at load on the player's machine.
+- **Unreal** has no per-cell voxel patch for Nanite foliage (scout report
+  `.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-far.md`):
+  its far tree is its own DAG's root voxel clusters, still per instance;
+  the HLOD hand-over is a hard swap with a warm-up. Its Nanite Assemblies
+  build (part roots feeding a parent level) is the closest analogue of a
+  patch level above the trees.
+- **Choice.** Source: the trees' 1 m far voxels (full payload), merged to a
+  4 m template per prototype and deposited per placed tree into the world
+  lattice (nearest voxel; depths and normal moment rotated; coverage scaled
+  by scale^2; coincident deposits as independent media). Not the far-field
+  splat's 4 B voxels: its palette is one colour per mesh slot and carries
+  no per-axis depth or lobe, which the stand-in showed as flat mats.
+  Switch: where a 4 m voxel projects at `kVoxelPixels` x the LOD threshold,
+  the footprint at which the trees themselves draw 4 m voxels, so the seam
+  changes the lattice and the merge, not the resolution; a hard per-cell
+  swap. Path: the cell cull appends the patch clusters as work items to
+  the cluster cull (phase 0: occlusion test and retest), so a patched cell
+  costs one cell test and about a work item instead of its trees' instance
+  cull, BVH traversal and clusters.
+- **Rejected.** Patches as static instances through the instance cull
+  (an instance cull and a traversal per patch for nothing: the cell test
+  already did both); a dither band (only if the fly-in shows a pop); the
+  top-only cut of the stand-in (axis depths and voxel_bricks' hidden test
+  instead).
+
+## Forest patches: a shell from above, crown-scale axis words (lane far, 2026-12-03 night)
+
+- **Problem:** stage 1 drew 101.7M patch voxels (1,831 per cell) and cost
+  more than the trees it replaced (high aerial 36.59 -> 49.89 ms). The
+  hidden cut dropped 0.1 %: a 4 m canopy voxel is thin, and its axis march
+  ran only over the cell's span. Several trees combine in one 4 m voxel, so
+  a patch voxel's view opacity is near 1 and it draws the full quad on
+  every jitter phase (the trees' shrunk-quad rule, no different rule): the
+  cost was the stacked opaque area.
+- **Built (bake only, `forest_patch.cpp`):** each 4 m column keeps the top
+  voxel of the cell's own trees (a neighbour's overhanging crown does not
+  count); with `kPatchShellLayers` above 1 also voxels that many layers
+  under it with open air beside, but at the default 1 the top voxel alone
+  (2 layers: 15.9M voxels instead of 11.0M). The far view looks down
+  on the canopy. The thinned (and hidden) voxels' optical depths, all three
+  axes, fold into the column's lowest kept voxel. The vertical fold keeps
+  the ground covered from above. The horizontal fold keeps it covered at
+  grazing angles: with the vertical fold alone the climb view's far forest
+  went see-through (terrain relief and bare spots showed).
+  - A patch voxel's stored axis word sums the forest within
+    `kPatchAxisReach` (1) voxels, about a crown's half-width, as a tree
+    voxel's word holds only its own crown. With the whole forest in the
+    word, the patches shaded darker and greener than the trees: climb view
+    band means, OKLab L -0.011 and chroma +0.005 past the switch, near rows
+    equal. Every leaf-light, self-shadow and crown-fill term reads that
+    word, so it is the suspected cause (the reach is not yet measured).
+    The hidden test keeps the whole-forest march.
+- **Counted on the CPU first** (the real bake inputs dumped from one
+  launch, an offline counter): 10.98M voxels, 198 per cell, 353k clusters,
+  296 MiB (was 2,222). Two layers would be 15.9M.
+- **Measured** (Release 2560x1440 DLSS, `--trees --visibility on
+  --forest-patches on`, `--effects patches=0|1` in one launch): high aerial
+  36.84 -> 13.99 ms. Passes: traverse 3.48 -> 0.01, cull clusters
+  6.21 -> 0.06, voxel bricks 11.59 -> 0.32, voxel trees 1.00 -> 0.26. Climb
+  view 34.95 -> 18.37 ms, but the trees' run drops 0.47-0.75M BVH nodes
+  there, so its cost is understated. Bake 23 s at load.
+- **The column's voxel answers for the column** (morning flags: `--look
+  clearings --voxel-self-shadow 0 --voxel-shadow-offset on`): top-only
+  patches shaded brighter than the trees (low view rows 360-600, OKLab L
+  +0.007/+0.009, chroma +0.003). The light-split debug views name the
+  term: ambient +0.023/+0.026, sun -0.013/-0.017, base colour
+  -0.004/-0.007 with chroma +0.006. The trees show crown sides and lower
+  layers, the patch only sky-facing tops (under the default flags the same
+  cut had read darker: the sign follows the configuration). So the voxel
+  that takes a column's folded depth also takes the column's average
+  colour and six axis depths (as transmittance), weighted by each seen
+  voxel's sky from above x coverage, rather than its own; no brightness
+  trim. The bake marches the axis words of every voxel again (54 s on six
+  cores, then cached).
+- **Bake cache:** `cachedForestPatches` keeps one file,
+  `<placement cache>/forest-patches.bin`, keyed by an FNV-1a hash of every
+  input and `kPatchCacheVersion`, and overwrites it on a change, so stale
+  bakes don't pile up (~300 MB each).
+
+## Forest patches: a cross-over band at the switch, tried and removed (lane far, 2026-12-03 night)
+
+- **Why:** the switch is a hard per-cell swap at 3.66 km; the bar is no
+  findable line in a still or in a fly.
+- **Tried:** `--effects patch-band=F`: cells reaching into a band of F x the
+  switch distance drew both trees and patch, and each 4 m world voxel went
+  to one side by a stable hash against the patch's share there.
+- **Measured:** a 30 m/s fly through the hard switch at the climb pose
+  (default and morning flags, every 3rd of 90 frames): consecutive-frame
+  mean |difference| in the switch rows 2.4-2.9/255, the same as the rest
+  of the far field; no line in the frame pairs. The band cost +2.3 ms at
+  the climb view (18.68 -> 21.02 ms).
+- **Removed** after review: with the thinned shell the two sides are not
+  complementary (the patch's folded top against the trees' lower layers),
+  and it bought nothing visible.
+
+## Far matte for voxel leaves (lane far, 2026-12-03 night)
+
+- **Why:** at the patch switch the trees' far crowns read blue-grey, soft
+  and larger than the patches' (climb view, frozen time, order swapped:
+  the step is real, not time or exposure). The light-split debug views had
+  the trees above the patches in specular (-0.014..-0.023 L for the
+  patches) and in sun (-0.013..-0.023); the Megaplants far representation
+  is matte (roughness 0.85, specular about a fifth of default).
+- **Built:** `--effects far-matte=1` (`Effects::farMatte`,
+  `SceneData::farMatte` at 2992, 2992 -> 3008 B): leaf voxels turn matte
+  over a quarter of the patch switch distance to the switch.
+- **Measured** (climb pose, frozen time, morning flags, rows 120-600):
+  forest pixels patches vs trees -0.0045/-0.0063/-0.0031/-0.0004 L without,
+  -0.0028/-0.0036/-0.0013/+0.0007 with; meadow pixels +0.003..+0.007 and
+  luminance std +10 % either way. It halves the forest step; the rest is
+  not specular (the trees' crowns stay larger and blue-grey at 1:1).
