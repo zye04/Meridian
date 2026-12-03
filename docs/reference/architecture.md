@@ -317,7 +317,7 @@ for a retest; fills 4 cluster draw lists: opaque/masked x
 single/double-sided, and lists voxel clusters (instance, cluster) for
 voxel_bricks.comp, one workgroup per voxel cluster after each phase's
 cluster cull (its own pass timer: voxel bricks, voxel bricks late), which lists its bricks in the frustum (with `--effects voxel-brick-hiz=1` also against the pyramid, as the cluster cull: phase 0's rejects go to a brick retest list, retested in phase 1 by a second dispatch; with the terrain's
-sun visibility marched once per cluster) and, compacted, the voxels that
+sun visibility marched once per cluster that keeps a brick, and again per retest record with `voxel-brick-hiz`) and, compacted, the voxels that
 draw (the kept bricks' present voxels flattened by a subgroup prefix sum,
 a thread per voxel): coverage by a stable hash of instance, the brick's lattice place and
 edge, the cluster's seed (a voxel cluster's ClusterInfo.firstVertex: the
