@@ -58,6 +58,19 @@ flowchart LR
 - **Shadows**: not into the cached cascades (a later step; GoT and the
   Chlorophyll baseline also leave grass out); contact shadows act on it.
 
+## Continuity (the user's merge condition, 2026-12-03 03:00)
+
+"No frame may show where the grass ends." Built: five levels to 192 m
+(6 m patches last), blades taller and wider with distance, and from 30 m
+to 120 m the field converges to the sward it ends in: no per-blade or
+per-clump variation, no heads, normals turned to the ground's by 80 m, no
+root darkening, specular faded to 0.2 by 60 m (Fresnel at grazing angles
+made the far field a sheet of sky sheen), albedo 0.45 of the sward's; over
+the last 70 % of the range the blades sink into the sward. Measured with
+`--effects grass=0` at the same pose (band means, on/off). Open: a hilltop
+view across a valley, the ridgeline silhouette at 100-300 m (past 192 m
+it is the sward's), the near green against the far meadow's.
+
 ## Staging
 
 1. Static near field to 60 m, `--grass blades` (default off). Look gate by
