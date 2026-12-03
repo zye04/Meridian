@@ -556,36 +556,4 @@ float farFieldShadowDistance(FarFieldBuffer farField, vec3 worldOrigin, vec3 dir
     return i >= kFarMaxRaySteps && t < tEnd ? -2.0 : -1.0;
 }
 
-// The patch edge (forest_patch.h kPatchVoxelEdge).
-const float kPatchVoxelEdge = 4.0;
-
-// Where a patch voxel projects to kVoxelPixels x the LOD threshold, the
-// level at which the trees draw their own 4 m voxels: the patch switch
-// (cell_cull.comp forestPatch).
-float patchSwitchDistance(SceneBuffer scene) {
-    return kPatchVoxelEdge * abs(scene.projectionScale.y) * 0.5 /
-           (scene.inverseResolution.y * kVoxelPixels * scene.lodErrorPixels);
-}
-
-// Effects::patchBand: the share of the switch distance over which trees and
-// patch cross-fade (0: a hard per-cell switch).
-float patchBand(SceneBuffer scene) {
-    return float((scene.farFieldEnabled >> 8) & 255u) * (1.0 / 255.0);
-}
-
-// The patch's share at a distance across the band: 0 the trees, 1 the patch.
-float patchWeight(SceneBuffer scene, float distance) {
-    float band = patchBand(scene);
-    return clamp((distance / patchSwitchDistance(scene) - 1.0 + 0.5 * band) / band, 0.0, 1.0);
-}
-
-// A stable unit hash per 4 m world voxel, shared by the patch voxel there
-// and the trees' voxels inside it, so the two sides of the band are
-// complementary: the patch draws where it is below the weight, the trees
-// where it is not.
-float patchHash(vec3 world) {
-    uvec3 h = pcg3d(uvec3(ivec3(floor(world / kPatchVoxelEdge)) + ivec3(1 << 20)));
-    return float(h.x >> 8) * (1.0 / 16777216.0);
-}
-
 #endif

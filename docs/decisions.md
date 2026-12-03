@@ -8563,25 +8563,18 @@ Behind `--forest-patches on`, default off.
   input and `kPatchCacheVersion`, and overwrites it on a change, so stale
   bakes don't pile up (~300 MB each).
 
-## Forest patches: a cross-over band at the switch (lane far, 2026-12-03 night)
+## Forest patches: a cross-over band at the switch, tried and removed (lane far, 2026-12-03 night)
 
-- **Why:** the switch is a hard per-cell swap at 3.66 km. The director's
-  bar for the morning preset: no findable line in the climb view, none
-  travelling with the camera in a fly.
-- **Built:** `--effects patch-band=F` (default 0, the hard switch;
-  `Effects::patchBand`, packed in bits 8-15 of `SceneData::farFieldEnabled`,
-  no layout change). A cell reaching into the band [1 - F/2, 1 + F/2] x the
-  switch distance draws both its trees and its patch; the nearest point
-  decides the trees and the farthest the patch. `voxel_bricks.comp` gives
-  each 4 m world voxel to the patch where a stable hash of it
-  (`patchHash`) is below the patch's share at that distance (`patchWeight`),
-  and to the trees' voxels inside it elsewhere: complementary, stable in a
-  still view, and moving with distance in a fly. The trees are thinned only
-  in cells that have a patch. The cost is both sides' clusters inside the
-  band.
-- **Measured:** 30 m/s fly through the hard switch at the climb pose
-  (`--trees --visibility on --forest-patches on`, Render 2560x1440 DLSS,
-  every 3rd of 90 frames): consecutive-frame mean |difference| in the rows
-  holding the switch 2.5-2.9/255, the same as the rest of the far field; no
-  line in the frame pairs. Band 0.3 costs +2.3 ms at the climb view
-  (18.68 -> 21.02 ms) for nothing visible, so the default stays 0.
+- **Why:** the switch is a hard per-cell swap at 3.66 km; the bar is no
+  findable line in a still or in a fly.
+- **Tried:** `--effects patch-band=F`: cells reaching into a band of F x the
+  switch distance drew both trees and patch, and each 4 m world voxel went
+  to one side by a stable hash against the patch's share there.
+- **Measured:** a 30 m/s fly through the hard switch at the climb pose
+  (default and morning flags, every 3rd of 90 frames): consecutive-frame
+  mean |difference| in the switch rows 2.4-2.9/255, the same as the rest
+  of the far field; no line in the frame pairs. The band cost +2.3 ms at
+  the climb view (18.68 -> 21.02 ms).
+- **Removed** after review: with the thinned shell the two sides are not
+  complementary (the patch's folded top against the trees' lower layers),
+  and it bought nothing visible.

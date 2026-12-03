@@ -4,7 +4,6 @@
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #include "common.glsl"
 #include "cull.glsl"
-#include "farfield.glsl"
 #include "terrain.glsl"
 #include "voxel_lod.glsl"
 
@@ -42,9 +41,6 @@ shared uint quadCount;
 shared uint quadFirst;
 shared uint areaSum;
 shared uint subpixelSum;
-// Across the patch band (farfield.glsl patchWeight): 1 for the patch's
-// clusters, 2 for a placed tree in a patched cell, 0 otherwise.
-shared uint patchSide;
 
 // The workgroup's exclusive prefix sum of x in scan order (subgroups by
 // gl_SubgroupID, then invocations within each), and its total. Vulkan ties
@@ -154,18 +150,6 @@ void main() {
         keptFirst = scene.shadowView != 0u ? 1u : terrainSun(world, entry.y, entry.x);
         areaSum = 0u;
         subpixelSum = 0u;
-        patchSide = 0u;
-        if (scene.shadowView == 0u && patchBand(scene) > 0.0) {
-            if (entry.x == kPatchInstance) {
-                patchSide = 1u;
-            } else if (entry.x >= kPlacedBase && entry.x - kPlacedBase < scene.placedCount) {
-                ivec2 grid = ivec2(floor(instance.transform[3].xz / kCellSize)) - scene.cellGrid;
-                if (all(greaterThanEqual(grid, ivec2(0))) && all(lessThan(grid, ivec2(scene.cellGridSize))) &&
-                    scene.farField.field.patches.cells[uint(grid.y) * scene.cellGridSize.x + uint(grid.x)].y > 0u) {
-                    patchSide = 2u;
-                }
-            }
-        }
     }
     barrier();
     uint sun = keptFirst << 31;
@@ -231,14 +215,9 @@ void main() {
             // voxel_instance.mesh's full quad, in pixels.
             float pixels = voxelQuadPixels(scene, relative, view, v * instance.scale);
             bool whole = voxelDrawsWhole(scene.voxelCoverage, scene.shadowView != 0u, packedVoxel);
-            bool side = true;
-            if (patchSide != 0u) {
-                float w = patchWeight(scene, length(relative));
-                side = (patchHash(relative + scene.cameraPosition) < w) == (patchSide == 1u);
-            }
             if ((whole ? voxelDraws(packedVoxel, opacity, voxelUnit(hash.x))
                        : voxelShrunkDraws(scene.voxelCoverage, opacity, pixels, hash.z, voxelUnit(hash.x))) &&
-                voxelBoxDepth(pools.axis.words[slot], -view) < kVoxelHiddenDepth && side) {
+                voxelBoxDepth(pools.axis.words[slot], -view) < kVoxelHiddenDepth) {
                 drawnMask[t >> 5] |= 1u << (t & 31u);
                 if (!whole) {
                     pixels *= voxelAreaFraction(opacity, pixels);
