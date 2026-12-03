@@ -12,4 +12,6 @@ add_executable(tests vec3_test.cpp mat4_test.cpp texture_test.cpp terrain_test.c
     vertex_pack_test.cpp visibility_test.cpp forest_patch_test.cpp)
 target_link_libraries(tests PRIVATE meridian meridian-cook-lib basisu_encoder fastgltf
     doctest::doctest_with_main)
+# Tests that check a shader's copy of a C++ constant read the sources.
+target_compile_definitions(tests PRIVATE MERIDIAN_SHADER_DIR="${PROJECT_SOURCE_DIR}/engine/shaders")
 add_test(NAME tests COMMAND tests)

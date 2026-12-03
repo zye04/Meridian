@@ -24,11 +24,30 @@
 // forest overview), so the kept bricks' present voxels are flattened and
 // each thread takes every 64th: a thread per brick voxel left most lanes
 // idle. The cluster passed the cluster cull's frustum and occlusion tests.
+//
+// With the brick test on (cull.depth != 0, Effects::voxelBrickHiz) each
+// brick is also tested against the depth pyramid, as cluster_cull.comp tests
+// clusters: phase 0 against last frame's, recording what it hides per batch
+// of 64 bricks (cull.retest, two entries per record: phase-0 cluster entry
+// and first brick, then the hidden mask), phase 1 against this frame's,
+// for its own clusters and, in a second dispatch (phase kBrickRetest), for
+// those records, so a brick last frame hid but this frame shows still
+// draws. Records past kMaxBrickRetests draw in phase 0.
+
+const uint kBrickRetest = 3u;
+// The farthest a brick's quad reaches from its centre, in voxel edges: a
+// voxel centre 1.5 sqrt(3) out, plus the corner of its quad (half side
+// 0.5 sqrt(spread) <= 0.5 * 3^(1/4), voxel_instance.mesh).
+const float kBrickQuadReach = 3.5298;
 
 layout(local_size_x = 64) in;
 
 shared uint keptCount;
-shared uint keptFirst;
+// The terrain's sun at the cluster (0 or 1), kSunPending until a batch keeps
+// a brick: a workgroup that keeps none (outside the frustum or hidden) skips
+// the march.
+shared uint sunState;
+const uint kSunPending = 2u;
 shared uint keptPool[64];
 // The kept bricks in scan order (their rank among the kept bricks, from
 // workgroupScan), each with its first present voxel in the flattened list;
@@ -41,6 +60,8 @@ shared uint quadCount;
 shared uint quadFirst;
 shared uint areaSum;
 shared uint subpixelSum;
+shared uvec2 hiddenMask;
+shared bool retestFull;
 
 // The workgroup's exclusive prefix sum of x in scan order (subgroups by
 // gl_SubgroupID, then invocations within each), and its total. Vulkan ties
@@ -130,48 +151,102 @@ uint reserve(uint counter, uint capacity, uint count, out uint first) {
     return kept;
 }
 
+// Whether the pyramid hides a brick (world centre, radius): last frame's,
+// seen from last frame's view, in phase 0; this frame's after.
+bool brickHidden(vec3 world, float radius) {
+    if (cull.phase == 0u) {
+        return cull.previousPyramid != 0u &&
+               occluded(displayedSphere(world - cull.scene.previousCameraPosition, radius),
+                        cull.scene.previousView);
+    }
+    return occluded(displayedSphere(world - cull.scene.cameraPosition, radius), cull.scene.view);
+}
+
 void main() {
     SceneBuffer scene = cull.scene;
     uint phase = cull.phase & 1u;
+    bool retest = cull.phase == kBrickRetest;
+    bool brickTest = cull.depth != 0u && occlusionEnabled();
     uint clusterEntry = phase * kMaxVoxelInstances + gl_WorkGroupID.x;
+    uint firstBrick = 0u;
+    uvec2 retestMask = uvec2(~0u);
+    if (retest) {
+        uvec2 record = cull.retest.entries[2u * gl_WorkGroupID.x];
+        clusterEntry = record.x;
+        firstBrick = record.y;
+        retestMask = cull.retest.entries[2u * gl_WorkGroupID.x + 1u];
+    }
     uvec2 entry = scene.voxelInstances.entries[clusterEntry];
     LoadedInstance instance = loadInstance(scene, entry.x);
     ClusterInfo cluster = scene.clusters.clusters[entry.y];
     VoxelPoolBuffer pools = scene.voxelPools;
     float v = cluster.voxelEdge;
     float radius = 0.8660254 * 4.0 * v * instance.scale;
+    float reach = kBrickQuadReach * v * instance.scale;
     mat3 toLocal = transpose(mat3(instance.transform));
     uint list = phase * 2u;
     uint quadBase = voxelQuadListStart(list);
     uint i = gl_LocalInvocationIndex;
     if (i == 0u) {
-        vec3 world = (instance.transform * vec4(cluster.boundsCenter, 1.0)).xyz;
-        // A cascade needs no lighting, only where the voxels block the sun.
-        keptFirst = scene.shadowView != 0u ? 1u : terrainSun(world, entry.y, entry.x);
+        sunState = kSunPending;
         areaSum = 0u;
         subpixelSum = 0u;
     }
     barrier();
-    uint sun = keptFirst << 31;
 
-    for (uint base = 0u; base < cluster.triangleCount; base += 64u) {
+    uint end = retest ? min(firstBrick + 64u, cluster.triangleCount) : cluster.triangleCount;
+    for (uint base = firstBrick; base < end; base += 64u) {
         if (i == 0u) {
             keptCount = 0u;
+            hiddenMask = uvec2(0u);
         }
         barrier();
-        if (base + i < cluster.triangleCount) {
-            uint pool = cluster.firstTriangle + base + i;
+        bool hidden = false;
+        uint pool = cluster.firstTriangle + base + i;
+        if (base + i < end && (retestMask[i >> 5] & (1u << (i & 31u))) != 0u) {
             VoxelBrick brick = pools.bricks.bricks[pool];
             vec3 local = (vec3(brick.originX, brick.originY, brick.originZ) + 2.0) * v;
             vec3 relative = (instance.transform * vec4(local, 1.0)).xyz - scene.cameraPosition;
             vec4 sphere = displayedSphere(relative, radius);
             if (inFrustum(sphere.xyz, sphere.w)) {
+                hidden = brickTest && brickHidden(relative + scene.cameraPosition, reach);
+                if (!hidden) {
+                    keptPool[atomicAdd(keptCount, 1u)] = pool;
+                } else if (cull.phase == 0u) {
+                    atomicOr(hiddenMask[i >> 5], 1u << (i & 31u));
+                }
+            }
+        }
+        if (brickTest && cull.phase == 0u) {
+            barrier();
+            if (i == 0u) {
+                retestFull = false;
+                if (any(notEqual(hiddenMask, uvec2(0u)))) {
+                    uint record = atomicAdd(cull.counters.counters[kCounterBrickRetestDispatch], 1u);
+                    if (record < kMaxBrickRetests) {
+                        cull.retest.entries[2u * record] = uvec2(clusterEntry, base);
+                        cull.retest.entries[2u * record + 1u] = hiddenMask;
+                    } else {
+                        atomicAdd(cull.counters.counters[kCounterBrickRetestDispatch], ~0u);
+                        atomicAdd(cull.counters.counters[kCounterBrickRetestDrops],
+                                  bitCount(hiddenMask.x) + bitCount(hiddenMask.y));
+                        retestFull = true;
+                    }
+                }
+            }
+            barrier();
+            if (retestFull && hidden) {
                 keptPool[atomicAdd(keptCount, 1u)] = pool;
             }
         }
         barrier();
         if (i == 0u) {
             atomicAdd(cull.counters.counters[kCounterVoxelBricks + phase], keptCount);
+            if (keptCount > 0u && sunState == kSunPending) {
+                vec3 world = (instance.transform * vec4(cluster.boundsCenter, 1.0)).xyz;
+                // A cascade needs no lighting, only where the voxels block the sun.
+                sunState = scene.shadowView != 0u ? 1u : terrainSun(world, entry.y, entry.x);
+            }
         }
 
         // The kept bricks' present voxels: thread i decides items i + 64 t
@@ -247,7 +322,7 @@ void main() {
                 uint k, voxel;
                 presentVoxel(i + t * 64u, kept, k, voxel);
                 scene.voxelInstances.entries[quadBase + quadFirst + slot++] =
-                    uvec2(clusterEntry | sun, rankedPool[k] << 6 | voxel);
+                    uvec2(clusterEntry | sunState << 31, rankedPool[k] << 6 | voxel);
             }
         }
         barrier();

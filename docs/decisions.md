@@ -8901,3 +8901,43 @@ differed, not brightness.
 - Measured (report 2026-12-03-day-canopy.md): forest 30 frames EV100 9.77, 180
   frames 9.77; start view 12.71 / 12.70; placement off, two launches with the
   same list: every view `diff 0.0000`, the first view included.
+
+## Voxel bricks against the depth pyramid, with a retest (perf lane, 2026-12-03)
+
+- **Problem:** on the relief parity route with the morning configuration
+  (`tools/routes/parity-relief.route`, 2560x1440 DLSS) voxel bricks +
+  voxel trees were 5.3-7.4 ms of every ground segment (route 14.77 ms). The
+  cluster cull tests a voxel cluster against the pyramid, but a cluster is
+  large; voxel_bricks.comp tested its bricks against the frustum only, so
+  bricks behind near canopy and terrain were listed and rasterised.
+- **Practice:** two-phase hierarchical-Z occlusion (Haar and Aaltonen,
+  "GPU-Driven Rendering Pipelines", SIGGRAPH 2015; Nanite's two-pass
+  occlusion): test against last frame's pyramid, draw, rebuild the pyramid,
+  retest only what the first test rejected. The same rule as our cluster
+  cull, one level finer.
+- **Premise** (throwaway build, no retest; frozen time, morning flags):
+  per-brick test, GPU ms control -> test: start view 11.53 -> 11.05,
+  clearings forest 13.36 -> 11.75, route edge pose 16.22 -> 12.42, route
+  interior pose 9.39 -> 8.90. A per-voxel test as well moved cost from voxel
+  trees into voxel bricks with no net gain (11.80, 11.71, 12.45, 8.85).
+  Without the retest, sparse bright dots appeared in the mid distance
+  (p99.9 of the difference 9-10 against the floor's 2-4): bricks last
+  frame's depth hid that this frame shows.
+- **Chosen:** `--effects voxel-brick-hiz=1` (default off). Phase 0 tests each
+  brick's sphere (radius 3.53 voxel edges: the farthest a quad corner
+  reaches, not the brick's 3.46) against last frame's pyramid and writes,
+  per batch of 64 bricks with any hidden, a record (phase-0 cluster entry,
+  first brick, hidden mask) to a 2^19-record list (8 MiB; the forest edge view writes 180k). Phase 1 tests
+  its own clusters' bricks against this frame's pyramid, then a second
+  dispatch (phase 3) retests the recorded bricks against it and lists the
+  ones it shows. Records past the list's end draw in phase 0 (counted,
+  `voxel brick retests:` line). Cascades are untouched (no pyramid).
+- **Measured** (relief parity route, morning flags + `--grass blades`,
+  2560x1440 DLSS, off -> on): route 13.60 -> 12.28 ms, 1 % low 54.8 -> 63.8
+  fps; meadow 16.10 -> 14.07, grass 14.07 -> 12.83, forest edge 15.17 ->
+  12.43, interior 9.88 -> 9.49, aerial 14.94 -> 14.40. The retest
+  (`voxel bricks late`) costs 0.54-0.87 ms on the ground segments. Images:
+  on against off, and flag off against main, equal the same-build floor at
+  the start view, the clearings forest, the forest edge and in motion
+  (`--placement off`: 0.0000). Single views gain little at the start view
+  (12.38 -> 12.24): few of its bricks are hidden.

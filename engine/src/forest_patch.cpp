@@ -532,6 +532,29 @@ struct PatchCacheHeader {
   uint64_t deposits, droppedHidden, thinned;
 };
 
+// Whether the file holds exactly the header's arrays, checked before any of
+// them is sized from the header (a corrupt count would otherwise allocate).
+bool cacheSizeMatches(const std::filesystem::path &path, const PatchCacheHeader &h) {
+  std::error_code error;
+  const uint64_t size = std::filesystem::file_size(path, error);
+  if (error) {
+    return false;
+  }
+  uint64_t expected = sizeof h;
+  const std::pair<uint64_t, uint64_t> arrays[] = {
+      {h.clusters, sizeof(Cluster)},
+      {h.bricks, sizeof(VoxelBrickRef)},
+      {h.voxels, sizeof(PackedVoxel) + sizeof(uint32_t)},
+      {h.cells, sizeof(PatchCell)}};
+  for (const auto &[count, bytes] : arrays) {
+    if (count > size / bytes) {
+      return false;
+    }
+    expected += count * bytes;
+  }
+  return expected == size;
+}
+
 template <typename T> bool readArray(std::ifstream &in, std::vector<T> &v, uint64_t n) {
   v.resize(n);
   return bool(in.read(reinterpret_cast<char *>(v.data()), std::streamsize(n * sizeof(T))));
@@ -606,7 +629,7 @@ ForestPatches cachedForestPatches(const PatchGrid &grid, std::span<const PatchTe
     ForestPatches p;
     if (in.read(reinterpret_cast<char *>(&h), sizeof h) &&
         std::memcmp(h.magic, kPatchCacheMagic, sizeof h.magic) == 0 &&
-        h.version == kPatchCacheVersion && h.key == key &&
+        h.version == kPatchCacheVersion && h.key == key && cacheSizeMatches(path, h) &&
         readArray(in, p.lod.clusters, h.clusters) && readArray(in, p.lod.bricks, h.bricks) &&
         readArray(in, p.lod.voxels, h.voxels) && readArray(in, p.lod.voxelAxis, h.voxels) &&
         readArray(in, p.cells, h.cells) && in.peek() == std::char_traits<char>::eof() &&

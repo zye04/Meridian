@@ -93,7 +93,8 @@ layout(push_constant) uniform CullConstants {
     RetestBuffer retest;
     ChunkBuffer chunks;
     NodeQueueBuffer nodeQueues;
-    // The BVH depth cluster_traverse.comp processes.
+    // The BVH depth cluster_traverse.comp processes (voxel_bricks.comp: 1
+    // when bricks are tested against the pyramid).
     uint depth;
 } cull;
 

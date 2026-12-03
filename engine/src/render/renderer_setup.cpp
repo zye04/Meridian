@@ -994,6 +994,8 @@ void Renderer::Impl::createScene() {
                            kListUsage, 0);
   retestClusters = createBuffer(VkDeviceSize{kMaxRetestClusters} * 2 * sizeof(uint32_t),
                                 kListUsage, 0);
+  retestBricks = createBuffer(VkDeviceSize{kMaxBrickRetests} * 4 * sizeof(uint32_t),
+                              kListUsage, 0);
   drawCounters = createBuffer(
       sizeof(DrawCounters),
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
@@ -1536,7 +1538,7 @@ Renderer::~Renderer() {
   for (Buffer *buffer :
        {&impl_->vertexPool, &impl_->indexPool, &impl_->meshTable,
         &impl_->instanceTable, &impl_->workItems, &impl_->drawLists, &impl_->drawCounters,
-        &impl_->retestClusters,
+        &impl_->retestClusters, &impl_->retestBricks,
         &impl_->clusterPool, &impl_->clusterVertexPool, &impl_->clusterTrianglePool,
         &impl_->clusterNodePool, &impl_->clusterLevelPool, &impl_->nodeQueues,
         &impl_->voxelBrickPool, &impl_->voxelPool, &impl_->voxelAxisPool, &impl_->voxelPoolInfo,
