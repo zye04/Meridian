@@ -32,6 +32,7 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path);
 
 // Builds and writes the glTF's cluster cache (loadGltf's, byte for byte)
 // if it is missing or stale, without a device: the cook's --clusters.
-void buildClusterCache(const std::filesystem::path &path);
+// Returns whether a current cache is on disk afterwards.
+bool buildClusterCache(const std::filesystem::path &path);
 
 } // namespace meridian
