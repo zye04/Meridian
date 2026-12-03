@@ -1,0 +1,9 @@
+{
+  "name": "energy2b",
+  "staging": ".orm1",
+  "strength": 1.0,
+  "miRoughness": true,
+  "leaf": {"L": 0.440, "C": 0.030, "h": 125.0, "transmissionTint": [1.0, 1.0, 0.45]},
+  "bark": {"L": 0.520, "C": 0.020, "h": 95.0},
+  "twig": {"L": 0.400, "C": 0.035, "h": 70.0}
+}
