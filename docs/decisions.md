@@ -8165,3 +8165,24 @@ mismatching voxel's values (extinction, normal, palette entry, unit). The
 forest on screen was right all along. With `--forest-picks all` the same
 run passed before the fix (9 cells, 44672 voxels, 0 mismatches); why
 only the domes reach the floor was not checked.
+
+
+## Clearings shade pick as one flag (shade lane, 2026-12-03)
+
+The shade lane's pick of 2026-12-02 (c12a05: the clearings grade with
+contrast 1.2, `tools/grades/clearings-shade-c12-2026-12-02.json`, and
+`aerial-distance=0.5`) ranked best for the shade under trees at w4 but
+needed four flags. `--look clearings-shade` is now `--look clearings`
+with that grade and that aerial scale; `--look clearings` is unchanged.
+
+- **Measured** (Release 2560x1440, one launch, the preset's flags per view
+  line, `.superpowers/night3/shade/p1` in the shade worktree): at w4 the
+  lone tree's meadow shadow goes from display rgb 53/56/27 to 60/62/34
+  against the lit meadow 113/118/38 -> 117/120/46 (shade/lit G 0.47 ->
+  0.52); frame mean 71.8 -> 77.5. On a far view over the forest
+  (`--camera 1619 1355.9 69 -1.55 -0.1`) the mid forest goes 32.8 -> 40.7,
+  the distant hills 84.1 -> 84.5: the far forest does not darken.
+- **Rejected:** applying the aerial scale to the first kilometre only
+  (the rest of the path unscaled). Same w4 (diff 0.23/255); on the far
+  view only the distant hills differ (84.5 -> 89.1, a little more haze),
+  not worth a field and a flag.

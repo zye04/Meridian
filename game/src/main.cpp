@@ -1283,16 +1283,21 @@ Options parseOptions(int argc, char **argv) {
       }
     } else if (arg == "--look" && i + 1 < argc) {
       // A named look: sets these flags where it stands, so later ones win.
-      if (std::string_view(argv[++i]) != "clearings") {
-        throw std::runtime_error("--look takes clearings");
+      const std::string_view look = argv[++i];
+      if (look != "clearings" && look != "clearings-shade") {
+        throw std::runtime_error("--look takes clearings or clearings-shade");
       }
+      const bool shadePick = look == "clearings-shade";
       options.forestClearings = true;
       // The source tree's tools/, lexically beside assets/ (which a worktree
       // links to another checkout, so "assets/.." would leave this one).
       options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() / "tools" /
-                          "grades" / "clearings-2026-12-02.json";
+                          "grades" /
+                          (shadePick ? "clearings-shade-c12-2026-12-02.json"
+                                     : "clearings-2026-12-02.json");
       options.haze = Haze::Clean;
       meridian::Effects effects;
+      if (shadePick) effects.aerialDistanceScale = 0.5f;
       effects.cloudShadowStrength = 0.6f;
       effects.cloudFootprint = true;
       effects.shadeLight = true;
@@ -1561,7 +1566,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
