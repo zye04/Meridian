@@ -56,6 +56,12 @@ Reports: `.superpowers/fable-review/reports/2026-12-02-evening-<lane>.md` (main 
 
 Everything not in Now. Rows keep their text (the far-tier targets restated and the lane paths moved to `.superpowers/archive/` on 2026-11-28); read a subsection only when its area opens, then move the rows that matter into Now.
 
+### Asset pipeline
+
+| Item | Detail | Source | Target |
+|---|---|---|---|
+| Cluster cache keyed by texture bytes | One `.clusters` file holds the geometry LOD DAG and the voxel bricks; its key hashes the voxel inputs' texture bytes, so a palette recook (same geometry) rebuilds the whole DAG (~70 s per beech on one core); `meridian-cook --clusters` warms it off the GPU meanwhile | Trees lane 2026-12-03 | Split into a geometry cache and a voxel-colour cache (kCacheVersion bump) so a recook rebuilds only the voxel colours |
+
 ### Look gap vs the Chlorophyll Engine (audit 2026-11-21)
 
 Full diagnosis, evidence screenshots and the proposed order:
