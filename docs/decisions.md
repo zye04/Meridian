@@ -8545,6 +8545,19 @@ Behind `--forest-patches on`, default off.
   6.21 -> 0.06, voxel bricks 11.59 -> 0.32, voxel trees 1.00 -> 0.26. Climb
   view 34.95 -> 18.37 ms, but the trees' run drops 0.47-0.75M BVH nodes
   there, so its cost is understated. Bake 23 s at load.
+- **The column's voxel answers for the column** (morning flags: `--look
+  clearings --voxel-self-shadow 0 --voxel-shadow-offset on`): top-only
+  patches shaded brighter than the trees (low view rows 360-600, OKLab L
+  +0.007/+0.009, chroma +0.003). The light-split debug views name the
+  term: ambient +0.023/+0.026, sun -0.013/-0.017, base colour
+  -0.004/-0.007 with chroma +0.006. The trees show crown sides and lower
+  layers, the patch only sky-facing tops (under the default flags the same
+  cut had read darker: the sign follows the configuration). So the voxel
+  that takes a column's folded depth also takes the column's average
+  colour and six axis depths (as transmittance), weighted by each seen
+  voxel's sky from above x coverage, rather than its own; no brightness
+  trim. The bake marches the axis words of every voxel again (54 s on six
+  cores, then cached).
 - **Bake cache:** `cachedForestPatches` keeps one file,
   `<placement cache>/forest-patches.bin`, keyed by an FNV-1a hash of every
   input and `kPatchCacheVersion`, and overwrites it on a change, so stale
@@ -8566,4 +8579,9 @@ Behind `--forest-patches on`, default off.
   still view, and moving with distance in a fly. The trees are thinned only
   in cells that have a patch. The cost is both sides' clusters inside the
   band.
-- **Measured:** not yet.
+- **Measured:** 30 m/s fly through the hard switch at the climb pose
+  (`--trees --visibility on --forest-patches on`, Render 2560x1440 DLSS,
+  every 3rd of 90 frames): consecutive-frame mean |difference| in the rows
+  holding the switch 2.5-2.9/255, the same as the rest of the far field; no
+  line in the frame pairs. Band 0.3 costs +2.3 ms at the climb view
+  (18.68 -> 21.02 ms) for nothing visible, so the default stays 0.

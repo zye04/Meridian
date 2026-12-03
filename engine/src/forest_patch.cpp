@@ -224,16 +224,16 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
     }
   };
   std::vector<int64_t> lowest(size_t(span) * span, -1);
+  struct ColumnShare {
+    float weight = 0.0f;
+    Vec3 albedo, transmission;
+    float transmittance[6] = {};
+  };
+  std::vector<ColumnShare> shares(size_t(span) * span);
   for (const auto &[key, v] : ownVoxels) {
     const int lx = int(key & 0xFF), lz = int((key >> 8) & 0xFF);
     const int64_t y = int64_t(key >> 16) - (int64_t{1} << 30);
     const size_t column = size_t(lz) * span + lx;
-    const int64_t below = columnTop[column] - y;
-    if (shellLayers > 0 && below > 0 && (below >= shellLayers || !sideOpen(lx, y, lz))) {
-      fold(column, v);
-      ++out.thinned;
-      continue;
-    }
     // Optical depth from the centre out of the forest (every tree's):
     // +x, -x, +y, -y, +z, -z; the whole forest for the hidden test, and
     // within kPatchAxisReach voxels for the stored word, which the shading
@@ -269,6 +269,24 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
       ++out.dropped;
       continue;
     }
+    // What the column shows: each voxel weighted by the sky it sees from
+    // above (exp of the forest's depth over it) and its coverage.
+    {
+      const float w = std::exp(-(toward[2] - 0.5f * depthAt(lx, y, lz, 1))) * v.coverage;
+      ColumnShare &c = shares[column];
+      c.weight += w;
+      c.albedo = c.albedo + v.albedo * w;
+      c.transmission = c.transmission + v.transmission * w;
+      for (int d = 0; d < 6; ++d) {
+        c.transmittance[d] += w * std::exp(-word6[d]);
+      }
+    }
+    const int64_t below = columnTop[column] - y;
+    if (shellLayers > 0 && below > 0 && (below >= shellLayers || !sideOpen(lx, y, lz))) {
+      fold(column, v);
+      ++out.thinned;
+      continue;
+    }
     if (lowest[column] < 0 || int64_t(kept[size_t(lowest[column])].key >> 16) > int64_t(key >> 16)) {
       lowest[column] = int64_t(kept.size());
     }
@@ -276,11 +294,27 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
   }
   for (size_t column = 0; column < folded.size(); ++column) {
     if (lowest[column] >= 0) {
-      VoxelPayload &v = kept[size_t(lowest[column])].voxel;
+      Kept &k = kept[size_t(lowest[column])];
+      VoxelPayload &v = k.voxel;
       for (int a = 0; a < 3; ++a) {
         v.depth[a] += folded[column][a];
       }
       v.coverage = coverageOf(v.depth);
+      // The voxel that takes the column answers for it: its colour and its
+      // crown depths are the column's seen voxels' average, so it shades
+      // as the trees' voxels it stands for would have on average (their
+      // sides and lower layers, not only the sunlit tops).
+      const ColumnShare &c = shares[column];
+      if (c.weight > 0.0f && (folded[column][0] + folded[column][1] + folded[column][2]) > 0.0f) {
+        v.albedo = c.albedo * (1.0f / c.weight);
+        v.transmission = c.transmission * (1.0f / c.weight);
+        k.word = 0;
+        for (int d = 0; d < 6; ++d) {
+          const float depth = -std::log(std::max(c.transmittance[d] / c.weight, 1e-6f));
+          k.word |= std::min<uint32_t>(15, uint32_t(std::lround(depth / kVoxelAxisDepthStep)))
+                    << (4 * d);
+        }
+      }
     }
   }
   for (const Kept &k : kept) {
@@ -461,7 +495,7 @@ ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemp
 namespace {
 
 // Bump when the bake's output changes for the same inputs.
-constexpr uint32_t kPatchCacheVersion = 3;
+constexpr uint32_t kPatchCacheVersion = 4;
 constexpr char kPatchCacheMagic[4] = {'M', 'F', 'P', 'C'};
 
 uint64_t fnv1a(uint64_t h, const void *data, size_t bytes) {

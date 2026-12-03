@@ -265,3 +265,48 @@ TEST_CASE("the patch cache returns the bake, and rebakes when an input changes")
   CHECK(moved.lod.bricks[0].origin[0] != baked.lod.bricks[0].origin[0]);
   std::filesystem::remove_all(dir);
 }
+
+TEST_CASE("the voxel that takes a column answers for the column's seen voxels") {
+  // Two stacked 4 m layers per column: a sky-facing top (albedo 0.3) and a
+  // layer under it (albedo 0.05), dense enough that the shell keeps the top
+  // only (inner columns).
+  int topLo[3] = {-24, 4, -24}, topSize[3] = {48, 4, 48};
+  int lowLo[3] = {-24, 0, -24}, lowSize[3] = {48, 4, 48};
+  VoxelGrid top = block(topLo, topSize, payload(0.1f, 0.1f, 0.1f, {0.3f, 0.3f, 0.3f}));
+  const VoxelGrid low = block(lowLo, lowSize, payload(0.1f, 0.1f, 0.1f, {0.05f, 0.05f, 0.05f}));
+  top.bricks.insert(top.bricks.end(), low.bricks.begin(), low.bricks.end());
+  const std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&top, 1))};
+  const PatchGrid patchGrid{0.0f, 0.0f, 1, 1};
+  const std::vector<DecodedInstance> trees = {tree({32.0f, 0.0f, 32.0f})};
+  const std::vector<uint32_t> cellTrees = {0, 1};
+  const ForestPatches thin = bakeForestPatches(patchGrid, templates, trees, cellTrees, 1);
+  const ForestPatches whole = bakeForestPatches(patchGrid, templates, trees, cellTrees, 0);
+  REQUIRE(thin.thinned > 0);
+  // The inner columns' top voxel: darker than the top layer alone, lighter
+  // than the layer under it, and its sky up no clearer than the top's own.
+  float topAlbedo = 0.0f, thinAlbedo = 0.0f;
+  uint32_t topUp = 0, thinUp = 0;
+  const auto innerTop = [](const ForestPatches &p, float &albedo, uint32_t &up) {
+    for (const VoxelBrickRef &b : p.lod.bricks) {
+      int k = 0;
+      for (uint32_t i = 0; i < 64; ++i) {
+        if (!((b.occupied >> i) & 1u)) {
+          continue;
+        }
+        const uint32_t slot = b.firstVoxel + k++;
+        const int x = b.origin[0] + int(i % 4), y = b.origin[1] + int(i / 4 % 4),
+                  z = b.origin[2] + int(i / 16);
+        if (x == 8 && z == 8 && y == 1) {
+          albedo = unpackVoxelPayload(p.lod.voxels[slot]).albedo.x;
+          up = (p.lod.voxelAxis[slot] >> 8) & 15u;
+        }
+      }
+    }
+  };
+  innerTop(whole, topAlbedo, topUp);
+  innerTop(thin, thinAlbedo, thinUp);
+  CHECK(topAlbedo == doctest::Approx(0.3f).epsilon(0.05));
+  CHECK(thinAlbedo < topAlbedo * 0.97f);
+  CHECK(thinAlbedo > 0.05f);
+  CHECK(thinUp >= topUp);
+}
