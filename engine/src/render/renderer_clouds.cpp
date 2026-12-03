@@ -323,6 +323,7 @@ void Renderer::Impl::drawCloudShadow(VkCommandBuffer cmd, const FrameData &frame
   // Half the rows per frame once a full map exists and the grid kept still
   // (cloud_shadow.comp, placeCloudShadow).
   push.drawList = cloudShadowFullRefresh ? 0 : 1;
+  push.value = effects.cloudFlatBase;
   vkCmdPushConstants(cmd, cloudLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   for (VkPipeline pipeline : {cloudShadowPipeline, cloudShadowBlurPipeline}) {
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);

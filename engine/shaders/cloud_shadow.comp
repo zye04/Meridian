@@ -24,6 +24,7 @@ const int kShadowSteps = 32;
 const float kShadowFootprintTexels = 3.0;
 
 void main() {
+    cloudFlatBase = pc.value;
     Clouds c = pc.scene.clouds;
     int resolution = int(c.shadowResolution);
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);

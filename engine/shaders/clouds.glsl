@@ -234,8 +234,8 @@ vec2 cloudLayer(float type, float coverage) {
 // base and a long taper. The base ramp spans a fifth of the
 // layer: steeper, the density gain turns it into a hard plane whose
 // eroded rim shows as stacked steps along the underside.
-// Flat cumulus bases (Effects::cloudFlatBase, 0..1; the view march and the
-// sky capture set it, the shadow map keeps 0): the base ramp narrows to
+// Flat cumulus bases (Effects::cloudFlatBase, 0..1; the view march, the sky
+// capture and the shadow map set it): the base ramp narrows to
 // 0.3 of its span and the billow and detail erosion are halved at the base,
 // back in full over the lowest third of the layer, so bases are smoother and
 // level and the billows grow toward the tops and sides; the view march

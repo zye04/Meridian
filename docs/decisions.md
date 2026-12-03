@@ -8381,8 +8381,12 @@ in-scatter has a vertical probability that is low at the base.
   scattered light by Nubis' vertical in-scatter ramp, (0.1 + 0.9 x
   ramp(h, 7 %, 14 %))^0.8 (`cloudBaseInScatter`); ambient and ground bounce
   unchanged. Taken by the view march and the sky capture (a
-  `CloudConstants` push constant); the shadow map keeps 0 (the base shape
-  changes by less than its 29 m texels). A first version removed all
+  `CloudConstants` push constant) and the cloud shadow map (the generic
+  push constants' `value`). The shadow map first kept 0, on the guess that
+  the base shape changes by less than its 29 m texels; from above
+  (`-801.5 5500 -107.5 3.40 -0.5`, cloud-cells=2) the clouds at 1 grew
+  visibly larger than their shadows (`.superpowers/night3/clouds/I/air.jpg`
+  in the clouds worktree), so it follows the flag. A first version removed all
   erosion over the lowest third: the bases were flat but, seen from below,
   featureless soft blobs, and no darker.
 - **Measured** (build-check, 2560x1440, DLSS DLAA, `--look clearings
