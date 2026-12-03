@@ -40,7 +40,33 @@ layout(location = 6) flat out uint outMaterialIndex[];
 const float kBladeHeight = 0.32; // m, a clump of average height
 const float kBladeHalfWidth = 0.008; // m at the base
 const float kClumpCell = 0.7; // m, Voronoi cells of the clumps
-const float kRows[4] = float[](0.0, 0.4, 0.75, 1.0);
+// Rows along a blade by its patch's distance: 4 near, 3 past
+// kThreeRowDistance, 2 (a straight blade, no heads) past kTwoRowDistance;
+// the count and width stay, only the curve is coarser where it spans a few
+// pixels.
+const float kThreeRowDistance = 15.0;
+const float kTwoRowDistance = 60.0;
+const float kRows4[4] = float[](0.0, 0.4, 0.75, 1.0);
+const float kRows3[4] = float[](0.0, 0.55, 1.0, 1.0);
+const float kRows2[4] = float[](0.0, 1.0, 1.0, 1.0);
+
+float rowT(uint rows, uint r, bool head) {
+    if (rows == 4u) {
+        const float kHeadRows[4] = float[](0.0, 0.45, 0.9, 1.0);
+        return head ? kHeadRows[r] : kRows4[r];
+    }
+    if (rows == 3u) {
+        const float kHeadRows[4] = float[](0.0, 0.9, 1.0, 1.0);
+        return head ? kHeadRows[r] : kRows3[r];
+    }
+    return kRows2[r];
+}
+
+// A herb leaf's width along it (widest at 0.4, narrow at the tip).
+float leafWidth(float t) {
+    return t < 0.4 ? mix(0.3, 1.0, t / 0.4)
+                   : (t < 0.75 ? mix(1.0, 0.8, (t - 0.4) / 0.35) : mix(0.8, 0.15, (t - 0.75) / 0.25));
+}
 
 vec4 hash4(uvec3 v) {
     uvec3 h = pcg3d(v);
@@ -136,7 +162,11 @@ void main() {
     float size = patchRecord.z;
     float count = patchRecord.w;
     uint blades = min(uint(ceil(count)), kGrassBladesPerPatch);
-    SetMeshOutputsEXT(blades * 8u, blades * 6u);
+    vec2 patchMiddle = patchRecord.xy + 0.5 * size;
+    float patchDistance = length(vec3(patchMiddle.x, terrainHeight(terrain, patchMiddle), patchMiddle.y) -
+                                 scene.cameraPosition);
+    uint rows = patchDistance < kThreeRowDistance ? 4u : (patchDistance < kTwoRowDistance ? 3u : 2u);
+    SetMeshOutputsEXT(blades * 2u * rows, blades * 2u * (rows - 1u));
     uint b = gl_LocalInvocationIndex;
     if (b >= blades) {
         return;
@@ -244,7 +274,7 @@ void main() {
     // Seed heads only near the camera: past ~15 m their pale dots and the
     // lit tips made a lighter band that showed where the field ends.
     float seeds = 1.0 - smoothstep(8.0, 20.0, distanceToCamera);
-    float kind = herb ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
+    float kind = herb || rows == 2u ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
     float evenShade = smoothstep(12.0, 60.0, distanceToCamera);
     if (kind > 0.0) {
         height *= 1.15;
@@ -253,20 +283,17 @@ void main() {
     float flatten = 0.25 + 0.35 * smoothstep(5.0, 30.0, distanceToCamera) +
                     0.4 * smoothstep(30.0, 80.0, distanceToCamera);
 
-    uint v0 = b * 8u;
+    uint v0 = b * 2u * rows;
     // A head is a near-square at the tip: the last two rows close together,
     // held at a fixed width (flowers ~2.5 cm, seed heads ~1.2 cm).
-    const float kHeadRows[4] = float[](0.0, 0.45, 0.9, 1.0);
-    for (uint r = 0u; r < 4u; ++r) {
-        float t = kind > 0.0 ? kHeadRows[r] : kRows[r];
+    for (uint r = 0u; r < rows; ++r) {
+        float t = rowT(rows, r, kind > 0.0);
         vec3 spine = bezier(root0, p1, p2, t);
         vec3 previousSpine = bezier(previousRoot0, previousP1, previousP2, t);
         vec3 tangent = normalize(bezierTangent(root0, p1, p2, t));
         vec3 faceNormal = normalize(cross(side, tangent));
-        const float kLeaf[4] = float[](0.3, 1.0, 0.8, 0.15);
-        float w = halfWidth * (herb ? kLeaf[r]
-                               : 1.0 - 0.85 * t * t);
-        if (kind > 0.0 && r >= 2u) {
+        float w = halfWidth * (herb ? leafWidth(t) : 1.0 - 0.85 * t * t);
+        if (kind > 0.0 && r + 2u >= rows) {
             w = max(kind > 1.5 ? 0.0125 : 0.006, 0.6 * pixel);
         }
         for (uint e = 0u; e < 2u; ++e) {
@@ -290,8 +317,8 @@ void main() {
             outMaterialIndex[v] = 0u;
         }
     }
-    uint p0 = b * 6u;
-    for (uint r = 0u; r < 3u; ++r) {
+    uint p0 = b * 2u * (rows - 1u);
+    for (uint r = 0u; r + 1u < rows; ++r) {
         uint a = v0 + 2u * r;
         gl_PrimitiveTriangleIndicesEXT[p0 + 2u * r] = uvec3(a, a + 1u, a + 2u);
         gl_PrimitiveTriangleIndicesEXT[p0 + 2u * r + 1u] = uvec3(a + 1u, a + 3u, a + 2u);

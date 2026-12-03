@@ -7,6 +7,9 @@
 #include "terrain.glsl"
 #include "grass.glsl"
 
+// Last frame's depth pyramid (min-reduced, reverse-Z), the cull passes'.
+layout(set = 0, binding = 0) uniform sampler2D depthPyramid;
+
 // The ground-cover generator's patch list: one thread per node of
 // kGrassLevels camera-centred kGrassGrid^2 windows of a patch quadtree. A
 // node is drawn (a leaf) when it does not split and its parent does, by 3-D
@@ -61,6 +64,40 @@ float nodeDistance(Terrain terrain, vec3 camera, vec2 corner, float size, out fl
     return length(max(max(lo - camera, camera - hi), 0.0));
 }
 
+// Behind last frame's depth, as last frame's camera saw the node's sphere
+// (its warp included): patches behind hills and ridges are not drawn. A
+// patch that comes into view this frame is drawn one frame late, as the
+// cull passes' first phase would; within one texel of margin under jitter.
+bool occludedLastFrame(SceneBuffer scene, vec3 world, float radius) {
+    vec3 relative = world - scene.previousCameraPosition;
+    float d = length(relative.xz);
+    float nearDrop = curvatureDrop(scene, vec3(max(d - radius, 0.0), 0.0, 0.0));
+    float farDrop = curvatureDrop(scene, vec3(d + radius, 0.0, 0.0));
+    relative.y -= nearDrop;
+    radius += farDrop - nearDrop;
+    vec3 c = (scene.previousView * vec4(relative, 1.0)).xyz;
+    c.z = -c.z;
+    if (c.z < radius + scene.nearPlane) {
+        return false;
+    }
+    vec3 cr = c * radius;
+    float czr2 = c.z * c.z - radius * radius;
+    float vx = sqrt(c.x * c.x + czr2);
+    float vy = sqrt(c.y * c.y + czr2);
+    vec4 ndc = vec4((vx * c.x - cr.z) / (vx * c.z + cr.x), (vy * c.y - cr.z) / (vy * c.z + cr.y),
+                    (vx * c.x + cr.z) / (vx * c.z - cr.x), (vy * c.y + cr.z) / (vy * c.z - cr.y)) *
+               scene.projectionScale.xyxy;
+    vec4 uv = ndc * 0.5 + 0.5;
+    vec2 pyramidSize = vec2(textureSize(depthPyramid, 0));
+    vec4 bounds = vec4(min(uv.xy, uv.zw), max(uv.xy, uv.zw)) +
+                  vec4(-1.0, -1.0, 1.0, 1.0) / pyramidSize.xyxy;
+    vec2 size = (bounds.zw - bounds.xy) * pyramidSize;
+    float level = clamp(ceil(log2(max(size.x, size.y))), 0.0,
+                        float(textureQueryLevels(depthPyramid) - 1));
+    float farthest = textureLod(depthPyramid, (bounds.xy + bounds.zw) * 0.5, level).r;
+    return scene.nearPlane / (c.z - radius) < farthest;
+}
+
 void main() {
     SceneBuffer scene = pc.scene;
     Terrain terrain = scene.terrain;
@@ -111,6 +148,11 @@ void main() {
     vec3 boxHi =
         vec3(corner.x + size + kGrassMaxReach, highest, corner.y + size + kGrassMaxReach) - camera;
     if (!displayedBoxInFrustum(scene, boxLo, boxHi)) {
+        return;
+    }
+    // farAlbedo.w: 1 when last frame's pyramid is valid and the test is on.
+    if (pc.patches.farAlbedo.w > 0.5 &&
+        occludedLastFrame(scene, camera + 0.5 * (boxLo + boxHi), 0.5 * length(boxHi - boxLo))) {
         return;
     }
     float count = float(kGrassBladesPerPatch) * density * grassCover(terrain, middle);

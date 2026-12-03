@@ -292,6 +292,8 @@ struct Effects {
   // much farther before the first aggregation step, and every later level
   // with them (cost grows with its square).
   float grassRange = 1.0f;
+  // Grass patches behind last frame's depth are not drawn (for A/B).
+  bool grassHiZ = true;
 };
 
 // GPU time of one named frame pass.
