@@ -163,6 +163,8 @@ struct Renderer::Impl {
   VkPipeline referencePipeline = VK_NULL_HANDLE;
   // Each cascade's rendered window, the sun it was rendered for and what
   // plan chose for this frame. shadowStale: instances or placement changed.
+  // --cascade-ladder: which cascades of the kShadowCascades slots are used.
+  CascadeLayout cascadeLayout = kQuadCascades;
   std::array<Image, kShadowCascades> shadowMaps;
   std::array<uint32_t, kShadowCascades> shadowTextures = {};
   std::array<CascadeWindow, kShadowCascades> shadowWindows;
@@ -754,6 +756,7 @@ struct Renderer::Impl {
   // Raster sun shadows (renderer_shadows.cpp). plan runs on the CPU before
   // the scene upload and fills scene.sunShadows; record renders what plan chose.
   void createSunShadows();
+  void createShadowMaps();
   void destroySunShadows();
   void planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 camera, Vec3 sunDirection);
   void recordSunShadows(VkCommandBuffer cmd, const FrameData &frame);

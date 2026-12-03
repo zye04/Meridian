@@ -41,6 +41,25 @@ TEST_CASE("cascade radii") {
   }
 }
 
+TEST_CASE("the cascade ladder spans the quad layout's range at half the ratio") {
+  CHECK(cascadeRadius(0, kLadderCascades) == 20.0);
+  CHECK(cascadeRadius(kLadderCascades.count - 1, kLadderCascades) ==
+        cascadeRadius(kQuadCascades.count - 1, kQuadCascades));
+  for (uint32_t i = 0; i < kQuadCascades.count; ++i) {
+    // Every quad radius is a ladder radius, at the same texel.
+    CHECK(cascadeRadius(2 * i, kLadderCascades) == cascadeRadius(i, kQuadCascades));
+    CHECK(cascadeHalfSize(2 * i, kLadderCascades) == cascadeHalfSize(i, kQuadCascades));
+  }
+  // Far cells from the cascade past 1280 m in both: quad's last, the
+  // ladder's last two.
+  for (uint32_t i = 0; i < kQuadCascades.count; ++i) {
+    CHECK(castsFarCells(i, kQuadCascades) == (i == 4));
+  }
+  for (uint32_t i = 0; i < kLadderCascades.count; ++i) {
+    CHECK(castsFarCells(i, kLadderCascades) == (i >= 7));
+  }
+}
+
 TEST_CASE("light basis orthonormal") {
   for (const Vec3 sun : kSuns) {
     const LightBasis b = lightBasis(sun);

@@ -8186,3 +8186,30 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   (the rest of the path unscaled). Same w4 (diff 0.23/255); on the far
   view only the distant hills differ (84.5 -> 89.1, a little more haze),
   not worth a field and a flag.
+
+## Sun cascade ladder: built, one fly-in (lane seam, 2026-12-02 evening)
+
+- Spec `docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`
+  (decided, option A). `--cascade-ladder on|off` (default off): 9 cascades
+  of 20 x 2^i m. kShadowCascades is the array bound (9), SceneData 2848 ->
+  3040 B; the quad layout uses 5 slots, the ladder's 4 extra maps exist only
+  once it is on.
+- Fly-in, lone hornbeam, `--placement off` (so no scroll), user preset
+  flags, `Render 2560x1440, display 2560x1440, jitter phases 8, mip bias 0,
+  DLSS`: `Loaded: resident 3868 MiB` off, `3932 MiB` on (+64); last-frame
+  GPU 6.86 / 7.00 ms; 0 dropped in every cascade (cascade 1 need 533
+  drawn clusters on, the old 80 m cascade's 71 now in cascade 2). The tree
+  shadow turns from blob to dapple about three frames (0.75 s, ~25 m)
+  earlier on, in smaller steps (`meridian-seam/.superpowers/evening/seam/tiles-ladder-009-017.jpg`).
+- Night 2026-12-03, placement on, trees, `--shadow-scroll on`, 180-frame
+  fly-in at the hornbeam (110 m -> 20 m; the far forest crosses the 320 m
+  step), same binary, `Render 2560x1440, display 2560x1440, jitter phases 8,
+  mip bias 0, DLSS`: `Loaded: resident 8045 MiB` off, `8109 MiB` on (+64);
+  `sun shadows: 7 cascade renders, max 31.24 ms, 39 strips` off, `12 cascade
+  renders, max 25.11 ms, 57 strips` on (the far-cells re-render hitch is
+  split); 0 dropped in every cascade; last frame 8.40 / 8.27 ms. The
+  hornbeam's shadow dapples from ~75 m on, ~45 m off. User start view:
+  0.69/255 mean difference off vs on (the placement floor is ~0.58).
+  Checked build (`build-check`) at the start view, ladder on: 0 validation
+  errors, placement and far-field replica checks 0 mismatches.
+- Not checked: the route; forest interior views.

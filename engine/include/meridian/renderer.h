@@ -467,6 +467,12 @@ public:
   // Moving cascades keep their texels shifted by whole texels and render only
   // the strip that enters, instead of the whole map (off by default).
   void setShadowScroll(bool scroll);
+  // Sun cascades every 2x in radius (9, 20 .. 5120 m) instead of every 4x
+  // (5): half the texel in every second octave and 2x steps between
+  // cascades instead of 4x (spec 2026-12-02-cascade-ladder-design.md).
+  // Off by default; on adds four 2048^2 maps (64 MiB). Meant with
+  // setShadowScroll(true): without it a re-render covers 9 maps.
+  void setCascadeLadder(bool ladder);
   // The slowest sun shadows pass over the run, in ms.
   float sunShadowMaxMs() const;
 

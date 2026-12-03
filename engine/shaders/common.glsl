@@ -506,7 +506,10 @@ layout(buffer_reference, std430) readonly buffer StreamCoordBuffer {
     ivec2 coords[];
 };
 
-const uint kShadowCascades = 5u;
+const uint kShadowCascades = 9u;
+// Cascades past this radius cast trees as far cells (shadow_cascades.h
+// kFarCellCascadeRadius); the last one within it is 1280 m in both layouts.
+const float kFarCellCascadeRadius = 1280.0;
 
 // Must match GpuSunShadowCascade / GpuSunShadows in gpu_types.h. origin is
 // the cascade's center relative to the camera; u, v span the map, d points
