@@ -138,6 +138,8 @@ the trees back (hidden by default). Capture runs print validation errors,
   (`Window::framebufferSize`), so startup prints one `Swapchain:` line.
 - Interactive runs pick up the user's mouse; use capture runs for checks.
 - Captures step time by a fixed 1/60 s (motion and exposure adaptation).
+  The exposure jumps to its target for the first 30 frames of a launch and
+  of each `--capture-views` view, so 30 frames already meter as settled.
   With `--placement off`, two captures of the same view with the same
   build match exactly (0.0000/255 mean) when the view sits at the same
   position in the same `--capture-views` list, except the first view of a

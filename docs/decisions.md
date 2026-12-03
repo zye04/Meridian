@@ -8882,3 +8882,22 @@ differed, not brightness.
   at most 32 m including the cross-fade octave, the metre patches at
   kNoiseCell / 4), so the grain does not pop when the camera crosses
   x or z = +-2000 m.
+
+## Exposure snaps to its target after a cut (canopy lane, 2026-12-03)
+
+- Problem: `Renderer::cut()` (every `--capture-views` view) put the exposure
+  back to `kInitialEv100` (15), and the meter eased from there at 1.5/s. A
+  45-frame view covered 68 % of the way: at the clearings forest pose
+  (`-292.4 1232.8 401.6 2.356 0.2`, morning configuration) it printed EV100
+  11.39 where the game settles at 9.80, 1.6 EV dark (display mean 25/255
+  against 46/255); the default 120 frames left ~0.26 EV. Lanes judged the
+  forest interior and the key on these frames since 2026-12-02.
+- Choice: for the first 30 frames after a cut (and at launch) the adaptation
+  step is long enough to land on the target each frame (`kExposureSnapSeconds`),
+  as engines do on a camera cut (Unreal: PostProcessEyeAdaptation.cpp sets
+  ForceTarget on `View.bCameraCut`). 30 frames because the GI probes and ground cache start cleared
+  and warm up over the first frames; the meter follows the image while they do.
+  Interactive adaptation is unchanged except at launch.
+- Measured (report 2026-12-03-day-canopy.md): forest 30 frames EV100 9.77, 180
+  frames 9.77; start view 12.71 / 12.70; placement off, two launches with the
+  same list: every view `diff 0.0000`, the first view included.
