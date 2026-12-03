@@ -6,6 +6,7 @@
 #include "gpu_types.h"
 #include "vulkan_util.h"
 
+#include <unordered_map>
 #include <meridian/gi.h>
 #include <meridian/placement.h>
 #include <meridian/renderer.h>
@@ -508,6 +509,8 @@ struct Renderer::Impl {
   Buffer materialBuffer;
   uint32_t materialCount = 0;
   std::vector<Image> textures;
+  // Renderer::uploadTexture(contentKey, load).
+  std::unordered_map<uint64_t, TextureId> texturesByContent;
   // CPU copy of what draw ordering and acceleration structures need.
   std::vector<MaterialData> materials;
   GpuTerrain terrain;
