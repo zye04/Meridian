@@ -7,12 +7,14 @@
 #include "terrain.glsl"
 #include "grass.glsl"
 
-// The ground-cover generator's patch list: one thread per patch of
-// kGrassLevels nested camera-centred grids. Level l's grid is snapped to
-// twice its patch size, so level l - 1's square ends on its patch edges and
-// each level covers exactly the ring the finer one leaves. A patch is kept
-// where its box is in view and the sward grows; its blade count falls with
-// distance (grassLevelDensity) and the sward's cover.
+// The ground-cover generator's patch list: one thread per node of
+// kGrassLevels camera-centred kGrassGrid^2 windows of a patch quadtree. A
+// node is drawn (a leaf) when it does not split and its parent does, by 3-D
+// distance to their boxes (grassSplitDistance), so every node decides alone;
+// from above the fine levels drop out instead of drawing dense rings under
+// the camera. A leaf is kept where its box is in view and the sward grows;
+// its blade count falls with distance (grassLevelDensity) and the sward's
+// cover.
 
 layout(local_size_x = 64) in;
 
@@ -42,6 +44,23 @@ float grassCover(Terrain terrain, vec2 p) {
     return 1.0 - smoothstep(0.6, 0.75, length(slope));
 }
 
+// Distance from the camera to a node's box: the ground under its corners
+// (bulging between them on coarse nodes) up to the tallest blade. A parent
+// and its four children compute the parent's from the same samples.
+float nodeDistance(Terrain terrain, vec3 camera, vec2 corner, float size, out float lowest,
+                   out float highest) {
+    float h00 = terrainHeight(terrain, corner);
+    float h10 = terrainHeight(terrain, corner + vec2(size, 0.0));
+    float h01 = terrainHeight(terrain, corner + vec2(0.0, size));
+    float h11 = terrainHeight(terrain, corner + vec2(size));
+    float bulge = 0.5 + 0.15 * size;
+    lowest = min(min(h00, h10), min(h01, h11)) - bulge;
+    highest = max(max(h00, h10), max(h01, h11)) + kGrassMaxHeight + bulge;
+    vec3 lo = vec3(corner.x, lowest, corner.y);
+    vec3 hi = vec3(corner.x + size, highest, corner.y + size);
+    return length(max(max(lo - camera, camera - hi), 0.0));
+}
+
 void main() {
     SceneBuffer scene = pc.scene;
     Terrain terrain = scene.terrain;
@@ -53,42 +72,40 @@ void main() {
     uint cell = index % (kGrassGrid * kGrassGrid);
     ivec2 i = ivec2(cell % kGrassGrid, cell / kGrassGrid);
     float size = kGrassPatchSize * float(1u << level);
-    vec2 centre = floor(scene.cameraPosition.xz / (2.0 * size)) * (2.0 * size);
-    if (level > 0u) {
-        // The finer level's square, in this level's patch indices.
-        vec2 finer = floor(scene.cameraPosition.xz / size) * size;
-        ivec2 lo = ivec2(kGrassGrid / 2u - kGrassGrid / 4u) + ivec2(round((finer - centre) / size));
-        if (all(greaterThanEqual(i, lo)) && all(lessThan(i, lo + ivec2(kGrassGrid / 2u)))) {
+    vec3 camera = scene.cameraPosition;
+    vec2 centre = floor(camera.xz / (2.0 * size)) * (2.0 * size);
+    vec2 corner = centre + (vec2(i) - float(kGrassGrid / 2u)) * size;
+
+    float lowest;
+    float highest;
+    float d = nodeDistance(terrain, camera, corner, size, lowest, highest);
+    if (level > 0u && d < grassSplitDistance(level)) {
+        return;
+    }
+    if (level + 1u < kGrassLevels) {
+        vec2 parent = floor(corner / (2.0 * size)) * (2.0 * size);
+        float parentLowest;
+        float parentHighest;
+        if (nodeDistance(terrain, camera, parent, 2.0 * size, parentLowest, parentHighest) >=
+            grassSplitDistance(level + 1u)) {
             return;
         }
-    }
-    vec2 corner = centre + (vec2(i) - float(kGrassGrid / 2u)) * size;
-    vec2 middle = corner + 0.5 * size;
-    float x = length(middle - scene.cameraPosition.xz) / size;
-    float density = grassLevelDensity(x);
-    if (x * size > kGrassEnd + size) {
+    } else if (d >= kGrassEnd) {
         return;
     }
 
-    float h00 = terrainHeight(terrain, corner);
-    float h10 = terrainHeight(terrain, corner + vec2(size, 0.0));
-    float h01 = terrainHeight(terrain, corner + vec2(0.0, size));
-    float h11 = terrainHeight(terrain, corner + vec2(size));
-    // The ground between the corners bulges past them on the coarse levels;
-    // a tip leans and blows up to kGrassMaxReach beyond its root, so a
+    vec2 middle = corner + 0.5 * size;
+    float ground = terrainHeight(terrain, middle);
+    float density = grassLevelDensity(level, length(vec3(middle.x, ground, middle.y) - camera));
+    // A tip leans and blows up to kGrassMaxReach beyond its root, so a
     // patch just outside a side plane can still have tips on screen.
-    float bulge = 0.5 + 0.15 * size;
-    float lowest = min(min(h00, h10), min(h01, h11)) - bulge;
-    float highest = max(max(h00, h10), max(h01, h11)) + kGrassMaxHeight + bulge;
-    vec3 boxLo = vec3(corner.x - kGrassMaxReach, lowest, corner.y - kGrassMaxReach) -
-                 scene.cameraPosition;
-    vec3 boxHi = vec3(corner.x + size + kGrassMaxReach, highest, corner.y + size + kGrassMaxReach) -
-                 scene.cameraPosition;
+    vec3 boxLo = vec3(corner.x - kGrassMaxReach, lowest, corner.y - kGrassMaxReach) - camera;
+    vec3 boxHi =
+        vec3(corner.x + size + kGrassMaxReach, highest, corner.y + size + kGrassMaxReach) - camera;
     if (!displayedBoxInFrustum(scene, boxLo, boxHi)) {
         return;
     }
-    float count = float(kGrassBladesPerPatch) * density *
-                  grassCover(terrain, middle);
+    float count = float(kGrassBladesPerPatch) * density * grassCover(terrain, middle);
     if (count < 0.05) {
         return;
     }
