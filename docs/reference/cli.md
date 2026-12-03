@@ -180,7 +180,10 @@ Every other flag needs a reload and is the launch's only (`--trees`,
 `--placement`, `--voxel-lod`, `--far-field`, `--gi`,
 `--shadows`, `--aa`, `--lod-error`, `--clouds`, ...); a view line that
 gives one is an error. The launch's own view options are every view's
-defaults; a line overrides them. Words split on whitespace (no quoting).
+defaults; a line overrides them. A line's `--effects` replaces the whole
+set, a `--look` preset's effects included (`--look clearings`:
+`cloud-shadow=0.6,cloud-footprint=1,shade-light=1`), so an A/B line restates
+them. Words split on whitespace (no quoting).
 Not with `--capture`, `--benchmark`, `--reference` or camera velocities.
 Each view starts with `Renderer::cut()`, which leaves the renderer as a
 fresh launch's first frame finds it (temporal histories: the DLSS reset
