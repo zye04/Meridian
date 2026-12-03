@@ -1255,8 +1255,9 @@ constexpr uint32_t kGrassLevels = 9;
 constexpr uint32_t kGrassGrid = 256;
 constexpr uint32_t kGrassMaxPatches = 262144;
 // Must match GrassPatchBuffer: grass.mesh's task arguments, the blades'
-// albedo (w: Effects::grassRange), then the patches (corner x, z, size,
-// blade count).
+// albedo (w: Effects::grassRange), the far albedo (w: 1 when the patch
+// pass tests last frame's depth pyramid), then the patches (corner x, z,
+// size, blade count).
 struct GrassPatchesHeader {
   uint32_t drawTasks[3];
   uint32_t pad;
