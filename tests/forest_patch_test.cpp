@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <sstream>
+#include <string>
 #include <vector>
 
 using namespace meridian;
@@ -380,6 +382,17 @@ TEST_CASE("a truncated or corrupt patch cache is rebaked, not trusted") {
   const ForestPatches corrupt = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
   REQUIRE(!corrupt.lod.bricks.empty());
   CHECK(corrupt.lod.bricks[0].firstVoxel == baked.lod.bricks[0].firstVoxel);
+  // A header whose voxel count no file could hold: rebaked before any array
+  // is sized from it (no allocation failure).
+  {
+    std::fstream f{file, std::ios::in | std::ios::out | std::ios::binary};
+    const uint64_t huge = uint64_t{1} << 60;
+    f.seekp(32);
+    f.write(reinterpret_cast<const char *>(&huge), sizeof huge);
+  }
+  const ForestPatches counted = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
+  CHECK(counted.lod.voxels.size() == baked.lod.voxels.size());
+  CHECK(std::filesystem::file_size(file) == size0);
   for (const auto &entry : std::filesystem::directory_iterator(dir)) {
     CHECK(entry.path().extension() != ".tmp");
   }
@@ -399,4 +412,23 @@ TEST_CASE("the default shell keeps tops and three layers of open walls") {
   CHECK(kPatchShellLayers == 3);
   CHECK(p.lod.voxels.size() == 10 * 10 + 44 * 3);
   CHECK(p.lod.voxels.size() + p.thinned + p.droppedHidden == 12 * 8 * 12);
+}
+
+// The shaders carry their own copy of the 4 m patch edge (cell_cull.comp's
+// switch test, voxel_shading.glsl's far-matte distance): each must match.
+TEST_CASE("shader copies of the patch voxel edge match kPatchVoxelEdge") {
+  const std::pair<const char *, const char *> copies[] = {
+      {"cell_cull.comp", "const float kPatchVoxelEdge = "},
+      {"voxel_shading.glsl", "const float kFarMatteVoxelEdge = "}};
+  for (const auto &[file, declaration] : copies) {
+    std::ifstream in{std::filesystem::path(MERIDIAN_SHADER_DIR) / file};
+    REQUIRE(in);
+    std::stringstream text;
+    text << in.rdbuf();
+    const std::string source = text.str();
+    const size_t at = source.find(declaration);
+    INFO(file);
+    REQUIRE(at != std::string::npos);
+    CHECK(std::stof(source.substr(at + std::strlen(declaration))) == kPatchVoxelEdge);
+  }
 }
