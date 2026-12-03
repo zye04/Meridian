@@ -307,6 +307,15 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
         vec3 billowNoise = textureLod(textures3D[c.detailNoise],
                                       shapePoint / (c.detailNoisePeriod * kBillowScale), billowLod).rgb;
         float billows = 1.0 - dot(billowNoise, vec3(0.5, 0.3, 0.2));
+        // Cauliflower: a second octave of lobes at half the size on the
+        // upper part, so heaped lobes carry smaller lobes.
+        float small = cloudBillows * smoothstep(0.3, 0.8, h);
+        if (small > 0.0) {
+            vec3 smallNoise = textureLod(textures3D[c.detailNoise],
+                                         shapePoint / (c.detailNoisePeriod * 0.5 * kBillowScale),
+                                         max(0.0, billowLod - 1.0)).rgb;
+            billows = mix(billows, 0.6 * billows + 0.4 * (1.0 - dot(smallNoise, vec3(0.5, 0.3, 0.2))), small);
+        }
         shape = clamp(remap(shape, billows * billowErosion, 1.0, 0.0, 1.0), 0.0, 1.0);
     }
     shape = mix(shape, 1.0, kStratusShapeFloor * (1.0 - type));

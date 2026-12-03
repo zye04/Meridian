@@ -231,7 +231,10 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
                         break;
                     }
                     float lightLod = lod + float(j) * 0.5;
-                    bool fine = j < kLightFineSteps && result.transmittance > kCheapLighting;
+                    // With billows (cloudBillows), two fine steps more (to
+                    // ~300 m), so the lobes shade each other.
+                    int fineSteps = kLightFineSteps + (cloudBillows > 0.0 ? 2 : 0);
+                    bool fine = j < fineSteps && result.transmittance > kCheapLighting;
                     opticalDepth += (fine ? cloudDensity(q, lightLod)
                                           : cloudDensityCoarse(q, lightLod)) * ds;
                     s += ds;
