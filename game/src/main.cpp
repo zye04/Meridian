@@ -872,7 +872,7 @@ meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
 
 // "pom=0,micro=0,contact=0": comma-separated name=value over the defaults.
 // Names: pom, pom-depth, pom-shadow, terrain-detail, sward, canopy, micro, micro-strength, contact,
-// contact-length, bloom, shade-light (on/off are 0/1).
+// contact-length, bloom, shade-light, grass (on/off are 0/1).
 meridian::Effects parseEffects(const std::string &text) {
   meridian::Effects e;
   size_t begin = 0;
@@ -917,6 +917,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "patches") e.forestPatches = value != 0.0f;
     else if (name == "far-matte") e.farMatte = value != 0.0f;
     else if (name == "ground-canopy") e.groundCanopy = value != 0.0f;
+    else if (name == "grass") e.grass = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;
@@ -1004,6 +1005,7 @@ struct Options {
   meridian::Renderer::SkyReflection skyReflection = meridian::Renderer::SkyReflection::Mix;
   float foliageRoughnessFloor = 0.0f;
   bool shadeLight = false;
+  bool grass = false;
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   bool cascadeLadder = false;
@@ -1478,6 +1480,12 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--shade-light takes off or on");
       }
       options.shadeLight = mode == "on";
+    } else if (arg == "--grass" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "off" && mode != "blades") {
+        throw std::runtime_error("--grass takes off or blades");
+      }
+      options.grass = mode == "blades";
     } else if (arg == "--crown-fill" && i + 1 < argc) {
       const std::string mode = argv[++i];
       const char *names[] = {"off", "on"};
@@ -1602,7 +1610,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass off|blades, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --forest-patches off|on, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered|horizon|filtered-horizon, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
@@ -1827,8 +1835,11 @@ int scoreForest(const Options &options) {
 
 int main(int argc, char **argv) {
   Options options = parseOptions(argc, argv);
+  // The olive sward-only tint stands in for missing blades; with generated
+  // blades the sward and blades share one green halfway between it and the
+  // scanned grass's (the reference's G/R is 1.3-1.5 at every distance).
   if (!options.groundCover && !gGrassTintGiven) {
-    gGrassTint = kSwardOnlyGrassTint;
+    gGrassTint = options.grass ? (kGrassTint + kSwardOnlyGrassTint) * 0.5f : kSwardOnlyGrassTint;
   }
   if (options.scoreForestPath) {
     return scoreForest(options);
@@ -1900,6 +1911,18 @@ int main(int argc, char **argv) {
   renderer.setVoxelFine(options.voxelFine);
   renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
   renderer.setShadeLight(options.shadeLight);
+  // Generated blades: the scanned grass's own tint near (a blade's green),
+  // the sward's (gGrassTint) by 60 m, darker by kFarBladeShade there: sparse
+  // far blades are lit like an open surface, while the sward they meet is a
+  // shaded mat, so at the same albedo they read as a brighter band.
+  constexpr float kFarBladeShade = 0.45f;
+  const auto bladeAlbedo = [](meridian::Vec3 tint) {
+    return meridian::Vec3{std::min(tint.x, 2.0f) * kGrassMatAlbedo.x,
+                          std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
+                          std::min(tint.z, 2.0f) * kGrassMatAlbedo.z};
+  };
+  renderer.setGrass({options.grass, bladeAlbedo(gGrassTint),
+                     bladeAlbedo(gGrassTint) * kFarBladeShade});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);
@@ -1979,6 +2002,8 @@ int main(int argc, char **argv) {
        {{"rock_cliff_tg1mcgbl", 2.0f, 0.0891f}, {"layered_rock_vl0fdhdo", 3.0f, 0.1495f}}},
   };
   meridian::TerrainMaterial material;
+  // With generated blades the sward carries their grain past where they end.
+  material.swardGrain = options.grass ? 1.0f : 0.0f;
   if (options.farSward && (options.streamed || !options.groundCover)) {
     material.sward = grassMatSward();
     material.swardLayerId = kGrassMatLayerId;

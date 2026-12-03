@@ -1006,6 +1006,11 @@ void Renderer::Impl::createScene() {
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
           VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
       0);
+  grassPatches = createBuffer(
+      kGrassPatchesSize,
+      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+          VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+      0);
   // Nodes are two uints (terrain.glsl).
   constexpr VkDeviceSize kNodeSize = 2 * sizeof(uint32_t);
   terrainLists = createBuffer(VkDeviceSize{3} * kMaxTerrainNodes * kNodeSize, kListUsage, 0);
@@ -1081,6 +1086,11 @@ void Renderer::Impl::createScenePipelines(bool debugId) {
   meshDesc.fragmentShader = debugId ? "terrain_debug.frag" : visibility ? "terrain_vt.frag" : "terrain.frag";
   meshDesc.alphaBlend = false;
   terrainPipeline = createGraphicsPipeline(dev, meshDesc);
+  // The generator's blades: the terrain's interface, both sides (cull mode
+  // is dynamic).
+  meshDesc.meshShader = debugId ? "grass_debug.mesh" : "grass.mesh";
+  meshDesc.fragmentShader = debugId ? "grass_debug.frag" : visibility ? "grass_vt.frag" : "grass.frag";
+  grassPipeline = createGraphicsPipeline(dev, meshDesc);
 
   // Far cells' canopy boxes, back faces culled; voxel.frag writes the march's
   // depth behind the face (conservative depth_less).
@@ -1112,7 +1122,7 @@ void Renderer::Impl::createScenePipelines(bool debugId) {
 void Renderer::Impl::destroyScenePipelines() {
   for (VkPipeline *pipeline :
        {&skyPipeline, &meshPipeline, &maskedMeshPipeline, &maskedDepthPipeline,
-        &blendedMeshPipeline, &terrainPipeline, &voxelPipeline, &voxelInstancePipeline,
+        &blendedMeshPipeline, &terrainPipeline, &grassPipeline, &voxelPipeline, &voxelInstancePipeline,
         &visibilityPipeline, &visibilityMaskedPipeline}) {
     vkDestroyPipeline(device.device, *pipeline, nullptr);
     *pipeline = VK_NULL_HANDLE;
@@ -1191,6 +1201,15 @@ void Renderer::Impl::createPipelines() {
         "vkCreatePipelineLayout");
   terrainSelectPipeline =
       createComputePipeline(dev, "terrain_select.comp", terrainSelectLayout);
+
+  // The ground-cover generator's patch pass reads the sward bake (bindless,
+  // set 1), bound with the cull set as set 0.
+  VkPushConstantRange grassPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GrassConstants)};
+  VkPipelineLayoutCreateInfo grassLayoutInfo = cullLayoutInfo;
+  grassLayoutInfo.pPushConstantRanges = &grassPushRange;
+  check(vkCreatePipelineLayout(dev, &grassLayoutInfo, nullptr, &grassPatchesLayout),
+        "vkCreatePipelineLayout");
+  grassPatchesPipeline = createComputePipeline(dev, "grass_patches.comp", grassPatchesLayout);
 
   VkPushConstantRange pyramidPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                        sizeof(PyramidConstants)};
@@ -1522,7 +1541,7 @@ Renderer::~Renderer() {
         &impl_->clusterNodePool, &impl_->clusterLevelPool, &impl_->nodeQueues,
         &impl_->voxelBrickPool, &impl_->voxelPool, &impl_->voxelAxisPool, &impl_->voxelPoolInfo,
         &impl_->voxelInstanceList,
-        &impl_->visibility, &impl_->terrainCounters, &impl_->terrainLists,
+        &impl_->visibility, &impl_->terrainCounters, &impl_->terrainLists, &impl_->grassPatches,
         &impl_->terrainPyramid, &impl_->geoBuffer, &impl_->placedInstances, &impl_->cells, &impl_->chunks,
         &impl_->prototypeTable, &impl_->prototypeMeshTable, &impl_->tlasRecords}) {
     impl_->destroyBuffer(*buffer);
@@ -1563,6 +1582,8 @@ Renderer::~Renderer() {
   impl_->destroyScenePipelines();
   vkDestroyPipeline(dev, impl_->terrainSelectPipeline, nullptr);
   vkDestroyPipelineLayout(dev, impl_->terrainSelectLayout, nullptr);
+  vkDestroyPipeline(dev, impl_->grassPatchesPipeline, nullptr);
+  vkDestroyPipelineLayout(dev, impl_->grassPatchesLayout, nullptr);
   vkDestroyPipelineLayout(dev, impl_->sceneLayout, nullptr);
 
   vkDestroyQueryPool(dev, impl_->timestampPool, nullptr);

@@ -286,7 +286,11 @@ frustum test against the node's min/max-pyramid bounds; split while the
 camera is within the next finer level's range, else emit to the terrain
 draw list) -> stream (only with a streamed layer: placement_stream.comp
 regenerates the ring slots whose cell left the window around the camera,
-one workgroup per (slot, streamed layer)) -> cull cells (cell_cull.comp
+one workgroup per (slot, streamed layer)) -> grass patches (only with `--grass
+blades`: grass_patches.comp, one thread per patch of 5 nested 64^2 grids
+of 0.375 x 2^level m snapped to twice their patch size; keeps patches in
+the frustum where the sward has cover, with a blade count falling by
+distance, into a list + mesh task count) -> cull cells (cell_cull.comp
 phase 0: placement cells and streamed slot records visible
 last frame, frustum (displayed box) and the layers' draw distance; emits
 chunks of up to 64 consecutive instance ids; the hand-placed instances
@@ -372,7 +376,9 @@ the alpha test alone, its texture fetch biased by `Effects::cutoutMipBias`, defa
 with `--visibility on` depth and id, visibility_masked.frag), then the terrain (terrain.mesh, 16 workgroups of 8x8 quads per node, so hills
 reach the depth pyramid; not drawn again late; with `--visibility on`
 after the opaque lists and the phase-0 voxel quads, which then write only
-depth and the id, so early depth skips the terrain they cover), then
+depth and the id, so early depth skips the terrain they cover), then the generated grass (`--grass blades`: grass.mesh, one workgroup
+per patch, 32 blades of 8 vertices, mesh.frag's GRASS variant, forward
+shaded, two-sided, id 0 under the visibility buffer), then
 vkCmdDrawMeshTasksIndirectEXT per list, mesh.mesh, one workgroup per
 cluster: the opaque lists, then the masked lists shaded with depth EQUAL,
 no discard and early fragment tests, so hidden grass and the terrain

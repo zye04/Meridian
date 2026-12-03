@@ -466,6 +466,9 @@ float valueNoise(vec2 p, int period, uint seed) {
 // gpu_types.h. Every octave's scale divides or multiplies the wrap evenly.
 const float kNoiseCell = 40.0;
 const int kNoiseWrapCells = 100;
+// swardGrain's contrast at full strength (fitted against the reference's
+// band contrast, decisions.md "Sward grain").
+const float kSwardGrainAmplitude = 0.6;
 
 // Value noise in kNoiseCell units at `scale` cells per cell (scale * 100
 // must be a whole number).
@@ -812,6 +815,87 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     s.occlusion *= mix(1.0, skyShare, cover);
 }
 
+// The sward's colour at a view distance: Sward::color, x swardNearScale
+// near the camera when the far meadow is tinted for the air.
+vec3 swardColorAt(Terrain terrain, float distanceToCamera) {
+    vec3 swardColor = vec3(terrain.swardColor[0], terrain.swardColor[1], terrain.swardColor[2]);
+    if (terrain.swardFarDistance > 0.0) {
+        uint packed = terrain.swardNearScale;
+        vec3 nearScale = vec3(packed & 1023u, (packed >> 10) & 1023u, (packed >> 20) & 1023u) / 511.5;
+        float far = smoothstep(0.25 * terrain.swardFarDistance, terrain.swardFarDistance,
+                               distanceToCamera);
+        swardColor *= mix(nearScale, vec3(1.0), far);
+    }
+    return swardColor;
+}
+
+// Large-scale brightness and hue variation (~400 m and ~160 m), so no
+// stretch of one layer looks uniform; p in noise cells (terrainSurface).
+vec3 groundMacroTint(vec2 p) {
+    float macro = 0.6 * groundNoise(p, 0.1, 24u) + 0.4 * groundNoise(p, 0.25, 25u);
+    float hue = groundNoise(p, 0.25, 26u) - 0.5;
+    return (0.85 + 0.3 * macro) * vec3(1.0 + 0.1 * hue, 1.0, 1.0 - 0.1 * hue);
+}
+
+// The grain of grass tufts in the sward (TerrainMaterial::swardGrain): a
+// fine stipple of tufts about 2-4 pixels across at every distance (the
+// reference's), plus faint metre-scale patches. The tuft octave is chosen by
+// the pixel footprint and cross-faded with the next one, each octave a fixed
+// world pattern, so moving changes only their weights (no swim or crawl).
+// Steep ground samples it triplanar, so it doesn't stretch along slopes.
+// A brightness factor around 1.
+float grainTuft(vec2 q, float cell, uint seed, vec2 sunOffset) {
+    float scale = kNoiseCell / cell;
+    float n = groundNoise(q, scale, seed);
+    // Lit on its sun side: the noise a third of a cell toward the sun is
+    // lower there.
+    float relief = n - groundNoise(q + sunOffset / scale, scale, seed);
+    return smoothstep(0.3, 0.8, n) - 0.5 + 0.8 * relief;
+}
+
+float grainOnPlane(vec2 q, float footprint, vec2 sunOffset) {
+    const float kFinest = 0.125; // m
+    // At most 32 m cells (2 x cell at the cross-fade): every octave's
+    // lattice then divides the 4 km noise wrap, so crossing it never pops.
+    // Past that the tufts fade out rather than stay finer than the pixel.
+    float rawLevel = log2(2.0 * footprint / kFinest);
+    float level = clamp(rawLevel, 0.0, 8.0);
+    float i = floor(level);
+    float f = level - i;
+    float cell = kFinest * exp2(i);
+    uint seed = 70u + uint(i);
+    float t = grainTuft(q, cell, seed, sunOffset) * (1.0 - f);
+    if (f > 0.0) {
+        t += grainTuft(q, 2.0 * cell, seed + 1u, sunOffset) * f;
+    }
+    t *= 1.0 - smoothstep(8.0, 9.0, rawLevel);
+    // The metre-scale patches, faint.
+    float patches = groundNoise(q, kNoiseCell / 4.0, 69u) - 0.5;
+    return t + 0.25 * patches;
+}
+
+vec3 swardGrain(vec2 p, vec3 normal, float strength) {
+    float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
+    // Side planes only where they weigh: gentle meadow samples one plane.
+    vec3 w = pow(abs(normal), vec3(4.0));
+    w /= w.x + w.y + w.z;
+    w = max(w - 0.1, 0.0);
+    w /= w.x + w.y + w.z;
+    float g = 0.0;
+    if (w.y > 0.0) {
+        g += w.y * grainOnPlane(p, footprint, pc.scene.sunDirection.xz * 0.33);
+    }
+    float y = surfaceIn.worldPosition.y / kNoiseCell;
+    if (w.x > 0.0) {
+        g += w.x * grainOnPlane(vec2(p.y, y), footprint, vec2(0.0));
+    }
+    if (w.z > 0.0) {
+        g += w.z * grainOnPlane(vec2(p.x, y), footprint, vec2(0.0));
+    }
+    // Dark between tufts, a little greener where lit.
+    return vec3(1.0) + strength * kSwardGrainAmplitude * g * vec3(1.0, 1.1, 0.9);
+}
+
 // Each role's weight from the ground's shape, the forest layer and noise,
 // stacked bottom to top in TerrainRole order (grass at the bottom, rock on
 // top) with height blends; ~5 m edge noise makes the borders irregular. A
@@ -918,15 +1002,7 @@ Surface terrainSurface(vec3 normal) {
                       ? (1.0 - exp(-swardDensity(terrain) * terrain.swardCoverScale)) *
                             (1.0 - min(full * full, 1.0))
                       : 0.0;
-    vec3 swardColor = vec3(terrain.swardColor[0], terrain.swardColor[1], terrain.swardColor[2]);
-    if (terrain.swardFarDistance > 0.0) {
-        uint packed = terrain.swardNearScale;
-        vec3 nearScale = vec3(packed & 1023u, (packed >> 10) & 1023u, (packed >> 20) & 1023u) / 511.5;
-        float far = smoothstep(0.25 * terrain.swardFarDistance, terrain.swardFarDistance,
-                               length(surfaceIn.relativePosition));
-        swardColor *= mix(nearScale, vec3(1.0), far);
-    }
-    ground.baseColor = mix(ground.baseColor, swardColor, sward);
+    ground.baseColor = mix(ground.baseColor, swardColorAt(terrain, length(surfaceIn.relativePosition)), sward);
     // Uneven growth: 25 m and 8 m patches of lusher and drier sward, the
     // hollows lusher; each octave fades out before it gets under ~8 pixels
     // so the mottling never shimmers.
@@ -940,11 +1016,10 @@ Surface terrainSurface(vec3 normal) {
         ground.baseColor *= mix(vec3(1.0), tint, terrain.swardMottle * sward);
     }
 
-    // Large-scale brightness and hue variation (~400 m and ~160 m), so no
-    // stretch of one layer looks uniform.
-    float macro = 0.6 * groundNoise(p, 0.1, 24u) + 0.4 * groundNoise(p, 0.25, 25u);
-    float hue = groundNoise(p, 0.25, 26u) - 0.5;
-    ground.baseColor *= (0.85 + 0.3 * macro) * vec3(1.0 + 0.1 * hue, 1.0, 1.0 - 0.1 * hue);
+    if (sward > 0.0 && (terrain.swardNearScale >> 30) != 0u) {
+        ground.baseColor *= swardGrain(p, normal, float(terrain.swardNearScale >> 30) / 3.0 * sward);
+    }
+    ground.baseColor *= groundMacroTint(p);
 
     Surface s;
     s.baseColor = ground.baseColor;

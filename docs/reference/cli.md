@@ -322,7 +322,7 @@ show one game minute of drift.
 
 `--lod-error PX` sets the LOD threshold (default 1 pixel; 0 = full
 detail, for A/B); `--bloom INTENSITY SCATTER` sets the glare (default
-0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-footprint=1,cloud-base-light=1,cloud-cirrus=1,cloud-cells=2,cloud-flat-base=1,cloud-cirrus-veil=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0,shade-light=1,ground-canopy=1,far-matte=1`
+0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-footprint=1,cloud-base-light=1,cloud-cirrus=1,cloud-cells=2,cloud-flat-base=1,cloud-cirrus-veil=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0,shade-light=1,ground-canopy=1,grass=0,far-matte=1`
 sets the live effect toggles (defaults = normal rendering; for A/B; `cloud-cirrus-veil` (0..1, default 0) turns the cirrus into a faint soft veil: streaks up to 3x wider across the wind with soft edges, bent, half as opaque (decisions.md "Cirrus as a veil"); `cloud-flat-base` (0..1, default 0) gives cumulus level, greyer bases under billowed tops: a narrower base ramp, half the erosion at the base, and the sun's in-scatter darkened over the lowest 14 % of the layer (decisions.md "Cloud flat bases"); `cloud-cells` (0..3, default 0) shrinks the weather cells to 4096 m / 2^N and thins cumulus by the square root, so fair weather is a field of more, smaller clouds; the view, the weather map, the cloud shadows and the sky capture all read it (decisions.md "Cloud cells: a field of smaller cumulus"); `cloud-shadow` (0..1, default 1) is how much of the clouds' sun shadow surfaces, GI and the sky irradiance take, `mix(1, T, S)` (Unreal's cloud shadow on surface strength; the clouds' own self-shadow keeps all of it); `aerial-distance` (0..4, default 1) scales the distance surfaces read the aerial perspective at (Unreal's aerial perspective view distance scale): below 1 less haze between the camera and the ground, the sky unchanged, 0 none (an A/B for how much of a far value is the air); `ground-canopy` (default 0) lights the GI probes' ground hits that the ground cache does not hold with the sky through the canopy above them (its hemispherical transmittance, 2 E3 of the far field's vertical depth) instead of the open sky; under a forest that sky was ~3x the path tracer's on the floor, trunks and near leaves (decisions.md "GI probes: ground hits under the canopy"); `gi-clumping` is the clumping index on the GI's paths through the far-field canopy: 0, the default, measures it from the loaded trees' far-field bakes (startup prints `Far field clumping index`), a value 0.3..1 overrides it, and 1 is the uniform medium as before, decisions.md "GI canopy clumping"); `--far-sward on|off`
 (default on) sets the terrain's sward past the grass mat (`TerrainMaterial::sward`:
 canopy light, clumps and no plane sheen where the grass mat grows; `sward=0` in
@@ -472,6 +472,19 @@ forest density 0.4 to 0.7 instead of 0.2 to 0.6, so lone and edge trees stand in
 grass to the trunk. `--grass-banks off|on` (default off): the grass mat, so the
 sward, holds on slopes up to where the ground turns to rock (48 degrees,
 `kRockNormalY`) instead of 35, so cut banks and gully walls stay green.
+`--grass off|blades` (default off): the ground-cover generator (spec
+`docs/superpowers/specs/2026-12-03-ground-cover-generator.md`): curved grass
+blades generated on the GPU every frame in nested patch grids around the camera
+(0.375 m patches to 12 m, doubling per level to 192 m), wherever the sward grows
+(its density bake; without placement, ground under ~35 degrees); far out the blades
+converge to the sward and sink into it, so the field has no visible end. The flag
+also gives the sward the blades' green (halfway between the olive sward-only tint
+and the scanned grass's, unless `--grass-tint` is given) and a grass grain
+(`TerrainMaterial::swardGrain`, decisions.md "Sward grain"). No placement, no
+instance ids, no shadow casting; the blades sway in the wind. Costs about
+1.2 ms at the start view (blades 0.33 ms, the grain ~0.9 ms in `scene
+terrain`). `--effects grass=0` hides the blades per view
+(the sward keeps the flag's tint and grain), for on/off pairs.
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.

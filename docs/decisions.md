@@ -8800,3 +8800,85 @@ Behind `--forest-patches on`, default off.
   there; the 0.6x sun bounce (branch shade-canopy-sun has an unmeasured
   two-lobe canopy sun).
 
+## Ground-cover generator: blades from the GPU, no assets (ground lane, 2026-12-03)
+
+Spec `docs/superpowers/specs/2026-12-03-ground-cover-generator.md`. The user
+rejected the first procedural blades (2026-11-20, "horrendous") and then the
+asset grass for covering too little ground (2026-12-02); the director's
+ruling (2026-12-03): build the engine's dense ground-cover generator, with
+coverage as the engine's job and the blade as content (procedural now, a
+scanned tuft atlas later), behind `--grass blades`, gated on a still meadow
+frame beside `twitter-2026-11-25/2.jpg`.
+
+Practice read (scout lane, `reports/2026-12-03-night-scout-grass.md`):
+- **Ghost of Tsushima** (Wohllaib, GDC 2021; second-hand notes): per-tile
+  compute generation every frame, ~1M tested and 83k drawn at 2.5 ms on PS4;
+  Bezier blades with 15/7-vertex LODs; Voronoi clumps setting height, facing
+  and lean; edge-on and distance normal fixes; no grass in the shadow pass.
+- **Jahrmann and Wimmer, I3D 2017**: quadratic Bezier blades, per-blade
+  culling (orientation, frustum, distance buckets by blade index so thinning
+  removes neighbours evenly, occlusion), pixel-width correction against
+  sub-pixel blades.
+- **AMD GPUOpen mesh-shader grass (2024)**: one mesh workgroup per patch, 32
+  blades x 8 vertices (256 vertices, 192 triangles), blades from a hash (no
+  storage), continuous count with the last blade growing in and widths
+  compensated.
+
+Choice: compute patch list + one indirect mesh dispatch (the terrain's own
+pattern; the engine has no task-shader pipelines), the AMD patch layout, GoT
+clumps, Jahrmann's pixel width. Nested square grids of 0.375 m patches
+doubling per level (5 levels, to 192 m), each level's density falling to a
+quarter at its outer half, so it meets the next level's 4x sparser patches
+with equal density; a coarse patch's blade b is blade b / 4 of a child, so
+both sides of a level boundary draw the same blades (no pop when a patch
+changes level). No instance ids (one indirect draw, id 0 under the
+visibility buffer), no CPU work, ~512 KiB of VRAM. The blade albedo comes
+from the game (the grass tint x the scanned grass albedo); the sward's
+colour is the shaded mat's and about 0.07 of it.
+
+Wind (built with the generator, basic): each tip is pushed along the 10 m
+wind's direction by the 1 m wind's speed with its gusts (`windVelocity`,
+`gust`), times a wave carried along the wind from its offset (the time
+integral, so speed changes never jump) with a per-blade phase; the push is
+capped at 0.7 m per m of height. Last frame's push from `scene.previousWind`
+builds the previous positions for the motion vectors. Not yet the audit's
+target (1-3 Hz, clump-local sway fading to nothing far out). Blades are
+built relative to the camera (each frame's and last frame's), so their
+vertices do not re-round as they sway kilometres from the origin.
+
+## Sward grain: one grass field to the horizon (ground lane, 2026-12-03)
+
+The user's condition for `--grass blades` (night of 2026-12-03): no frame
+may show "grass close to the camera and none on the mid to far field". With
+matched band means the frame still failed: the blade field was high-contrast
+and green, everything past it a smooth olive surface. Structure and hue
+differed, not brightness.
+
+- **Hue:** with `--grass blades` the sward and the blades share one tint,
+  halfway between the olive sward-only tint and the scanned grass's. Display
+  G/R at w4 by distance band: 1.28-1.37 everywhere (the reference's 2.jpg
+  1.3-1.5; before, 1.13 far and 1.6 near).
+- **Grain:** `TerrainMaterial::swardGrain` (surface.glsl `swardGrain`, two
+  spare bits of `swardNearScale`, no layout change): a stipple of tufts
+  about 2-4 pixels across at every distance. The tuft octave is picked
+  from the pixel footprint (cell = 2 x footprint, 0.125 m finest, doubling)
+  and cross-faded with the next, each octave a fixed world pattern, so
+  moving changes only their weights; each tuft is sharpened value noise
+  lit on its sun side (the noise a third of a cell toward the sun);
+  metre-scale patches at a quarter; triplanar on steep ground so it does
+  not stretch along slopes. Measured: band contrast (2-8 px DoG of
+  luminance over its mean, `.superpowers/night3/ground/grain.py` in the
+  ground worktree) of the far meadow at w4 0.14-0.15, against 2.jpg's
+  0.15-0.18 and 0.04 before; from the camera out it falls 0.53, 0.51, 0.45,
+  0.38, 0.34, 0.28, 0.26, 0.20, 0.15, no knee at the blades' end. First
+  tries: 0.5-4 m fixed octaves read as moss / camouflage blotches (0.13-0.15
+  but the wrong scale); 3.5 x footprint at amplitude 1.0 overshot (0.24-0.26).
+- **Cost:** `scene terrain` at w4 4.58 ms with the grain against ~3.7 ms
+  without (one run each, placement on, no trees), the triplanar's steep
+  slopes included. With the blades' `scene grass` 0.33 ms, `--grass blades`
+  costs about 1.2 ms in all at w4. To bring down later (fewer octaves where
+  the footprint is large; a single plane below ~40 degrees).
+- **Wrap:** every octave's lattice divides the 4 km noise wrap (tuft cells
+  at most 32 m including the cross-fade octave, the metre patches at
+  kNoiseCell / 4), so the grain does not pop when the camera crosses
+  x or z = +-2000 m.

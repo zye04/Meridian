@@ -490,9 +490,13 @@ void Renderer::setTerrainMaterial(const TerrainMaterial &material) {
   const auto bits10 = [](float v) {
     return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 2.0f) * 511.5f));
   };
+  // The top two bits carry swardGrain (surface.glsl swardGrain).
   terrain.swardNearScale = bits10(material.swardNearScale.x) |
                            bits10(material.swardNearScale.y) << 10 |
-                           bits10(material.swardNearScale.z) << 20;
+                           bits10(material.swardNearScale.z) << 20 |
+                           static_cast<uint32_t>(std::lround(
+                               std::clamp(material.swardGrain, 0.0f, 1.0f) * 3.0f))
+                               << 30;
   terrain.enabled = 1;
 }
 

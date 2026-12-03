@@ -106,7 +106,7 @@ foreach(source
     cloud_noise.comp weather_map.comp
     clouds_march.comp clouds_resolve.comp clouds_composite.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
-    debug_view.frag)
+    debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
 add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})
@@ -114,6 +114,12 @@ add_shader(mesh.frag mesh_masked.frag ALPHA_MASK ${MARCH_DEFINES})
 add_shader(mesh.frag mesh_masked_depth.frag ALPHA_MASK DEPTH_ONLY)
 add_shader(mesh.frag mesh_blended.frag ALPHA_BLEND ${MARCH_DEFINES})
 add_shader(mesh.frag terrain.frag TERRAIN ${MARCH_DEFINES})
+# The ground-cover generator's blades (grass.mesh), shaded on the terrain's
+# path; the _vt variant writes id 0 under the visibility buffer.
+add_shader(mesh.frag grass.frag TERRAIN GRASS ${MARCH_DEFINES})
+add_shader(mesh.frag grass_vt.frag TERRAIN GRASS VISIBILITY_TARGET ${MARCH_DEFINES})
+add_shader(grass.mesh grass_debug.mesh DEBUG_ID)
+add_shader(mesh.frag grass_debug.frag TERRAIN GRASS DEBUG_ID ${MARCH_DEFINES})
 # The visibility buffer (--visibility on): id + depth for the cluster lists,
 # id 0 from the forward passes that share the scene pass.
 add_shader(mesh.mesh mesh_visibility.mesh VISIBILITY)

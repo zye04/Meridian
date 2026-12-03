@@ -183,6 +183,10 @@ struct TerrainMaterial {
   // in hollows and drier on convex ground (a meadow's uneven growth); 0 = one
   // colour.
   float swardMottle = 0.0f;
+  // 0..1 (in quarters on the GPU): the grain of grass tufts in the sward,
+  // light and shade at 0.5-4 m, each scale fading out as it nears pixel
+  // size, so the meadow keeps a grass texture far past any drawn blades.
+  float swardGrain = 0.0f;
   // The sward's colour (Sward::color) holds from swardFarDistance out; nearer
   // than a quarter of it the colour is Sward::color x swardNearScale (each
   // 0..2), ramping between by view distance: a far meadow tinted for the air
@@ -283,6 +287,7 @@ struct Effects {
   // GI probes' ground hits that the ground cache does not hold take the sky
   // through the canopy above them, not the open sky (gi_probes.comp).
   bool groundCanopy = false;
+  bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
 };
 
 // GPU time of one named frame pass.
@@ -611,6 +616,17 @@ public:
   // Shade light (off by default; docs/reference/cli.md --shade-light): the
   // light the shaded side is missing, OR'd with Effects::shadeLight.
   void setShadeLight(bool on);
+  // The ground-cover generator (off by default; docs/reference/cli.md
+  // --grass): curved grass blades generated on the GPU around the camera
+  // wherever the sward grows, no placement or instance ids.
+  struct Grass {
+    bool enabled = false;
+    // The blades' linear base colour near the camera and from 60 m out (the
+    // sward's colour is the mat's, darker).
+    Vec3 albedo{0.2f, 0.35f, 0.06f};
+    Vec3 farAlbedo{0.2f, 0.35f, 0.06f};
+  };
+  void setGrass(const Grass &grass);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
   // and the ambient specular on the face seen as adaxial only (measured
   // leaves: the abaxial face is diffuse), and where the crown hides the sky

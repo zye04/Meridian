@@ -376,4 +376,53 @@ void Renderer::Impl::drawTerrain(VkCommandBuffer cmd) {
                                        sizeof(TerrainCounters::drawTasks));
 }
 
+// The ground-cover generator's patch list for this frame (after the
+// terrain selection; it reads only the heightfield and the sward bake).
+void Renderer::Impl::generateGrass(VkCommandBuffer cmd, const FrameData &frame) {
+  if (!grass || terrainPyramid.buffer == VK_NULL_HANDLE) {
+    return;
+  }
+  const GrassPatchesHeader initial{{0, 1, 1},
+                                   0,
+                                   {grassAlbedo.x, grassAlbedo.y, grassAlbedo.z, 0.0f},
+                                   {grassFarAlbedo.x, grassFarAlbedo.y, grassFarAlbedo.z, 0.0f}};
+  vkCmdUpdateBuffer(cmd, grassPatches.buffer, 0, sizeof(initial), &initial);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  GrassConstants constants;
+  constants.sceneBuffer = frame.sceneBuffer.address;
+  constants.patches = grassPatches.address;
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, grassPatchesPipeline);
+  const VkDescriptorSet sets[] = {cullSet, materialSet};
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, grassPatchesLayout, 0, 2, sets, 0,
+                          nullptr);
+  vkCmdPushConstants(cmd, grassPatchesLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                     &constants);
+  vkCmdDispatch(cmd, kGrassLevels * kGrassGrid * kGrassGrid / 64, 1, 1);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT,
+                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+}
+
+// In the early scene pass after the terrain: forward shaded, two-sided, id
+// 0 under the visibility buffer; restores the scene push constants after.
+void Renderer::Impl::drawGrass(VkCommandBuffer cmd, const FrameData &frame) {
+  if (!grass || terrainPyramid.buffer == VK_NULL_HANDLE) {
+    return;
+  }
+  GrassConstants constants;
+  constants.sceneBuffer = frame.sceneBuffer.address;
+  constants.patches = grassPatches.address;
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, grassPipeline);
+  vkCmdSetCullMode(cmd, VK_CULL_MODE_NONE);
+  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(constants), &constants);
+  dispatch.cmdDrawMeshTasksIndirectEXT(cmd, grassPatches.buffer,
+                                       offsetof(GrassPatchesHeader, drawTasks), 1,
+                                       sizeof(GrassPatchesHeader::drawTasks));
+  PushConstants scenePush;
+  scenePush.sceneBuffer = frame.sceneBuffer.address;
+  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(scenePush), &scenePush);
+}
+
 } // namespace meridian

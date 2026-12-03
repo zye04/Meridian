@@ -1,0 +1,99 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "material.glsl"
+#include "terrain.glsl"
+#include "grass.glsl"
+
+// The ground-cover generator's patch list: one thread per patch of
+// kGrassLevels nested camera-centred grids. Level l's grid is snapped to
+// twice its patch size, so level l - 1's square ends on its patch edges and
+// each level covers exactly the ring the finer one leaves. A patch is kept
+// where its box is in view and the sward grows; its blade count falls with
+// distance (grassLevelDensity) and the sward's cover.
+
+layout(local_size_x = 64) in;
+
+// Must match GrassConstants in C++.
+layout(push_constant) uniform GrassConstants {
+    SceneBuffer scene;
+    GrassPatchBuffer patches;
+} pc;
+
+// The sward's cover at p, 0..1: its baked density through the same cover
+// law as the terrain; without a bake, ground gentler than ~35 degrees.
+float grassCover(Terrain terrain, vec2 p) {
+    vec2 size = vec2(terrain.width, terrain.height);
+    vec2 halfSize = 0.5 * (size - 1.0) * terrain.spacing;
+    if (any(greaterThan(abs(p), halfSize))) {
+        return 0.0;
+    }
+    if (terrain.swardEnabled != 0u) {
+        vec2 uv = (p / terrain.spacing + 0.5 * size) / size;
+        float density = textureLod(textures[terrain.swardTexture], uv, 0.0).r;
+        return 1.0 - exp(-density * terrain.swardCoverScale);
+    }
+    float d = 2.0 * terrain.spacing;
+    vec2 slope = vec2(terrainHeight(terrain, p + vec2(d, 0.0)) - terrainHeight(terrain, p - vec2(d, 0.0)),
+                      terrainHeight(terrain, p + vec2(0.0, d)) - terrainHeight(terrain, p - vec2(0.0, d))) /
+                 (2.0 * d);
+    return 1.0 - smoothstep(0.6, 0.75, length(slope));
+}
+
+void main() {
+    SceneBuffer scene = pc.scene;
+    Terrain terrain = scene.terrain;
+    uint index = gl_GlobalInvocationID.x;
+    uint level = index / (kGrassGrid * kGrassGrid);
+    if (level >= kGrassLevels) {
+        return;
+    }
+    uint cell = index % (kGrassGrid * kGrassGrid);
+    ivec2 i = ivec2(cell % kGrassGrid, cell / kGrassGrid);
+    float size = kGrassPatchSize * float(1u << level);
+    vec2 centre = floor(scene.cameraPosition.xz / (2.0 * size)) * (2.0 * size);
+    if (level > 0u) {
+        // The finer level's square, in this level's patch indices.
+        vec2 finer = floor(scene.cameraPosition.xz / size) * size;
+        ivec2 lo = ivec2(kGrassGrid / 2u - kGrassGrid / 4u) + ivec2(round((finer - centre) / size));
+        if (all(greaterThanEqual(i, lo)) && all(lessThan(i, lo + ivec2(kGrassGrid / 2u)))) {
+            return;
+        }
+    }
+    vec2 corner = centre + (vec2(i) - float(kGrassGrid / 2u)) * size;
+    vec2 middle = corner + 0.5 * size;
+    float x = length(middle - scene.cameraPosition.xz) / size;
+    float density = grassLevelDensity(x);
+    if (x * size > kGrassEnd + size) {
+        return;
+    }
+
+    float h00 = terrainHeight(terrain, corner);
+    float h10 = terrainHeight(terrain, corner + vec2(size, 0.0));
+    float h01 = terrainHeight(terrain, corner + vec2(0.0, size));
+    float h11 = terrainHeight(terrain, corner + vec2(size));
+    // The ground between the corners bulges past them on the coarse levels;
+    // a tip leans and blows up to kGrassMaxReach beyond its root, so a
+    // patch just outside a side plane can still have tips on screen.
+    float bulge = 0.5 + 0.15 * size;
+    float lowest = min(min(h00, h10), min(h01, h11)) - bulge;
+    float highest = max(max(h00, h10), max(h01, h11)) + kGrassMaxHeight + bulge;
+    vec3 boxLo = vec3(corner.x - kGrassMaxReach, lowest, corner.y - kGrassMaxReach) -
+                 scene.cameraPosition;
+    vec3 boxHi = vec3(corner.x + size + kGrassMaxReach, highest, corner.y + size + kGrassMaxReach) -
+                 scene.cameraPosition;
+    if (!displayedBoxInFrustum(scene, boxLo, boxHi)) {
+        return;
+    }
+    float count = float(kGrassBladesPerPatch) * density *
+                  grassCover(terrain, middle);
+    if (count < 0.05) {
+        return;
+    }
+    uint slot = atomicAdd(pc.patches.drawTasks[0], 1u);
+    if (slot < kGrassMaxPatches) {
+        pc.patches.patches[slot] = vec4(corner, size, count);
+    }
+}
