@@ -581,14 +581,17 @@ fractional part of P p by its hash, placed at a stable-hash point inside
 the full quad; wood draws whole quads by the hash (chance f, always at
 f >= 0.5). hash (A/B, main's rule): every voxel draws its whole quad with
 chance f, wood also always at f >= 0.5. The cascades always take hash.
-`--foliage-specular-aa off|on` (default on; `off` for A/B): leaves widen
+`--foliage-specular-aa off|on|neighbours` (default on; `off` for A/B): leaves widen
 their specular lobe by the normal variation a pixel covers (lighting.glsl
 `specularAaRoughness`, Tokuyoshi-Kaplanyan): triangle leaves by the shading
 normal's screen derivatives, voxels by `kVoxelNeighbourNormalChange` over
 the voxel's size in pixels (voxel_instance.frag).
 `neighbours` (also a view option) adds, with `--visibility on`, a normal
 change of 1 (`kLeafNeighbourNormalChange`) on each axis whose pixel-quad
-partner holds another triangle, a voxel or nothing (visibility_resolve.frag):
+partner holds another surface (visibility_resolve.frag `anotherSurface`:
+a voxel, nothing, another instance or cluster, or a triangle of the same
+cluster that shares no vertex with this one; a card's other half is the
+same leaf):
 neighbouring leaves face every way, which one triangle's derivatives never
 see, so leaves a few pixels across stop sparkling at the voxel switch.
 Without the visibility buffer it acts as `on`.

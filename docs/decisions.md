@@ -8297,6 +8297,16 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   105.3 -> 84.3; frame mean 47.62 -> 47.57. p20 (voxels) unchanged. Start
   view mean difference 0.15/255. Cost: two texel fetches per triangle
   pixel; frame time within noise (7.0-7.3 ms either way).
+- Review fix (2026-12-03): the whole-id compare also took another triangle
+  of the same leaf (a card's diagonal) as another leaf. A partner on the
+  same instance and cluster now counts only when its triangle shares no
+  vertex with this one (visibility_resolve.frag `anotherSurface`, one
+  packed-index fetch). Near leaves (2-5 m, `near1`/`near2` in
+  `meridian-seam/.superpowers/night3/seam/views-near.txt`): no rough lines
+  along card diagonals at 1:1 (`near1-crop.jpg`), mean difference on vs
+  neighbours 0.43 and 0.37/255; at p21 pixels over 180: 6 (5 with the
+  whole-id rule). `Render 2560x1440, display 2560x1440, jitter phases 8,
+  mip bias 0, DLSS`, 0 validation errors.
 - Not checked: in motion across the switch; forest views.
 
 ## Cloud base light: the sky capture follows it (clouds lane, 2026-12-03)
