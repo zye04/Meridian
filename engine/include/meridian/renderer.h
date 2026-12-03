@@ -288,6 +288,8 @@ struct Effects {
   // through the canopy above them, not the open sky (gi_probes.comp).
   bool groundCanopy = false;
   bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
+  // GiMode::Hybrid's near field; off shades and skips the pass as GiMode::Probes (A/B).
+  bool nearField = true;
 };
 
 // GPU time of one named frame pass.
