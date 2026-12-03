@@ -310,3 +310,40 @@ TEST_CASE("the voxel that takes a column answers for the column's seen voxels") 
   CHECK(thinAlbedo > 0.05f);
   CHECK(thinUp >= topUp);
 }
+
+TEST_CASE("a neighbour's taller crown over a column leaves the cell its own shell") {
+  // Cell 0's low tree at its east border; cell 1's tall tree beside it, its
+  // crown reaching over cell 0's border columns, above cell 0's crown.
+  int lowLo[3] = {-8, 0, -8}, lowSize[3] = {16, 8, 16};
+  int tallLo[3] = {-16, 12, -8}, tallSize[3] = {32, 8, 16};
+  const VoxelGrid low = block(lowLo, lowSize, payload(0.5f, 0.5f, 0.5f, {0.1f, 0.1f, 0.1f}));
+  const VoxelGrid tall = block(tallLo, tallSize, payload(0.5f, 0.5f, 0.5f, {0.1f, 0.1f, 0.1f}));
+  std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&low, 1)),
+                                          makePatchTemplate(std::span(&tall, 1))};
+  const PatchGrid patchGrid{0.0f, 0.0f, 2, 1};
+  std::vector<DecodedInstance> trees = {tree({56.0f, 0.0f, 32.0f}), tree({72.0f, 0.0f, 32.0f})};
+  trees[1].prototype = 1;
+  const std::vector<uint32_t> cellTrees = {0, 1, 2};
+  const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees);
+  // Every column of cell 0's tree keeps a voxel holding the column's depth.
+  std::map<std::pair<int, int>, float> depthY;
+  const PatchCell &c = p.cells[0];
+  for (uint32_t k = c.firstCluster; k < c.firstCluster + c.clusterCount; ++k) {
+    const Cluster &cluster = p.lod.clusters[k];
+    for (uint32_t b = cluster.firstBrick; b < cluster.firstBrick + cluster.brickCount; ++b) {
+      const VoxelBrickRef &brick = p.lod.bricks[b];
+      int n = 0;
+      for (uint32_t i = 0; i < 64; ++i) {
+        if ((brick.occupied >> i) & 1u) {
+          const VoxelPayload v = unpackVoxelPayload(p.lod.voxels[brick.firstVoxel + n++]);
+          depthY[{brick.origin[0] + int(i % 4), brick.origin[2] + int(i / 16)}] += v.depth[1];
+        }
+      }
+    }
+  }
+  CHECK(depthY.size() == 4 * 4);
+  for (const auto &[column, depth] : depthY) {
+    // Two 4 m voxels of 4 x 0.5 each.
+    CHECK(depth == doctest::Approx(4.0f).epsilon(0.05));
+  }
+}

@@ -173,14 +173,23 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
     }
     i = j;
   }
+  // Column tops over every tree's voxels (what stands beside a voxel) and
+  // over the cell's own (the shell this patch keeps): a neighbour's taller
+  // crown over a column must not thin away the cell's own voxels under it.
   int64_t minY = INT64_MAX, maxY = INT64_MIN;
   std::vector<int64_t> columnTop(size_t(span) * span, INT64_MIN);
+  std::vector<int64_t> ownTop(size_t(span) * span, INT64_MIN);
+  const auto columnOf = [&](uint64_t key) { return size_t((key >> 8) & 0xFF) * span + (key & 0xFF); };
   for (const auto &[key, v] : voxels) {
     const int64_t y = int64_t(key >> 16) - (int64_t{1} << 30);
     minY = std::min(minY, y);
     maxY = std::max(maxY, y);
-    int64_t &top = columnTop[size_t((key >> 8) & 0xFF) * span + (key & 0xFF)];
+    int64_t &top = columnTop[columnOf(key)];
     top = std::max(top, y);
+  }
+  for (const auto &[key, v] : ownVoxels) {
+    int64_t &top = ownTop[columnOf(key)];
+    top = std::max(top, int64_t(key >> 16) - (int64_t{1} << 30));
   }
   // Open air beside a voxel: a neighbouring column ends below it.
   const auto sideOpen = [&](int lx, int64_t y, int lz) {
@@ -264,7 +273,8 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
       word |= quantize(word6[s]) << (4 * s);
       seen = seen || (s != 3 && quantize(toward[s]) <= hidden);
     }
-    if (!seen) {
+    // A column's own top always stays: it takes the column's fold.
+    if (!seen && ownTop[column] != y) {
       fold(column, v);
       ++out.dropped;
       continue;
@@ -281,7 +291,7 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
         c.transmittance[d] += w * std::exp(-word6[d]);
       }
     }
-    const int64_t below = columnTop[column] - y;
+    const int64_t below = ownTop[column] - y;
     if (shellLayers > 0 && below > 0 && (below >= shellLayers || !sideOpen(lx, y, lz))) {
       fold(column, v);
       ++out.thinned;
@@ -495,7 +505,7 @@ ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemp
 namespace {
 
 // Bump when the bake's output changes for the same inputs.
-constexpr uint32_t kPatchCacheVersion = 4;
+constexpr uint32_t kPatchCacheVersion = 5;
 constexpr char kPatchCacheMagic[4] = {'M', 'F', 'P', 'C'};
 
 uint64_t fnv1a(uint64_t h, const void *data, size_t bytes) {
