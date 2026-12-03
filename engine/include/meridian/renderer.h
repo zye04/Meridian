@@ -283,8 +283,9 @@ struct Effects {
   // back of its absorption, not at the mean depth (gi_probes.comp).
   bool canopySun = false;
   // GI probes light the foliage a ray crosses by the sky over the whole
-  // hemisphere the canopy lets through, not one vertical ray's (gi_probes.comp).
-  bool canopySky = false;
+  // hemisphere the canopy lets through, not one vertical ray's (gi_probes.comp):
+  // 0 off, 1 from the vertical ray's depth (2 E3), 2 four marched directions.
+  uint32_t canopySky = 0;
 };
 
 // GPU time of one named frame pass.

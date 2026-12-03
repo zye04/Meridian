@@ -1159,7 +1159,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.shadeLight = impl_->shadeLight || impl_->effects.shadeLight ? 1u : 0u;
   scene.farMatte = impl_->effects.farMatte ? 1u : 0u;
   scene.canopySun = impl_->effects.canopySun ? 1u : 0u;
-  scene.canopySky = impl_->effects.canopySky ? 1u : 0u;
+  scene.canopySky = std::min(impl_->effects.canopySky, 2u);
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);

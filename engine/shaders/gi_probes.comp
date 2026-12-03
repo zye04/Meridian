@@ -182,8 +182,21 @@ void main() {
             vec3 albedo = reflected + transmitted;
             vec3 single = sunAtProbe * sunVisible * leafPhase(dot(sun, direction), reflected, transmitted) +
                           albedo / (2.0 * kPi) * skyVisible * skyIrradiance;
-            if (pc.scene.canopySky != 0u) {
+            if (pc.scene.canopySky == 1u) {
                 skyVisible = canopyDiffuseTransmittance(skyVisible);
+            } else if (pc.scene.canopySky == 2u) {
+                // The same hemisphere marched: one direction per Gauss node
+                // in the zenith cosine, azimuths a golden angle apart.
+                const vec4 mu = vec4(0.0694318, 0.3300095, 0.6699905, 0.9305682);
+                const vec4 w = vec4(0.1739274, 0.3260726, 0.3260726, 0.1739274);
+                skyVisible = 0.0;
+                for (int n = 0; n < 4; ++n) {
+                    float phi = float(n) * 2.39996323 + float(gi.frame) * 0.618034 * 6.2831853;
+                    float s = sqrt(1.0 - mu[n] * mu[n]);
+                    vec3 d = vec3(s * cos(phi), mu[n], s * sin(phi));
+                    skyVisible += 2.0 * w[n] * mu[n] *
+                                  giClumped(farFieldTransmittance(farField, q, d, 0.0, kGiTreeDistance, false));
+                }
             }
             float recollision = min(1.0 - skyVisible, 0.95);
             leaf = single / (1.0 - recollision * albedo);
