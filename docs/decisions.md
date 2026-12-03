@@ -8148,6 +8148,32 @@ over a view every streak runs the same way.
   call.
 
 
+## Cloud reconstruction at half resolution: rejected (clouds lane, 2026-12-03)
+
+Unreal's rims come from a quarter-resolution trace resolved into a
+half-resolution target, one pixel of each 2x2 block per frame in the
+order 0, 2, 3, 1 (scout report
+`.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-clouds.md`).
+Built as `--effects cloud-reconstruct=1` (branch `clouds-wip` 6f9180d:
+the march traces one half-resolution sub-pixel per frame, R2-jittered
+inside it, and the resolve writes the in-layer half-resolution
+histories, a fresh pixel weighted 4x, the others the clipped history).
+
+- **Measured** (Release, 2560x1440, DLSS DLAA, `--look clearings
+  --placement off --time-scale 0`, sun 0.198 0.643 -0.740, rim view
+  `-801.5 1079.7 -107.5 0.6 0.4`; flicker = frames 60 vs 61, sky rows
+  0-45%, 4x4 box, |difference| /255): p99 / p99.9 1.38 / 3.42 off, 2.17 /
+  4.90 on. `clouds` ms +0.03 to +0.05 (0.52 -> 0.55, zoomed 0.53 -> 0.58,
+  start view 0.49 -> 0.54). At `--fov 31` the rims are covered in a
+  half-resolution speckle; the footprint march alone (`cloud-footprint=1`)
+  is smooth at the same zoom.
+- **Why it fails here:** the same sample count spread over four times the
+  pixels: each half-resolution pixel gets a quarter of a texel's samples,
+  and our march (one jittered ray, interleaved along-ray noise) is noisier
+  per sample than Unreal's. Without the 4x weight each pixel's history
+  spans four times as many frames, which smears more in motion (G19). Not
+  pursued; the turn sequence was not run.
+
 ## Far field check: extinction floor (ground lane, 2026-12-02)
 
 The checked run of `--look clearings` on the relief patch aborted with "GPU
