@@ -224,16 +224,21 @@ void main() {
     float flatten = 0.25 + 0.75 * smoothstep(5.0, 30.0, distanceToCamera);
 
     uint v0 = b * 8u;
+    // A head is a near-square at the tip: the last two rows close together,
+    // held at a fixed width (flowers ~2.5 cm, seed heads ~1.2 cm).
+    const float kHeadRows[4] = float[](0.0, 0.45, 0.9, 1.0);
     for (uint r = 0u; r < 4u; ++r) {
-        float t = kRows[r];
+        float t = kind > 0.0 ? kHeadRows[r] : kRows[r];
         vec3 spine = bezier(world0, p1, p2, t);
         vec3 previousSpine = bezier(world0, previousP1, previousP2, t);
         vec3 tangent = normalize(bezierTangent(world0, p1, p2, t));
         vec3 faceNormal = normalize(cross(side, tangent));
         const float kLeaf[4] = float[](0.3, 1.0, 0.8, 0.15);
         float w = halfWidth * (herb ? kLeaf[r]
-                               : r == 3u && kind > 0.0 ? (kind > 1.5 ? 1.3 : 0.8)
-                                                       : 1.0 - 0.85 * t * t);
+                               : 1.0 - 0.85 * t * t);
+        if (kind > 0.0 && r >= 2u) {
+            w = max(kind > 1.5 ? 0.0125 : 0.006, 0.6 * pixel);
+        }
         for (uint e = 0u; e < 2u; ++e) {
             float sideSign = e == 0u ? -1.0 : 1.0;
             vec3 world = spine + side * (sideSign * w);

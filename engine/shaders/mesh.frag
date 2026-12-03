@@ -135,7 +135,7 @@ Surface grassSurface() {
     Surface s;
     s.baseColor = groundMacroTint(p) * inTangent.rgb * mix(0.85, 1.0, t);
     // A head (grass.mesh kind in inTangent.a) above 0.8 of the blade.
-    float head = smoothstep(0.78, 0.85, t);
+    float head = smoothstep(0.86, 0.9, t);
     if (inTangent.a > 1.5) {
         s.baseColor = mix(s.baseColor, vec3(0.85, 0.45, 0.03), head);
     } else if (inTangent.a > 0.5) {
