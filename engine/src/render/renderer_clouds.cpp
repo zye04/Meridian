@@ -470,14 +470,16 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute,
                 kStorage | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-  const uint32_t r = cameraInCloudLayer(cameraPosition) ? 1 : 0;
+  const bool inLayer = cameraInCloudLayer(cameraPosition);
+  // Half resolution inside the layer, or everywhere with cloud-half-res.
+  const uint32_t r = inLayer || effects.cloudHalfRes ? 1 : 0;
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet,
                                   cloudMarchSets[r * 2 + frameNumber % 2]};
   CloudConstants push;
   push.sceneBuffer = frame.sceneBuffer.address;
   // A new resolution starts its history over.
   push.historyValid = historyValid && r == cloudHistoryResolution ? 1 : 0;
-  push.inLayer = r;
+  push.inLayer = inLayer ? 1 : 0;
   push.outline = effects.cloudOutline;
   push.footprint = effects.cloudFootprint ? 1 : 0;
   push.baseLight = effects.cloudBaseLight;

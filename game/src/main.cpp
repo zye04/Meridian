@@ -907,6 +907,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "cloud-cirrus") e.cloudCirrusBreakup = value;
     else if (name == "cloud-flat-base") e.cloudFlatBase = value;
     else if (name == "cloud-billows") e.cloudBillows = value;
+    else if (name == "cloud-half-res") e.cloudHalfRes = value != 0.0f;
     else if (name == "cloud-cells") e.cloudCells = static_cast<int>(value);
     else if (name == "cloud-shadow") e.cloudShadowStrength = value;
     else if (name == "aerial-distance") e.aerialDistanceScale = value;
