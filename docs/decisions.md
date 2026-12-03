@@ -8932,3 +8932,12 @@ differed, not brightness.
   dispatch (phase 3) retests the recorded bricks against it and lists the
   ones it shows. Records past the list's end draw in phase 0 (counted,
   `voxel brick retests:` line). Cascades are untouched (no pyramid).
+- **Measured** (relief parity route, morning flags + `--grass blades`,
+  2560x1440 DLSS, off -> on): route 13.60 -> 12.28 ms, 1 % low 54.8 -> 63.8
+  fps; meadow 16.10 -> 14.07, grass 14.07 -> 12.83, forest edge 15.17 ->
+  12.43, interior 9.88 -> 9.49, aerial 14.94 -> 14.40. The retest
+  (`voxel bricks late`) costs 0.54-0.87 ms on the ground segments. Images:
+  on against off, and flag off against main, equal the same-build floor at
+  the start view, the clearings forest, the forest edge and in motion
+  (`--placement off`: 0.0000). Single views gain little at the start view
+  (12.38 -> 12.24): few of its bricks are hidden.
