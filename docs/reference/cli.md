@@ -626,7 +626,8 @@ decisions.md "Foliage and bark specular response"). `horizon` (alone or
 with `filtered`) also occludes the ambient reflection by (1 + R . Ng)^2,
 Ng the mesh's interpolated normal, where a normal map tilts R below the
 surface: bark crack walls stop mirroring the sky (Filament's horizon
-specular occlusion; triangle meshes only, voxels and terrain unchanged;
+specular occlusion; on triangle meshes; elsewhere Ng = N, so only where N
+faces away from the viewer (grazing terrain) does it change anything;
 decisions.md "Horizon specular occlusion").
 `--foliage-roughness-floor R` (default 0, off; 0.6 = measured beech
 leaves): materials with diffuse transmission and the voxels of leaf meshes
