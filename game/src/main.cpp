@@ -1834,7 +1834,10 @@ int scoreForest(const Options &options) {
 
 int main(int argc, char **argv) {
   Options options = parseOptions(argc, argv);
-  if (!options.groundCover && !gGrassTintGiven) {
+  // The olive sward-only tint stands in for missing blades; with generated
+  // blades the sward keeps the scanned grass's tint, so near and far are one
+  // green (the reference's G/R is 1.3-1.5 at every distance).
+  if (!options.groundCover && !gGrassTintGiven && !options.grass) {
     gGrassTint = kSwardOnlyGrassTint;
   }
   if (options.scoreForestPath) {
@@ -2001,6 +2004,8 @@ int main(int argc, char **argv) {
        {{"rock_cliff_tg1mcgbl", 2.0f, 0.0891f}, {"layered_rock_vl0fdhdo", 3.0f, 0.1495f}}},
   };
   meridian::TerrainMaterial material;
+  // With generated blades the sward carries their grain past where they end.
+  material.swardGrain = options.grass ? 1.0f : 0.0f;
   if (options.farSward && (options.streamed || !options.groundCover)) {
     material.sward = grassMatSward();
     material.swardLayerId = kGrassMatLayerId;
