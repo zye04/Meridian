@@ -265,6 +265,13 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
             float diffuseWeight = kDiffuse.x * (1.0 + cloudBaseLight * (1.0 - exp(-opticalDepth)));
             scattered += diffuseWeight / (4.0 * kPi * (1.0 + diffuseFalloff * opticalDepth));
 
+            // With billows, Nubis' depth in-scatter probability: the sun's
+            // in-scatter needs cloud around the sample to gather from, so
+            // thin lobe surfaces dim and the crevices between lobes read.
+            if (cloudBillows > 0.0) {
+                float k = mix(0.5, 2.0, clamp((heightFraction - 0.3) / 0.55, 0.0, 1.0));
+                scattered *= mix(1.0, 0.05 + pow(density, k), 0.6 * cloudBillows);
+            }
             vec3 source = kAlbedo * (sunLight * scattered * cloudBaseInScatter(heightFraction) +
                                     ambient * mix(ambientBottom, 1.0, heightFraction) * ambientVisibility +
                                     ground * mix(1.0, kAmbientBottom.x, heightFraction));
