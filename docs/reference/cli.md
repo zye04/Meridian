@@ -435,6 +435,9 @@ stands, so flags after it win; an `--effects` after it replaces the preset's
 effects (add `cloud-shadow=0.6` to keep it). The default stays the real forest
 and main's look; the route and the named views are defined on the real forest.
 Fly it: `flock /tmp/meridian-gpu.lock ./build-release/game/game --trees --look clearings`.
+`--look clearings-shade` is the same preset with the shade lane's pick of 2026-12-02 (decisions.md
+"Clearings shade pick"): the grade `tools/grades/clearings-shade-c12-2026-12-02.json` (the clearings
+grade with contrast 1.2) and `aerial-distance=0.5` in its effects. `--look clearings` is unchanged.
 `--forest-footprint M` (1..64) overrides the forest layer's spacing at full density
 (default: the picks' own, 6 m for `all`, 9 m for `open`/`domes`).
 `--rocks on|off` (default off): the rock, cliff and scree placement layers; the
