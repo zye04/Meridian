@@ -8213,3 +8213,25 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   Checked build (`build-check`) at the start view, ladder on: 0 validation
   errors, placement and far-field replica checks 0 mismatches.
 - Not checked: the route; forest interior views.
+
+## Foliage specular AA: neighbouring leaves (lane seam, 2026-12-03 night)
+
+- `--foliage-specular-aa neighbours` (view option; default stays `on`):
+  in the visibility resolve, each axis whose pixel-quad partner (x^1, y^1,
+  the pixels the forward path's dFdx/dFdy pair) holds another id takes a
+  normal change of 1 (`kLeafNeighbourNormalChange`, as voxels'
+  `kVoxelNeighbourNormalChange`). Why: the white sun flecks on triangle
+  leaves at the voxel switch (~33 m, leaves a few pixels, perceptual
+  roughness ~0.21) were outside the kernel's reach: the resolve rebuilds
+  the partner on the same triangle, and hardware pixel quads in the forward
+  path are per triangle too, so the change between leaves is never seen
+  (the palette lane's premise that the forward path sees it is false; no
+  launch spent on it). Unreal's equivalent idea: normal curvature to
+  roughness (scout-unreal-specular).
+- Measured (lone hornbeam, `--placement off`, preset flags, `Render
+  2560x1440, display 2560x1440, jitter phases 8, mip bias 0, DLSS`), pose p21
+  (~20 m, triangles): pixels over 180 of 255: 10 -> 5; 99.9th percentile
+  105.3 -> 84.3; frame mean 47.62 -> 47.57. p20 (voxels) unchanged. Start
+  view mean difference 0.15/255. Cost: two texel fetches per triangle
+  pixel; frame time within noise (7.0-7.3 ms either way).
+- Not checked: in motion across the switch; forest views.

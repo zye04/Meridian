@@ -529,8 +529,11 @@ public:
   // leaves widen their specular lobe by the normal variation inside a pixel
   // (triangles: the shading normal's screen derivatives; voxels: the
   // neighbouring voxels' lobe axes a pixel spans), so sub-pixel glints don't
-  // sparkle.
-  enum class FoliageSpecularAa : uint32_t { Off, On };
+  // sparkle. Neighbours (visibility buffer only; elsewhere as On) also
+  // widens it on each axis whose pixel-quad partner is another triangle or
+  // a voxel: the normal change between leaves, which one triangle's
+  // derivatives never see.
+  enum class FoliageSpecularAa : uint32_t { Off, On, Neighbours };
   void setFoliageSpecularAa(FoliageSpecularAa mode);
   // Leaf voxels look the sun cascades up at their centre (Off, the default)
   // or, as before, a voxel edge and the normal offset toward the sun (On,

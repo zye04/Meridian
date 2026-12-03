@@ -52,6 +52,8 @@ layout(location = 6) out vec4 outSunLight;
 
 const float kClampTolerance = 1e-3;
 const uint kStatsEveryFrames = 16u;
+// Renderer::FoliageSpecularAa::Neighbours.
+const uint kFoliageSpecularAaNeighbours = 2u;
 
 void main() {
     uvec2 id = texelFetch(visibilityIds, ivec2(gl_FragCoord.xy), 0).xy;
@@ -119,6 +121,16 @@ void main() {
     p.terrainSun = sunCode == kTerrainSunPerFragment ? -1.0 : float(sunCode);
     p.currentClip = b.x * v0.currentClip + b.y * v1.currentClip + b.z * v2.currentClip;
     p.previousClip = b.x * v0.previousClip + b.y * v1.previousClip + b.z * v2.previousClip;
+    p.partnerEdge = vec2(0.0);
+    if (scene.foliageSpecularAa == kFoliageSpecularAaNeighbours) {
+        // The partners the forward path's dFdx and dFdy pair this pixel with.
+        ivec2 pixel = ivec2(gl_FragCoord.xy);
+        ivec2 last = textureSize(visibilityIds, 0) - 1;
+        ivec2 partner = pixel ^ 1;
+        uvec2 idX = texelFetch(visibilityIds, ivec2(min(partner.x, last.x), pixel.y), 0).xy;
+        uvec2 idY = texelFetch(visibilityIds, ivec2(pixel.x, min(partner.y, last.y)), 0).xy;
+        p.partnerEdge = vec2(idX != id, idY != id);
+    }
 
     SceneOutputs o = shadeClusterPixel(p);
     outColor = o.color;
