@@ -1839,7 +1839,9 @@ int main(int argc, char **argv) {
   // blades the sward and blades share one green halfway between it and the
   // scanned grass's (the reference's G/R is 1.3-1.5 at every distance).
   if (!options.groundCover && !gGrassTintGiven) {
-    gGrassTint = options.grass ? (kGrassTint + kSwardOnlyGrassTint) * 0.5f : kSwardOnlyGrassTint;
+    // 10 % lighter with the blades: their grain darkened the lit meadow to
+    // 0.48 of the sky from the sward alone's 0.52 (start view).
+    gGrassTint = options.grass ? (kGrassTint + kSwardOnlyGrassTint) * 0.55f : kSwardOnlyGrassTint;
   }
   if (options.scoreForestPath) {
     return scoreForest(options);
@@ -1911,17 +1913,24 @@ int main(int argc, char **argv) {
   renderer.setVoxelFine(options.voxelFine);
   renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
   renderer.setShadeLight(options.shadeLight);
-  // Generated blades: the scanned grass's own tint near (a blade's green),
-  // the sward's (gGrassTint) by 60 m, darker by kFarBladeShade there: sparse
-  // far blades are lit like an open surface, while the sward they meet is a
-  // shaded mat, so at the same albedo they read as a brighter band.
+  // Generated blades: the sward's tint (gGrassTint) with the sward's hue
+  // (kGrassMatShade's chroma at equal luminance: the mat is greener than a
+  // lit blade, and blades without it read yellow beside it), darker by
+  // kNearBladeShade near and kFarBladeShade by 60 m. Near, open blades
+  // facing the sun put the foreground at 0.55 of the sky against the mid
+  // meadow's 0.41 (his 2.jpg: 0.19 and 0.49); far, sparse blades are lit
+  // like an open surface while the sward they meet is a shaded mat.
+  constexpr float kNearBladeShade = 0.45f;
   constexpr float kFarBladeShade = 0.45f;
   const auto bladeAlbedo = [](meridian::Vec3 tint) {
-    return meridian::Vec3{std::min(tint.x, 2.0f) * kGrassMatAlbedo.x,
-                          std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
-                          std::min(tint.z, 2.0f) * kGrassMatAlbedo.z};
+    const float matLuminance = 0.2126f * kGrassMatShade.x + 0.7152f * kGrassMatShade.y +
+                               0.0722f * kGrassMatShade.z;
+    return meridian::Vec3{
+        std::min(tint.x, 2.0f) * kGrassMatAlbedo.x * std::sqrt(kGrassMatShade.x / matLuminance),
+        std::min(tint.y, 2.0f) * kGrassMatAlbedo.y * std::sqrt(kGrassMatShade.y / matLuminance),
+        std::min(tint.z, 2.0f) * kGrassMatAlbedo.z * std::sqrt(kGrassMatShade.z / matLuminance)};
   };
-  renderer.setGrass({options.grass, bladeAlbedo(gGrassTint),
+  renderer.setGrass({options.grass, bladeAlbedo(gGrassTint) * kNearBladeShade,
                      bladeAlbedo(gGrassTint) * kFarBladeShade});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);

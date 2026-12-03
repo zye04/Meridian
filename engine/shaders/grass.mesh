@@ -235,7 +235,7 @@ void main() {
     }
     float clumpShade = mix(mix(0.7, 1.0, clump.y), 0.85, smoothstep(30.0, 120.0, distanceToCamera));
     // Some blades carry a head: pale seed heads everywhere (the stipple that
-    // carries the mat's texture far out), orange-yellow flowers in drifts
+    // carries the mat's texture far out), yellow flowers in drifts
     // (30 m noise, as the reference meadow's). kind: 0 blade, 1 seed head,
     // 2 flower; the head is the top row, held wide.
     float drift = smoothstep(0.45, 0.7, 0.7 * driftNoise(root, 30.0) + 0.3 * driftNoise(root, 9.0));
@@ -243,7 +243,7 @@ void main() {
     // Seed heads only near the camera: past ~15 m their pale dots and the
     // lit tips made a lighter band that showed where the field ends.
     float seeds = 1.0 - smoothstep(8.0, 20.0, distanceToCamera);
-    float kind = herb ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
+    float kind = herb ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.07 * drift * heads ? 2.0 : 0.0));
     float evenShade = smoothstep(12.0, 60.0, distanceToCamera);
     if (kind > 0.0) {
         height *= 1.15;
