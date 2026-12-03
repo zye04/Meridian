@@ -1256,8 +1256,9 @@ struct GrassPatchesHeader {
   uint32_t drawTasks[3];
   uint32_t pad;
   float albedo[4];
+  float farAlbedo[4];
 };
-static_assert(sizeof(GrassPatchesHeader) == 32);
+static_assert(sizeof(GrassPatchesHeader) == 48);
 constexpr VkDeviceSize kGrassPatchesSize =
     sizeof(GrassPatchesHeader) + VkDeviceSize{kGrassMaxPatches} * 4 * sizeof(float);
 // Must match GrassConstants in grass_patches.comp and grass.mesh; the same

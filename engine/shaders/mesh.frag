@@ -133,7 +133,7 @@ Surface grassSurface() {
     float t = inUv.x;
     vec2 p = (inRelativePosition.xz + terrain.noiseOffset) / kNoiseCell;
     Surface s;
-    s.baseColor = groundMacroTint(p) * inTangent.rgb * mix(0.7, 1.0, t);
+    s.baseColor = groundMacroTint(p) * inTangent.rgb * mix(0.85, 1.0, t);
     // A head (grass.mesh kind in inTangent.a) above 0.8 of the blade.
     float head = smoothstep(0.78, 0.85, t);
     if (inTangent.a > 1.5) {
@@ -143,13 +143,13 @@ Surface grassSurface() {
     }
     s.alpha = 1.0;
     s.metallic = 0.0;
-    s.perceptualRoughness = 0.6;
-    s.occlusion = mix(0.45, 1.0, t) * inUv.y;
+    s.perceptualRoughness = 0.75;
+    s.occlusion = mix(0.6, 1.0, t) * inUv.y;
     s.microOcclusion = 1.0;
     s.emissive = vec3(0.0);
     vec3 n = normalize(inNormal);
     s.normal = dot(n, inRelativePosition) > 0.0 ? -n : n;
-    s.sunShadow = mix(0.3, 1.0, smoothstep(0.0, 0.8, t));
+    s.sunShadow = mix(0.4, 1.0, smoothstep(0.0, 0.8, t));
     return s;
 }
 #endif

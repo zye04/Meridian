@@ -23,6 +23,7 @@ layout(buffer_reference, std430) buffer GrassPatchBuffer {
     uint drawTasks[3];
     uint pad;
     vec4 albedo;
+    vec4 farAlbedo;
     vec4 patches[];
 };
 

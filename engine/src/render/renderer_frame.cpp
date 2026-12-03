@@ -683,6 +683,7 @@ void Renderer::setShadeLight(bool on) { impl_->shadeLight = on; }
 void Renderer::setGrass(const Grass &grass) {
   impl_->grass = grass.enabled;
   impl_->grassAlbedo = grass.albedo;
+  impl_->grassFarAlbedo = grass.farAlbedo;
 }
 
 void Renderer::Impl::setAaSettings(const AaSettings &settings) {

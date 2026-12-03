@@ -156,12 +156,19 @@ void main() {
     float angle = h.z * 6.2831853;
     lean = normalize(mix(vec2(cos(angle), sin(angle)), lean, 0.6));
 
-    float height = kBladeHeight * mix(0.55, 1.35, clump.z) * mix(0.7, 1.2, h.w);
+    // A third of the clumps are mostly broad-leaf herbs (clover-like: short,
+    // wide leaves lying outward), which break the blades' spike pattern.
+    bool herb = clump.x < 0.33 && h.w < 0.7;
+    float height = herb ? 0.13 * mix(0.7, 1.3, h2.x)
+                        : kBladeHeight * mix(0.45, 1.6, clump.z) * mix(0.6, 1.3, h.w);
     // The last blade grows in with the fractional count.
     if (b + 1u == blades) {
         height *= clamp(count - float(b), 0.0, 1.0);
     }
-    float bend = mix(0.15, 0.55, h2.x) * mix(0.6, 1.2, awayLength / kClumpCell);
+    // Droop by clump: some clumps stand, others fold over.
+    float bend = herb ? mix(0.75, 0.95, h2.x)
+                      : min(mix(0.1, 0.45, h2.x) + 0.5 * clump.w * clump.w, 0.95) *
+                            mix(0.7, 1.2, awayLength / kClumpCell);
 
     float ground = terrainHeight(terrain, root);
     vec3 world0 = vec3(root.x, ground, root.y);
@@ -196,21 +203,25 @@ void main() {
     float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / scene.projectionScale.y;
     halfWidth = max(halfWidth, 0.6 * pixel);
 
-    vec3 tint = pc.patches.albedo.rgb *
+    vec3 tint = mix(pc.patches.albedo.rgb, pc.patches.farAlbedo.rgb,
+                    smoothstep(15.0, 60.0, distanceToCamera)) *
                 vec3(mix(0.85, 1.15, clump.w), mix(0.9, 1.1, clump.x), mix(0.8, 1.2, h2.y)) *
-                mix(0.85, 1.15, h2.z);
+                mix(0.85, 1.15, h2.z) * (herb ? vec3(0.7, 0.85, 1.3) : vec3(1.0));
+    if (herb) {
+        halfWidth = max(halfWidth, 0.022 * mix(0.8, 1.2, h2.y));
+    }
     float clumpShade = mix(0.7, 1.0, clump.y);
     // Some blades carry a head: pale seed heads everywhere (the stipple that
     // carries the mat's texture far out), orange-yellow flowers in drifts
     // (30 m noise, as the reference meadow's). kind: 0 blade, 1 seed head,
     // 2 flower; the head is the top row, held wide.
-    float drift = smoothstep(0.55, 0.75, 0.7 * driftNoise(root, 30.0) + 0.3 * driftNoise(root, 9.0));
-    float kind = h2.z < 0.03 ? 1.0 : (h2.y < 0.4 * drift ? 2.0 : 0.0);
+    float drift = smoothstep(0.45, 0.7, 0.7 * driftNoise(root, 30.0) + 0.3 * driftNoise(root, 9.0));
+    float kind = herb ? 0.0 : (h2.z < 0.03 ? 1.0 : (h2.y < 0.4 * drift ? 2.0 : 0.0));
     if (kind > 0.0) {
         height *= 1.15;
     }
     // With distance the blade's normal turns to the ground's, as the sward's.
-    float flatten = smoothstep(8.0, 40.0, distanceToCamera);
+    float flatten = 0.25 + 0.75 * smoothstep(5.0, 30.0, distanceToCamera);
 
     uint v0 = b * 8u;
     for (uint r = 0u; r < 4u; ++r) {
@@ -219,7 +230,10 @@ void main() {
         vec3 previousSpine = bezier(world0, previousP1, previousP2, t);
         vec3 tangent = normalize(bezierTangent(world0, p1, p2, t));
         vec3 faceNormal = normalize(cross(side, tangent));
-        float w = halfWidth * (r == 3u && kind > 0.0 ? (kind > 1.5 ? 2.2 : 1.2) : 1.0 - 0.85 * t * t);
+        const float kLeaf[4] = float[](0.3, 1.0, 0.8, 0.15);
+        float w = halfWidth * (herb ? kLeaf[r]
+                               : r == 3u && kind > 0.0 ? (kind > 1.5 ? 1.3 : 0.8)
+                                                       : 1.0 - 0.85 * t * t);
         for (uint e = 0u; e < 2u; ++e) {
             float sideSign = e == 0u ? -1.0 : 1.0;
             vec3 world = spine + side * (sideSign * w);
@@ -234,7 +248,8 @@ void main() {
             outCurrentClip[v] = scene.currentViewProjection * displayed;
             outPreviousClip[v] = scene.previousViewProjection *
                                  displayedPosition(scene, previousWorld - scene.previousCameraPosition);
-            outUv[v] = vec2(t, clumpShade);
+            // Herb leaves lie low but open: shaded as the mat's middle.
+            outUv[v] = vec2(herb ? 0.5 + 0.3 * t : t, clumpShade);
             outTangent[v] = vec4(tint, kind);
             outMaterialIndex[v] = 0u;
         }

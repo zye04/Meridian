@@ -1906,9 +1906,16 @@ int main(int argc, char **argv) {
   renderer.setVoxelFine(options.voxelFine);
   renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
   renderer.setShadeLight(options.shadeLight);
-  renderer.setGrass({options.grass, {std::min(gGrassTint.x, 2.0f) * kGrassMatAlbedo.x,
-                                     std::min(gGrassTint.y, 2.0f) * kGrassMatAlbedo.y,
-                                     std::min(gGrassTint.z, 2.0f) * kGrassMatAlbedo.z}});
+  // Generated blades: the scanned grass's own tint near (a blade's green),
+  // the sward's (gGrassTint) by 60 m, so they hand over to it without a
+  // colour step.
+  const auto bladeAlbedo = [](meridian::Vec3 tint) {
+    return meridian::Vec3{std::min(tint.x, 2.0f) * kGrassMatAlbedo.x,
+                          std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
+                          std::min(tint.z, 2.0f) * kGrassMatAlbedo.z};
+  };
+  renderer.setGrass({options.grass, bladeAlbedo(gGrassTintGiven ? gGrassTint : kGrassTint),
+                     bladeAlbedo(gGrassTint)});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);
