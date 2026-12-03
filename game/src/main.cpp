@@ -1912,13 +1912,16 @@ int main(int argc, char **argv) {
   // the sward's (gGrassTint) by 60 m, darker by kFarBladeShade there: sparse
   // far blades are lit like an open surface, while the sward they meet is a
   // shaded mat, so at the same albedo they read as a brighter band.
-  constexpr float kFarBladeShade = 0.5f;
+  constexpr float kFarBladeShade = 0.35f;
   const auto bladeAlbedo = [](meridian::Vec3 tint) {
     return meridian::Vec3{std::min(tint.x, 2.0f) * kGrassMatAlbedo.x,
                           std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
                           std::min(tint.z, 2.0f) * kGrassMatAlbedo.z};
   };
-  renderer.setGrass({options.grass, bladeAlbedo(gGrassTintGiven ? gGrassTint : kGrassTint),
+  // Near, halfway from the sward's hue to the scanned grass's: greener up
+  // close, but one material with the meadow beyond.
+  const meridian::Vec3 nearTint = (kGrassTint + gGrassTint) * 0.5f;
+  renderer.setGrass({options.grass, bladeAlbedo(gGrassTintGiven ? gGrassTint : nearTint),
                      bladeAlbedo(gGrassTint) * kFarBladeShade});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
