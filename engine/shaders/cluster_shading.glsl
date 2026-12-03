@@ -50,7 +50,14 @@ struct ClusterPixel {
     // derivatives, for the specular AA.
     vec3 normalDx;
     vec3 normalDy;
+    // 1 on each axis whose pixel-quad partner is another triangle or a
+    // voxel (visibility resolve, --foliage-specular-aa neighbours), else 0.
+    vec2 partnerEdge;
 };
+
+// A partner pixel on another leaf: leaves face every way, as voxels
+// (kVoxelNeighbourNormalChange).
+const float kLeafNeighbourNormalChange = 1.0;
 
 // The sun's visibility at a point on the triangle (traceSunVisibility),
 // offset along the triangle's normal.
@@ -121,8 +128,9 @@ SceneOutputs shadeClusterPixel(ClusterPixel p) {
         vec3 normalDx = nx - s.normal;
         vec3 normalDy = ny - s.normal;
 #endif
-        s.perceptualRoughness = specularAaRoughness(
-            s.perceptualRoughness, dot(normalDx, normalDx) + dot(normalDy, normalDy));
+        vec2 change = vec2(dot(normalDx, normalDx), dot(normalDy, normalDy));
+        change = max(change, p.partnerEdge * kLeafNeighbourNormalChange);
+        s.perceptualRoughness = specularAaRoughness(s.perceptualRoughness, change.x + change.y);
     }
     Shading sh = beginShading(s, p.relative);
     bool leaf = material.diffuseTransmission > 0.0;

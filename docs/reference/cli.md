@@ -174,7 +174,8 @@ options, which change without a reload: `--camera`, `--sun`, `--grade`,
 `--haze`, `--fov`, `--bloom`, `--effects`, `--game-time`,
 `--freeze-time`, `--time-scale`, `--weather`, `--weather-front`,
 `--debug-view`, `--debug-filter` (its frame counts from the view's
-start), `--frames`, `--sky-reflection`, `--foliage-roughness-floor`.
+start), `--frames`, `--sky-reflection`, `--foliage-roughness-floor`,
+`--foliage-specular-aa`.
 Every other flag needs a reload and is the launch's only (`--trees`,
 `--placement`, `--voxel-lod`, `--far-field`, `--gi`,
 `--shadows`, `--aa`, `--lod-error`, `--clouds`, ...); a view line that
@@ -582,6 +583,12 @@ their specular lobe by the normal variation a pixel covers (lighting.glsl
 `specularAaRoughness`, Tokuyoshi-Kaplanyan): triangle leaves by the shading
 normal's screen derivatives, voxels by `kVoxelNeighbourNormalChange` over
 the voxel's size in pixels (voxel_instance.frag).
+`neighbours` (also a view option) adds, with `--visibility on`, a normal
+change of 1 (`kLeafNeighbourNormalChange`) on each axis whose pixel-quad
+partner holds another triangle, a voxel or nothing (visibility_resolve.frag):
+neighbouring leaves face every way, which one triangle's derivatives never
+see, so leaves a few pixels across stop sparkling at the voxel switch.
+Without the visibility buffer it acts as `on`.
 `--voxel-shadow-offset off|on` (default off; `on` for A/B, the old lookup):
 leaf voxels look the sun cascades up at their centre with no offset
 (voxel_instance.frag); `on` moves the lookup a voxel edge and the 1.5-texel

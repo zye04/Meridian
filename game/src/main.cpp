@@ -1431,10 +1431,10 @@ Options parseOptions(int argc, char **argv) {
       options.voxelCoverage = static_cast<meridian::VoxelCoverage>(it - std::begin(names));
     } else if (arg == "--foliage-specular-aa" && i + 1 < argc) {
       const std::string mode = argv[++i];
-      const char *names[] = {"off", "on"};
+      const char *names[] = {"off", "on", "neighbours"};
       const auto it = std::find(std::begin(names), std::end(names), mode);
       if (it == std::end(names)) {
-        throw std::runtime_error("--foliage-specular-aa takes off or on");
+        throw std::runtime_error("--foliage-specular-aa takes off, on or neighbours");
       }
       options.foliageSpecularAa =
           static_cast<meridian::Renderer::FoliageSpecularAa>(it - std::begin(names));
@@ -1571,7 +1571,7 @@ Options parseOptions(int argc, char **argv) {
                                "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
-                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
+                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
                                "--cascade-blend f, --cascade-ladder on|off, --voxel-fine m, --voxel-leaf-ambient cooked|crown, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "
@@ -1647,7 +1647,7 @@ constexpr std::string_view kViewOptions[] = {
     "--camera",     "--sun",           "--grade",      "--haze",         "--fov",
     "--bloom",      "--effects",       "--game-time",  "--freeze-time",  "--time-scale",
     "--weather",    "--weather-front", "--debug-view", "--debug-filter", "--frames",
-    "--sky-reflection", "--foliage-roughness-floor"};
+    "--sky-reflection", "--foliage-roughness-floor", "--foliage-specular-aa"};
 
 struct CaptureView {
   std::string name;
@@ -2175,6 +2175,7 @@ int main(int argc, char **argv) {
     renderer.setDebugView(run->debugView);
     renderer.setSkyReflection(run->skyReflection);
     renderer.setFoliageRoughnessFloor(run->foliageRoughnessFloor);
+    renderer.setFoliageSpecularAa(run->foliageSpecularAa);
     if (filterPickPending) {
       renderer.keepDebugTargets(false);
     }

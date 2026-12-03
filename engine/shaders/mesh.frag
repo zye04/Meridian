@@ -213,6 +213,7 @@ void main() {
     p.terrainUvDx = dFdxCoarse(terrainUv);
     p.terrainUvDy = dFdyCoarse(terrainUv);
     p.normal = inNormal;
+    p.partnerEdge = vec2(0.0);
     p.geometricNormal = cross(p.relativeDx, p.relativeDy);
     p.frontFacing = gl_FrontFacing;
     p.uv = inUv;
