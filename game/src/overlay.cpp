@@ -73,6 +73,7 @@ std::string lookToJson(const Look &look) {
                            ",\n  \"effectCloudBaseLight\": " + number(e.cloudBaseLight) +
                            ",\n  \"effectCloudCirrusBreakup\": " + number(e.cloudCirrusBreakup) +
                            ",\n  \"effectCloudFlatBase\": " + number(e.cloudFlatBase) +
+                           ",\n  \"effectCloudCirrusVeil\": " + number(e.cloudCirrusVeil) +
                            ",\n  \"effectCloudCells\": " + std::to_string(e.cloudCells) +
                            ",\n  \"effectCutoutMipBias\": " + number(e.cutoutMipBias) +
                            ",\n  \"effectStableTaa\": " + number(e.stableTaa) + "\n}\n";
@@ -110,6 +111,7 @@ Look lookFromJson(std::string_view json, const Look &base) {
   e.cloudBaseLight = meridian::jsonNumber(json, "effectCloudBaseLight").value_or(b.cloudBaseLight);
   e.cloudCirrusBreakup = meridian::jsonNumber(json, "effectCloudCirrusBreakup").value_or(b.cloudCirrusBreakup);
   e.cloudFlatBase = meridian::jsonNumber(json, "effectCloudFlatBase").value_or(b.cloudFlatBase);
+  e.cloudCirrusVeil = meridian::jsonNumber(json, "effectCloudCirrusVeil").value_or(b.cloudCirrusVeil);
   e.cloudCells = static_cast<int>(meridian::jsonNumber(json, "effectCloudCells").value_or(b.cloudCells));
   e.cutoutMipBias = meridian::jsonNumber(json, "effectCutoutMipBias").value_or(b.cutoutMipBias);
   e.stableTaa = flag("effectStableTaa", b.stableTaa);
@@ -231,6 +233,7 @@ GradePanel::Changes GradePanel::draw() {
   slider("cloud base light", fx.cloudBaseLight, 0.0f, 2.0f, changes.effects);
   slider("cirrus breakup", fx.cloudCirrusBreakup, 0.0f, 1.0f, changes.effects);
   slider("cloud flat base", fx.cloudFlatBase, 0.0f, 1.0f, changes.effects);
+  slider("cirrus veil", fx.cloudCirrusVeil, 0.0f, 1.0f, changes.effects);
   changes.effects |= ImGui::SliderInt("cloud cells", &fx.cloudCells, 0, 3);
   slider("cut-out mip bias", fx.cutoutMipBias, -2.0f, 2.0f, changes.effects);
   changes.effects |= ImGui::Checkbox("stable TAA", &fx.stableTaa);

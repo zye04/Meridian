@@ -906,6 +906,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "cloud-base-light") e.cloudBaseLight = value;
     else if (name == "cloud-cirrus") e.cloudCirrusBreakup = value;
     else if (name == "cloud-flat-base") e.cloudFlatBase = value;
+    else if (name == "cloud-cirrus-veil") e.cloudCirrusVeil = value;
     else if (name == "cloud-cells") e.cloudCells = static_cast<int>(value);
     else if (name == "cloud-shadow") e.cloudShadowStrength = value;
     else if (name == "aerial-distance") e.aerialDistanceScale = value;
@@ -1603,7 +1604,7 @@ Options parseOptions(int argc, char **argv) {
                                "--windowed, --debug-view none|base-color|lod|stretch|sun|ambient|specular|luminance, "
                                "--report-at frame, --game-time s, --freeze-time, "
                                "--debug-filter solo-instance|solo-material|hide-instance|hide-material frame, "
-                               "--weather clear|fair|broken|overcast, --time-scale x, "
+                               "--weather clear|fair|scattered|broken|overcast, --time-scale x, "
                                "--weather-front seconds, --clouds on|off, --dump-weather-map file.png, "
                                "--capture file.png|file.pfm, --capture-albedo file.pfm, --capture-guides prefix, --capture-sequence n, "
                                "--capture-views file dir, "
