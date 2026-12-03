@@ -35,12 +35,12 @@ float grassLevelDensity(float x) {
 }
 
 // Where the field ends, m (a circle, inside the last level's square): the
-// blades sink into the sward over its last 40 %, rather than thinning, so
-// the end has no edge (grassEndFade).
+// blades sink into the sward over its last 70 %, rather than thinning, so
+// the end has no edge and its grain fades out (grassEndFade).
 const float kGrassEnd = 32.0 * kGrassPatchSize * float(1u << (kGrassLevels - 1u));
 
 float grassEndFade(float distanceToCamera) {
-    return 1.0 - smoothstep(0.6 * kGrassEnd, kGrassEnd, distanceToCamera);
+    return 1.0 - smoothstep(0.3 * kGrassEnd, kGrassEnd, distanceToCamera);
 }
 
 #endif

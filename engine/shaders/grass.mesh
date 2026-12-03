@@ -231,7 +231,7 @@ void main() {
         height *= 1.15;
     }
     // With distance the blade's normal turns to the ground's, as the sward's.
-    float flatten = 0.25 + 0.75 * smoothstep(5.0, 30.0, distanceToCamera);
+    float flatten = 0.25 + 0.35 * smoothstep(5.0, 30.0, distanceToCamera);
 
     uint v0 = b * 8u;
     // A head is a near-square at the tip: the last two rows close together,

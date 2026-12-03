@@ -1911,7 +1911,7 @@ int main(int argc, char **argv) {
   // the sward's (gGrassTint) by 60 m, darker by kFarBladeShade there: sparse
   // far blades are lit like an open surface, while the sward they meet is a
   // shaded mat, so at the same albedo they read as a brighter band.
-  constexpr float kFarBladeShade = 0.35f;
+  constexpr float kFarBladeShade = 0.45f;
   const auto bladeAlbedo = [](meridian::Vec3 tint) {
     return meridian::Vec3{std::min(tint.x, 2.0f) * kGrassMatAlbedo.x,
                           std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
