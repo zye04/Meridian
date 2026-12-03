@@ -453,6 +453,7 @@ void Renderer::setTerrainMaterial(const TerrainMaterial &material) {
   terrain.layerCount = count;
   // setPlacement bakes the floor for this layer id.
   impl_->forestLayerId = material.forestLayerId;
+  impl_->forestFloorClosedOnly = material.forestFloorClosedOnly;
   if (material.forestLayerId == 0) {
     terrain.forestEnabled = 0;
   }

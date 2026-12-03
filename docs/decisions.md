@@ -8316,3 +8316,30 @@ same push constant (`sky_capture.comp` sets `cloudBaseLight`).
   black. `clouds` ms 0.42 both. Look:
   `.superpowers/night3/clouds/D/ovc.jpg` in the clouds worktree. Sunset
   with the capture following: not checked.
+
+## Grass to the trunk and up the banks (ground lane, 2026-12-03)
+
+Two look flags, default off, for the preset. `--grass-trunk on`: the
+forest path and floor roles (surface.glsl `terrainSurface` w[4], w[5]) start
+under closed canopy only, forest density 0.4-0.6 and 0.6-0.85 instead of
+0-0.2 and 0.2-0.6 (the GPU reads it as `forestEnabled` 2, so `GpuTerrain`
+keeps its size), and the open meadow layers' parent ramp over the forest
+moves from (0.6, 0.2) to (0.7, 0.4), so the sward reaches lone and skirt
+trees, which stand at density 0.1-0.5. `--grass-banks on`: the grass mat's
+slope limit (the sward's density) goes from 35 degrees to the rock
+material's start (48 degrees, `kRockNormalY`), so steep meadow banks keep
+the sward where the rock role does not take over.
+
+- **Measured** (Release 2560x1440 DLAA, relief, `--trees --visibility on
+  --look clearings --shadow-scroll on --gi-fresh-budget 1024 --frames 40`,
+  views w2 (warm-up), r3, w1, w4; before = main ad5ebb6, after = both flags):
+  GPU w4 11.64 -> 11.38 ms, r3 13.84 -> 13.88, w1 11.37 -> 11.40 (one run
+  each, within run-to-run spread); whole-frame mean diff w4 0.23/255, w1
+  0.18, r3 0.25, the same size as the placement noise floor (CLAUDE.md
+  "Testing policy"), because the change is local.
+- **Look:** under the lone tree at w4 the brown soil in the shadow is gone
+  (green shade), and the beige patch at the forest edge above it greens.
+  What stays pale: litter and rocks just inside the closed forest edge (the
+  floor role, as intended) and the pale spots at edge trees seen from the
+  air (r3). Crops `.superpowers/night3/ground/crop-w4-tree.jpg`,
+  `crop-w4-foot.jpg`, pairs `pair-{w4,r3,w1}.jpg` (ground worktree).

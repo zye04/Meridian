@@ -352,6 +352,7 @@ struct Renderer::Impl {
   // that layer's density per geo texel into forestFloorImage
   // (terrain.forestTexture).
   uint32_t forestLayerId = 0;
+  bool forestFloorClosedOnly = false;
   Image forestFloorImage;
   // The sward (TerrainMaterial::swardLayerId): the same bake, 8-bit, into
   // swardImage (terrain.swardTexture).

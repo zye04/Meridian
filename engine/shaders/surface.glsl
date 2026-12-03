@@ -843,8 +843,10 @@ Surface terrainSurface(vec3 normal) {
     // Path where the trees thin out at the edge; full floor from 0.6 of
     // the trees' density in (cluster noise keeps it under 1 inside, and a
     // partial floor would blend, and pay for, several layers).
-    w[4] = forest < 0.0 ? 0.0 : smoothstep(0.0, 0.2, forest + edge * 0.5);
-    w[5] = forest < 0.0 ? 0.0 : smoothstep(0.2, 0.6, forest + edge);
+    // Closed-only: the meadow's grass reaches lone and edge trees' trunks.
+    bool closedOnly = terrain.forestEnabled == 2u;
+    w[4] = forest < 0.0 ? 0.0 : smoothstep(closedOnly ? 0.4 : 0.0, closedOnly ? 0.6 : 0.2, forest + edge * 0.5);
+    w[5] = forest < 0.0 ? 0.0 : smoothstep(closedOnly ? 0.6 : 0.2, closedOnly ? 0.85 : 0.6, forest + edge);
     w[6] = (1.0 - flatGround) * smoothstep(0.045, 0.08, curvature + edge * 0.03);
     w[7] = (1.0 - smoothstep(terrain.rockNormalY.y, terrain.rockNormalY.y + 0.04, normal.y)) *
            smoothstep(0.3, 0.5, patches + edge);

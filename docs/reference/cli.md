@@ -451,6 +451,13 @@ tint defaults to the mid olive 1.6 2.0 0.75 (a `--grass-tint` still wins). Both 
 off until there are good assets; `--rocks on --ground-cover on` is the old look.
 With no blades a `--sward-tint` (the clearings preset's included) still holds only
 from 400 m out and hands back to the blade-matched colour by 100 m.
+`--grass-trunk off|on` (default off; needs `--trees`): the forest path and floor
+start under closed canopy (forest density 0.4-0.6 and 0.6-0.85 instead of 0-0.2 and
+0.2-0.6), and the open meadow layers (the sward's grass mat among them) thin from
+forest density 0.4 to 0.7 instead of 0.2 to 0.6, so lone and edge trees stand in
+grass to the trunk. `--grass-banks off|on` (default off): the grass mat, so the
+sward, holds on slopes up to where the ground turns to rock (48 degrees,
+`kRockNormalY`) instead of 35, so cut banks and gully walls stay green.
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.

@@ -169,6 +169,10 @@ struct TerrainMaterial {
   // The placement layer (PlacementLayer::id) whose density the forest path
   // and floor follow, so floor and trees agree; 0 = no forest floor.
   uint32_t forestLayerId = 0;
+  // The path and floor only under closed canopy (forest density from 0.4),
+  // so lone and edge trees stand in the meadow's grass; false = the path
+  // starts at the first trees.
+  bool forestFloorClosedOnly = false;
   // The placement layer (PlacementLayer::id) that forms the sward; 0 = none.
   uint32_t swardLayerId = 0;
   // Meters above sea level; snow fades in over the 40 m above it.

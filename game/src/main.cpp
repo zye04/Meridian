@@ -131,6 +131,12 @@ meridian::Vec3 gSwardTint = {1.0f, 1.0f, 1.0f};
 // --forest-footprint: the forest layer's spacing at full density, m; 0 = the
 // picks' own (PickedForest).
 float gForestFootprint = 0.0f;
+// --grass-trunk on: the meadow's grass and sward reach the trunks of lone and
+// edge trees; the forest path and floor start under closed canopy.
+bool gGrassTrunk = false;
+// --grass-banks on: the sward's grass mat holds on slopes up to where the
+// ground turns to rock (kRockNormalY), so cut banks and gully walls stay green.
+bool gGrassBanks = false;
 // The sward's colour over the tinted blades' albedo, per channel: the
 // blades shade each other, so the mat is darker than its albedo, and the
 // light that reaches the eye has scattered between green blades, so it is
@@ -714,8 +720,12 @@ void placeScenery(meridian::Renderer &renderer, bool trees, bool farField, bool 
         layer.rule.maskFrequency = 1.0f / 30.0f;
         layer.rule.maskThreshold = 0.35f;
       }
+      if (gGrassBanks && patch.id == kGrassMatLayerId) {
+        layer.rule.slopeMaxDeg = rockStart;
+      }
       if (patch.open && forestLayer) {
-        layer.parent = meridian::parentRamp(*forestLayer, 0.6f, 0.2f);
+        layer.parent = gGrassTrunk ? meridian::parentRamp(*forestLayer, 0.7f, 0.4f)
+                                   : meridian::parentRamp(*forestLayer, 0.6f, 0.2f);
       }
       layers.push_back(layer);
     }
@@ -1266,6 +1276,12 @@ Options parseOptions(int argc, char **argv) {
       if (!(gForestFootprint >= 1.0f && gForestFootprint <= 64.0f)) {
         throw std::runtime_error("--forest-footprint takes meters in 1..64");
       }
+    } else if ((arg == "--grass-trunk" || arg == "--grass-banks") && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "off" && mode != "on") {
+        throw std::runtime_error(arg + " takes off or on");
+      }
+      (arg == "--grass-trunk" ? gGrassTrunk : gGrassBanks) = mode == "on";
     } else if (arg == "--sward-tint" && i + 3 < argc) {
       gSwardTint = {std::stof(argv[i + 1]), std::stof(argv[i + 2]), std::stof(argv[i + 3])};
       i += 3;
@@ -1574,7 +1590,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
@@ -1959,6 +1975,7 @@ int main(int argc, char **argv) {
   }
   if (options.trees) {
     material.forestLayerId = kForestLayerId;
+    material.forestFloorClosedOnly = gGrassTrunk;
     // The clearings' meadows grow unevenly, as the reference's do.
     material.swardMottle = options.forestClearings && options.groundCover ? 1.0f : 0.0f;
     // A --sward-tint is for the meadow seen from afar: from 400 m out, back

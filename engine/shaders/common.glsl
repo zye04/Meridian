@@ -384,7 +384,8 @@ struct Terrain {
     // Ground turns to rock from normal.y = y down to x (kRockNormalY).
     vec2 rockNormalY;
     // The forest floor (surface.glsl forestDensity), when forestEnabled: the
-    // forest layer's density per geo texel (bindless, linear clamp).
+    // forest layer's density per geo texel (bindless, linear clamp);
+    // forestEnabled 2: the floor under closed canopy only.
     uint forestTexture;
     uint forestEnabled;
     // The sward (surface.glsl swardDensity), when swardEnabled: its

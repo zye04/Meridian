@@ -583,7 +583,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
   if (const int forest = findLayer(layers, r.forestLayerId); forest >= 0) {
     bakeDensity(layerBuffer.address, static_cast<uint32_t>(forest), false, r.forestFloorImage,
                 r.terrain.forestTexture);
-    r.terrain.forestEnabled = 1;
+    r.terrain.forestEnabled = r.forestFloorClosedOnly ? 2 : 1;
   }
   r.terrain.swardEnabled = 0;
   if (const int sward = findLayer(layers, r.swardLayerId); sward >= 0) {

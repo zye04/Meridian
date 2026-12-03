@@ -296,7 +296,8 @@ struct GpuTerrain {
   float rockNormalY[2] = {kRockNormalY[0], kRockNormalY[1]};
   // The forest floor (surface.glsl forestDensity), when forestEnabled: the
   // forest layer's density per geo texel (R16_UNORM, bindless, linear
-  // clamp), baked at setPlacement.
+  // clamp), baked at setPlacement. forestEnabled 2: the floor under closed
+  // canopy only (TerrainMaterial::forestFloorClosedOnly).
   uint32_t forestTexture = 0;
   uint32_t forestEnabled = 0;
   // The sward (surface.glsl swardDensity), when swardEnabled: its placement
