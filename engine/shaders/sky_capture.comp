@@ -29,6 +29,8 @@ const int kCaptureMaxSteps = 32;
 void main() {
     cloudBaseLight = pc.baseLight;
     cloudFlatBase = pc.flatBase;
+    cloudSunMarch = pc.sunMarch != 0u;
+    cloudForwardDiffuse = pc.forwardDiffuse;
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     ivec2 texel = id;
     if (pc.historyValid != 0u) {

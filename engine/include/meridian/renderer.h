@@ -264,6 +264,8 @@ struct Effects {
   float cloudCirrusBreakup = 0.0f;  // cirrus streaks bent, turned and cut into fibres, 0 = off, 0..1
   float cloudFlatBase = 0.0f;
   float cloudCirrusVeil = 0.0f;     // cirrus as a faint soft veil: wider, softer, bent streaks, half as opaque, 0..1       // level, smooth cumulus bases, billows on tops and sides, 0..1
+  bool cloudSunMarch = false;       // clouds' sun march leaves the layer at its real top before the shadow map: no lobe outlines on undersides
+  float cloudForwardDiffuse = 0.0f; // forward-biased diffuse light in clouds: edges toward the sun grade into the body, 0..1
   int cloudCells = 0;               // weather cells 4096 m / 2^N (N 0..3): more, smaller clouds
   // How much of the clouds' sun shadow surfaces, GI and the sky irradiance
   // take, 0..1 (Unreal's cloud shadow on surface strength; the clouds' own

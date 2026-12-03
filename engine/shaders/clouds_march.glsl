@@ -44,6 +44,15 @@ float cloudBaseInScatter(float h) {
     return mix(1.0, ramp, cloudFlatBase);
 }
 const float kBaseLightAmbient = 0.15;
+// Forward diffuse light (Effects::cloudForwardDiffuse, 0..1; the view march
+// and the sky capture set it): light diffusing through a cloud keeps a
+// forward bias until it has scattered many times, so the diffuse term's
+// phase blends from isotropic toward HG(g) with g = kForwardDiffuse.x x
+// exp(-sun optical depth / kForwardDiffuse.y). Seen toward the sun, the
+// thin edge then grades into the body instead of a bright rim on a flat
+// grey slab; seen away from it, the thin parts take a little less.
+float cloudForwardDiffuse = 0.0;
+const vec2 kForwardDiffuse = vec2(0.7, 30.0);
 // The view march's texel footprint per meter of distance (rad; 0 = off,
 // Effects::cloudFootprint): cloudDetailLod follows it per sample.
 float cloudTexelAngle = 0.0;
@@ -52,6 +61,16 @@ const float kOpaque = 0.01;
 // Sun march: steps doubling from kLightStep (6 steps cover 1.26 km).
 const int kLightSteps = 6;
 const float kLightStep = 20.0;
+// The longer sun march (Effects::cloudSunMarch; the view march and the sky
+// capture set it): the march leaves the layer at the tallest top the
+// weather cells allow (cloudLayer), not the layer constants' top, and takes
+// kLightStepsLong steps (5.1 km) before it hands over to the shadow map.
+// Under a cloud the short march never left the layer and always ended in
+// the map, whose front depth jumps at the edge of every lobe above (29 m
+// texels): those jumps drew the lobes' outlines on the undersides as
+// embossed contour lines and rings.
+bool cloudSunMarch = false;
+const int kLightStepsLong = 8;
 // The first sun steps erode with the detail noise (crisp self-shadow at
 // the surface); the longer ones use the coarse density.
 const int kLightFineSteps = 2;
@@ -164,6 +183,11 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
     CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
     Clouds c = pc.scene.clouds;
     float top = max(c.stratusTop, c.cumulusTop);
+    int lightSteps = kLightSteps;
+    if (cloudSunMarch) {
+        top = max(c.stratusTop, cloudLayer(1.0, 1.0).y);
+        lightSteps = kLightStepsLong;
+    }
     float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
     float h = pc.scene.cameraPosition.y;
     vec3 sun = pc.scene.sunDirection;
@@ -224,7 +248,7 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
                 float s = 0.0;
                 float ds = kLightStep;
                 bool exited = false;
-                for (int j = 0; j < kLightSteps; ++j) {
+                for (int j = 0; j < lightSteps; ++j) {
                     vec3 q = cloudPoint(rel + sun * (s + 0.5 * ds), radius);
                     if (q.y > top) {
                         exited = true;
@@ -260,7 +284,12 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
                 b *= kOctaveScale.y;
             }
             float diffuseWeight = kDiffuse.x * (1.0 + cloudBaseLight * (1.0 - exp(-opticalDepth)));
-            scattered += diffuseWeight / (4.0 * kPi * (1.0 + diffuseFalloff * opticalDepth));
+            float diffusePhase = 1.0 / (4.0 * kPi);
+            if (cloudForwardDiffuse > 0.0) {
+                float g = kForwardDiffuse.x * exp(-opticalDepth / kForwardDiffuse.y);
+                diffusePhase = mix(diffusePhase, henyeyGreensteinPhase(g, -cosTheta), cloudForwardDiffuse);
+            }
+            scattered += diffuseWeight * diffusePhase / (1.0 + diffuseFalloff * opticalDepth);
 
             vec3 source = kAlbedo * (sunLight * scattered * cloudBaseInScatter(heightFraction) +
                                     ambient * mix(ambientBottom, 1.0, heightFraction) * ambientVisibility +

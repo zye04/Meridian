@@ -25,6 +25,10 @@ layout(push_constant) uniform CloudConstants {
     float flatBase;
     // The cirrus veil (cloudCirrusVeil in clouds_march.glsl).
     float cirrusVeil;
+    // The longer sun march (cloudSunMarch in clouds_march.glsl).
+    uint sunMarch;
+    // Forward diffuse light (cloudForwardDiffuse in clouds_march.glsl).
+    float forwardDiffuse;
     float pad;
 } pc;
 
