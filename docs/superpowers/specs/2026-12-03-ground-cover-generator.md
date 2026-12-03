@@ -1,8 +1,9 @@
 # Ground-cover generator: dense meadow cover from the GPU, no assets
 
 Status: in progress (lane ground, night 2026-12-03; director's ruling 02:40;
-stages 1, 2 and 4 built, behind `--grass blades`; open: backlog rows "Grass
-blades: ...")
+stages 1, 2 and 4 on main behind `--grass blades`; the user rejected the far
+field 2026-12-03 15:15, redesign in "Aggregation" below, branch
+day-ground-agg)
 
 ## Why
 
@@ -72,6 +73,51 @@ the last 70 % of the range the blades sink into the sward. Measured with
 `--effects grass=0` at the same pose (band means, on/off). Open: a hilltop
 view across a valley, the ridgeline silhouette at 100-300 m (past 192 m
 it is the sward's), the near green against the far meadow's.
+
+## Aggregation (the user's rejection, 2026-12-03 15:15)
+
+The user played main's generator: "the gradient you are trying to achieve is
+not making the meadows look like the entire fields are covered with grass,
+because it is clearly noticeable when they start, diminish and end". A grain
+has no silhouette or parallax and hides nothing, so the eye finds the
+hand-over however well band means match; from the air the field is a disc
+around the camera. The "Continuity" section above is replaced by:
+
+1. **Constant coverage, never a fade.** LOD by aggregation: with distance
+   several blades become one tuft of the same height (count falls 4x per
+   level, the tuft fans out the blades it replaces, from the same 256
+   vertices per patch), so grass geometry covers the meadow at every
+   distance. Nothing sinks, thins to gaps, shrinks or converges to the
+   sward's colour (grassEndFade, the far albedo, the 1.5x height growth, the
+   normal flattening and the 24x width cap go).
+2. **Selection by 3-D distance.** A patch is a quadtree node of its level's
+   64^2 grid, kept as a leaf when its parent would split and it would not
+   (min distance from the camera to the node's box below R(l), R doubling
+   per level): monotone, so every node decides alone, and from the air the
+   fine levels vanish instead of drawing dense rings under the camera. The
+   count falls 1 -> 0.25 across a leaf's range to meet its parent's.
+3. **No end inside the view.** At 70 degrees horizontal (43 vertical) a
+   1440p pixel is 5.5e-4 x d m; a tuft's width per pixel is the same at
+   every level (both double), so the end is set by height: a 0.35 m tuft is
+   1 px tall at ~640 m. Eight levels reach 1.5 km (48 m patches), where the
+   tufts are under half a pixel tall; two more reach 6 km if a motion sheet
+   still finds a ring.
+4. **One shading at every distance.** Root-to-tip darkening and clump
+   occlusion by the same law near and far; the near field comes down to the
+   field's (his 2.jpg near meadow 0.19 of the sky, ours 0.49); far tufts
+   take the pixel mean of the blades they replace.
+5. **The grain** stays only as the ground under the grass; kept or dropped
+   (~0.9 ms) by measurement once geometry covers everything.
+
+Gate, all in motion, before "ready": walking at eye height across a meadow,
+flying at 20-50 m looking down and forward, a climb from the ground to 100 m,
+a fast turn; frame sequences and their frame-to-frame differences as contact
+sheets: no ring, band or disc in any frame or difference, and no sparkle of
+the 1-2 px far tufts under jitter.
+
+Cost per added ring (estimate from 5 rings = 0.33 ms): up to 3072 candidate
+patches, ~600-900 kept in the frustum, ~16 blades each: ~100k vertices,
+~80k triangles, ~0.065 ms; far rings cost less raster.
 
 ## Staging
 
