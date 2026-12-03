@@ -481,7 +481,9 @@ converge to the sward and sink into it, so the field has no visible end. The fla
 also gives the sward the blades' green (halfway between the olive sward-only tint
 and the scanned grass's, unless `--grass-tint` is given) and a grass grain
 (`TerrainMaterial::swardGrain`, decisions.md "Sward grain"). No placement, no
-instance ids, no shadow casting. `--effects grass=0` hides the blades per view
+instance ids, no shadow casting; the blades sway in the wind. Costs about
+1.2 ms at the start view (blades 0.33 ms, the grain ~0.9 ms in `scene
+terrain`). `--effects grass=0` hides the blades per view
 (the sward keeps the flag's tint and grain), for on/off pairs.
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):

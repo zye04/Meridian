@@ -8800,7 +8800,6 @@ Behind `--forest-patches on`, default off.
   there; the 0.6x sun bounce (branch shade-canopy-sun has an unmeasured
   two-lobe canopy sun).
 
-
 ## Ground-cover generator: blades from the GPU, no assets (ground lane, 2026-12-03)
 
 Spec `docs/superpowers/specs/2026-12-03-ground-cover-generator.md`. The user
@@ -8828,7 +8827,7 @@ Practice read (scout lane, `reports/2026-12-03-night-scout-grass.md`):
 Choice: compute patch list + one indirect mesh dispatch (the terrain's own
 pattern; the engine has no task-shader pipelines), the AMD patch layout, GoT
 clumps, Jahrmann's pixel width. Nested square grids of 0.375 m patches
-doubling per level (4 levels, to 96 m), each level's density falling to a
+doubling per level (5 levels, to 192 m), each level's density falling to a
 quarter at its outer half, so it meets the next level's 4x sparser patches
 with equal density; a coarse patch's blade b is blade b / 4 of a child, so
 both sides of a level boundary draw the same blades (no pop when a patch
@@ -8837,6 +8836,15 @@ visibility buffer), no CPU work, ~512 KiB of VRAM. The blade albedo comes
 from the game (the grass tint x the scanned grass albedo); the sward's
 colour is the shaded mat's and about 0.07 of it.
 
+Wind (built with the generator, basic): each tip is pushed along the 10 m
+wind's direction by the 1 m wind's speed with its gusts (`windVelocity`,
+`gust`), times a wave carried along the wind from its offset (the time
+integral, so speed changes never jump) with a per-blade phase; the push is
+capped at 0.7 m per m of height. Last frame's push from `scene.previousWind`
+builds the previous positions for the motion vectors. Not yet the audit's
+target (1-3 Hz, clump-local sway fading to nothing far out). Blades are
+built relative to the camera (each frame's and last frame's), so their
+vertices do not re-round as they sway kilometres from the origin.
 
 ## Sward grain: one grass field to the horizon (ground lane, 2026-12-03)
 
@@ -8867,4 +8875,10 @@ differed, not brightness.
   but the wrong scale); 3.5 x footprint at amplitude 1.0 overshot (0.24-0.26).
 - **Cost:** `scene terrain` at w4 4.58 ms with the grain against ~3.7 ms
   without (one run each, placement on, no trees), the triplanar's steep
-  slopes included. To bring down later (a single plane below ~40 degrees).
+  slopes included. With the blades' `scene grass` 0.33 ms, `--grass blades`
+  costs about 1.2 ms in all at w4. To bring down later (fewer octaves where
+  the footprint is large; a single plane below ~40 degrees).
+- **Wrap:** every octave's lattice divides the 4 km noise wrap (tuft cells
+  at most 32 m including the cross-fade octave, the metre patches at
+  kNoiseCell / 4), so the grain does not pop when the camera crosses
+  x or z = +-2000 m.

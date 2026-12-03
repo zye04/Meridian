@@ -1,6 +1,8 @@
 # Ground-cover generator: dense meadow cover from the GPU, no assets
 
-Status: in progress (lane ground, night 2026-12-03; director's ruling 02:40)
+Status: in progress (lane ground, night 2026-12-03; director's ruling 02:40;
+stages 1, 2 and 4 built, behind `--grass blades`; open: backlog rows "Grass
+blades: ...")
 
 ## Why
 
@@ -26,8 +28,8 @@ flowchart LR
   D --> E[grass.frag<br/>forward shaded, id 0,<br/>depth + motion + guides]
 ```
 
-- **Generation** (compute, every frame): a camera-snapped grid of 1 m
-  patches to 60 m (later rings of coarser patches to 200 m). A patch is
+- **Generation** (compute, every frame): five nested camera-snapped grids
+  of 0.375 m patches doubling per level, to 192 m. A patch is
   kept when its displayed box is in the frustum and the sward has cover
   there (`1 - exp(-density x coverScale)`, the bake the terrain already
   reads). Survivors append (x, z, level) to a list; the count goes to an
@@ -52,7 +54,7 @@ flowchart LR
   mat), the normal blends from the rounded blade toward the terrain normal
   with distance; sun visibility from the cascades and terrain march like
   the terrain (`traceSunVisibility`), the sward's shade light. Writes
-  depth, motion (previous camera; wind later with `scene.previousWind`),
+  depth, motion (previous camera and `scene.previousWind`),
   the DLSS guides and the sun light for contact shadows; with the
   visibility buffer, id 0 (forward shaded, as the terrain).
 - **Shadows**: not into the cached cascades (a later step; GoT and the
@@ -79,13 +81,15 @@ it is the sward's), the near green against the far meadow's.
    the near field stays sward and the generator ships for 30-200 m only.
 2. Rings to 200 m with coarser patches; colour hand-over to the sward.
 3. Flower drifts as generated points on the existing hawkbit drift mask.
-4. Wind from `scene.wind` with previous-frame positions.
+4. Wind from `scene.wind` with previous-frame positions (built, basic:
+   decisions.md "Ground-cover generator"; the audit's sway is open).
 
 ## Budgets
 
 GPU at the start view: aim <= 1.5 ms (stated per stage at 2560x1440).
-VRAM: the patch list (16 B x at most 16384 patches = 256 KiB) and an
-indirect count; no per-blade storage.
+VRAM: the patch list (16 B x at most 32768 patches = 512 KiB) and an
+indirect count; no per-blade storage. GPU at w4: blades 0.33 ms plus the
+sward grain ~0.9 ms in `scene terrain`, about 1.2 ms in all.
 
 ## Not in scope
 

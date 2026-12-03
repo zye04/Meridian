@@ -287,7 +287,7 @@ camera is within the next finer level's range, else emit to the terrain
 draw list) -> stream (only with a streamed layer: placement_stream.comp
 regenerates the ring slots whose cell left the window around the camera,
 one workgroup per (slot, streamed layer)) -> grass patches (only with `--grass
-blades`: grass_patches.comp, one thread per patch of 4 nested 64^2 grids
+blades`: grass_patches.comp, one thread per patch of 5 nested 64^2 grids
 of 0.375 x 2^level m snapped to twice their patch size; keeps patches in
 the frustum where the sward has cover, with a blade count falling by
 distance, into a list + mesh task count) -> cull cells (cell_cull.comp
