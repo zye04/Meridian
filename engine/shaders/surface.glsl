@@ -468,7 +468,7 @@ const float kNoiseCell = 40.0;
 const int kNoiseWrapCells = 100;
 // swardGrain's contrast at full strength (fitted against the reference's
 // band contrast, decisions.md "Sward grain").
-const float kSwardGrainAmplitude = 2.0;
+const float kSwardGrainAmplitude = 0.6;
 
 // Value noise in kNoiseCell units at `scale` cells per cell (scale * 100
 // must be a whole number).
@@ -837,21 +837,52 @@ vec3 groundMacroTint(vec2 p) {
     return (0.85 + 0.3 * macro) * vec3(1.0 + 0.1 * hue, 1.0, 1.0 - 0.1 * hue);
 }
 
-// The grain of grass tufts in the sward (TerrainMaterial::swardGrain): light
-// and shade at 0.5, 1.5, 2.5 and 4 m, world-anchored (p in noise cells, as
-// terrainSurface's), each octave fading out as its cell nears ~1.5-3 pixels so
-// it never shimmers; the coarser ones carry the stipple hundreds of metres
-// out, as the reference meadow's. A brightness factor around 1.
-vec3 swardGrain(vec2 p, float strength) {
+// The grain of grass tufts in the sward (TerrainMaterial::swardGrain): a
+// fine stipple of tufts about 2-4 pixels across at every distance (the
+// reference's), plus faint metre-scale patches. The tuft octave is chosen by
+// the pixel footprint and cross-faded with the next one, each octave a fixed
+// world pattern, so moving changes only their weights (no swim or crawl).
+// Steep ground samples it triplanar, so it doesn't stretch along slopes.
+// A brightness factor around 1.
+float grainTuft(vec2 q, float cell, uint seed, vec2 sunOffset) {
+    float scale = kNoiseCell / cell;
+    float n = groundNoise(q, scale, seed);
+    // Lit on its sun side: the noise a third of a cell toward the sun is
+    // lower there.
+    float relief = n - groundNoise(q + sunOffset / scale, scale, seed);
+    return smoothstep(0.3, 0.8, n) - 0.5 + 0.8 * relief;
+}
+
+float grainOnPlane(vec2 q, float footprint, vec2 sunOffset) {
+    const float kFinest = 0.125; // m
+    float level = max(log2(2.0 * footprint / kFinest), 0.0);
+    float i = floor(level);
+    float f = level - i;
+    float cell = kFinest * exp2(i);
+    uint seed = 70u + uint(i);
+    float t = grainTuft(q, cell, seed, sunOffset) * (1.0 - f);
+    if (f > 0.0) {
+        t += grainTuft(q, 2.0 * cell, seed + 1u, sunOffset) * f;
+    }
+    // The metre-scale patches, faint.
+    float patches = groundNoise(q, kNoiseCell / 3.0, 69u) - 0.5;
+    return t + 0.25 * patches;
+}
+
+vec3 swardGrain(vec2 p, vec3 normal, float strength) {
     float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
-    const float kCells[4] = float[](0.5, 1.5, 2.5, 4.0);
-    const float kWeights[4] = float[](0.5, 0.35, 0.3, 0.25);
+    vec3 w = pow(abs(normal), vec3(4.0));
+    w /= w.x + w.y + w.z;
     float g = 0.0;
-    for (int i = 0; i < 4; ++i) {
-        float fade = 1.0 - smoothstep(0.33 * kCells[i], 0.66 * kCells[i], footprint);
-        if (fade > 0.0) {
-            g += kWeights[i] * fade * (groundNoise(p, kNoiseCell / kCells[i], 61u + uint(i)) - 0.5);
-        }
+    if (w.y > 0.02) {
+        g += w.y * grainOnPlane(p, footprint, pc.scene.sunDirection.xz * 0.33);
+    }
+    float y = surfaceIn.worldPosition.y / kNoiseCell;
+    if (w.x > 0.02) {
+        g += w.x * grainOnPlane(vec2(p.y, y), footprint, vec2(0.0));
+    }
+    if (w.z > 0.02) {
+        g += w.z * grainOnPlane(vec2(p.x, y), footprint, vec2(0.0));
     }
     // Dark between tufts, a little greener where lit.
     return vec3(1.0) + strength * kSwardGrainAmplitude * g * vec3(1.0, 1.1, 0.9);
@@ -978,7 +1009,7 @@ Surface terrainSurface(vec3 normal) {
     }
 
     if (sward > 0.0 && (terrain.swardNearScale >> 30) != 0u) {
-        ground.baseColor *= swardGrain(p, float(terrain.swardNearScale >> 30) / 3.0 * sward);
+        ground.baseColor *= swardGrain(p, normal, float(terrain.swardNearScale >> 30) / 3.0 * sward);
     }
     ground.baseColor *= groundMacroTint(p);
 
