@@ -8800,3 +8800,39 @@ Behind `--forest-patches on`, default off.
   there; the 0.6x sun bounce (branch shade-canopy-sun has an unmeasured
   two-lobe canopy sun).
 
+
+## Ground-cover generator: blades from the GPU, no assets (ground lane, 2026-12-03)
+
+Spec `docs/superpowers/specs/2026-12-03-ground-cover-generator.md`. The user
+rejected the first procedural blades (2026-11-20, "horrendous") and then the
+asset grass for covering too little ground (2026-12-02); the director's
+ruling (2026-12-03): build the engine's dense ground-cover generator, with
+coverage as the engine's job and the blade as content (procedural now, a
+scanned tuft atlas later), behind `--grass blades`, gated on a still meadow
+frame beside `twitter-2026-11-25/2.jpg`.
+
+Practice read (scout lane, `reports/2026-12-03-night-scout-grass.md`):
+- **Ghost of Tsushima** (Wohllaib, GDC 2021; second-hand notes): per-tile
+  compute generation every frame, ~1M tested and 83k drawn at 2.5 ms on PS4;
+  Bezier blades with 15/7-vertex LODs; Voronoi clumps setting height, facing
+  and lean; edge-on and distance normal fixes; no grass in the shadow pass.
+- **Jahrmann and Wimmer, I3D 2017**: quadratic Bezier blades, per-blade
+  culling (orientation, frustum, distance buckets by blade index so thinning
+  removes neighbours evenly, occlusion), pixel-width correction against
+  sub-pixel blades.
+- **AMD GPUOpen mesh-shader grass (2024)**: one mesh workgroup per patch, 32
+  blades x 8 vertices (256 vertices, 192 triangles), blades from a hash (no
+  storage), continuous count with the last blade growing in and widths
+  compensated.
+
+Choice: compute patch list + one indirect mesh dispatch (the terrain's own
+pattern; the engine has no task-shader pipelines), the AMD patch layout, GoT
+clumps, Jahrmann's pixel width. Nested square grids of 0.375 m patches
+doubling per level (4 levels, to 96 m), each level's density falling to a
+quarter at its outer half, so it meets the next level's 4x sparser patches
+with equal density; a coarse patch's blade b is blade b / 4 of a child, so
+both sides of a level boundary draw the same blades (no pop when a patch
+changes level). No instance ids (one indirect draw, id 0 under the
+visibility buffer), no CPU work, ~512 KiB of VRAM. The blade albedo comes
+from the game (the grass tint x the scanned grass albedo); the sward's
+colour is the shaded mat's and about 0.07 of it.

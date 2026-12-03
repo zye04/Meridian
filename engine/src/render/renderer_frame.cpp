@@ -680,6 +680,10 @@ void Renderer::setVoxelLeafAmbient(VoxelLeafAmbient mode) {
   impl_->voxelLeafAmbient = static_cast<uint32_t>(mode);
 }
 void Renderer::setShadeLight(bool on) { impl_->shadeLight = on; }
+void Renderer::setGrass(const Grass &grass) {
+  impl_->grass = grass.enabled;
+  impl_->grassAlbedo = grass.albedo;
+}
 
 void Renderer::Impl::setAaSettings(const AaSettings &settings) {
   if (!(settings.renderScale > 0.0f && settings.renderScale <= 1.0f)) {
@@ -1255,6 +1259,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     }
     endPass("stream");
   }
+  if (impl_->grass) {
+    impl_->generateGrass(cmd, frame);
+    endPass("grass patches");
+  }
   impl_->cullCells(cmd, frame, 0);
   endPass("cull cells");
   impl_->cullInstances(cmd, frame, 0);
@@ -1560,9 +1568,17 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     endPass("voxel trees");
     impl_->drawTerrain(cmd);
     endPass("scene terrain");
+    if (impl_->grass) {
+      impl_->drawGrass(cmd, frame);
+      endPass("scene grass");
+    }
   } else {
     impl_->drawTerrain(cmd);
     endPass("scene terrain");
+    if (impl_->grass) {
+      impl_->drawGrass(cmd, frame);
+      endPass("scene grass");
+    }
     drawCulled(0, false, false);
     drawCulled(0, true, false);
     endPass("scene opaque");

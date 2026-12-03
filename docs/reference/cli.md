@@ -472,6 +472,12 @@ forest density 0.4 to 0.7 instead of 0.2 to 0.6, so lone and edge trees stand in
 grass to the trunk. `--grass-banks off|on` (default off): the grass mat, so the
 sward, holds on slopes up to where the ground turns to rock (48 degrees,
 `kRockNormalY`) instead of 35, so cut banks and gully walls stay green.
+`--grass off|blades` (default off): the ground-cover generator (spec
+`docs/superpowers/specs/2026-12-03-ground-cover-generator.md`): curved grass
+blades generated on the GPU every frame in nested patch grids around the camera
+(0.375 m patches to 12 m, doubling per level to 96 m), wherever the sward grows
+(its density bake; without placement, ground under ~35 degrees), coloured by the
+sward's tint; no placement, no instance ids, no shadow casting.
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.

@@ -342,6 +342,14 @@ struct Renderer::Impl {
   VkPipelineLayout terrainSelectLayout = VK_NULL_HANDLE;
   VkPipeline terrainSelectPipeline = VK_NULL_HANDLE;
   VkPipeline terrainPipeline = VK_NULL_HANDLE;
+  // The ground-cover generator (setGrass): grass_patches.comp fills
+  // grassPatches, grass.mesh draws them.
+  bool grass = false;
+  Vec3 grassAlbedo;
+  Buffer grassPatches;
+  VkPipelineLayout grassPatchesLayout = VK_NULL_HANDLE;
+  VkPipeline grassPatchesPipeline = VK_NULL_HANDLE;
+  VkPipeline grassPipeline = VK_NULL_HANDLE;
 
   // A copy of setTerrain's heightfield: placement reads its samples.
   Heightfield heightfield;
@@ -827,6 +835,8 @@ struct Renderer::Impl {
   void drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent2D extent);
   void selectTerrain(VkCommandBuffer cmd, const FrameData &frame);
   void drawTerrain(VkCommandBuffer cmd);
+  void generateGrass(VkCommandBuffer cmd, const FrameData &frame);
+  void drawGrass(VkCommandBuffer cmd, const FrameData &frame);
   void buildDepthPyramid(VkCommandBuffer cmd);
   void createDepthPyramid();
 

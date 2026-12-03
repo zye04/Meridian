@@ -611,6 +611,15 @@ public:
   // Shade light (off by default; docs/reference/cli.md --shade-light): the
   // light the shaded side is missing, OR'd with Effects::shadeLight.
   void setShadeLight(bool on);
+  // The ground-cover generator (off by default; docs/reference/cli.md
+  // --grass): curved grass blades generated on the GPU around the camera
+  // wherever the sward grows, no placement or instance ids.
+  struct Grass {
+    bool enabled = false;
+    // The blades' linear base colour (the sward's colour is the mat's, darker).
+    Vec3 albedo{0.2f, 0.35f, 0.06f};
+  };
+  void setGrass(const Grass &grass);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
   // and the ambient specular on the face seen as adaxial only (measured
   // leaves: the abaxial face is diffuse), and where the crown hides the sky
