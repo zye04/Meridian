@@ -602,13 +602,18 @@ normal offset toward the sun, as before (decisions.md "Voxel sun lookup").
 The ray-traced (`--shadows rt`) and far-shadow paths keep the offset start
 either way, and so does the coarsest cascade (the lookup blends back across
 cascade 3's outer blend band, where the far-cell casters take over).
-`--sky-reflection mix|filtered` (default mix): the sharp sky in the
-ambient reflection. `mix` blends it with the probes' rough irradiance by
-alpha (perceptual roughness 0.6 still mirrors 64 % sharp sky); `filtered`
-fades the sharp sky out over roughness 0.3-0.4 (Unreal's reflection
-roughness cut-off), so rough bark and leaves reflect only the filtered
-irradiance (lighting.glsl `addAmbientLight`; decisions.md "Foliage and bark
-specular response").
+`--sky-reflection mix|filtered|horizon|filtered-horizon` (default mix):
+the sharp sky in the ambient reflection. `mix` blends it with the probes'
+rough irradiance by alpha (perceptual roughness 0.6 still mirrors 64 %
+sharp sky); `filtered` fades the sharp sky out over roughness 0.3-0.4
+(Unreal's reflection roughness cut-off), so rough bark and leaves reflect
+only the filtered irradiance (lighting.glsl `addAmbientLight`;
+decisions.md "Foliage and bark specular response"). `horizon` (alone or
+with `filtered`) also occludes the ambient reflection by (1 + R . Ng)^2,
+Ng the mesh's interpolated normal, where a normal map tilts R below the
+surface: bark crack walls stop mirroring the sky (Filament's horizon
+specular occlusion; triangle meshes only, voxels and terrain unchanged;
+decisions.md "Horizon specular occlusion").
 `--foliage-roughness-floor R` (default 0, off; 0.6 = measured beech
 leaves): materials with diffuse transmission and the voxels of leaf meshes
 shade with at least perceptual roughness R (the path tracer too; it has no

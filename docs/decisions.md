@@ -8340,3 +8340,28 @@ same push constant (`sky_capture.comp` sets `cloudBaseLight`).
 - **Not used:** the MIs' Specular (trunk 1.0-3.3, leaves 0.2) and Bark
   Detail Amount: their meaning depends on the master graph, which the
   export does not hold.
+
+## Horizon specular occlusion (trees lane, 2026-12-03)
+
+- **Problem:** up close the beech trunk shows wet, sky-blue streaks along
+  its cracks (user play session 2026-12-02, `reports/user-2026-12-02/1.png`).
+  The bark is dark (albedo Y 0.058) and rough (~0.93), so its ambient
+  specular is of the order of its diffuse; where the normal map tilts a
+  crack wall far from the mesh normal, R points below the trunk's own
+  surface and still fetches the sky.
+- **Choice:** horizon fading of the ambient reflection, (1 + R . Ng)^2
+  clamped, Ng the mesh's interpolated normal (`Shading::geometricNormal`,
+  set by cluster_shading.glsl; N elsewhere, so terrain and voxels are
+  unchanged). A reflected ray below the geometric horizon sees the
+  surface, not the sky. Behind `--sky-reflection horizon|filtered-horizon`
+  (bit 1 of `SceneData::skyReflection`, no new bytes); default unchanged.
+- **Sources:** J. Russell, "Horizon Occlusion for Normal Mapped
+  Reflections" (Marmoset, 2015); Filament `light_indirect.fs`
+  (`computeSpecularAO` and the horizon term on the indirect specular).
+- **Measured** (lone black alder Field_01, light1, `--placement off`, close
+  bark view, whole-frame OKLab L, launch 02:53 `held 50s of 130s exit 0`):
+  ambient specular debug view 0.169 (mix) -> 0.157 (horizon) -> 0.159
+  (filtered-horizon); final 0.326 -> 0.322 -> 0.322. On the smooth field
+  beech nothing moves (0.363 -> 0.364): it acts where a normal map is deep.
+  Look: the shaded crack walls lose their silver (worktree
+  `.superpowers/night3/trees/sheet-alder-horizon.jpg`).

@@ -329,6 +329,9 @@ float specularAmbientOcclusion(float NoV, float visibility, float roughness) {
 
 struct Shading {
     vec3 N;
+    // The mesh's interpolated normal, before the normal map (N where a
+    // surface has none): the horizon of the ambient reflection.
+    vec3 geometricNormal;
     vec3 V;
     vec3 L;
     float NoV;
@@ -379,6 +382,7 @@ float specularAaRoughness(float perceptualRoughness, float normalChange) {
 Shading beginShading(Surface s, vec3 relativePosition) {
     Shading sh;
     sh.N = s.normal;
+    sh.geometricNormal = s.normal;
     sh.V = normalize(-relativePosition);
     sh.L = pc.scene.sunDirection;
     sh.NoV = max(dot(sh.N, sh.V), 1e-4);
@@ -526,7 +530,7 @@ void addAmbientLight(inout Shading sh, float occlusion) {
                              0.0, 1.0);
     }
     float rough = sh.a;
-    if (pc.scene.skyReflection != 0u) {
+    if ((pc.scene.skyReflection & 1u) != 0u) {
         rough = mix(rough, 1.0, smoothstep(0.3, 0.4, sh.perceptualRoughness));
     }
     vec3 skyRadiance = mix((skyLuminance(sh.position, R) * cloudsInR.a + cloudsInR.rgb) * skyOcclusion,
@@ -540,6 +544,12 @@ void addAmbientLight(inout Shading sh, float occlusion) {
     }
     vec3 specularReflectance = mix(sh.dfg.xxx, sh.dfg.yyy, sh.f0) * sh.energyCompensation;
     float specularOcclusion = specularAmbientOcclusion(sh.NoV, occlusion * nearVisibility, sh.a);
+    if ((pc.scene.skyReflection & 2u) != 0u) {
+        // Filament's horizon fading: a normal-mapped R below the mesh's own
+        // surface sees the surface, not the sky.
+        float horizon = clamp(1.0 + dot(R, sh.geometricNormal), 0.0, 1.0);
+        specularOcclusion *= horizon * horizon;
+    }
     sh.diffuseLight += sh.diffuseColor / kPi * diffuseIrradiance *
                        multiBounceOcclusion(occlusion, sh.diffuseColor);
     sh.specularLight += specularReflectance * skyRadiance *
