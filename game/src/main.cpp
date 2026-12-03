@@ -1836,10 +1836,10 @@ int scoreForest(const Options &options) {
 int main(int argc, char **argv) {
   Options options = parseOptions(argc, argv);
   // The olive sward-only tint stands in for missing blades; with generated
-  // blades the sward keeps the scanned grass's tint, so near and far are one
-  // green (the reference's G/R is 1.3-1.5 at every distance).
-  if (!options.groundCover && !gGrassTintGiven && !options.grass) {
-    gGrassTint = kSwardOnlyGrassTint;
+  // blades the sward and blades share one green halfway between it and the
+  // scanned grass's (the reference's G/R is 1.3-1.5 at every distance).
+  if (!options.groundCover && !gGrassTintGiven) {
+    gGrassTint = options.grass ? (kGrassTint + kSwardOnlyGrassTint) * 0.5f : kSwardOnlyGrassTint;
   }
   if (options.scoreForestPath) {
     return scoreForest(options);
@@ -1921,10 +1921,7 @@ int main(int argc, char **argv) {
                           std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
                           std::min(tint.z, 2.0f) * kGrassMatAlbedo.z};
   };
-  // Near, halfway from the sward's hue to the scanned grass's: greener up
-  // close, but one material with the meadow beyond.
-  const meridian::Vec3 nearTint = (kGrassTint + gGrassTint) * 0.5f;
-  renderer.setGrass({options.grass, bladeAlbedo(gGrassTintGiven ? gGrassTint : nearTint),
+  renderer.setGrass({options.grass, bladeAlbedo(gGrassTint),
                      bladeAlbedo(gGrassTint) * kFarBladeShade});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);

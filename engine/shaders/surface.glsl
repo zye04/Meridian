@@ -468,7 +468,7 @@ const float kNoiseCell = 40.0;
 const int kNoiseWrapCells = 100;
 // swardGrain's contrast at full strength (fitted against the reference's
 // band contrast, decisions.md "Sward grain").
-const float kSwardGrainAmplitude = 1.2;
+const float kSwardGrainAmplitude = 2.0;
 
 // Value noise in kNoiseCell units at `scale` cells per cell (scale * 100
 // must be a whole number).
@@ -838,17 +838,17 @@ vec3 groundMacroTint(vec2 p) {
 }
 
 // The grain of grass tufts in the sward (TerrainMaterial::swardGrain): light
-// and shade at 0.5, 1.5 and 4 m, world-anchored (p in noise cells, as
-// terrainSurface's), each octave fading out as its cell nears ~2-4 pixels so
+// and shade at 0.5, 1.5, 2.5 and 4 m, world-anchored (p in noise cells, as
+// terrainSurface's), each octave fading out as its cell nears ~1.5-3 pixels so
 // it never shimmers; the coarser ones carry the stipple hundreds of metres
 // out, as the reference meadow's. A brightness factor around 1.
 vec3 swardGrain(vec2 p, float strength) {
     float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
-    const float kCells[3] = float[](0.5, 1.5, 4.0);
-    const float kWeights[3] = float[](0.5, 0.35, 0.25);
+    const float kCells[4] = float[](0.5, 1.5, 2.5, 4.0);
+    const float kWeights[4] = float[](0.5, 0.35, 0.3, 0.25);
     float g = 0.0;
-    for (int i = 0; i < 3; ++i) {
-        float fade = 1.0 - smoothstep(0.25 * kCells[i], 0.5 * kCells[i], footprint);
+    for (int i = 0; i < 4; ++i) {
+        float fade = 1.0 - smoothstep(0.33 * kCells[i], 0.66 * kCells[i], footprint);
         if (fade > 0.0) {
             g += kWeights[i] * fade * (groundNoise(p, kNoiseCell / kCells[i], 61u + uint(i)) - 0.5);
         }
