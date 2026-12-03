@@ -176,7 +176,10 @@ options, which change without a reload: `--camera`, `--sun`, `--grade`,
 `--freeze-time`, `--time-scale`, `--weather`, `--weather-front`,
 `--debug-view`, `--debug-filter` (its frame counts from the view's
 start), `--frames`, `--sky-reflection`, `--foliage-roughness-floor`,
-`--foliage-specular-aa`, `--voxel-self-shadow`, `--voxel-shadow-offset`.
+`--foliage-specular-aa`, `--voxel-self-shadow`, `--voxel-shadow-offset`,
+`--camera-velocity`, `--camera-angular-velocity`, `--camera-yaw-rate` (the
+view's motion, ending at its `--camera` on its last frame; the line, or the
+launch, must give `--frames`).
 Every other flag needs a reload and is the launch's only (`--trees`,
 `--placement`, `--voxel-lod`, `--far-field`, `--gi`,
 `--shadows`, `--aa`, `--lod-error`, `--clouds`, ...); a view line that

@@ -1690,7 +1690,8 @@ constexpr std::string_view kViewOptions[] = {
     "--bloom",      "--effects",       "--game-time",  "--freeze-time",  "--time-scale",
     "--weather",    "--weather-front", "--debug-view", "--debug-filter", "--frames",
     "--sky-reflection", "--foliage-roughness-floor", "--foliage-specular-aa",
-    "--voxel-self-shadow", "--voxel-shadow-offset"};
+    "--voxel-self-shadow", "--voxel-shadow-offset", "--camera-velocity",
+    "--camera-angular-velocity", "--camera-yaw-rate"};
 
 struct CaptureView {
   std::string name;
@@ -2165,24 +2166,25 @@ int main(int argc, char **argv) {
   // exactly.
   constexpr int kBenchmarkWarmupFrames = 60;
   constexpr float kScriptedStep = 1.0f / 60.0f;
-  const meridian::Vec3 scriptedEnd = camera.position;
-  const float scriptedYaw = camera.yaw;
-  const float scriptedPitch = camera.pitch;
-  auto scriptAngles = [&](int framesLeft) {
-    if (options.cameraAngularVelocity) {
+  // A --capture-views view scripts its own motion, ending at its camera.
+  meridian::Vec3 scriptedEnd = camera.position;
+  float scriptedYaw = camera.yaw;
+  float scriptedPitch = camera.pitch;
+  auto scriptMotion = [&](const Options &script, int framesLeft) {
+    if (script.cameraAngularVelocity) {
       camera.yaw = meridian::scriptedAngle(
-          scriptedYaw, options.cameraAngularVelocity->first, kScriptedStep,
+          scriptedYaw, script.cameraAngularVelocity->first, kScriptedStep,
           framesLeft);
       camera.pitch = meridian::scriptedAngle(
-          scriptedPitch, options.cameraAngularVelocity->second, kScriptedStep,
+          scriptedPitch, script.cameraAngularVelocity->second, kScriptedStep,
           framesLeft);
     }
+    if (script.cameraVelocity) {
+      camera.position = meridian::scriptedPosition(
+          scriptedEnd, *script.cameraVelocity, kScriptedStep, framesLeft);
+    }
   };
-  scriptAngles(options.frames);
-  if (options.cameraVelocity) {
-    camera.position = meridian::scriptedPosition(
-        scriptedEnd, *options.cameraVelocity, kScriptedStep, options.frames);
-  }
+  scriptMotion(options, options.frames);
 
   using Clock = std::chrono::steady_clock;
   auto lastFrame = Clock::now();
@@ -2231,6 +2233,10 @@ int main(int argc, char **argv) {
     renderer.cut();
     gradePanel = setLook(*run);
     camera = run->camera.value_or(startCamera);
+    scriptedEnd = camera.position;
+    scriptedYaw = camera.yaw;
+    scriptedPitch = camera.pitch;
+    scriptMotion(*run, run->frames);
     weather = makeWeather(*run);
     gameSeconds = run->gameTime;
     timeFrozen = run->freezeTime;
@@ -2424,12 +2430,7 @@ int main(int argc, char **argv) {
     }
     ++totalFrames;
     const int runFrame = totalFrames - viewStart;
-    scriptAngles(options.frames - totalFrames);
-    if (options.cameraVelocity) {
-      camera.position = meridian::scriptedPosition(
-          scriptedEnd, *options.cameraVelocity, kScriptedStep,
-          options.frames - totalFrames);
-    }
+    scriptMotion(*run, views.empty() ? options.frames - totalFrames : run->frames - runFrame);
     if (options.referenceSamples > 0 && totalFrames == options.frames + 1) {
       renderer.beginReference(options.referenceMode);
       referenceStart = Clock::now();
