@@ -54,4 +54,164 @@ float grassEnd(float range) {
     return 2.0 * grassSplitDistance(kGrassLevels - 1u, range);
 }
 
+
+// ---------------------------------------------------------------- blades
+// Shared by grass.mesh (drawing), mesh.frag's GRASS variant (shading) and
+// grass_table.comp (the blade-field table the ground is shaded from), so the
+// table is the blade shader by construction.
+
+const float kBladeHeight = 0.32; // m, a clump of average height
+const float kBladeHalfWidth = 0.008; // m at the base
+const float kClumpCell = 0.7; // m, Voronoi cells of the clumps
+// How far a blade's normal leans toward the ground's (rounded blades
+// otherwise light as uprights only).
+const float kBladeFlatten = 0.25;
+const float kRows4[4] = float[](0.0, 0.4, 0.75, 1.0);
+
+vec4 hash4(uvec3 v) {
+    uvec3 h = pcg3d(v);
+    return vec4(h.x & 0xFFFFu, h.x >> 16, h.y & 0xFFFFu, h.z & 0xFFFFu) / 65535.0;
+}
+
+uint gridKey(float v) {
+    return uint(int(floor(v / kGrassPatchSize + 0.5)));
+}
+
+// The nearest clump centre to p (a jittered point per Voronoi cell) and
+// its hash.
+vec2 nearestClump(vec2 p, out vec4 clump) {
+    vec2 cell = floor(p / kClumpCell);
+    float best = 1e9;
+    vec2 centre = p;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 c = cell + vec2(x, y);
+            vec4 h = hash4(uvec3(uint(int(c.x)), uint(int(c.y)), 0x9E37u));
+            vec2 q = (c + 0.15 + 0.7 * h.xy) * kClumpCell;
+            float d = dot(q - p, q - p);
+            if (d < best) {
+                best = d;
+                centre = q;
+                clump = h;
+            }
+        }
+    }
+    return centre;
+}
+
+vec3 bezier(vec3 p0, vec3 p1, vec3 p2, float t) {
+    float s = 1.0 - t;
+    return s * s * p0 + 2.0 * s * t * p1 + t * t * p2;
+}
+
+vec3 bezierTangent(vec3 p0, vec3 p1, vec3 p2, float t) {
+    return 2.0 * (1.0 - t) * (p1 - p0) + 2.0 * t * (p2 - p1);
+}
+
+// One blade of the finest grid: rank `rank` of the cell at `corner`.
+struct GrassBlade {
+    vec2 root;
+    float height;
+    float bend;
+    vec2 lean;
+    float phase;
+    bool herb;
+    // Its albedo's variation (x the blades' albedo) and its clump's shade.
+    vec3 variation;
+    float clumpShade;
+    float halfWidth;
+    // Hashes for the head (seed head, flower) choice.
+    vec2 headHash;
+};
+
+GrassBlade grassBlade(vec2 corner, uint rank) {
+    vec4 h = hash4(uvec3(gridKey(corner.x), gridKey(corner.y), rank));
+    vec4 h2 = hash4(uvec3(gridKey(corner.x), gridKey(corner.y), rank + 0x10000u));
+    GrassBlade blade;
+    blade.root = corner + h.xy * kGrassPatchSize;
+    vec4 clump;
+    vec2 away = blade.root - nearestClump(blade.root, clump);
+    float awayLength = length(away);
+    vec2 lean = awayLength > 1e-3 ? away / awayLength : vec2(1.0, 0.0);
+    float angle = h.z * 6.2831853;
+    blade.lean = normalize(mix(vec2(cos(angle), sin(angle)), lean, 0.6));
+    // A third of the clumps are mostly broad-leaf herbs (clover-like: short,
+    // wide leaves lying outward), which break the blades' spike pattern.
+    blade.herb = clump.x < 0.33 && h.w < 0.7;
+    blade.height = blade.herb ? 0.13 * mix(0.7, 1.3, h2.x)
+                              : kBladeHeight * mix(0.45, 1.6, clump.z) * mix(0.6, 1.3, h.w);
+    // Droop by clump: some clumps stand, others fold over.
+    blade.bend = blade.herb ? mix(0.75, 0.95, h2.x)
+                            : min(mix(0.1, 0.45, h2.x) + 0.5 * clump.w * clump.w, 0.95) *
+                                  mix(0.7, 1.2, awayLength / kClumpCell);
+    blade.phase = 6.2831853 * h2.w;
+    blade.variation =
+        vec3(mix(0.85, 1.15, clump.w), mix(0.9, 1.1, clump.x), mix(0.8, 1.2, h2.y)) *
+        mix(0.85, 1.15, h2.z) * (blade.herb ? vec3(0.7, 0.85, 1.3) : vec3(1.0));
+    blade.clumpShade = mix(0.7, 1.0, clump.y);
+    blade.halfWidth = blade.herb ? 0.022 * mix(0.8, 1.2, h2.y) : kBladeHalfWidth;
+    blade.headHash = h2.zy;
+    return blade;
+}
+
+// The control points of a blade at root p0 under a push (m per m of height,
+// xz): the tip moves with it and drops so the blade keeps roughly its length.
+void bladeSpine(vec3 p0, float height, float bend, vec3 leanDir, vec2 push, out vec3 p1,
+                out vec3 p2) {
+    vec3 tip = leanDir * bend + vec3(push.x, 0.0, push.y);
+    float reach = min(length(tip), 0.95);
+    p1 = p0 + vec3(0.0, 0.6 * height, 0.0) + vec3(push.x, 0.0, push.y) * (0.25 * height);
+    p2 = p0 + vec3(0.0, height * sqrt(1.0 - reach * reach), 0.0) + tip * height;
+}
+
+// The flat side faces along the lean, as a blade bends over its face.
+vec3 bladeSide(vec2 lean) {
+    vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), vec3(lean.x, 0.0, lean.y)));
+    return dot(side, side) < 0.5 ? vec3(1.0, 0.0, 0.0) : side;
+}
+
+// A herb leaf's width along it (widest at 0.4, narrow at the tip), a
+// blade's narrowing to its tip.
+float bladeWidthAt(bool herb, float t) {
+    return herb ? (t < 0.4 ? mix(0.3, 1.0, t / 0.4)
+                           : (t < 0.75 ? mix(1.0, 0.8, (t - 0.4) / 0.35)
+                                       : mix(0.8, 0.15, (t - 0.75) / 0.25)))
+                : 1.0 - 0.85 * t * t;
+}
+
+// A blade edge's normal (sideSign -1 or 1): rounded across the blade and
+// leaning toward the ground's.
+vec3 bladeEdgeNormal(vec3 faceNormal, vec3 side, float sideSign) {
+    return normalize(mix(normalize(faceNormal + side * (0.35 * sideSign)), vec3(0.0, 1.0, 0.0),
+                         kBladeFlatten));
+}
+
+// What the blade shader needs along a blade (mesh.frag GRASS reads it from
+// the mesh's outputs): uv = (height along the blade t, clump shade).
+float bladeShadeT(bool herb, float t) {
+    return herb ? 0.5 + 0.3 * t : t;
+}
+
+#ifdef LIGHTING_GLSL
+// The blade's surface: albedo darker and less lit toward the root, where
+// the mat's neighbours hide sky and sun. n faces the viewer.
+Surface grassBladeSurface(vec3 albedo, float t, float clumpShade, vec3 n) {
+    Surface s;
+    s.baseColor = albedo * mix(0.85, 1.0, t);
+    s.alpha = 1.0;
+    s.metallic = 0.0;
+    s.perceptualRoughness = 0.75;
+    s.occlusion = mix(0.7, 1.0, t) * clumpShade;
+    s.microOcclusion = 1.0;
+    s.emissive = vec3(0.0);
+    s.normal = n;
+    s.sunShadow = mix(0.55, 1.0, smoothstep(0.0, 0.8, t));
+    return s;
+}
+
+// Sun through the blade from behind (thin-leaf transmission), per unit
+// sun radiance, as mesh.frag adds it.
+const float kBladeTransmission = 0.35;
+#endif
+
 #endif
