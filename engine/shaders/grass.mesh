@@ -177,6 +177,10 @@ void main() {
     if (detail > 0.0) {
         world0.y += detail * terrainDetail(root).x;
     }
+    // Far out the blades grow (fewer, taller and wider, so cover and the
+    // silhouette's roughness hold), then sink into the sward at the end.
+    height *= mix(1.0, 1.5, smoothstep(20.0, 150.0, distanceToCamera)) *
+              grassEndFade(distanceToCamera);
     // Below the visible ground a little, so a root never floats.
     world0.y -= 0.02;
     vec3 up = vec3(0.0, 1.0, 0.0);
@@ -199,7 +203,7 @@ void main() {
     // relative to level 0 at full count), and none narrower than about a
     // render pixel, against jitter shimmer.
     float share = count / float(kGrassBladesPerPatch) / float(1u << (2u * level));
-    float halfWidth = kBladeHalfWidth * clamp(inversesqrt(max(share, 1e-4)), 1.0, 12.0);
+    float halfWidth = kBladeHalfWidth * clamp(inversesqrt(max(share, 1e-4)), 1.0, 24.0);
     float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / scene.projectionScale.y;
     halfWidth = max(halfWidth, 0.6 * pixel);
 

@@ -283,6 +283,7 @@ struct Effects {
   // GI probes' ground hits that the ground cache does not hold take the sky
   // through the canopy above them, not the open sky (gi_probes.comp).
   bool groundCanopy = false;
+  bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
 };
 
 // GPU time of one named frame pass.

@@ -1260,7 +1260,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     }
     endPass("stream");
   }
-  if (impl_->grass) {
+  if (impl_->grass && impl_->effects.grass) {
     impl_->generateGrass(cmd, frame);
     endPass("grass patches");
   }
@@ -1569,14 +1569,14 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     endPass("voxel trees");
     impl_->drawTerrain(cmd);
     endPass("scene terrain");
-    if (impl_->grass) {
+    if (impl_->grass && impl_->effects.grass) {
       impl_->drawGrass(cmd, frame);
       endPass("scene grass");
     }
   } else {
     impl_->drawTerrain(cmd);
     endPass("scene terrain");
-    if (impl_->grass) {
+    if (impl_->grass && impl_->effects.grass) {
       impl_->drawGrass(cmd, frame);
       endPass("scene grass");
     }
