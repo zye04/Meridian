@@ -192,7 +192,9 @@ Not with `--capture`, `--benchmark`, `--reference` or camera velocities.
 Each view starts with `Renderer::cut()`, which leaves the renderer as a
 fresh launch's first frame finds it (temporal histories: the DLSS reset
 flag, TAA, clouds, motion; GI probes and ground cache, cleared; sun cascades, terrain and far shadow
-maps; depth pyramid; exposure back to its initial EV; jitter and noise
+maps; depth pyramid; exposure back to its initial EV, after which the meter
+jumps to its target for the first 30 frames (as at launch) instead of easing,
+so a view shows the settled exposure at any `--frames`; jitter and noise
 frame index back to 0), then renders `--frames` (120) frames like a single
 capture and prints `View i/N: name` and the lines a single capture prints
 at its end (`Rendered ...` with that view's validation errors and drops,

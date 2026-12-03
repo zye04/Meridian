@@ -1890,7 +1890,14 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
 
   const VkDescriptorSet postSet = impl_->postSet;
   PostConstants postConstants;
-  postConstants.deltaSeconds = deltaSeconds;
+  // For the first frames after a cut (and at launch) the meter jumps to its
+  // target instead of easing from kInitialEv100 (where cut() puts it), as
+  // a camera cut does in other engines: a capture shows the exposure the
+  // game settles at, whatever its frame count. The GI warms up over these
+  // frames, so the meter follows the image for all of them.
+  constexpr uint64_t kExposureSnapFrames = 30;
+  const bool exposureSnap = impl_->frameNumber - impl_->cutFrame < kExposureSnapFrames;
+  postConstants.deltaSeconds = exposureSnap ? kExposureSnapSeconds : deltaSeconds;
   postConstants.histogram = impl_->histogramBuffer.address;
   postConstants.exposure = impl_->exposureBuffer.address;
   postConstants.exposureCompensation = camera.exposureCompensation;

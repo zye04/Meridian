@@ -52,6 +52,8 @@ constexpr VkFormat kNormalRoughnessFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
 constexpr VkFormat kHitDistanceFormat = VK_FORMAT_R16_SFLOAT;
 // Exposure for the very first frame, before any histogram exists: a sunny day.
 constexpr float kInitialEv100 = 15.0f;
+// An adaptation step long enough that exposure.comp lands on its target.
+constexpr float kExposureSnapSeconds = 1000.0f;
 // Capacities of the bindless material and texture tables.
 constexpr uint32_t kMaxMaterials = 16384;
 constexpr uint32_t kMaxTextures = 16384;
