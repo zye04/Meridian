@@ -871,17 +871,20 @@ float grainOnPlane(vec2 q, float footprint, vec2 sunOffset) {
 
 vec3 swardGrain(vec2 p, vec3 normal, float strength) {
     float footprint = max(length(surfaceIn.dpdx), length(surfaceIn.dpdy));
+    // Side planes only where they weigh: gentle meadow samples one plane.
     vec3 w = pow(abs(normal), vec3(4.0));
     w /= w.x + w.y + w.z;
+    w = max(w - 0.1, 0.0);
+    w /= w.x + w.y + w.z;
     float g = 0.0;
-    if (w.y > 0.02) {
+    if (w.y > 0.0) {
         g += w.y * grainOnPlane(p, footprint, pc.scene.sunDirection.xz * 0.33);
     }
     float y = surfaceIn.worldPosition.y / kNoiseCell;
-    if (w.x > 0.02) {
+    if (w.x > 0.0) {
         g += w.x * grainOnPlane(vec2(p.y, y), footprint, vec2(0.0));
     }
-    if (w.z > 0.02) {
+    if (w.z > 0.0) {
         g += w.z * grainOnPlane(vec2(p.x, y), footprint, vec2(0.0));
     }
     // Dark between tufts, a little greener where lit.
