@@ -576,9 +576,22 @@ ForestPatches cachedForestPatches(const PatchGrid &grid, std::span<const PatchTe
     return bakeForestPatches(grid, templates, trees, cellTrees);
   }
   uint64_t key = 0xcbf29ce484222325ull;
-  const uint32_t constants[3] = {kPatchCacheVersion, uint32_t(kPatchShellLayers),
-                                 uint32_t(sizeof(PackedVoxel))};
+  // Every constant the bake's output depends on, so a change to one misses
+  // even without a kPatchCacheVersion bump.
+  const uint32_t constants[] = {kPatchCacheVersion,
+                                uint32_t(kPatchShellLayers),
+                                uint32_t(kPatchAxisReach),
+                                kPatchClusterVoxels,
+                                uint32_t(sizeof(PackedVoxel)),
+                                uint32_t(sizeof(VoxelBrickRef)),
+                                uint32_t(sizeof(Cluster)),
+                                uint32_t(sizeof(PatchCell)),
+                                uint32_t(sizeof(PatchTemplateVoxel)),
+                                uint32_t(sizeof(DecodedInstance))};
+  const float realConstants[] = {kPatchVoxelEdge, kVoxelHiddenDepth, kVoxelAxisDepthStep,
+                                 kVoxelMinTransmittance, kCellSize};
   key = fnv1a(key, constants, sizeof constants);
+  key = fnv1a(key, realConstants, sizeof realConstants);
   key = fnv1a(key, &grid, sizeof grid);
   for (const PatchTemplate &t : templates) {
     key = hashSpan(key, std::span<const PatchTemplateVoxel>(t.voxels));
