@@ -68,7 +68,12 @@ and the 4 heaviest passes, flagging BELOW 180 (route) and BELOW 105
 after each are left out of the segment and route rows and reported as
 `hops`, while `route all` keeps every frame. The parity route (~60 s,
 run it with `--trees`): meadow, grass, forest-edge, forest-interior,
-aerial.
+aerial. `tools/routes/parity-relief.route` is the same route on the relief
+patch (`--terrain assets/terrain/relief-0.5.height`, poses moved by
+(x - 500, z - 500)), the number since 2026-12-03 because the user plays
+there; its forest-interior end key is lifted to ground + 1.7 m (in
+parity.route it is 9.5 m underground, and the frames below the terrain
+cost 21.9 ms against 9.5-11 above it).
 
 ## Debug views and the report
 

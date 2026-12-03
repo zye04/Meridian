@@ -1,0 +1,19 @@
+# Parity route shifted onto the relief patch (--terrain assets/terrain/relief-0.5.height):
+# every pose of parity.route moved by (x - 500, z - 500), the same ground (both swissALTI3D).
+# Run with the same flags as parity.route plus the relief terrain. One change: the
+# forest-interior end key (t = 46) is lifted to ground + 1.7 m; parity.route has it
+# 9.5 m underground, which put most of that segment below the terrain.
+# TIME X Y Z YAW PITCH [LABEL]; a label starts a segment that lasts to the next label.
+# Ground heights (CLAUDE.md): ridge 1354.2, forest edge ~1204, forest interior ~1157.
+0   619   1355.9 -931  -1.55 -0.10 meadow
+10  599   1355.9 -931  -1.55 -0.10
+12  599   1355.9 -931  -1.55 -0.45 grass
+22  580   1355.9 -931  -1.55 -0.45
+24  100   1205.6 -900  -1.55 0.02 forest-edge
+34  85    1205.6 -900  -1.55 0.02
+36  -415  1158.6 -553  -1.55 0.25 forest-interior
+46  -430  1169.8 -553  -1.55 0.25
+48  200   1450   -900  -1.55 -0.50 aerial
+52  200   1450   -900  -1.55 -0.50
+58  619   4354   -931  -1.55 -0.35
+60  619   4354   -931  -1.55 -0.35
