@@ -1477,10 +1477,10 @@ Options parseOptions(int argc, char **argv) {
       options.crownFill = static_cast<meridian::Renderer::CrownFill>(it - std::begin(names));
     } else if (arg == "--sky-reflection" && i + 1 < argc) {
       const std::string mode = argv[++i];
-      const char *names[] = {"mix", "filtered"};
+      const char *names[] = {"mix", "filtered", "horizon", "filtered-horizon"};
       const auto it = std::find(std::begin(names), std::end(names), mode);
       if (it == std::end(names)) {
-        throw std::runtime_error("--sky-reflection takes mix or filtered");
+        throw std::runtime_error("--sky-reflection takes mix, filtered, horizon or filtered-horizon");
       }
       options.skyReflection = static_cast<meridian::Renderer::SkyReflection>(it - std::begin(names));
     } else if (arg == "--foliage-roughness-floor" && i + 1 < argc) {
@@ -1594,7 +1594,7 @@ Options parseOptions(int argc, char **argv) {
                                "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
-                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
+                               "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered|horizon|filtered-horizon, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
                                "--cascade-blend f, --cascade-ladder on|off, --voxel-fine m, --voxel-leaf-ambient cooked|crown, "
                                "--haze clear|clean|summer|summer-hazy, --grade file.json, --overlay grade|perf|nr, --benchmark seconds file.csv, --route file.route, "
                                "--lod-error px, --render-scale s, --aa dlss|taa, "

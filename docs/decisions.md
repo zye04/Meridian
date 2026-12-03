@@ -8397,3 +8397,77 @@ in-scatter has a vertical probability that is low at the base.
   merge (larger clouds of 1-2 km with small ones between), the bases level
   and a little greyer. Look: `.superpowers/night3/clouds/G/up.jpg` and
   `G/s45.jpg` in the clouds worktree.
+
+## Tree palette: bark brighter, MI roughness remap (trees lane, 2026-12-03)
+
+- **Bark target raised to L 0.52 (h 95, C 0.020).** The first light1-bark1
+  cook used L 0.42, below every species' tiling bark (beech 0.489, alder
+  0.500, hornbeam 0.439 OKLab L, `retint_leaves.py` log), which covers most
+  of the trunk: the lone beech's shaded trunk went L 0.334 -> 0.288 against
+  his bark (lit L 0.63-0.71, 4.jpg). 0.52 sits just above the brightest
+  source, so each species' bark lands on one warm grey a little lighter
+  than any of them.
+- **Leaf roughness from the material instances, not a flat floor.** The
+  Unreal export's `inventory.json` holds each MI's scalars. The Megascans
+  master remaps the Mask's roughness by Roughness Min/Max (lerp), and the
+  PNG export writes the raw channel. Beech: leaves Min 0.3 Max 1.0 (median
+  0.21 -> 0.45, the floor measured as fleck-free last night), trunk base
+  textures 01 and 05 Min 0.4 Max 0.97, the rest 0..0.97-1.0; hornbeam:
+  tiling bark and decoration Min 0.3, trunk 01 Min 0.4, leaves 0..1;
+  alder: identity everywhere. So the remap answers the flecks where they
+  were (beech) and leaves hornbeam and alder leaves as they were, which a
+  remap was wrongly expected to roughen. The cook bakes it
+  (`"miRoughness": true`); the flat `roughnessFloor` stays available.
+- **Not used:** the MIs' Specular (trunk 1.0-3.3, leaves 0.2) and Bark
+  Detail Amount: their meaning depends on the master graph, which the
+  export does not hold.
+
+## Horizon specular occlusion (trees lane, 2026-12-03)
+
+- **Problem:** up close the beech trunk shows wet, sky-blue streaks along
+  its cracks (user play session 2026-12-02, `reports/user-2026-12-02/1.png`).
+  The bark is dark (albedo Y 0.058) and rough (~0.93), so its ambient
+  specular is of the order of its diffuse; where the normal map tilts a
+  crack wall far from the mesh normal, R points below the trunk's own
+  surface and still fetches the sky.
+- **Choice:** horizon fading of the ambient reflection, (1 + R . Ng)^2
+  clamped, Ng the mesh's interpolated normal (`Shading::geometricNormal`,
+  set by cluster_shading.glsl; N elsewhere, so terrain and voxels are
+  unchanged). A reflected ray below the geometric horizon sees the
+  surface, not the sky. Behind `--sky-reflection horizon|filtered-horizon`
+  (bit 1 of `SceneData::skyReflection`, no new bytes); default unchanged.
+- **Sources:** J. Russell, "Horizon Occlusion for Normal Mapped
+  Reflections" (Marmoset, 2015); Filament `light_indirect.fs`
+  (`computeSpecularAO` and the horizon term on the indirect specular).
+- **Measured** (lone black alder Field_01, light1, `--placement off`, close
+  bark view, whole-frame OKLab L, launch 02:53 `held 50s of 130s exit 0`):
+  ambient specular debug view 0.169 (mix) -> 0.157 (horizon) -> 0.159
+  (filtered-horizon); final 0.326 -> 0.322 -> 0.322. On the smooth field
+  beech nothing moves (0.363 -> 0.364): it acts where a normal map is deep.
+  Look: the shaded crack walls lose their silver (worktree
+  `.superpowers/night3/trees/sheet-alder-horizon.jpg`).
+
+## Leaf energy (trees lane, 2026-12-03)
+
+- **Problem (lane shade's finding):** our leaves reflect rho_G 0.047 and
+  transmit 1.1x that (light1; chlorophyll1 rho_G 0.036), so a leaf's whole
+  energy in G is ~0.10 and crowns read black in the sun. The palette's
+  lightness target is the leaf reflectance (`retint_leaves.py`), and light1's
+  L 0.34 gives sRGB-linear (0.027, 0.047, 0.021); the measured beech ratio
+  t = 1.1 (cook_ready.py) is right. A broadband 0.057 reflectance
+  (EGU2019-6557) sits under the green peak, where broadleaves reflect about
+  0.10-0.15 and transmit 0.10-0.20 (LOPEX93 / PROSPECT figures).
+- **Choice:** `light1-energy1` = light1-bark1 with the picks' leaves at OKLCh
+  (0.46, 0.075, 137.4): rho (0.057, 0.122, 0.039), tau_G 0.134; others
+  `chlorophyll1-energy1` (0.44, 0.070): rho_G 0.106, tau_G 0.117. Cook only.
+- **Measured** (start preset, full forest, l8 light1 vs l10 light1-energy1,
+  `ratio.py`: mean linear Y of the brightest 30 % of a crown rect and a
+  sunlit meadow rect): start view crown/meadow 0.107 -> 0.584 (crown 0.0173
+  -> 0.0745, meadow 0.1613 -> 0.1277 as the exposure follows), aerial 0.314
+  -> 0.886; his video 0.24-0.33 (lane seam's metric). Whole-frame mean diff
+  10.03/255. Crown rect OKLCh L 0.176 -> 0.257, C 0.021 -> 0.063, h 142 ->
+  140; his forest in 4.jpg L 0.402 C 0.055 h 124: ours is now about as
+  saturated but 15 degrees bluer. Same GPU (11.57 vs 11.77 ms) and resident
+  VRAM (7876 MiB).
+- **Open:** the hue (h 137 target; his crowns h ~124) and a yellower
+  transmission than reflection (cook: diffuseTransmissionColorFactor).

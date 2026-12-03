@@ -556,7 +556,10 @@ public:
   // roughness 0.6 still mirrors 64 % sharp sky; Filtered keeps the sharp
   // sky only below roughness 0.4 (fading over 0.3-0.4, Unreal's reflection
   // roughness cut-off), rougher surfaces reflect the filtered irradiance.
-  enum class SkyReflection : uint32_t { Mix, Filtered };
+  // Horizon (alone or with Filtered) also occludes the ambient reflection
+  // where a normal map tilts R below the mesh's own normal (bark crack
+  // walls mirroring the sky): Filament's horizon specular occlusion.
+  enum class SkyReflection : uint32_t { Mix, Filtered, Horizon, FilteredHorizon };
   void setSkyReflection(SkyReflection mode);
   // Foliage (materials with diffuse transmission, and the leaf voxels)
   // shades with at least this perceptual roughness (0, the default: the

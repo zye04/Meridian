@@ -388,7 +388,12 @@ prototypes`. Without them, the Megaplants.
 `assets/source/megascans/<species>-NAME/` instead: the same trees cooked
 with a retinted leaf atlas (`tools/unreal/cook_palette.sh`, docs/assets.md):
 `chlorophyll1` every variant, `light1` the working look's (brighter leaves
-on the dome picks, the rest chlorophyll1). A variant missing there loads
+on the dome picks, the rest chlorophyll1), `light1-bark1` light1 plus
+the bark and twig palette and the Unreal MI roughness remap (decisions.md
+"Foliage and bark specular response", "Tree palette: bark brighter, MI
+roughness remap"), `light1-energy1` the same with leaves of measured
+energy (reflectance about 0.12 in G instead of 0.047, transmission 1.1x
+that; decisions.md "Leaf energy"). A variant missing there loads
 its original cook, with one warning; a named palette with no
 `<species>-NAME/` directory at all is an error; `none` loads the original cooks
 (main's leaf colours before 2026-11-28).
@@ -609,13 +614,18 @@ normal offset toward the sun, as before (decisions.md "Voxel sun lookup").
 The ray-traced (`--shadows rt`) and far-shadow paths keep the offset start
 either way, and so does the coarsest cascade (the lookup blends back across
 cascade 3's outer blend band, where the far-cell casters take over).
-`--sky-reflection mix|filtered` (default mix): the sharp sky in the
-ambient reflection. `mix` blends it with the probes' rough irradiance by
-alpha (perceptual roughness 0.6 still mirrors 64 % sharp sky); `filtered`
-fades the sharp sky out over roughness 0.3-0.4 (Unreal's reflection
-roughness cut-off), so rough bark and leaves reflect only the filtered
-irradiance (lighting.glsl `addAmbientLight`; decisions.md "Foliage and bark
-specular response").
+`--sky-reflection mix|filtered|horizon|filtered-horizon` (default mix):
+the sharp sky in the ambient reflection. `mix` blends it with the probes'
+rough irradiance by alpha (perceptual roughness 0.6 still mirrors 64 %
+sharp sky); `filtered` fades the sharp sky out over roughness 0.3-0.4
+(Unreal's reflection roughness cut-off), so rough bark and leaves reflect
+only the filtered irradiance (lighting.glsl `addAmbientLight`;
+decisions.md "Foliage and bark specular response"). `horizon` (alone or
+with `filtered`) also occludes the ambient reflection by (1 + R . Ng)^2,
+Ng the mesh's interpolated normal, where a normal map tilts R below the
+surface: bark crack walls stop mirroring the sky (Filament's horizon
+specular occlusion; triangle meshes only, voxels and terrain unchanged;
+decisions.md "Horizon specular occlusion").
 `--foliage-roughness-floor R` (default 0, off; 0.6 = measured beech
 leaves): materials with diffuse transmission and the voxels of leaf meshes
 shade with at least perceptual roughness R (the path tracer too; it has no

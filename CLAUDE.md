@@ -85,6 +85,7 @@ tools/motion-clarity.sh build-release out-dir    # in-motion jitter (frame 120 v
 ./build/tools/cook/meridian-cook in.gltf assets/Name   # PNG/JPEG -> KTX2 glTF (bakes a lone node's rotation, scale + vertical offset)
 ./build/tools/cook/meridian-cook --texture in.jpg out.ktx2 color|data|normal|opacity
 ./build/tools/cook/meridian-cook --stats a.ktx2 a.png   # mean linear colour (alpha-weighted) as the renderer transcodes it vs the source
+./build/tools/cook/meridian-cook --clusters a.gltf b.gltf   # writes each model's cluster cache (loadGltf's, byte for byte) with no GPU; run several in parallel after a recook
 ./build/tools/cook/meridian-cook --heightfield in.f32 W H SPACING out.height   # float32 m -> 16-bit .height
 ./build/tools/cook/meridian-cook --geo in.height out.geo RATIO [LATITUDE]   # geo channels (tools/cook/geo_channels.h) beside the .height; the game loads x.geo with x.height
 ./build/game/game --terrain assets/terrain/relief-0.5.height --score-forest assets/terrain/relief-forest-truth.bin   # forest rule vs swissSURFACE3D canopy: kappa, F1
@@ -291,7 +292,8 @@ the trees back (hidden by default). Capture runs print validation errors,
   with meshoptimizer (`kCacheVersion`, cluster.cpp, 9 since vertex
   compression; `clusterlod.h` is vendored in `engine/third_party/clusterlod/`);
   the first load after a change prints "Building clusters" and rewrites it
-  (an unwritable cache only warns). The cache also stores each mesh's
+  (an unwritable cache only warns; `meridian-cook --clusters` builds it
+  off the GPU, ~70 s for the 4M-triangle beech on one core). The cache also stores each mesh's
   per-DAG-level group BVH (`nodes`, `levels`), uploaded to a shared node
   pool (`ClusterNodeInfo`, children rebased into the node or cluster
   pool) and level table. `selectClustersBvh` is the CPU reference for the

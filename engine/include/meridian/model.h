@@ -30,4 +30,8 @@ void applyUvTransform(MeshData &mesh, const UvTransform &transform);
 // its textures must share one.
 Model loadGltf(Renderer &renderer, const std::filesystem::path &path);
 
+// Builds and writes the glTF's cluster cache (loadGltf's, byte for byte)
+// if it is missing or stale, without a device: the cook's --clusters.
+void buildClusterCache(const std::filesystem::path &path);
+
 } // namespace meridian

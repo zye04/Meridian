@@ -133,6 +133,7 @@ SceneOutputs shadeClusterPixel(ClusterPixel p) {
         s.perceptualRoughness = specularAaRoughness(s.perceptualRoughness, change.x + change.y);
     }
     Shading sh = beginShading(s, p.relative);
+    sh.geometricNormal = normal;
     bool leaf = material.diffuseTransmission > 0.0;
     vec3 transmitted = vec3(0.0);
     if (leaf) {

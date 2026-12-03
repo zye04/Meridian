@@ -13,7 +13,7 @@ set -euo pipefail
 palette="$1"
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 megascans="$root/assets/source/megascans"
-cook="$root/build/tools/cook/meridian-cook"
+cook="${MERIDIAN_COOK:-$root/build/tools/cook/meridian-cook}"
 name="$(jq -r .name "$palette")"
 picks="$(jq -r '(.picks // []) | join(" ")' "$palette")"
 others="$(jq -r '.others // ""' "$palette")"
@@ -32,7 +32,8 @@ budget() {
 for species in blackalder europeanbeech europeanhornbeam; do
   [[ -d "$megascans/$species" ]] || continue
   staging="$megascans/_unreal/$species-$name"
-  python3 -I "$root/tools/unreal/retint_leaves.py" "$palette" "$megascans/_unreal/$species" "$staging"
+  python3 -I "$root/tools/unreal/retint_leaves.py" "$palette" "$megascans/_unreal/$species" "$staging" \
+    "${MERIDIAN_UNREAL_EXPORT:-$HOME/Downloads/unreal-export}/$species/inventory.json"
   out="$megascans/$species-$name"
   mkdir -p "$out"
   # Content-addressed encodings: sharing the originals' cache only adds files.

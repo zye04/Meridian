@@ -1,13 +1,25 @@
 #!/usr/bin/env python3
-"""Retint the Megascans Trees' leaf atlas toward a palette colour (cook input).
+"""Retint the Megascans Trees' textures toward a shared palette (cook input).
 
-    python3 -I tools/unreal/retint_leaves.py PALETTE.json SRC_DIR OUT_DIR
+    python3 -I tools/unreal/retint_leaves.py PALETTE.json SRC_DIR OUT_DIR [INVENTORY.json]
 
 SRC_DIR is a cook_ready.py output (<species>/: glTFs + textures/). OUT_DIR
-gets the same glTFs, the leaf atlas (*_Summer_color.png) retinted, and
-every other texture as a symlink, so meridian-cook --tree can cook it
-unchanged. The leaf's transmission colour is its base colour times a factor
-(cook_ready.py, tree.cpp cookTexturedMaterial), so it follows the retint.
+gets the same glTFs, the textures of each part the palette names changed,
+and every other texture as a symlink, so meridian-cook --tree can cook it
+unchanged. Parts (PARTS): "leaf" the leaf atlas, "bark" the trunk and the
+tileable branch bark, "twig" the decoration cards (twigs and leaf stalks).
+A part's entry may give a colour target (L, C, h: the colour texture is
+retinted toward it; each texture moves on its own, so a species' trunk
+textures all land on the one bark colour) and "roughnessFloor": R (the
+roughness channel r becomes max(r, R)). With INVENTORY (the Unreal
+export's inventory.json) and "miRoughness": true in the palette, every
+roughness texture first takes its material instance's remap,
+Min + (Max - Min) r (the Megascans master's "Roughness Min" and "Roughness
+Max", which the PNG export does not apply; the beech leaf atlas's median
+0.21 becomes 0.45), matched by texture name (<stem>_orm.png is the MI's
+T_<stem>_Mask). The leaf's transmission colour is its base
+colour times a factor (cook_ready.py, tree.cpp cookTexturedMaterial), so it
+follows the retint.
 
 The retint is a transform of the whole atlas in OKLab, not a flat fill: the
 leaf texels' alpha-weighted mean (linear) moves to the palette's target
@@ -28,6 +40,14 @@ import subprocess
 import sys
 
 import numpy as np
+
+# Palette part -> its textures, by the lower-case name before _color.png /
+# _orm.png.
+PARTS = {
+    "leaf": lambda stem: stem.endswith("_summer"),
+    "bark": lambda stem: "trunk" in stem or stem.endswith("_tileable"),
+    "twig": lambda stem: stem.endswith("_decoration"),
+}
 
 # Texels below this alpha are outside the leaf cards (cook_ready.py writes
 # the Mask's opacity as the atlas alpha; the glTF cutoff is 0.5).
@@ -102,11 +122,49 @@ def retint(path, out, target, strength):
           f"L {L1:.3f} C {C1:.3f} h {h1 % 360:.1f}")
 
 
+def mi_roughness(inventory_path):
+    """Mask texture name (lower case, no T_ / _Mask) -> (Min, Max)."""
+    remap = {}
+    for name, material in json.load(open(inventory_path))["materials"].items():
+        if "Impostor" in name:
+            continue
+        scalars = material.get("scalars", {})
+        lo, hi = scalars.get("Roughness Min", 0.0), scalars.get("Roughness Max", 1.0)
+        for texture in material.get("textures", {}).values():
+            stem = str(texture).split("/")[-1].split(".")[0].lower()
+            if not (stem.startswith("t_") and stem.endswith("_mask")) or stem == "t_defaultmasktexture":
+                continue
+            stem = stem[2:-5]
+            if remap.get(stem, (lo, hi)) != (lo, hi):
+                sys.exit(f"{stem}: material instances disagree on Roughness Min/Max")
+            remap[stem] = (lo, hi)
+    return {stem: r for stem, r in remap.items() if r != (0.0, 1.0)}
+
+
+def remap_roughness(path, out, remap, floor):
+    rgba = read_rgba(path)
+    g = rgba[..., 1] / 255.0
+    lo, hi = remap
+    rgba = rgba.copy()
+    rgba[..., 1] = np.rint(np.maximum(lo + (hi - lo) * g, floor) * 255.0).astype(np.uint8)
+    h, w = rgba.shape[:2]
+    subprocess.run(["magick", "-size", f"{w}x{h}", "-depth", "8", "rgba:-", out],
+                   input=rgba.tobytes(), check=True)
+    print(f"{os.path.basename(path)}: roughness mean {g.mean():.3f} median {np.median(g):.3f} -> "
+          f"{rgba[..., 1].mean() / 255.0:.3f} median {np.median(rgba[..., 1]) / 255.0:.3f} "
+          f"(Min {lo}, Max {hi}, floor {floor})")
+
+
 def main():
-    if len(sys.argv) != 4:
+    if len(sys.argv) not in (4, 5):
         sys.exit(__doc__)
-    palette_path, src, out = sys.argv[1:]
+    palette_path, src, out = sys.argv[1:4]
     palette = json.load(open(palette_path))
+    remaps = {}
+    if palette.get("miRoughness"):
+        if len(sys.argv) != 5:
+            sys.exit(f"{palette_path}: miRoughness needs the INVENTORY argument")
+        remaps = mi_roughness(sys.argv[4])
     os.makedirs(os.path.join(out, "textures"), exist_ok=True)
     for name in os.listdir(src):
         if name.endswith(".gltf"):
@@ -116,8 +174,12 @@ def main():
         target = os.path.join(out, "textures", name)
         if os.path.lexists(target):
             os.remove(target)
-        if name.lower().endswith("_summer_color.png"):
-            retint(source, target, palette["leaf"], palette["strength"])
+        stem, _, kind = name.lower().rpartition("_")
+        part = next((palette[p] for p, match in PARTS.items() if p in palette and match(stem)), {})
+        if kind == "color.png" and "L" in part:
+            retint(source, target, part, palette["strength"])
+        elif kind == "orm.png" and (stem in remaps or "roughnessFloor" in part):
+            remap_roughness(source, target, remaps.get(stem, (0.0, 1.0)), part.get("roughnessFloor", 0.0))
         else:
             os.symlink(source, target)
 
