@@ -283,6 +283,9 @@ struct Effects {
   // GI probes' ground hits that the ground cache does not hold take the sky
   // through the canopy above them, not the open sky (gi_probes.comp).
   bool groundCanopy = false;
+  // GI probes light the foliage a ray crosses by the sun at the front and
+  // back of its absorption, not at the mean depth (gi_probes.comp).
+  bool canopySun = false;
 };
 
 // GPU time of one named frame pass.
