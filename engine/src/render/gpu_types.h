@@ -1180,9 +1180,11 @@ struct GiScreenConstants {
   float radius = 1.5f;          // metres
   float maxRadiusPixels = 0.0f; // render pixels
   float falloff = 0.0f;         // share of the radius over which occlusion fades; 0 = hard edge
-  float pad = 0.0f;
+  float spacing = 2.0f;         // step offsets go as (j / steps)^spacing of the radius
+  int32_t steps = 8;            // per side of a slice
+  int32_t pad = 0;
 };
-static_assert(sizeof(GiScreenConstants) == 40);
+static_assert(sizeof(GiScreenConstants) == 48);
 
 // Must match ReferenceConstants in reference.comp.
 struct ReferenceConstants {

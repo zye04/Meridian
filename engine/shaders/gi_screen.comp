@@ -25,14 +25,15 @@ layout(push_constant) uniform GiScreenConstants {
     float radius;
     float maxRadiusPixels;
     float falloff;
-    float pad;
+    float spacing;
+    int steps;
+    int pad;
 } pc;
 
 #define NEAR_FIELD_PASS
 #include "near_field.glsl"
 
 const int kSlices = 2;
-const int kSteps = 8;
 // Each depth sample stands for a slab this deep behind it: light passes
 // behind a blade or a leaf, a trunk occludes.
 const float kThickness = 0.3;
@@ -126,9 +127,9 @@ void main() {
         uint occluded = 0u;
         vec3 bounce = vec3(0.0);
         for (int side = -1; side <= 1; side += 2) {
-            for (int j = 0; j < kSteps; ++j) {
-                float t = (float(j) + jitter) / float(kSteps);
-                float offset = max(t * t * radiusPixels, float(j + 1));
+            for (int j = 0; j < pc.steps; ++j) {
+                float t = (float(j) + jitter) / float(pc.steps);
+                float offset = max(pow(t, pc.spacing) * radiusPixels, float(j + 1));
                 vec2 samplePixel = vec2(pixel) + 0.5 + float(side) * direction * offset;
                 if (any(lessThan(samplePixel, vec2(0.0))) ||
                     any(greaterThanEqual(samplePixel, vec2(pc.size)))) {

@@ -26,7 +26,9 @@ layout(push_constant) uniform GiScreenConstants {
     float radius;
     float maxRadiusPixels;
     float falloff;
-    float pad;
+    float spacing;
+    int steps;
+    int pad;
 } pc;
 
 #define NEAR_FIELD_PASS

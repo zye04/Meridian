@@ -354,6 +354,11 @@ void Renderer::Impl::drawGiScreen(VkCommandBuffer cmd, VkDeviceAddress sceneBuff
   push.radius = reach ? effects.nearReach : 1.5f;
   push.maxRadiusPixels = static_cast<float>(renderExtent.height) / (reach ? 3.0f : 8.0f);
   push.falloff = reach ? 0.5f : 0.0f;
+  // Cubic over 12 steps keeps the first samples as close as today's
+  // quadratic 8 over the shorter radius: the contact scale is not traded
+  // for the reach.
+  push.spacing = reach ? 3.0f : 2.0f;
+  push.steps = reach ? 12 : 8;
   // This frame's shading read the filtered pair (and the last filter the raw).
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,

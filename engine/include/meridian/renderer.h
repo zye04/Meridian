@@ -292,7 +292,8 @@ struct Effects {
   bool nearField = true;
   // The near field's reach in metres: 0 = 1.5 m capped at an eighth of the
   // render height with a hard edge; above 0, that radius capped at a third
-  // of the height, its occlusion fading over the outer half.
+  // of the height, its occlusion fading over the outer half, in 12 steps
+  // spaced cubically (today's: 8, quadratically).
   float nearReach = 0.0f;
 };
 
