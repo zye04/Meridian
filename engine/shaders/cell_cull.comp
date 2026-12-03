@@ -59,16 +59,22 @@ uint forestPatch(SceneBuffer scene, FarField field, uint index, uint treeCount,
         uint itemCount = (cellPatch.y + kClustersPerWorkItem - 1u) / kClustersPerWorkItem;
         uint wanted = itemCount;
         uint first = reserveEntries(0u, kMaxWorkItems, 1u, itemCount);
-        // A full list keeps the trees rather than drop them with nothing drawn.
-        if (itemCount < wanted) {
-            return 0u;
-        }
+        // The entries that fit are reserved and must be written (the cluster
+        // cull reads them all); they hold the patch's first clusters.
         for (uint i = 0u; i < itemCount; ++i) {
             uint offset = i * kClustersPerWorkItem;
             uint count = min(kClustersPerWorkItem, cellPatch.y - offset);
             cull.work.items[first + i] =
                 uvec2(kPatchInstance, (cellPatch.x + offset) | ((count - 1u) << 26));
         }
+        // A full list keeps the trees rather than drop them with part of the
+        // patch drawn.
+        if (itemCount < wanted) {
+            return 0u;
+        }
+    } else if (cull.counters.counters[kCounterDrops + 1u] != 0u) {
+        // Phase 0 dropped work items (maybe this cell's patch): keep the trees.
+        return 0u;
     }
     return near >= switchDistance * (1.0 + 0.5 * band) ? treeCount : 0u;
 }
