@@ -286,6 +286,9 @@ struct Effects {
   // hemisphere the canopy lets through, not one vertical ray's (gi_probes.comp):
   // 0 off, 1 from the vertical ray's depth (2 E3), 2 four marched directions.
   uint32_t canopySky = 0;
+  // GI probes' ground hits the ground cache does not hold take the sky
+  // through the canopy above them, not the open sky (gi_probes.comp).
+  bool groundCanopy = false;
 };
 
 // GPU time of one named frame pass.
