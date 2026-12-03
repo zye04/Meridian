@@ -8499,6 +8499,17 @@ in-scatter has a vertical probability that is low at the base.
   (the tint (1, 1, 0.7) pulls the rendered hue ~3 degrees yellower) with
   the MI roughness, the bark fix at 4096 and brown twigs; `energy2c` is
   the brighter candidate (L 0.3775 C 0.025 h 140: rho_G 0.060).
+- **Pick: energy2c** (director's eye on the sheet, 2026-12-03 08:3x;
+  light2 the fallback). Targets, his frames rendered (`crownref.py`):
+  lit crowns L 0.37-0.57, C 0.023-0.048, h 120-135; aerial forest/meadow
+  0.43. Measured (start preset with `--voxel-self-shadow 0
+  --voxel-shadow-offset on --cascade-ladder on --grass-trunk on
+  --grass-banks on --freeze-time --game-time 600`, 2560x1440): lit crown
+  at the start view light1 L 0.314 C 0.053 h 130, light2 L 0.315 C 0.050
+  h 128, energy2c L 0.354 C 0.047 h 122; sunlit crown / sunlit meadow
+  0.201 / 0.201 / 0.301; lane seam's aerial forest/meadow (mean linear Y)
+  0.260 / 0.262 / 0.342. energy2c stays a cool green darker than the
+  meadow; the rest of the gap to 0.43 is the meadow (too dark, olive).
 
 ## Bark Mask layout (trees lane, 2026-12-03)
 
