@@ -8489,3 +8489,50 @@ streaks, even after `cloud-cirrus` broke them up.
   `clouds` ms unchanged (0.50 -> 0.49). Look:
   `.superpowers/night3/clouds/N/st.jpg` (bottom: veil) in the clouds
   worktree: the streaks fade to a faint soft sheet.
+
+## Weather preset scattered (clouds lane, 2026-12-03)
+
+The video audit (`/home/zye/Projects/dev/chlorophyll-audit/answers/C-clouds.md`)
+puts his ground frames at 10-55 % cloud cover of the visible sky, 5-15
+puffs, the large clouds 15-40 degrees wide; on his stills 2.jpg and 7.jpg
+our measure (`.superpowers/night3/clouds/cover.py` in the clouds worktree:
+clear sky b > r + 25, cloud = bright grey above the horizon, blobs, 70
+degree FOV) gives 29 % / 19 puffs and 37 % / 21. Ours with the night's
+cloud flags (cells 2, cirrus 1, flat-base 1) in `fair` (coverage 0.35):
+21 % / 14 puffs / widest 13.6 degrees at the start view. The visible cover
+is not lowered by the finer cells (cells 0 gave 4 % there, cells 2 13 %,
+flat-base 21 %), so how cloudy stays a weather parameter: `--weather
+scattered` is fair-weather cumulus at coverage 0.6 (`fair` unchanged).
+
+- **Measured** (build-check, 2560x1440, trees, the user's start view,
+  `--weather scattered`): 24 % / 22 puffs / widest 14.7 degrees; looking up
+  (`2.356 0.25`) 25 % / 25 / 24.0; 45 degrees from the sun 11 % / 13 /
+  10.2 (the sunward sky's bright haze reads as neither class). `clouds` ms
+  0.48-0.57. Still under his 29-37 %; not iterated (usage window).
+- **Tried and dropped:** larger merged masses by the weather noise's
+  large-cell regions at 4x the cell instead of 2x (16 bytes in GpuClouds):
+  no measurable change (cover 21 -> 22 %, widest unchanged), since the 4x
+  applies only inside the large-cell regions.
+
+## Cloud tops: billows and half resolution measured (clouds lane, 2026-12-03)
+
+Goal: crisp cauliflower billows on sunlit tops (his 2.jpg, 7.jpg) where
+ours look like melted wax. Each tried behind a flag, one launch each
+(Release, 2560x1440, `--placement off`, cells 2, cirrus 1, flat-base 1,
+3x zoom `--fov 31`; branch `night-clouds-billows`, not merged):
+
+- Billows faded by the view texel's footprint instead of the march step
+  (`kBillowFadeLod`), 1.5x erosion on the upper half: no visible change.
+- A second billow octave at half the size on the upper half and four fine
+  sun steps instead of two (~300 m): no visible change, +0.01-0.02 ms.
+- Nubis' depth in-scatter probability (0.05 + density^k(h)) on the sun
+  term: no visible change. `kDensityGain` 6 makes the clouds near-solid
+  (17 m mean free path), so lobe shading is already as hard as the
+  lighting gives.
+- The march at half resolution outside the layer (the in-layer mode):
+  slightly crisper small lobes, `clouds` 0.54 -> 0.95 ms looking up and
+  0.49 -> 0.71 at the start view, still-frame flicker p99 1.00 -> 1.15
+  (p99.9 1.59 -> 1.96). Rejected: a stable image over a sharper one.
+  The softness is the quarter-resolution march with its whole-texel box
+  filter (backlog "Cloud detail limited to quarter resolution").
+
