@@ -1083,6 +1083,15 @@ Surface terrainSurface(vec3 normal) {
     s.normal = normalize(mix(s.normal, normal, snow));
     s.sunShadow = mix(sunShadow, 1.0, snow);
     sward *= 1.0 - snow;
+    if (sward > 0.0 && tableMode != 0u) {
+        // The table's soil: flat Lambert (the blades' shadows on it come from
+        // the contact shadows up close, from the table past them).
+        s.normal = normalize(mix(s.normal, normal, sward));
+        s.sunShadow = mix(s.sunShadow, 1.0, sward);
+        s.occlusion = mix(s.occlusion, 1.0, sward);
+        s.microOcclusion = mix(s.microOcclusion, 1.0, sward);
+        terrainSpecular = 1.0 - sward;
+    }
     if (sward > 0.0 && tableMode == 2u) {
         // The blades' mean in place of the sward: the table's ambient albedo
         // (the macro tint as on the blades) on its bent normal, leaning

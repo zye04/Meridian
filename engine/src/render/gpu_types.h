@@ -1289,7 +1289,7 @@ static_assert(sizeof(GrassTableConstants) == 64);
 // grass_table.comp's and grass.glsl's sizes.
 constexpr uint32_t kGrassTableTileBlades = 21 * 21 * 32;
 constexpr uint32_t kGrassTableCells = 21 * 21 * (256 + 1);
-constexpr uint32_t kGrassTableRays = 8 * 16384;
+constexpr uint32_t kGrassTableRays = 8 * 8192;
 constexpr uint32_t kGrassTableWidth = 64;
 constexpr uint32_t kGrassTableHeight = 9;
 

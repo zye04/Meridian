@@ -448,7 +448,7 @@ void Renderer::Impl::bakeGrassTable() {
   constexpr VmaAllocationCreateFlags kReadback =
       VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT;
   Buffer cells = createBuffer(VkDeviceSize{kGrassTableCells} * 4, kUsage, kReadback);
-  Buffer hits = createBuffer(VkDeviceSize{kGrassTableRays} * 2 * 16, kUsage, 0);
+  Buffer hits = createBuffer(VkDeviceSize{kGrassTableRays} * 3 * 16, kUsage, 0);
   Buffer table =
       createBuffer(VkDeviceSize{kGrassTableWidth} * kGrassTableHeight * 16, kUsage, kReadback);
   if (textures.size() + 1 > kMaxTextures) {
