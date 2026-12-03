@@ -1177,8 +1177,12 @@ struct GiScreenConstants {
   VkDeviceAddress sceneBuffer = 0;
   int32_t size[2] = {};
   int32_t halfSize[2] = {};
+  float radius = 1.5f;          // metres
+  float maxRadiusPixels = 0.0f; // render pixels
+  float falloff = 0.0f;         // share of the radius over which occlusion fades; 0 = hard edge
+  float pad = 0.0f;
 };
-static_assert(sizeof(GiScreenConstants) == 24);
+static_assert(sizeof(GiScreenConstants) == 40);
 
 // Must match ReferenceConstants in reference.comp.
 struct ReferenceConstants {

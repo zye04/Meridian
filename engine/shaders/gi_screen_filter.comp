@@ -23,6 +23,10 @@ layout(push_constant) uniform GiScreenConstants {
     SceneBuffer scene;
     ivec2 size;
     ivec2 halfSize;
+    float radius;
+    float maxRadiusPixels;
+    float falloff;
+    float pad;
 } pc;
 
 #define NEAR_FIELD_PASS

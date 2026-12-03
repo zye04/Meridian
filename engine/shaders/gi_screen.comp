@@ -22,12 +22,15 @@ layout(push_constant) uniform GiScreenConstants {
     SceneBuffer scene;
     ivec2 size;
     ivec2 halfSize;
+    float radius;
+    float maxRadiusPixels;
+    float falloff;
+    float pad;
 } pc;
 
 #define NEAR_FIELD_PASS
 #include "near_field.glsl"
 
-const float kRadius = 1.5;
 const int kSlices = 2;
 const int kSteps = 8;
 // Each depth sample stands for a slab this deep behind it: light passes
@@ -74,7 +77,7 @@ void main() {
         return;
     }
     float pixelsPerMeter = abs(pc.scene.projectionScale[1]) * 0.5 * float(pc.size.y) / distance;
-    float radiusPixels = min(kRadius * pixelsPerMeter, float(pc.size.y) / 8.0);
+    float radiusPixels = min(pc.radius * pixelsPerMeter, pc.maxRadiusPixels);
     vec3 shadingNormal = normalize(texelFetch(normalImage, pixel, 0).xyz);
     if (radiusPixels < 2.0) {
         imageStore(rawNear, half_, vec4(shadingNormal, distance));
@@ -140,14 +143,21 @@ void main() {
                     relativeAt((vec2(texel) + 0.5) * inverseSize, sampleDepth, inverseViewProjection);
                 vec3 w = position - p;
                 float wLength = length(w);
-                if (wLength > kRadius || wLength < 1e-4) {
+                if (wLength > pc.radius || wLength < 1e-4) {
                     continue;
                 }
+                // Occlusion fades out over the radius's outer share instead
+                // of ending at it: the sample's occluded span shrinks
+                // toward its front face.
+                float reach = pc.falloff > 0.0
+                                  ? clamp((pc.radius - wLength) / (pc.falloff * pc.radius), 0.0, 1.0)
+                                  : 1.0;
                 float sampleDistance = pc.scene.nearPlane / sampleDepth;
                 vec3 back = position + normalize(position) *
                                            (kThickness + kThicknessPerMeter * sampleDistance) - p;
                 float front = atan(dot(w, o), dot(w, v)) - normalAngle;
                 float behind = atan(dot(back, o), dot(back, v)) - normalAngle;
+                behind = front + (behind - front) * reach;
                 uint fresh = sectorMask(front, behind) & ~occluded;
                 if (fresh != 0u) {
                     vec3 light = min(texelFetch(hdrImage, texel, 0).rgb, vec3(kMaxExposedLuminance)) *

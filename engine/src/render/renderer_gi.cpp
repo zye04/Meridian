@@ -350,6 +350,10 @@ void Renderer::Impl::drawGiScreen(VkCommandBuffer cmd, VkDeviceAddress sceneBuff
   push.size[1] = static_cast<int32_t>(renderExtent.height);
   push.halfSize[0] = static_cast<int32_t>((renderExtent.width + 1) / 2);
   push.halfSize[1] = static_cast<int32_t>((renderExtent.height + 1) / 2);
+  const bool reach = effects.nearReach > 0.0f;
+  push.radius = reach ? effects.nearReach : 1.5f;
+  push.maxRadiusPixels = static_cast<float>(renderExtent.height) / (reach ? 3.0f : 8.0f);
+  push.falloff = reach ? 0.5f : 0.0f;
   // This frame's shading read the filtered pair (and the last filter the raw).
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT,

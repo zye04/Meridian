@@ -919,6 +919,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "ground-canopy") e.groundCanopy = value != 0.0f;
     else if (name == "grass") e.grass = value != 0.0f;
     else if (name == "near-field") e.nearField = value != 0.0f;
+    else if (name == "near-reach") e.nearReach = value;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;

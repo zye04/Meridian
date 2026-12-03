@@ -290,6 +290,10 @@ struct Effects {
   bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
   // GiMode::Hybrid's near field; off shades and skips the pass as GiMode::Probes (A/B).
   bool nearField = true;
+  // The near field's reach in metres: 0 = 1.5 m capped at an eighth of the
+  // render height with a hard edge; above 0, that radius capped at a third
+  // of the height, its occlusion fading over the outer half.
+  float nearReach = 0.0f;
 };
 
 // GPU time of one named frame pass.
