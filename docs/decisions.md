@@ -8180,5 +8180,15 @@ only the domes reach the floor was not checked.
   drawn clusters on, the old 80 m cascade's 71 now in cascade 2). The tree
   shadow turns from blob to dapple about three frames (0.75 s, ~25 m)
   earlier on, in smaller steps (`meridian-seam/.superpowers/evening/seam/tiles-ladder-009-017.jpg`).
-- Not checked: review, Debug validation, placement on with
-  `--shadow-scroll on` (the scroll cost), the forest views. Not merged.
+- Night 2026-12-03, placement on, trees, `--shadow-scroll on`, 180-frame
+  fly-in at the hornbeam (110 m -> 20 m; the far forest crosses the 320 m
+  step), same binary, `Render 2560x1440, display 2560x1440, jitter phases 8,
+  mip bias 0, DLSS`: `Loaded: resident 8045 MiB` off, `8109 MiB` on (+64);
+  `sun shadows: 7 cascade renders, max 31.24 ms, 39 strips` off, `12 cascade
+  renders, max 25.11 ms, 57 strips` on (the far-cells re-render hitch is
+  split); 0 dropped in every cascade; last frame 8.40 / 8.27 ms. The
+  hornbeam's shadow dapples from ~75 m on, ~45 m off. User start view:
+  0.69/255 mean difference off vs on (the placement floor is ~0.58).
+  Checked build (`build-check`) at the start view, ladder on: 0 validation
+  errors, placement and far-field replica checks 0 mismatches.
+- Not checked: the route; forest interior views.
