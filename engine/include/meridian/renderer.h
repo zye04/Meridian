@@ -298,6 +298,8 @@ struct Effects {
   // 0 against last frame's, its rejects retested in phase 1 against this
   // frame's, so no brick this frame shows is lost.
   bool voxelBrickHiz = false;
+  // GiMode::Hybrid's near field; off shades and skips the pass as GiMode::Probes (A/B).
+  bool nearField = true;
 };
 
 // GPU time of one named frame pass.

@@ -1154,7 +1154,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   if (impl_->giMode != GiMode::Off && impl_->giBuffer.buffer == VK_NULL_HANDLE) {
     impl_->createGi();
   }
-  scene.giMode = static_cast<uint32_t>(impl_->giMode);
+  bool nearField = impl_->giMode == GiMode::Hybrid && impl_->effects.nearField;
+  scene.giMode = static_cast<uint32_t>(
+      impl_->giMode == GiMode::Hybrid && !nearField ? GiMode::Probes : impl_->giMode);
   scene.nearField = impl_->giScreenTexture;
   scene.gi = impl_->giBuffer.address;
   if (impl_->debugLight.buffer != VK_NULL_HANDLE) {
@@ -1798,7 +1800,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                         VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                         VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
   endPass("contact shadows");
-  if (impl_->giMode == GiMode::Hybrid) {
+  if (impl_->giMode == GiMode::Hybrid && impl_->effects.nearField) {
     impl_->drawGiScreen(cmd, scenePush.sceneBuffer);
     endPass("gi screen");
   }
