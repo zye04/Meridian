@@ -396,7 +396,9 @@ the bark and twig palette and the Unreal MI roughness remap (decisions.md
 "Foliage and bark specular response", "Tree palette: bark brighter, MI
 roughness remap"), `light1-energy1` the same with leaves of measured
 energy (reflectance about 0.12 in G instead of 0.047, transmission 1.1x
-that; decisions.md "Leaf energy"). A variant missing there loads
+that; decisions.md "Leaf energy"), `energy2a` / `energy2b` (every variant:
+muted leaves at rho_G 0.074 / 0.092, a yellower transmission, the bark's
+own roughness and AO at 4096; decisions.md "Leaf energy"). A variant missing there loads
 its original cook, with one warning; a named palette with no
 `<species>-NAME/` directory at all is an error; `none` loads the original cooks
 (main's leaf colours before 2026-11-28).
