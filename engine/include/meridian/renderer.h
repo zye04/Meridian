@@ -672,7 +672,8 @@ private:
   // setPlacement's forest patch bake and upload (renderer_farfield.cpp).
   void buildForestPatches(std::span<const Prototype> prototypes,
                           std::span<const PlacementLayer> layers,
-                          const std::vector<uint32_t> &offsets);
+                          const std::vector<uint32_t> &offsets,
+                          const std::filesystem::path &cacheDir);
   // The core's TAA backend creates its images through Impl.
   friend class TaaUpscaler;
   struct Impl;

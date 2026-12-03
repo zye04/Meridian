@@ -8510,3 +8510,42 @@ Behind `--forest-patches on`, default off.
   already did both); a dither band (only if the fly-in shows a pop); the
   top-only cut of the stand-in (axis depths and voxel_bricks' hidden test
   instead).
+
+## Forest patches: a shell from above, crown-scale axis words (lane far, 2026-12-03 night)
+
+- **Problem:** stage 1 drew 101.7M patch voxels (1,831 per cell) and cost
+  more than the trees it replaced (high aerial 36.59 -> 49.89 ms). The
+  hidden cut dropped 0.1 %: a 4 m canopy voxel is thin, and its axis march
+  ran only over the cell's span. Several trees combine in one 4 m voxel, so
+  a patch voxel's view opacity is near 1 and it draws the full quad on
+  every jitter phase (the trees' shrunk-quad rule, no different rule): the
+  cost was the stacked opaque area.
+- **Built (bake only, `forest_patch.cpp`):** each 4 m column keeps its top
+  voxel, plus voxels within `kPatchShellLayers` (1) of it with open air
+  beside (a neighbouring column ends below them). The far view looks down
+  on the canopy. The thinned (and hidden) voxels' optical depths, all three
+  axes, fold into the column's lowest kept voxel. The vertical fold keeps
+  the ground covered from above. The horizontal fold keeps it covered at
+  grazing angles: with the vertical fold alone the climb view's far forest
+  went see-through (terrain relief and bare spots showed).
+  - A patch voxel's stored axis word sums the forest within
+    `kPatchAxisReach` (1) voxels, about a crown's half-width, as a tree
+    voxel's word holds only its own crown. With the whole forest in the
+    word, the patches shaded darker and greener than the trees: climb view
+    band means, OKLab L -0.011 and chroma +0.005 past the switch, near rows
+    equal. Every leaf-light, self-shadow and crown-fill term reads that
+    word, so it is the suspected cause (the reach is not yet measured).
+    The hidden test keeps the whole-forest march.
+- **Counted on the CPU first** (the real bake inputs dumped from one
+  launch, an offline counter): 10.98M voxels, 198 per cell, 353k clusters,
+  296 MiB (was 2,222). Two layers would be 15.9M.
+- **Measured** (Release 2560x1440 DLSS, `--trees --visibility on
+  --forest-patches on`, `--effects patches=0|1` in one launch): high aerial
+  36.84 -> 13.99 ms. Passes: traverse 3.48 -> 0.01, cull clusters
+  6.21 -> 0.06, voxel bricks 11.59 -> 0.32, voxel trees 1.00 -> 0.26. Climb
+  view 34.95 -> 18.37 ms, but the trees' run drops 0.47-0.75M BVH nodes
+  there, so its cost is understated. Bake 23 s at load.
+- **Bake cache:** `cachedForestPatches` keeps one file,
+  `<placement cache>/forest-patches.bin`, keyed by an FNV-1a hash of every
+  input and `kPatchCacheVersion`, and overwrites it on a change, so stale
+  bakes don't pile up (~300 MB each).

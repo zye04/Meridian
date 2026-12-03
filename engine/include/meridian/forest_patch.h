@@ -12,6 +12,7 @@
 #include <meridian/voxelize.h>
 
 #include <cstdint>
+#include <filesystem>
 #include <span>
 #include <vector>
 
@@ -22,6 +23,20 @@ constexpr float kPatchVoxelEdge = 4.0f;
 // A patch cluster holds at most this many voxels: one voxel_bricks.comp
 // workgroup's listing.
 constexpr uint32_t kPatchClusterVoxels = 64;
+// The patch keeps its shell as seen from above: each column's top voxel,
+// and the voxels within kPatchShellLayers of it that have open air beside
+// (a neighbouring column ends below them). The far view looks down on the
+// canopy, so the voxels under the shell only add stacked quads; their
+// optical depths (all three axes) fold into the column's lowest kept voxel,
+// so the column covers the ground as before from above and at grazing
+// angles.
+constexpr int kPatchShellLayers = 1;
+// A patch voxel's axis word (the depths its shading reads: leaf ambient,
+// self-shadow, crown fill) sums the forest within this many voxels of it,
+// about a crown's half-width at 4 m, as a tree voxel's word holds only its
+// own crown; over the whole forest the patches shaded darker than the trees
+// they replace.
+constexpr int kPatchAxisReach = 1;
 
 // A template voxel: its centre in the prototype's frame and its payload.
 struct PatchTemplateVoxel {
@@ -60,6 +75,7 @@ struct ForestPatches {
   std::vector<PatchCell> cells;
   uint64_t deposits = 0;
   uint64_t droppedHidden = 0;
+  uint64_t thinned = 0;
 };
 
 // trees: every tree, in cell order; cellTrees: per cell its first tree
@@ -72,9 +88,20 @@ struct ForestPatches {
 // voxels. Each voxel gets its optical depth out of the forest (every tree's
 // voxels, the neighbours' too) along the six axes (ClusterLod::voxelAxis);
 // voxels hidden from every direction but below are dropped (the far view
-// never looks up).
+// never looks up). Under the shell (shellLayers; 0 keeps every voxel)
+// voxels are thinned.
 ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemplate> templates,
                                 std::span<const DecodedInstance> trees,
-                                std::span<const uint32_t> cellTrees);
+                                std::span<const uint32_t> cellTrees,
+                                int shellLayers = kPatchShellLayers);
+
+// bakeForestPatches through the cache file cacheDir/forest-patches.bin
+// (empty: no cache), keyed by a hash of every input and kPatchCacheVersion;
+// a miss or an unreadable file bakes and rewrites it (an unwritable cache
+// only warns). One file, overwritten on a change, so stale bakes don't pile up.
+ForestPatches cachedForestPatches(const PatchGrid &grid, std::span<const PatchTemplate> templates,
+                                  std::span<const DecodedInstance> trees,
+                                  std::span<const uint32_t> cellTrees,
+                                  const std::filesystem::path &cacheDir);
 
 } // namespace meridian

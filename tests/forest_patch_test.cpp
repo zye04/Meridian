@@ -1,8 +1,12 @@
 #include <doctest/doctest.h>
 #include <meridian/forest_patch.h>
 
+#include <array>
 #include <bit>
 #include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <map>
 #include <vector>
 
 using namespace meridian;
@@ -99,7 +103,7 @@ TEST_CASE("one tree's patch keeps its coverage-weighted colour") {
   const PatchGrid patchGrid{0.0f, 0.0f, 1, 1};
   const std::vector<DecodedInstance> trees = {tree({32.0f, 100.0f, 32.0f})};
   const std::vector<uint32_t> cellTrees = {0, 1};
-  const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees);
+  const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees, 0);
   REQUIRE(p.cells.size() == 1);
   const Totals t = cellTotals(p, 0);
   CHECK(t.voxels == templates[0].voxels.size());
@@ -143,7 +147,7 @@ TEST_CASE("a tree on a cell border stays whole in its own cell's patch") {
   const std::vector<DecodedInstance> trees = {tree({0.0f, 0.0f, 32.0f})};
   // The tree belongs to cell 1 (x 0..64).
   const std::vector<uint32_t> cellTrees = {0, 0, 1};
-  const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees);
+  const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees, 0);
   CHECK(cellTotals(p, 0).voxels == 0);
   CHECK(cellTotals(p, 1).voxels == templates[0].voxels.size());
 }
@@ -155,7 +159,7 @@ TEST_CASE("voxels hidden inside a dense canopy are dropped") {
   const PatchGrid patchGrid{0.0f, 0.0f, 1, 1};
   const std::vector<DecodedInstance> trees = {tree({32.0f, 0.0f, 32.0f})};
   const std::vector<uint32_t> cellTrees = {0, 1};
-  const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees);
+  const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees, 0);
   CHECK(p.droppedHidden > 0);
   // The top layer (y 7, lattice) is always seen from above.
   uint32_t top = 0;
@@ -165,7 +169,7 @@ TEST_CASE("voxels hidden inside a dense canopy are dropped") {
     }
   }
   CHECK(top == 12 * 12);
-  CHECK(p.lod.voxels.size() + p.droppedHidden == templates[0].voxels.size());
+  CHECK(p.lod.voxels.size() + p.droppedHidden + p.thinned == templates[0].voxels.size());
 }
 
 TEST_CASE("a neighbour's canopy counts toward the axis depths") {
@@ -187,4 +191,77 @@ TEST_CASE("a neighbour's canopy counts toward the axis depths") {
     deeperPlusX += (b.lod.voxelAxis[i] & 15u) > (a.lod.voxelAxis[i] & 15u) ? 1 : 0;
   }
   CHECK(deeperPlusX > 0);
+}
+
+TEST_CASE("the shell keeps the top and open sides, and the column's vertical depth") {
+  // A 48 x 32 x 48 m canopy: 12 x 8 x 12 patch voxels of vertical depth 1.
+  int lo[3] = {-24, 0, -24}, size[3] = {48, 32, 48};
+  const VoxelGrid grid = block(lo, size, payload(0.25f, 0.25f, 0.25f, {0.1f, 0.1f, 0.1f}));
+  const std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&grid, 1))};
+  const PatchGrid patchGrid{0.0f, 0.0f, 1, 1};
+  const std::vector<DecodedInstance> trees = {tree({32.0f, 0.0f, 32.0f})};
+  const std::vector<uint32_t> cellTrees = {0, 1};
+  const ForestPatches thin = bakeForestPatches(patchGrid, templates, trees, cellTrees, 1 << 30);
+  const ForestPatches two = bakeForestPatches(patchGrid, templates, trees, cellTrees, 2);
+  const ForestPatches whole = bakeForestPatches(patchGrid, templates, trees, cellTrees, 0);
+  CHECK(whole.thinned == 0);
+  CHECK(whole.lod.voxels.size() + whole.droppedHidden == 12 * 8 * 12);
+  // Inner columns keep only their top voxel; the 44 edge columns (open air
+  // beside) keep all 8 with unlimited layers, their top 2 with 2.
+  CHECK(thin.lod.voxels.size() == 10 * 10 + 44 * 8);
+  CHECK(thin.thinned + thin.droppedHidden == 10 * 10 * 7);
+  CHECK(two.lod.voxels.size() == 10 * 10 + 44 * 2);
+  // Every column's depths are kept: summed over kept voxels.
+  std::map<std::pair<int, int>, std::array<float, 3>> depths;
+  for (const VoxelBrickRef &b : thin.lod.bricks) {
+    int k = 0;
+    for (uint32_t i = 0; i < 64; ++i) {
+      if ((b.occupied >> i) & 1u) {
+        const VoxelPayload v = unpackVoxelPayload(thin.lod.voxels[b.firstVoxel + k++]);
+        auto &d = depths[{b.origin[0] + int(i % 4), b.origin[2] + int(i / 16)}];
+        for (int a = 0; a < 3; ++a) {
+          d[a] += v.depth[a];
+        }
+      }
+    }
+  }
+  REQUIRE(depths.size() == 12 * 12);
+  for (const auto &[column, depth] : depths) {
+    for (float d : depth) {
+      CHECK(d == doctest::Approx(8.0f).epsilon(0.05));
+    }
+  }
+}
+
+TEST_CASE("the patch cache returns the bake, and rebakes when an input changes") {
+  int lo[3] = {-8, 0, -8}, size[3] = {16, 16, 16};
+  const VoxelGrid grid = block(lo, size, payload(0.3f, 0.3f, 0.3f, {0.1f, 0.2f, 0.1f}));
+  const std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&grid, 1))};
+  const PatchGrid patchGrid{0.0f, 0.0f, 1, 1};
+  std::vector<DecodedInstance> trees = {tree({32.0f, 0.0f, 32.0f})};
+  const std::vector<uint32_t> cellTrees = {0, 1};
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "meridian-forest-patch-cache-test";
+  std::filesystem::remove_all(dir);
+  const ForestPatches baked = bakeForestPatches(patchGrid, templates, trees, cellTrees);
+  const ForestPatches first = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
+  REQUIRE(std::filesystem::exists(dir / "forest-patches.bin"));
+  const ForestPatches second = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
+  for (const ForestPatches *p : {&first, &second}) {
+    REQUIRE(p->lod.voxels.size() == baked.lod.voxels.size());
+    CHECK(std::memcmp(p->lod.voxels.data(), baked.lod.voxels.data(),
+                      baked.lod.voxels.size() * sizeof(PackedVoxel)) == 0);
+    CHECK(p->lod.voxelAxis == baked.lod.voxelAxis);
+    CHECK(p->lod.bricks.size() == baked.lod.bricks.size());
+    CHECK(p->lod.clusters.size() == baked.lod.clusters.size());
+    CHECK(p->cells.size() == baked.cells.size());
+    CHECK(p->thinned == baked.thinned);
+  }
+  trees[0].position.x = 20.0f;
+  const ForestPatches moved = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
+  const ForestPatches movedBaked = bakeForestPatches(patchGrid, templates, trees, cellTrees);
+  REQUIRE(moved.lod.bricks.size() == movedBaked.lod.bricks.size());
+  CHECK(moved.lod.bricks[0].origin[0] == movedBaked.lod.bricks[0].origin[0]);
+  CHECK(moved.lod.bricks[0].origin[0] != baked.lod.bricks[0].origin[0]);
+  std::filesystem::remove_all(dir);
 }

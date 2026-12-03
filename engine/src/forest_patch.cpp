@@ -5,6 +5,9 @@
 #include <bit>
 #include <cfloat>
 #include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
 #include <map>
 #include <stdexcept>
 #include <thread>
@@ -76,6 +79,7 @@ struct CellOut {
   std::vector<uint32_t> axis;
   uint64_t deposits = 0;
   uint64_t dropped = 0;
+  uint64_t thinned = 0;
 };
 
 constexpr int kCellVoxels = static_cast<int>(kCellSize / kPatchVoxelEdge);
@@ -86,7 +90,8 @@ uint64_t localKey(int lx, int64_t y, int lz) {
 
 CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
                  std::span<const PatchTemplate> templates, std::span<const DecodedInstance> trees,
-                 std::span<const uint32_t> cellTrees, int ring, float maxReach, int margin) {
+                 std::span<const uint32_t> cellTrees, int ring, float maxReach, int margin,
+                 int shellLayers) {
   CellOut out;
   // Local voxel (lx, lz) is lattice (ox + lx - margin, oz + lz - margin): the
   // cell, the overhang of its own trees, and a one-voxel ring past that.
@@ -169,11 +174,26 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
     i = j;
   }
   int64_t minY = INT64_MAX, maxY = INT64_MIN;
+  std::vector<int64_t> columnTop(size_t(span) * span, INT64_MIN);
   for (const auto &[key, v] : voxels) {
     const int64_t y = int64_t(key >> 16) - (int64_t{1} << 30);
     minY = std::min(minY, y);
     maxY = std::max(maxY, y);
+    int64_t &top = columnTop[size_t((key >> 8) & 0xFF) * span + (key & 0xFF)];
+    top = std::max(top, y);
   }
+  // Open air beside a voxel: a neighbouring column ends below it.
+  const auto sideOpen = [&](int lx, int64_t y, int lz) {
+    const int d[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+    for (const auto &o : d) {
+      const int nx = lx + o[0], nz = lz + o[1];
+      if (nx < 0 || nz < 0 || nx >= span || nz >= span ||
+          columnTop[size_t(nz) * span + nx] < y) {
+        return true;
+      }
+    }
+    return false;
+  };
   const auto depthAt = [&](int lx, int64_t y, int lz, int axis) {
     const auto it = voxels.find(localKey(lx, y, lz));
     return it == voxels.end() ? 0.0f : it->second.depth[axis];
@@ -187,32 +207,88 @@ CellOut bakeCell(const PatchGrid &grid, uint32_t cx, uint32_t cz,
   };
   std::map<std::array<int64_t, 3>, BrickOut> bricks;
   const uint32_t hidden = uint32_t(std::ceil(kVoxelHiddenDepth / kVoxelAxisDepthStep));
+  struct Kept {
+    uint64_t key;
+    VoxelPayload voxel;
+    uint32_t word;
+  };
+  std::vector<Kept> kept;
+  // Per column: the depths of the own voxels the shell drops, and the
+  // lowest kept voxel (index into kept), which takes them: the column's
+  // material collapses into what stays, so the ground stays covered from
+  // above and at grazing angles.
+  std::vector<std::array<float, 3>> folded(size_t(span) * span, {0.0f, 0.0f, 0.0f});
+  const auto fold = [&](size_t column, const VoxelPayload &v) {
+    for (int a = 0; a < 3; ++a) {
+      folded[column][a] += v.depth[a];
+    }
+  };
+  std::vector<int64_t> lowest(size_t(span) * span, -1);
   for (const auto &[key, v] : ownVoxels) {
     const int lx = int(key & 0xFF), lz = int((key >> 8) & 0xFF);
     const int64_t y = int64_t(key >> 16) - (int64_t{1} << 30);
+    const size_t column = size_t(lz) * span + lx;
+    const int64_t below = columnTop[column] - y;
+    if (shellLayers > 0 && below > 0 && (below >= shellLayers || !sideOpen(lx, y, lz))) {
+      fold(column, v);
+      ++out.thinned;
+      continue;
+    }
     // Optical depth from the centre out of the forest (every tree's):
-    // +x, -x, +y, -y, +z, -z.
-    float toward[6];
+    // +x, -x, +y, -y, +z, -z; the whole forest for the hidden test, and
+    // within kPatchAxisReach voxels for the stored word, which the shading
+    // reads as the crown's own depths, as a tree voxel's (its model's).
+    float toward[6], word6[6];
     for (int a = 0; a < 3; ++a) {
       toward[2 * a] = toward[2 * a + 1] = 0.5f * depthAt(lx, y, lz, a);
     }
-    for (int k = lx + 1; k < span; ++k) toward[0] += depthAt(k, y, lz, 0);
-    for (int k = lx - 1; k >= 0; --k) toward[1] += depthAt(k, y, lz, 0);
-    for (int64_t k = y + 1; k <= maxY; ++k) toward[2] += depthAt(lx, k, lz, 1);
-    for (int64_t k = y - 1; k >= minY; --k) toward[3] += depthAt(lx, k, lz, 1);
-    for (int k = lz + 1; k < span; ++k) toward[4] += depthAt(lx, y, k, 2);
-    for (int k = lz - 1; k >= 0; --k) toward[5] += depthAt(lx, y, k, 2);
+    const auto march = [&](int s, float d, int64_t step) {
+      toward[s] += d;
+      if (step <= kPatchAxisReach) {
+        word6[s] += d;
+      }
+    };
+    std::copy(toward, toward + 6, word6);
+    for (int k = lx + 1; k < span; ++k) march(0, depthAt(k, y, lz, 0), k - lx);
+    for (int k = lx - 1; k >= 0; --k) march(1, depthAt(k, y, lz, 0), lx - k);
+    for (int64_t k = y + 1; k <= maxY; ++k) march(2, depthAt(lx, k, lz, 1), k - y);
+    for (int64_t k = y - 1; k >= minY; --k) march(3, depthAt(lx, k, lz, 1), y - k);
+    for (int k = lz + 1; k < span; ++k) march(4, depthAt(lx, y, k, 2), k - lz);
+    for (int k = lz - 1; k >= 0; --k) march(5, depthAt(lx, y, k, 2), lz - k);
     uint32_t word = 0;
     bool seen = false;
+    const auto quantize = [](float d) {
+      return std::min<uint32_t>(15, uint32_t(std::lround(d / kVoxelAxisDepthStep)));
+    };
     for (int s = 0; s < 6; ++s) {
-      const uint32_t q = std::min<uint32_t>(15, uint32_t(std::lround(toward[s] / kVoxelAxisDepthStep)));
-      word |= q << (4 * s);
-      seen = seen || (s != 3 && q <= hidden);
+      word |= quantize(word6[s]) << (4 * s);
+      seen = seen || (s != 3 && quantize(toward[s]) <= hidden);
     }
     if (!seen) {
+      fold(column, v);
       ++out.dropped;
       continue;
     }
+    if (lowest[column] < 0 || int64_t(kept[size_t(lowest[column])].key >> 16) > int64_t(key >> 16)) {
+      lowest[column] = int64_t(kept.size());
+    }
+    kept.push_back({key, v, word});
+  }
+  for (size_t column = 0; column < folded.size(); ++column) {
+    if (lowest[column] >= 0) {
+      VoxelPayload &v = kept[size_t(lowest[column])].voxel;
+      for (int a = 0; a < 3; ++a) {
+        v.depth[a] += folded[column][a];
+      }
+      v.coverage = coverageOf(v.depth);
+    }
+  }
+  for (const Kept &k : kept) {
+    const uint64_t key = k.key;
+    const int lx = int(key & 0xFF), lz = int((key >> 8) & 0xFF);
+    const int64_t y = int64_t(key >> 16) - (int64_t{1} << 30);
+    const VoxelPayload &v = k.voxel;
+    const uint32_t word = k.word;
     const int64_t gx = ox + lx - margin, gz = oz + lz - margin;
     const std::array<int64_t, 3> b = {floorDiv(gz, 4), floorDiv(gx, 4), floorDiv(y, 4)};
     const uint32_t i =
@@ -323,7 +399,7 @@ PatchTemplate makePatchTemplate(std::span<const VoxelGrid> meshGrids) {
 
 ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemplate> templates,
                                 std::span<const DecodedInstance> trees,
-                                std::span<const uint32_t> cellTrees) {
+                                std::span<const uint32_t> cellTrees, int shellLayers) {
   const uint32_t cellCount = grid.cellsX * grid.cellsZ;
   if (cellTrees.size() != size_t{cellCount} + 1) {
     throw std::invalid_argument("bakeForestPatches: cellTrees needs cellsX * cellsZ + 1 offsets");
@@ -349,7 +425,7 @@ ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemp
     threads.emplace_back([&, w] {
       for (uint32_t c = w; c < cellCount; c += workers) {
         cells[c] = bakeCell(grid, c % grid.cellsX, c / grid.cellsX, templates, trees, cellTrees,
-                            ring, maxReach, margin);
+                            ring, maxReach, margin, shellLayers);
       }
     });
   }
@@ -376,9 +452,118 @@ ForestPatches bakeForestPatches(const PatchGrid &grid, std::span<const PatchTemp
     out.lod.voxelAxis.insert(out.lod.voxelAxis.end(), cell.axis.begin(), cell.axis.end());
     out.deposits += cell.deposits;
     out.droppedHidden += cell.dropped;
+    out.thinned += cell.thinned;
     cell = CellOut{};
   }
   return out;
+}
+
+namespace {
+
+// Bump when the bake's output changes for the same inputs.
+constexpr uint32_t kPatchCacheVersion = 3;
+constexpr char kPatchCacheMagic[4] = {'M', 'F', 'P', 'C'};
+
+uint64_t fnv1a(uint64_t h, const void *data, size_t bytes) {
+  const auto *p = static_cast<const uint8_t *>(data);
+  for (size_t i = 0; i < bytes; ++i) {
+    h = (h ^ p[i]) * 0x100000001b3ull;
+  }
+  return h;
+}
+
+template <typename T> uint64_t hashSpan(uint64_t h, std::span<const T> v) {
+  const uint64_t n = v.size();
+  h = fnv1a(h, &n, sizeof n);
+  return fnv1a(h, v.data(), v.size_bytes());
+}
+
+struct PatchCacheHeader {
+  char magic[4];
+  uint32_t version;
+  uint64_t key;
+  uint64_t clusters, bricks, voxels, cells;
+  uint64_t deposits, droppedHidden, thinned;
+};
+
+template <typename T> bool readArray(std::ifstream &in, std::vector<T> &v, uint64_t n) {
+  v.resize(n);
+  return bool(in.read(reinterpret_cast<char *>(v.data()), std::streamsize(n * sizeof(T))));
+}
+template <typename T> void writeArray(std::ofstream &out, const std::vector<T> &v) {
+  out.write(reinterpret_cast<const char *>(v.data()), std::streamsize(v.size() * sizeof(T)));
+}
+
+} // namespace
+
+ForestPatches cachedForestPatches(const PatchGrid &grid, std::span<const PatchTemplate> templates,
+                                  std::span<const DecodedInstance> trees,
+                                  std::span<const uint32_t> cellTrees,
+                                  const std::filesystem::path &cacheDir) {
+  if (cacheDir.empty()) {
+    return bakeForestPatches(grid, templates, trees, cellTrees);
+  }
+  uint64_t key = 0xcbf29ce484222325ull;
+  const uint32_t constants[3] = {kPatchCacheVersion, uint32_t(kPatchShellLayers),
+                                 uint32_t(sizeof(PackedVoxel))};
+  key = fnv1a(key, constants, sizeof constants);
+  key = fnv1a(key, &grid, sizeof grid);
+  for (const PatchTemplate &t : templates) {
+    key = hashSpan(key, std::span<const PatchTemplateVoxel>(t.voxels));
+    key = fnv1a(key, &t.reach, sizeof t.reach);
+  }
+  key = hashSpan(key, trees);
+  key = hashSpan(key, cellTrees);
+
+  const std::filesystem::path path = cacheDir / "forest-patches.bin";
+  if (std::ifstream in{path, std::ios::binary}) {
+    PatchCacheHeader h{};
+    ForestPatches p;
+    if (in.read(reinterpret_cast<char *>(&h), sizeof h) &&
+        std::memcmp(h.magic, kPatchCacheMagic, sizeof h.magic) == 0 &&
+        h.version == kPatchCacheVersion && h.key == key &&
+        readArray(in, p.lod.clusters, h.clusters) && readArray(in, p.lod.bricks, h.bricks) &&
+        readArray(in, p.lod.voxels, h.voxels) && readArray(in, p.lod.voxelAxis, h.voxels) &&
+        readArray(in, p.cells, h.cells)) {
+      p.deposits = h.deposits;
+      p.droppedHidden = h.droppedHidden;
+      p.thinned = h.thinned;
+      return p;
+    }
+  }
+  ForestPatches p = bakeForestPatches(grid, templates, trees, cellTrees);
+  PatchCacheHeader h{};
+  std::memcpy(h.magic, kPatchCacheMagic, sizeof h.magic);
+  h.version = kPatchCacheVersion;
+  h.key = key;
+  h.clusters = p.lod.clusters.size();
+  h.bricks = p.lod.bricks.size();
+  h.voxels = p.lod.voxels.size();
+  h.cells = p.cells.size();
+  h.deposits = p.deposits;
+  h.droppedHidden = p.droppedHidden;
+  h.thinned = p.thinned;
+  std::error_code error;
+  std::filesystem::create_directories(cacheDir, error);
+  const std::filesystem::path temporary = path.string() + ".tmp";
+  {
+    std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
+    out.write(reinterpret_cast<const char *>(&h), sizeof h);
+    writeArray(out, p.lod.clusters);
+    writeArray(out, p.lod.bricks);
+    writeArray(out, p.lod.voxels);
+    writeArray(out, p.lod.voxelAxis);
+    writeArray(out, p.cells);
+    if (!out) {
+      std::fprintf(stderr, "Forest patches: cannot write the cache %s\n", temporary.c_str());
+      return p;
+    }
+  }
+  std::filesystem::rename(temporary, path, error);
+  if (error) {
+    std::fprintf(stderr, "Forest patches: cannot write the cache %s\n", path.c_str());
+  }
+  return p;
 }
 
 } // namespace meridian

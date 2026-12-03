@@ -888,7 +888,8 @@ void Renderer::setForestPatches(bool enabled) { impl_->forestPatches = enabled; 
 // the per-cell table the cell cull reads (GpuFarField::patches).
 void Renderer::buildForestPatches(std::span<const Prototype> prototypes,
                                   std::span<const PlacementLayer> layers,
-                                  const std::vector<uint32_t> &offsets) {
+                                  const std::vector<uint32_t> &offsets,
+                                  const std::filesystem::path &cacheDir) {
   Impl &r = *impl_;
   if (!r.forestPatches || r.farFieldInfo.buffer == VK_NULL_HANDLE || r.placedCount == 0) {
     return;
@@ -957,7 +958,7 @@ void Renderer::buildForestPatches(std::span<const Prototype> prototypes,
   const auto bakeStart = Clock::now();
   const PatchGrid grid{static_cast<float>(pg.firstX) * kCellSize,
                        static_cast<float>(pg.firstZ) * kCellSize, pg.columns, pg.rows};
-  ForestPatches patches = bakeForestPatches(grid, templates, trees, cellTrees);
+  ForestPatches patches = cachedForestPatches(grid, templates, trees, cellTrees, cacheDir);
   const double bakeMs = msSince(bakeStart);
 
   const auto uploadStart = Clock::now();
@@ -1005,11 +1006,12 @@ void Renderer::buildForestPatches(std::span<const Prototype> prototypes,
                        double(voxels) * (sizeof(PackedVoxel) + sizeof(uint32_t)) +
                        double(r.patchCells.size);
   std::printf("Forest patches: %u of %u cells, %zu trees, %u clusters, %u bricks, %u voxels "
-              "(%llu deposits, %llu hidden dropped); %.1f MiB; templates %.0f ms, bake %.0f ms, "
+              "(%llu deposits, %llu hidden dropped, %llu thinned); %.1f MiB; templates %.0f ms, bake %.0f ms, "
               "upload %.0f ms\n",
               patchedCells, cellCount, trees.size(), clusters, bricks, voxels,
               static_cast<unsigned long long>(patches.deposits),
-              static_cast<unsigned long long>(patches.droppedHidden), bytes * kMiB, templateMs,
+              static_cast<unsigned long long>(patches.droppedHidden),
+              static_cast<unsigned long long>(patches.thinned), bytes * kMiB, templateMs,
               bakeMs, msSince(uploadStart));
 }
 

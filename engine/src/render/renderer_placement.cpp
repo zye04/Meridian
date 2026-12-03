@@ -648,7 +648,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
   }
 
   r.buildFarField(prototypes, layers, offsets);
-  buildForestPatches(prototypes, layers, offsets);
+  buildForestPatches(prototypes, layers, offsets, patternCache);
 }
 
 // Each prototype's BLAS and PrototypeInfo, the cells' reach and draw
