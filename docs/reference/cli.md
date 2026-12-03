@@ -167,7 +167,8 @@ validation error):
 ```
 
 `--capture-views FILE DIR` renders a list of views in one launch (one
-load, one `flock` for the whole list), each to `DIR/<name>.png`. A line of
+load, one `flock` for the whole list), each to `DIR/<name>.png` (a name
+ending in `.pfm` writes `DIR/<name>`, the linear HDR image). A line of
 FILE is a view name, then view options; blank lines, `#` comments and lines
 starting with `flock` (a repro.txt's command line) are skipped. View
 options, which change without a reload: `--camera`, `--sun`, `--grade`,
