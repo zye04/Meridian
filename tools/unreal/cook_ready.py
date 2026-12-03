@@ -8,8 +8,11 @@ headless). Its materials are the mesh's slots in order, without the impostor
 slot (only on the impostor LOD). This assigns each slot its MA_Foliage
 textures from manifest.json:
   Albedo  RGB base colour (its alpha is solid)
-  Mask    R opacity (leaf and decoration cards), G roughness, B translucency
-          (leaves bright, twigs dark); A unused
+  Mask    leaf and decoration cards: R opacity, G roughness, B translucency
+          (leaves bright, twigs dark); bark (trunk, tiling): R roughness,
+          G ambient occlusion, B height (G correlates with B +0.37..+0.42,
+          R with B -0.20..-0.30 on the beech's Trunk_01 and Tileable: crevices
+          dark and rough); A unused
   Normal  already OpenGL (green up), as glTF wants: measured, not assumed
           (dNx/drow correlates negatively with dNy/dcol, like the known-GL
           Bark012 map; a DirectX map correlates positively)
@@ -77,9 +80,14 @@ def build_textures(src, tex_dir, name, files, k, size, adjust):
     if not os.path.exists(normal):
         magick(nrm, "-alpha", "off", *resize, normal)
     if not os.path.exists(orm):
-        # glTF metallicRoughness: G roughness, B metallic (0); R unused.
-        magick(mask, "-alpha", "off", *resize, "-channel", "R", "-evaluate", "set", "100%",
-               "-channel", "B", "-evaluate", "set", "0", "+channel", orm)
+        if k == "bark":
+            # glTF ORM: R occlusion (the Mask's G), G roughness (its R), B metallic 0.
+            magick(mask, "-alpha", "off", *resize, "-channel-fx", "red<=>green", "-channel", "B",
+                   "-evaluate", "set", "0", "+channel", orm)
+        else:
+            # glTF metallicRoughness: G roughness, B metallic (0); R unused.
+            magick(mask, "-alpha", "off", *resize, "-channel", "R", "-evaluate", "set", "100%",
+                   "-channel", "B", "-evaluate", "set", "0", "+channel", orm)
     return color, normal, orm
 
 
@@ -131,6 +139,8 @@ def main():
                                           "metallicRoughnessTexture": texture(orm),
                                           "metallicFactor": 0.0},
                  "normalTexture": texture(normal)}
+            if k == "bark":
+                m["occlusionTexture"] = m["pbrMetallicRoughness"]["metallicRoughnessTexture"]
             if k == "bark" and "trunk" in slot["slot"].lower():
                 # MA_Foliage fades the trunk base into the tiling bark by
                 # COLOR_0 alpha; glTF applies vertex alpha only to MASK.

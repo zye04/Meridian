@@ -8471,3 +8471,23 @@ in-scatter has a vertical probability that is low at the base.
   VRAM (7876 MiB).
 - **Open:** the hue (h 137 target; his crowns h ~124) and a yellower
   transmission than reflection (cook: diffuseTransmissionColorFactor).
+
+## Bark Mask layout (trees lane, 2026-12-03)
+
+- **Found** (scout's read of the MI .uasset values, checked here by
+  structure): the Megaplants bark Mask is R roughness, G ambient
+  occlusion, B height, not the cards' packing (R opacity, G roughness).
+  On 1024 px downsamples of the 8192 exports, beech Trunk_01:
+  corr(G, B) +0.42, corr(R, B) -0.20, corr(R, G) -0.35; Tileable: +0.37,
+  -0.30, -0.38. AO follows height (crevices dark), roughness runs against
+  it (crevices rough); channel means R 0.878 / 0.487, G 0.951 / 0.875.
+- **Before:** `cook_ready.py` wrote the Mask as the glTF metallicRoughness
+  map for bark too, so bark shaded with its AO as roughness (~0.95) and
+  without its AO; the MI remap (Roughness Min/Max, light1-bark1 and
+  light1-energy1) then ran on that AO channel for beech Trunk_01/05 (Min
+  0.4). Those palettes stay on the old layout (assets.md step 2).
+- **Choice:** bark gets a glTF ORM (R occlusion <- Mask G, G roughness <-
+  Mask R, B metallic 0) and an occlusionTexture on the same image, so the
+  AO reaches the engine's ambient and specular occlusion with no asset
+  knowledge in the engine. A new staging directory (`.orm1`) carries it,
+  so the palettes cooked from `_unreal/<species>` keep their bytes.

@@ -160,7 +160,19 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    Impostor slot are skipped), `manifest.json` (slots per mesh with their
    textures), `inventory.json` (material parameters, texture settings
    including Unreal's colour adjustments).
-2. Cook-ready glTFs, then the tree cook (texture encodings are cached in
+2. Staging layout: since 2026-12-03 `cook_ready.py` packs bark as a glTF
+   ORM (occlusion from the Mask's G, roughness from its R, plus an
+   occlusionTexture); before, bark took the Mask as is (G, the AO, read as
+   roughness). It skips a `*_orm.png` that exists, so the layout of a
+   staging directory is the one it was first written with. The staging in
+   `_unreal/<species>` (2026-11-21) is the OLD layout, and every palette
+   cooked from it (the originals, light1, chlorophyll1, light1-bark1,
+   light1-energy1) keeps it; only `_unreal/<species>.orm1` (bark at 4096,
+   2026-12-03) is the new one. To move a palette to the new layout, cook
+   it from a new staging directory; never restage `_unreal/<species>` in
+   place (that would change light1's bytes on its next recook). A fresh staging directory, or one
+   with its `textures/*_orm.png` deleted, is written in the new layout.
+3. Cook-ready glTFs, then the tree cook (texture encodings are cached in
    `assets/source/megascans/<species>/.ktx2-cache`, so a pack's variants
    share them; the first tree takes ~90 s, the rest ~20 s):
 
