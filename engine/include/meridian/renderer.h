@@ -289,6 +289,10 @@ struct Effects {
   // GI probes' ground hits that the ground cache does not hold take the sky
   // through the canopy above them, not the open sky (gi_probes.comp).
   bool groundCanopy = false;
+  // > 0: the exposure lets highlights (sky gaps, sunflecks) over white cover
+  // up to 15 % of the frame before they hold it down, not 5 %, and lifts
+  // shade up to 3 + exposureShade EV over open light (exposure.comp).
+  float exposureShade = 0.0f;
   bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
   // Voxel bricks tested against the depth pyramid (voxel_bricks.comp): phase
   // 0 against last frame's, its rejects retested in phase 1 against this

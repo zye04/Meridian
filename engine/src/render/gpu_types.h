@@ -1345,9 +1345,12 @@ struct PostConstants {
   // meter; exposure.comp gives it back to views held at the shade bound.
   float gradeExposureEv = 0.0f;
   VkDeviceAddress skyIrradiance = 0;
+  // Effects::exposureShade.
+  float exposureShade = 0.0f;
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
-static_assert(sizeof(PostConstants) == 40);
+static_assert(offsetof(PostConstants, exposureShade) == 40);
+static_assert(sizeof(PostConstants) == 48);
 
 // Must match GradeBuffer in grade_lut.comp: Grade with the white balance as
 // a matrix and the exposure as a scale, both computed on the CPU.

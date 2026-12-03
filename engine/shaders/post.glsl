@@ -20,4 +20,6 @@ layout(push_constant) uniform PostConstants {
     float exposureCompensation;
     float gradeExposureEv;
     SkyIrradianceBuffer skyIrradiance;
+    // Effects::exposureShade (exposure.comp).
+    float exposureShade;
 } post;
