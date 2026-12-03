@@ -31,7 +31,7 @@ bool finite(const WeatherState &s) {
 TEST_CASE("weather presets") {
   CHECK(meridian::weatherPreset("clear").coverage == 0.0f);
   CHECK(meridian::weatherPreset("overcast").type == 0.0f);
-  for (const char *name : {"clear", "fair", "broken", "overcast"}) {
+  for (const char *name : {"clear", "fair", "scattered", "broken", "overcast"}) {
     const WeatherState s = meridian::weatherPreset(name);
     CHECK(meridian::length(s.wind.direction) == doctest::Approx(1.0f));
     CHECK(s.wind.direction.y == 0.0f);

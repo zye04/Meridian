@@ -290,7 +290,7 @@ DLSS|DLSS Ray Reconstruction|TAA` and, with the DLSS module, `DLSS: SDK
 
 ## Weather and clouds
 
-Weather: `--weather clear|fair|broken|overcast` (default `fair`),
+Weather: `--weather clear|fair|scattered|broken|overcast` (default `fair`; scattered = fair cumulus at coverage 0.6),
 `--time-scale X` (game seconds per real second), `--weather-front
 SECONDS` (blend from the start preset to overcast over that many game
 seconds; the change enters at the front line 60 km upwind and travels

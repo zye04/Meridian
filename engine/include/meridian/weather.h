@@ -26,7 +26,7 @@ struct WeatherState {
   WindState wind;
 };
 
-// clear, fair, broken, overcast; throws on any other name.
+// clear, fair, scattered, broken, overcast; throws on any other name.
 WeatherState weatherPreset(std::string_view name);
 
 // A weather change is born on this line (perpendicular to the wind, this far

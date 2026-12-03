@@ -40,6 +40,10 @@ WeatherState weatherPreset(std::string_view name) {
     state.wind.gustiness = 0.2f;
   } else if (name == "fair") {
     // The defaults: fair-weather cumulus.
+  } else if (name == "scattered") {
+    // Fair-weather cumulus, more of them, toward the Chlorophyll frames'
+    // 30-40 % of the visible sky.
+    state.coverage = 0.6f;
   } else if (name == "broken") {
     state.coverage = 0.65f;
     state.type = 0.6f;
@@ -52,7 +56,7 @@ WeatherState weatherPreset(std::string_view name) {
     state.wind.gustiness = 0.5f;
   } else {
     throw std::invalid_argument("unknown weather preset " + std::string(name) +
-                                " (use clear, fair, broken or overcast)");
+                                " (use clear, fair, scattered, broken or overcast)");
   }
   return state;
 }
