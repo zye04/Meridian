@@ -37,16 +37,12 @@ layout(location = 4) out vec2 outUv[];
 layout(location = 5) out vec4 outTangent[];
 layout(location = 6) flat out uint outMaterialIndex[];
 
-const float kBladeHeight = 0.32; // m, a clump of average height
-const float kBladeHalfWidth = 0.008; // m at the base
-const float kClumpCell = 0.7; // m, Voronoi cells of the clumps
 // Rows along a blade by its patch's distance: 4 near, 3 past
 // kThreeRowDistance, 2 (a straight blade, no heads) past kTwoRowDistance;
 // the count and width stay, only the curve is coarser where it spans a few
 // pixels.
 const float kThreeRowDistance = 15.0;
 const float kTwoRowDistance = 60.0;
-const float kRows4[4] = float[](0.0, 0.4, 0.75, 1.0);
 const float kRows3[4] = float[](0.0, 0.55, 1.0, 1.0);
 const float kRows2[4] = float[](0.0, 1.0, 1.0, 1.0);
 
@@ -62,43 +58,6 @@ float rowT(uint rows, uint r, bool head) {
     return kRows2[r];
 }
 
-// A herb leaf's width along it (widest at 0.4, narrow at the tip).
-float leafWidth(float t) {
-    return t < 0.4 ? mix(0.3, 1.0, t / 0.4)
-                   : (t < 0.75 ? mix(1.0, 0.8, (t - 0.4) / 0.35) : mix(0.8, 0.15, (t - 0.75) / 0.25));
-}
-
-vec4 hash4(uvec3 v) {
-    uvec3 h = pcg3d(v);
-    return vec4(h.x & 0xFFFFu, h.x >> 16, h.y & 0xFFFFu, h.z & 0xFFFFu) / 65535.0;
-}
-
-uint gridKey(float v) {
-    return uint(int(floor(v / kGrassPatchSize + 0.5)));
-}
-
-// The nearest clump centre to p (a jittered point per Voronoi cell) and
-// its hash.
-vec2 nearestClump(vec2 p, out vec4 clump) {
-    vec2 cell = floor(p / kClumpCell);
-    float best = 1e9;
-    vec2 centre = p;
-    for (int y = -1; y <= 1; ++y) {
-        for (int x = -1; x <= 1; ++x) {
-            vec2 c = cell + vec2(x, y);
-            vec4 h = hash4(uvec3(uint(int(c.x)), uint(int(c.y)), 0x9E37u));
-            vec2 q = (c + 0.15 + 0.7 * h.xy) * kClumpCell;
-            float d = dot(q - p, q - p);
-            if (d < best) {
-                best = d;
-                centre = q;
-                clump = h;
-            }
-        }
-    }
-    return centre;
-}
-
 // Smooth value noise on a cell grid, 0..1 (flower drifts).
 float driftNoise(vec2 p, float cell) {
     vec2 q = p / cell;
@@ -112,15 +71,6 @@ float driftNoise(vec2 p, float cell) {
     return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
 }
 
-vec3 bezier(vec3 p0, vec3 p1, vec3 p2, float t) {
-    float s = 1.0 - t;
-    return s * s * p0 + 2.0 * s * t * p1 + t * t * p2;
-}
-
-vec3 bezierTangent(vec3 p0, vec3 p1, vec3 p2, float t) {
-    return 2.0 * (1.0 - t) * (p1 - p0) + 2.0 * t * (p2 - p1);
-}
-
 // The tip's push by the wind at a blade's root (m per m of height, xz): the
 // 1 m wind's speed with the gusts carried in it, and a wave carried at the
 // wind's speed (from its offset, the time integral, so speed changes never
@@ -131,16 +81,6 @@ vec2 windPush(Wind w, vec2 root, float phase) {
     float travelled = dot(root - w.offset * windProfileScale(w, 1.0), along);
     float wave = 0.75 + 0.25 * sin(travelled * 1.7 + phase);
     return along * min(0.06 * speed * wave, 0.7);
-}
-
-// The control points of a blade under a push: the tip moves with it and
-// drops so the blade keeps roughly its length.
-void bladeSpine(vec3 root, float height, float bend, vec3 leanDir, vec2 push, out vec3 p1,
-                out vec3 p2) {
-    vec3 tip = leanDir * bend + vec3(push.x, 0.0, push.y);
-    float reach = min(length(tip), 0.95);
-    p1 = root + vec3(0.0, 0.6 * height, 0.0) + vec3(push.x, 0.0, push.y) * (0.25 * height);
-    p2 = root + vec3(0.0, height * sqrt(1.0 - reach * reach), 0.0) + tip * height;
 }
 
 void main() {
@@ -184,31 +124,13 @@ void main() {
         s *= 0.5;
         corner += vec2(child & 1u, child >> 1) * s;
     }
-    vec4 h = hash4(uvec3(gridKey(corner.x), gridKey(corner.y), rank));
-    vec4 h2 = hash4(uvec3(gridKey(corner.x), gridKey(corner.y), rank + 0x10000u));
-    vec2 root = corner + h.xy * kGrassPatchSize;
-
-    vec4 clump;
-    vec2 clumpCentre = nearestClump(root, clump);
-    vec2 away = root - clumpCentre;
-    float awayLength = length(away);
-    vec2 lean = awayLength > 1e-3 ? away / awayLength : vec2(1.0, 0.0);
-    float angle = h.z * 6.2831853;
-    lean = normalize(mix(vec2(cos(angle), sin(angle)), lean, 0.6));
-
-    // A third of the clumps are mostly broad-leaf herbs (clover-like: short,
-    // wide leaves lying outward), which break the blades' spike pattern.
-    bool herb = clump.x < 0.33 && h.w < 0.7;
-    float height = herb ? 0.13 * mix(0.7, 1.3, h2.x)
-                        : kBladeHeight * mix(0.45, 1.6, clump.z) * mix(0.6, 1.3, h.w);
+    GrassBlade blade = grassBlade(corner, rank);
+    vec2 root = blade.root;
+    float height = blade.height;
     // The last blade grows in with the fractional count.
     if (b + 1u == blades) {
         height *= clamp(count - float(b), 0.0, 1.0);
     }
-    // Droop by clump: some clumps stand, others fold over.
-    float bend = herb ? mix(0.75, 0.95, h2.x)
-                      : min(mix(0.1, 0.45, h2.x) + 0.5 * clump.w * clump.w, 0.95) *
-                            mix(0.7, 1.2, awayLength / kClumpCell);
 
     float ground = terrainHeight(terrain, root);
     vec3 world0 = vec3(root.x, ground, root.y);
@@ -223,21 +145,15 @@ void main() {
     // kilometres out would re-round its vertices every frame as it sways.
     vec3 root0 = world0 - scene.cameraPosition;
     vec3 previousRoot0 = world0 - scene.previousCameraPosition;
-    vec3 up = vec3(0.0, 1.0, 0.0);
-    vec3 leanDir = vec3(lean.x, 0.0, lean.y);
-    float phase = 6.2831853 * h2.w;
+    vec3 leanDir = vec3(blade.lean.x, 0.0, blade.lean.y);
     vec3 p1;
     vec3 p2;
-    bladeSpine(root0, height, bend, leanDir, windPush(scene.wind, root, phase), p1, p2);
+    bladeSpine(root0, height, blade.bend, leanDir, windPush(scene.wind, root, blade.phase), p1, p2);
     vec3 previousP1;
     vec3 previousP2;
-    bladeSpine(previousRoot0, height, bend, leanDir, windPush(scene.previousWind, root, phase),
-               previousP1, previousP2);
-    // Flat side faces along the lean, as a blade bends over its face.
-    vec3 side = normalize(cross(up, leanDir));
-    if (dot(side, side) < 0.5) {
-        side = vec3(1.0, 0.0, 0.0);
-    }
+    bladeSpine(previousRoot0, height, blade.bend, leanDir,
+               windPush(scene.previousWind, root, blade.phase), previousP1, previousP2);
+    vec3 side = bladeSide(blade.lean);
 
     // Aggregation: fewer blades far out stand for the ones they replace at
     // the same height (share = their count relative to level 0's), widening
@@ -248,40 +164,26 @@ void main() {
     const float kTuftPixels = 4.0; // half width
     float share = max(count / float(kGrassBladesPerPatch) / float(1u << (2u * level)), 1e-7);
     float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / scene.projectionScale.y;
-    float halfWidth = kBladeHalfWidth * max(inversesqrt(share), 1.0);
-    halfWidth = max(halfWidth, min(kBladeHalfWidth / share, kTuftPixels * pixel));
+    float halfWidth = blade.halfWidth * max(inversesqrt(share), 1.0);
+    halfWidth = max(halfWidth, min(blade.halfWidth / share, kTuftPixels * pixel));
     halfWidth = max(halfWidth, 0.6 * pixel);
 
-    // Far out the field converges to the sward it ends in: one colour, no
-    // per-blade or per-clump variation, no heads, so its grain is gone
-    // before its end and the end cannot be found.
-    float evenness = smoothstep(30.0, 120.0, distanceToCamera);
-    vec3 variation = vec3(mix(0.85, 1.15, clump.w), mix(0.9, 1.1, clump.x), mix(0.8, 1.2, h2.y)) *
-                     mix(0.85, 1.15, h2.z) * (herb ? vec3(0.7, 0.85, 1.3) : vec3(1.0));
-    vec3 tint = mix(pc.patches.albedo.rgb, pc.patches.farAlbedo.rgb,
-                    smoothstep(15.0, 60.0, distanceToCamera)) *
-                mix(variation, vec3(1.0), evenness);
-    if (herb) {
-        halfWidth = max(halfWidth, 0.022 * mix(0.8, 1.2, h2.y));
-    }
-    float clumpShade = mix(mix(0.7, 1.0, clump.y), 0.85, smoothstep(30.0, 120.0, distanceToCamera));
-    // Some blades carry a head: pale seed heads everywhere (the stipple that
-    // carries the mat's texture far out), orange-yellow flowers in drifts
-    // (30 m noise, as the reference meadow's). kind: 0 blade, 1 seed head,
-    // 2 flower; the head is the top row, held wide.
+    // One blade material at every distance (the ground past the blades is
+    // shaded from the same blades' table, grass_table.comp).
+    vec3 tint = pc.patches.albedo.rgb * blade.variation;
+    // Some blades carry a head: pale seed heads near the camera, orange-
+    // yellow flowers in drifts (30 m noise, as the reference meadow's).
+    // kind: 0 blade, 1 seed head, 2 flower; the head is the top row, held
+    // wide. Not in the table: they are a few percent of the blades.
     float drift = smoothstep(0.45, 0.7, 0.7 * driftNoise(root, 30.0) + 0.3 * driftNoise(root, 9.0));
-    float heads = 1.0 - evenness;
-    // Seed heads only near the camera: past ~15 m their pale dots and the
-    // lit tips made a lighter band that showed where the field ends.
     float seeds = 1.0 - smoothstep(8.0, 20.0, distanceToCamera);
-    float kind = herb || rows == 2u ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
-    float evenShade = smoothstep(12.0, 60.0, distanceToCamera);
+    float kind = blade.herb || rows == 2u
+                     ? 0.0
+                     : (blade.headHash.x < 0.03 * seeds ? 1.0
+                                                        : (blade.headHash.y < 0.25 * drift ? 2.0 : 0.0));
     if (kind > 0.0) {
         height *= 1.15;
     }
-    // With distance the blade's normal turns to the ground's, as the sward's.
-    float flatten = 0.25 + 0.35 * smoothstep(5.0, 30.0, distanceToCamera) +
-                    0.4 * smoothstep(30.0, 80.0, distanceToCamera);
 
     uint v0 = b * 2u * rows;
     // A head is a near-square at the tip: the last two rows close together,
@@ -292,7 +194,7 @@ void main() {
         vec3 previousSpine = bezier(previousRoot0, previousP1, previousP2, t);
         vec3 tangent = normalize(bezierTangent(root0, p1, p2, t));
         vec3 faceNormal = normalize(cross(side, tangent));
-        float w = halfWidth * (herb ? leafWidth(t) : 1.0 - 0.85 * t * t);
+        float w = halfWidth * bladeWidthAt(blade.herb, t);
         if (kind > 0.0 && r + 2u >= rows) {
             w = max(kind > 1.5 ? 0.0125 : 0.006, 0.6 * pixel);
         }
@@ -300,19 +202,15 @@ void main() {
             float sideSign = e == 0u ? -1.0 : 1.0;
             vec3 relative = spine + side * (sideSign * w);
             vec3 previousRelative = previousSpine + side * (sideSign * w);
-            vec3 normal = normalize(mix(normalize(faceNormal + side * (0.35 * sideSign)), up, flatten));
             uint v = v0 + 2u * r + e;
             vec4 displayed = displayedPosition(scene, relative);
             gl_MeshVerticesEXT[v].gl_Position = scene.viewProjection * displayed;
             outRelativePosition[v] = relative;
-            outNormal[v] = normal;
+            outNormal[v] = bladeEdgeNormal(faceNormal, side, sideSign);
             outCurrentClip[v] = scene.currentViewProjection * displayed;
             outPreviousClip[v] = scene.previousViewProjection *
                                  displayedPosition(scene, previousRelative);
-            // Herb leaves lie low but open: shaded as the mat's middle.
-            // Far blades shade as the open ground they converge to: no
-            // darkening toward the root (the field's grain is gone).
-            outUv[v] = vec2(kind > 0.0 ? t : mix(herb ? 0.5 + 0.3 * t : t, 1.0, evenShade), clumpShade);
+            outUv[v] = vec2(kind > 0.0 ? t : bladeShadeT(blade.herb, t), blade.clumpShade);
             outTangent[v] = vec4(tint, kind);
             outMaterialIndex[v] = 0u;
         }

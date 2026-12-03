@@ -124,65 +124,23 @@ float sunVisibility(vec3 position, vec3 normal) {
 #include "cluster_shading.glsl"
 #endif
 #ifdef GRASS
-// A generated blade (grass.mesh): its albedo x the ground's large-scale
-// tint, as the sward under it; darker and less lit toward the root, where
-// the mat's neighbours hide sky and sun. inUv = (height along the blade,
-// clump shade), inTangent.rgb = albedo.
-// How steeply the view looks down at the blade, 0 along the ground to 1
-// straight down: looking down into a mat one sees lit leaves, looking along
-// it one sees into the gaps between them.
-float grassViewDown() {
-    return max(-inRelativePosition.y, 0.0) / max(length(inRelativePosition), 1e-3);
-}
-
-// How much a blade shows as the ground under the grass rather than as
-// itself: from above, past the near field, a field reads as its mean (the
-// sward's colour is that mean), not as tufts; at grazing angles and near,
-// the blade keeps its own shading (silhouette, parallax, gaps).
-float grassAsGround() {
-    return smoothstep(0.15, 0.6, grassViewDown()) *
-           smoothstep(4.0, 25.0, length(inRelativePosition));
-}
-
-Surface mixSurface(Surface a, Surface b, float w) {
-    Surface s;
-    s.baseColor = mix(a.baseColor, b.baseColor, w);
-    s.alpha = 1.0;
-    s.metallic = mix(a.metallic, b.metallic, w);
-    s.perceptualRoughness = mix(a.perceptualRoughness, b.perceptualRoughness, w);
-    s.occlusion = mix(a.occlusion, b.occlusion, w);
-    s.microOcclusion = mix(a.microOcclusion, b.microOcclusion, w);
-    s.emissive = mix(a.emissive, b.emissive, w);
-    s.normal = normalize(mix(a.normal, b.normal, w));
-    s.sunShadow = mix(a.sunShadow, b.sunShadow, w);
-    return s;
-}
-
+#include "grass.glsl"
+// A generated blade (grass.mesh): the shared blade surface (grass.glsl, the
+// one grass_table.comp bakes the ground's far field from) x the ground's
+// large-scale tint, as the sward under it. inUv = (height along the blade,
+// clump shade), inTangent = (albedo, head kind).
 Surface grassSurface() {
-    Terrain terrain = pc.scene.terrain;
-    float t = inUv.x;
-    vec2 p = (inRelativePosition.xz + terrain.noiseOffset) / kNoiseCell;
-    // The darkening toward the root is the gaps seen between blades: full
-    // looking along the mat, none looking down into it.
-    float gaps = 1.0 - smoothstep(0.1, 0.6, grassViewDown());
-    Surface s;
-    s.baseColor = groundMacroTint(p) * inTangent.rgb * (1.0 - 0.15 * gaps * (1.0 - t));
+    vec2 p = (inRelativePosition.xz + pc.scene.terrain.noiseOffset) / kNoiseCell;
+    vec3 n = normalize(inNormal);
+    Surface s = grassBladeSurface(groundMacroTint(p) * inTangent.rgb, inUv.x, inUv.y,
+                                  dot(n, inRelativePosition) > 0.0 ? -n : n);
     // A head (grass.mesh kind in inTangent.a) above 0.8 of the blade.
-    float head = smoothstep(0.86, 0.9, t);
+    float head = smoothstep(0.86, 0.9, inUv.x);
     if (inTangent.a > 1.5) {
         s.baseColor = mix(s.baseColor, vec3(0.85, 0.45, 0.03), head);
     } else if (inTangent.a > 0.5) {
         s.baseColor = mix(s.baseColor, vec3(0.22, 0.2, 0.13), head);
     }
-    s.alpha = 1.0;
-    s.metallic = 0.0;
-    s.perceptualRoughness = 0.75;
-    s.occlusion = (1.0 - 0.3 * gaps * (1.0 - t)) * mix(1.0, inUv.y, gaps);
-    s.microOcclusion = 1.0;
-    s.emissive = vec3(0.0);
-    vec3 n = normalize(inNormal);
-    s.normal = dot(n, inRelativePosition) > 0.0 ? -n : n;
-    s.sunShadow = 1.0 - 0.45 * gaps * (1.0 - smoothstep(0.0, 0.8, t));
     return s;
 }
 #endif
@@ -221,13 +179,7 @@ void main() {
     surfaceIn.crownVisibility = 1.0;
 #ifdef GRASS
     vec3 normal = terrainNormal();
-    float asGround = pc.scene.terrain.enabled != 0u ? grassAsGround() : 0.0;
     Surface s = grassSurface();
-    float groundSpecular = 1.0;
-    if (asGround > 0.0) {
-        s = mixSurface(s, terrainSurface(normal), asGround);
-        groundSpecular = terrainSpecular;
-    }
 #else
     vec3 normal = terrainNormal();
     Surface s = pc.scene.terrain.enabled != 0u ? terrainSurface(normal)
@@ -237,12 +189,8 @@ void main() {
     sh.leafSunSpecular = terrainSpecular;
     sh.leafAmbientSpecular = terrainSpecular;
 #ifdef GRASS
-    // Far blades are seen at grazing angles, where Fresnel would make the
-    // field a sheet of sky reflection brighter than the sward it ends in;
-    // a mat of blades hides most of that sheen in its own depth.
-    float grassSheen = mix(1.0, 0.2, smoothstep(10.0, 60.0, length(inRelativePosition)));
-    sh.leafSunSpecular = mix(grassSheen, groundSpecular, asGround);
-    sh.leafAmbientSpecular = sh.leafSunSpecular;
+    sh.leafSunSpecular = 1.0;
+    sh.leafAmbientSpecular = 1.0;
 #endif
 
     vec3 sunRadiance = vec3(0.0);
@@ -260,7 +208,7 @@ void main() {
     // Sun through the blade from behind (thin-leaf transmission).
     float backNoL = -dot(sh.N, pc.scene.sunDirection);
     if (backNoL > 0.0) {
-        addTransmittedSun(sh, 0.35 * (1.0 - asGround) * s.baseColor, backNoL,
+        addTransmittedSun(sh, kBladeTransmission * s.baseColor, backNoL,
                           sunVisibility(worldPosition, normal) * s.sunShadow);
         sunRadiance = sh.diffuseLight + sh.specularLight;
     }
