@@ -683,7 +683,12 @@ patches:` with counts, MiB and ms) and the cell cull draws them instead of
 the cell's trees where a 4 m voxel projects at most `kVoxelPixels` x
 `--lod-error` pixels (3.66 km at 2560x1440), up to the far switch. Main
 view only: the cascades and GI are unchanged. `--effects patches=0` (a view
-option) draws the trees instead, for an A/B in one launch.
+option) draws the trees instead, for an A/B in one launch. The bake is
+cached in the placement cache (`forest-patches.bin`, one file, rebuilt when
+any input changes). `--effects patch-band=F` (0..1, default 0: a hard
+per-cell switch) cross-fades trees and patch over F x the switch distance
+centred on it: each 4 m world voxel goes to the patch where a stable hash of
+it is below the patch's share there, to the trees elsewhere.
 `--far-shadows tlas|voxel` (default voxel): sun shadow rays from receivers
 beyond `kFarShadowDistance` (4 km, lighting.glsl) skip the far-field trees
 in the TLAS and read the far shadow map of the bricks instead

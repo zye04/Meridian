@@ -273,6 +273,9 @@ struct Effects {
   // (1 = the uniform medium).
   float giCanopyClumping = 0.0f;
   bool forestPatches = true; // where baked (setForestPatches): draw patches; off = the trees (A/B)
+  // Share of the patch switch distance over which trees and patches
+  // cross-fade, per 4 m world voxel by a stable hash (0: a hard per-cell switch).
+  float patchBand = 0.0f;
   bool stableTaa = true; // TAA: Catmull-Rom history, 3x3 reconstruction, no motion sharpen; off = sharper, less stable
   bool shadeLight = false; // Renderer::setShadeLight, per view for A/B
 };

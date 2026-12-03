@@ -1122,6 +1122,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                           : impl_->patchCells.buffer != VK_NULL_HANDLE && impl_->effects.forestPatches
                               ? 3
                               : 1;
+  // Bits 8-15: the patch band (common.glsl patchBand) in 1/255 steps.
+  if (scene.farFieldEnabled == 3) {
+    scene.farFieldEnabled |=
+        uint32_t(std::lround(std::clamp(impl_->effects.patchBand, 0.0f, 1.0f) * 255.0f)) << 8;
+  }
   scene.farField = impl_->farFieldInfo.address;
   scene.farCellList = impl_->farCellList.address;
   scene.voxelFarShadows = scene.farFieldEnabled != 0 && impl_->voxelFarShadows ? 1 : 0;

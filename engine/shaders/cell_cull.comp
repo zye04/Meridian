@@ -31,8 +31,6 @@ void emitChunks(uint firstId, uint count, bool cellWasVisible) {
     }
 }
 
-// The patch edge (forest_patch.h kPatchVoxelEdge).
-const float kPatchVoxelEdge = 4.0;
 
 // A forest patch (Renderer::setForestPatches) replaces the cell's trees once
 // its voxel projects at most where a tree's voxel levels switch (kVoxelPixels
@@ -40,11 +38,16 @@ const float kPatchVoxelEdge = 4.0;
 // voxels. Phase 0 hands its clusters to the cluster cull as work items, so
 // they take the two-phase occlusion test and its retest; no instance cull,
 // no BVH traversal. Returns how many instances to skip: the trees, or 0.
+// With a patch band a cell reaching into it draws both, and voxel_bricks.comp
+// splits each 4 m world voxel between them (patchWeight); the nearest point
+// (near) decides the trees, the farthest (far) the patch.
 uint forestPatch(SceneBuffer scene, FarField field, uint index, uint treeCount,
-                 float distance, float pixelsPerMeter) {
+                 float near, float far) {
+    float band = patchBand(scene);
+    float switchDistance = patchSwitchDistance(scene);
+    float patchFrom = band > 0.0 ? far : near;
     if ((scene.farFieldEnabled & 2u) == 0u || scene.voxelLod == 0u ||
-        distance <= scene.voxelNear ||
-        kPatchVoxelEdge * pixelsPerMeter > kVoxelPixels * scene.lodErrorPixels) {
+        patchFrom <= scene.voxelNear || patchFrom < switchDistance * (1.0 - 0.5 * band)) {
         return 0u;
     }
     uvec2 cellPatch = field.patches.cells[index];
@@ -67,7 +70,7 @@ uint forestPatch(SceneBuffer scene, FarField field, uint index, uint treeCount,
                 uvec2(kPatchInstance, (cellPatch.x + offset) | ((count - 1u) << 26));
         }
     }
-    return treeCount;
+    return near >= switchDistance * (1.0 + 0.5 * band) ? treeCount : 0u;
 }
 
 // The far switch: whether the cell's tallest tree projects under
@@ -94,7 +97,8 @@ uint farSwitch(SceneBuffer scene, uint index, uvec2 gridIndex) {
                : abs(scene.projectionScale.y) * 0.5 / scene.inverseResolution.y / distance;
     float height = far.treeCount > 0u ? far.treeHeight : far.top - far.bottom;
     if (!shadow && height * pixelsPerMeter >= kFarSwitchPixels) {
-        return forestPatch(scene, field, index, far.treeCount, distance, pixelsPerMeter);
+        float farthest = length(max(abs(boxLo), abs(boxHi)));
+        return forestPatch(scene, field, index, far.treeCount, distance, farthest);
     }
     // The drawn box (voxel.mesh) reaches up to the coarsest level's pad past
     // the canopy extent.
