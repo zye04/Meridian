@@ -643,6 +643,12 @@ void cookTexturedMaterial(const fastgltf::Material &from, bool leaf, const std::
   material.diffuseTransmission->diffuseTransmissionFactor = khr.factor;
   material.diffuseTransmission->diffuseTransmissionColorTexture =
       material.pbrData.baseColorTexture;
+  // A tint the source gives its transmission (a leaf transmits yellower
+  // than it reflects) rides on the shared texture.
+  if (from.diffuseTransmission) {
+    material.diffuseTransmission->diffuseTransmissionColorFactor =
+        from.diffuseTransmission->diffuseTransmissionColorFactor;
+  }
   std::printf("Textured leaf material %s: %s, transmits %.3f x base color (diffuse transmission "
               "%.3f, color x %.3f)\n",
               name.c_str(), traced ? "traced" : "opaque", transmission, khr.factor,

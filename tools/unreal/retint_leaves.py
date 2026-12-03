@@ -17,7 +17,9 @@ roughness texture first takes its material instance's remap,
 Min + (Max - Min) r (the Megascans master's "Roughness Min" and "Roughness
 Max", which the PNG export does not apply; the beech leaf atlas's median
 0.21 becomes 0.45), matched by texture name (<stem>_orm.png is the MI's
-T_<stem>_Mask). The leaf's transmission colour is its base
+T_<stem>_Mask). The leaf part's "transmissionTint": [r, g, b] becomes
+the leaf materials' diffuseTransmissionColorFactor (the cook keeps it on top
+of the shared colour texture). The leaf's transmission colour is its base
 colour times a factor (cook_ready.py, tree.cpp cookTexturedMaterial), so it
 follows the retint.
 
@@ -166,9 +168,18 @@ def main():
             sys.exit(f"{palette_path}: miRoughness needs the INVENTORY argument")
         remaps = mi_roughness(sys.argv[4])
     os.makedirs(os.path.join(out, "textures"), exist_ok=True)
+    tint = palette.get("leaf", {}).get("transmissionTint")
     for name in os.listdir(src):
         if name.endswith(".gltf"):
-            shutil.copyfile(os.path.join(src, name), os.path.join(out, name))
+            if tint is None:
+                shutil.copyfile(os.path.join(src, name), os.path.join(out, name))
+                continue
+            gltf = json.load(open(os.path.join(src, name)))
+            for m in gltf.get("materials", []):
+                t = m.get("extensions", {}).get("KHR_materials_diffuse_transmission")
+                if t and t.get("diffuseTransmissionFactor", 0.0) > 0.0:
+                    t["diffuseTransmissionColorFactor"] = tint
+            json.dump(gltf, open(os.path.join(out, name), "w"), indent=1)
     for name in os.listdir(os.path.join(src, "textures")):
         source = os.path.abspath(os.path.join(src, "textures", name))
         target = os.path.join(out, "textures", name)
