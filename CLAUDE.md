@@ -7,72 +7,65 @@ hardware ray tracing is still required (`--shadows rt` A/B,
 `--reference`; the TLAS and BLAS are built only for those). The setting is open,
 so systems stay parametric (e.g. the atmosphere supports other planets).
 
+## How we work (since 2026-12-03)
+
+The user owns this engine and is learning it: graphics theory first, C++
+through the engine's own code. **He writes the code. Claude is his pair:**
+explains, gives hints, reviews, and lets him fail before correcting.
+
+- Do not hand over finished solutions unasked. Give the concept, then a
+  hint, then review what he wrote. He may delegate a piece; that is his call
+  each time, and delegated code gets explained where it matters.
+- Nothing lands on `main` that the user cannot explain in his own words.
+- Explain in plain language, tied to what is on his screen (a debug view, a
+  number changed in `play.sh`). One idea per session; he explains it back.
+- No parallel agents, lanes or worktrees unless he asks. One folder, one
+  branch (`main`). Unfinished older work lives in `archive/*` tags on origin.
+- The engine should get smaller. When he understands an area, pick one path
+  and delete the alternative flags and code; check each removal with a
+  pixel-identical capture (`tools/image-gates.py diff`, `--placement off`).
+- His eye, playing in motion, judges the look. The target is the Chlorophyll
+  Engine: frames in `assets/reference/chlorophyll/` (git-ignored), its
+  author's FAQ beside them, his other statements in
+  `docs/reference/chlorophyll/`.
+- Commits carry **no** AI attribution trailer. One change per commit, with a
+  message that says what changed and why. Push to `main`.
+- When a technique is chosen or measured, add an entry to
+  `docs/history/decisions.md` (newest last); when a flag, pass or layout
+  changes, update `docs/reference/*.md` in the same commit.
+
 ## Start here, every session
 
-1. Read `docs/superpowers/resume.md` top to bottom before forming a plan:
-   the reference, what the user last said, the state of every feature
-   (default / behind a flag / on a branch / measured only / not started),
-   where to resume and why, and the beliefs already tested and false.
-2. The look target is the Chlorophyll Engine. Look at its frames
-   (`assets/reference/chlorophyll/`, `README.md` lists them) and read its
-   author's FAQ verbatim (`assets/reference/chlorophyll/faq-2026-11-26/faq.md`)
-   before proposing any rendering work. `assets/` is git-ignored; in a
-   worktree it is a symlink to the main checkout's.
-3. Before proposing a lever, grep `docs/decisions.md` and `docs/backlog.md`
-   for it: most have been measured once already.
+1. `docs/state.md`: where things stand and what comes next.
+2. `docs/engine-map.md`: the plain-language map of the engine, written for
+   the user, one section per lesson. Read it to know what he has covered;
+   add to it when a lesson ends.
+3. `./play.sh` launches the game the way it is played (one flag per line;
+   it takes the GPU lock itself, so never wrap it in `flock`).
 
 Docs, read on demand:
 
-- `docs/decisions.md`: technique choices and sources, newest last. Read
-  the relevant entry before re-researching anything (`grep -n '^## '`
-  lists them).
-- `docs/backlog.md`: known issues and deferred work.
-- `docs/superpowers/resume.md`: the entry point (see above).
-- `docs/superpowers/{specs,plans}/`: designs and implementation plans
-  (Status line at the top); milestones in
-  `specs/2026-11-19-showcase-roadmap.md`.
-- `docs/superpowers/archive/{specs,plans}/`: finished specs and plans,
-  moved out of the way; read one only when a decisions.md entry points to it.
-- `docs/assets.md`: Megascans and Fab asset import.
-- `docs/reference/cli.md`: every game flag, controls, overlays (G grade
-  panel, F3/F4 perf), benchmark and route, reference path tracer, weather,
-  AA, GI, shadows, motion gates, and the named camera views. Read it
-  before adding or using a flag.
 - `docs/reference/architecture.md`: source layout, the frame in pass order
-  (renderer_frame.cpp), scene attachments, GI buffers, GPU-driven scene
-  and instance ids, descriptor sets, terrain quadtree. Read the part a
-  change touches.
-
-## Working agreement
-
-- The user steers; Claude implements, verifies, and commits/pushes to `main`.
-- Commits carry **no** AI attribution trailer. One feature per commit, with
-  a message that explains what changed and why.
-- Before implementing a rendering/engine feature, research current (2026)
-  practice and log the choice in `docs/decisions.md`.
-- Priorities: photorealism, no smearing in motion, performance, clean and
-  minimal code, proper game-dev practice. Keep inputs DLSS-ready (jitter,
-  motion vectors, depth, exposure, G-buffer guides).
-- Keep this file, `docs/reference/*.md` and `docs/decisions.md` current in
-  the same commit as the change they describe (a new flag gets a line in
-  `docs/reference/cli.md`, a new pass one in its frame order).
-- The user opens no documents; docs are agent memory. Approval happens in
-  chat: an agent that needs a decision asks at most three questions, each
-  with options, a recommendation and, for a look question, a side-by-side
-  image path, then writes the answer into the spec. Spec status values:
-  draft, decided, in progress, done, frozen. Structural changes (visibility
-  buffer, far forest, wind) get a spec and a plan; everything else gets
-  a backlog row, the change and a decisions.md entry.
-- Every lane report ends with the same five parts, numbers at 2560x1440:
-  done, measured, look (image paths), needs from the user, next. It also
-  carries: the commit hashes; for each number, the exact command and its
-  raw output line; the `Render WxH` line of the run; image paths for every
-  look claim; and a "not checked" list (everything the report does not
-  prove).
+  (renderer_frame.cpp), scene attachments, GI buffers, GPU-driven scene and
+  instance ids, descriptor sets, terrain quadtree.
+- `docs/reference/cli.md`: every game flag, controls, overlays, benchmark and
+  route, reference path tracer, weather, AA, GI, shadows, the named views.
+- `docs/backlog.md`: known issues and deferred work.
+- `docs/assets.md`: Megascans and Fab asset import.
+- `docs/history/decisions.md`: every technique choice and measurement so far
+  (9,000 lines; `grep -n '^## '` lists the entries). Grep it before
+  re-researching a lever: most were measured once already.
+- `docs/history/designs/`: the design documents of the systems that exist
+  (code comments point here).
+- `docs/history/resume-2026-12-03.md`: the last state file of the earlier way
+  of working (parallel agent lanes). History only; its paths to worktrees,
+  branches and images no longer exist.
 
 ## Commands
 
 ```bash
+./play.sh                                        # play (Release build; WASD, mouse, Esc; F walk/fly; G grade panel)
+cmake -S . -B build-release -DCMAKE_BUILD_TYPE=Release && cmake --build build-release   # the build play.sh runs
 cmake -S . -B build && cmake --build build      # Debug: ASan+UBSan, validation + sync validation
 ctest --test-dir build                           # or ./build/tests/tests
 # the build uses ccache and mold automatically when installed (no setup needed)
@@ -91,23 +84,14 @@ tools/motion-clarity.sh build-release out-dir    # in-motion jitter (frame 120 v
 ./build/game/game --terrain assets/terrain/relief-0.5.height --score-forest assets/terrain/relief-forest-truth.bin   # forest rule vs swissSURFACE3D canopy: kappa, F1
 cmake -S . -B build-brute -DMERIDIAN_TERRAIN_MARCH_BRUTE_FORCE=ON   # A/B: terrain shadows by a 1 m linear march
 cmake -S . -B build-off -DMERIDIAN_DLSS=OFF      # licence-clean build: no NVIDIA SDK, TAA only
-cmake -S . -B build-check -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_FLAGS_RELEASE=-O2 -DCMAKE_C_FLAGS_RELEASE=-O2   # checked build: -O2 without NDEBUG, so validation layers and every
-cmake --build build-check --target game           #   CPU-replica check (placement, far field, grade LUT) run without ASan; starts in ~1 min where Debug takes ~4
-python3 -I tools/region-luminance.py in.pfm X0 Y0 X1 Y1 [...]   # mean luminance per pixel rect (top-left origin, end exclusive) + ratio to the first
 python3 -I tools/reference-compare.py raster.pfm reference.pfm --ev EV_RASTER EV_REF [--regions FILE --view NAME] [X0 Y0 X1 Y1 ...]   # raster vs --reference: per-region luminance ratio + rgb/G (4x4 grid by default), exit 1 on NaN/Inf
-python3 -I tools/resemblance.py ours.png ref.png --regions docs/superpowers/research/matched-views/regions.json --view NAME   # OKLCh region stats, ours vs reference
-tools/cloud-compare.sh build-release out-dir     # cloud look views beside the reference photos + measured targets (tools/cloud-metrics.py)
 ./build/game/game --trees --capture-views views.txt out-dir   # one launch, one PNG per view line (cli.md "Captures"); python3 -I tools/capture-sheet.py out-dir -> labelled sheet.jpg
 ```
 
-Every run of the game binary (interactive, capture, perf; Debug or
-Release) goes through `flock /tmp/meridian-gpu.lock`, because two Claude
-instances may render in parallel and GPU timings would collide. Hold it
-only for the run, never for builds. Examples below omit the prefix.
-Lanes use `tools/gpu-run.sh LANE SECONDS -- command` instead: the same lock,
-a wall-time budget for the run, and a line per run (wait, hold, exit) in the
-main checkout's `.superpowers/gpu-log.tsv`, which the director reads to keep
-lanes from queueing.
+Run the game binary through `flock /tmp/meridian-gpu.lock` (as `play.sh`
+does) so a capture never renders while the user is playing: GPU timings
+would collide. Hold it only for the run, never for builds. Examples below
+omit the prefix.
 
 Automated visual check (deterministic, ~4 s, exit code 1 on any Vulkan
 validation error; all flags and views: `docs/reference/cli.md`):
@@ -269,7 +253,7 @@ the trees back (hidden by default). Capture runs print validation errors,
 - Megascans trees, ground surfaces, the Fab cliff and their import tools:
   `docs/assets.md`. The rock placement layer and the terrain material's
   rock blend share `kRockNormalY` (renderer.h). Placement layers are
-  causal (spec `docs/superpowers/archive/specs/2026-11-23-geo-channels-causal-placement-design.md`):
+  causal (spec `docs/history/designs/2026-11-23-geo-channels-causal-placement-design.md`):
   rules read the `.geo` channels (`DensityRule::channels`) and an earlier
   layer's density (`PlacementLayer::parent`); without a `.geo` the game
   skips channel layers. The forest floor follows the forest layer
