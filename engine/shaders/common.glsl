@@ -506,7 +506,7 @@ layout(buffer_reference, std430) readonly buffer StreamCoordBuffer {
     ivec2 coords[];
 };
 
-const uint kShadowCascades = 9u;
+const uint kShadowCascades = 8u;
 // Cascades past this radius cast trees as far cells (shadow_cascades.h
 // kFarCellCascadeRadius); the last one within it is 1280 m in both layouts.
 const float kFarCellCascadeRadius = 1280.0;

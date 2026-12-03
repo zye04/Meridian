@@ -8276,6 +8276,15 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   Checked build (`build-check`) at the start view, ladder on: 0 validation
   errors, placement and far-field replica checks 0 mismatches.
 - Not checked: the route; forest interior views.
+- Amended 2026-12-03 night (review): with radii 20 x 2^i to 5120 m two
+  cascades cast the far cells (2560, 5120), and a cascade re-centres when
+  the camera passes half its margin (~0.125 x its radius), so the 2560 m
+  one re-rendered the far cells every ~330 m against every ~650 m for the
+  quad's 5120 m: about 3x as many ~25-31 ms re-renders in a straight
+  flight. The ladder now ends at 1280 m and keeps the quad's 5120 m as its
+  last cascade: 8 cascades, one far-cells cascade, 48 MiB instead of 64,
+  SceneData 3040 -> 2992 B (kShadowCascades 8). Steps stay 2x out to
+  1280 m; past it the far cells' texel is about an L0 voxel either way.
 
 ## Foliage specular AA: neighbouring leaves (lane seam, 2026-12-03 night)
 

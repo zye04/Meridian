@@ -56,7 +56,7 @@ float Renderer::sunShadowMaxMs() const { return impl_->shadowMaxMs; }
 
 void Renderer::setCascadeLadder(bool ladder) {
   if (ladder && kLadderCascades.count > kShadowCascades) {
-    throw std::runtime_error("--cascade-ladder needs kShadowCascades >= 9");
+    throw std::runtime_error("--cascade-ladder needs kShadowCascades >= 8");
   }
   impl_->cascadeLayout = ladder ? kLadderCascades : kQuadCascades;
   impl_->createShadowMaps();
@@ -65,7 +65,7 @@ void Renderer::setCascadeLadder(bool ladder) {
 }
 
 // A map for every cascade of the layout that has none yet (the ladder's
-// extra four only once it is turned on: 64 MiB).
+// extra three only once it is turned on: 48 MiB).
 void Renderer::Impl::createShadowMaps() {
   for (uint32_t i = 0; i < cascadeLayout.count; ++i) {
     if (shadowMaps[i].image != VK_NULL_HANDLE) {

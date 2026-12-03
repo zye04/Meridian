@@ -380,7 +380,7 @@ struct alignas(16) GpuSunShadows {
   float d[3] = {};
   float pad2 = 0.0f;
 };
-static_assert(sizeof(GpuSunShadows) == 480);
+static_assert(sizeof(GpuSunShadows) == 432);
 
 // Must match Weather in common.glsl (see weather.glsl). History samples are
 // oldest first, their travel relative to the current travel (<= 0) so it
@@ -686,31 +686,31 @@ static_assert(offsetof(SceneData, farShadowTexels) == 2288);
 static_assert(offsetof(SceneData, farShadowMode) == 2360);
 static_assert(offsetof(SceneData, shadowView) == 2368);
 static_assert(offsetof(SceneData, sunShadows) == 2384);
-static_assert(offsetof(SceneData, voxelPools) == 2864);
-static_assert(offsetof(SceneData, terrainShadowTexels) == 2896);
+static_assert(offsetof(SceneData, voxelPools) == 2816);
+static_assert(offsetof(SceneData, terrainShadowTexels) == 2848);
 // vec2 in GLSL (8-aligned), float[2] here: these hold only while the
 // 8-byte address before them keeps them on 8-byte boundaries.
-static_assert(offsetof(SceneData, terrainShadowOrigin) == 2904);
-static_assert(offsetof(SceneData, terrainShadowAlong) == 2912);
-static_assert(offsetof(SceneData, terrainShadowAcross) == 2920);
-static_assert(offsetof(SceneData, debugLight) == 2952);
-static_assert(offsetof(SceneData, voxelNear) == 2960);
-static_assert(offsetof(SceneData, voxelCoverage) == 2964);
-static_assert(offsetof(SceneData, foliageSpecularAa) == 2968);
-static_assert(offsetof(SceneData, leafLight) == 2972);
-static_assert(offsetof(SceneData, voxelShadowOffset) == 2976);
-static_assert(offsetof(SceneData, crownFill) == 2980);
-static_assert(offsetof(SceneData, terrainShadowFarTexels) == 2992);
-static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 3000);
-static_assert(offsetof(SceneData, terrainShadowFarTexel) == 3008);
-static_assert(offsetof(SceneData, terrainShadowFarSize) == 3012);
-static_assert(offsetof(SceneData, nearField) == 3016);
-static_assert(offsetof(SceneData, shadowCasterRadius) == 3020);
-static_assert(offsetof(SceneData, voxelFine) == 3024);
-static_assert(offsetof(SceneData, voxelLeafAmbient) == 3028);
-static_assert(offsetof(SceneData, skyReflection) == 3032);
-static_assert(offsetof(SceneData, shadeLight) == 3036);
-static_assert(sizeof(SceneData) == 3040);
+static_assert(offsetof(SceneData, terrainShadowOrigin) == 2856);
+static_assert(offsetof(SceneData, terrainShadowAlong) == 2864);
+static_assert(offsetof(SceneData, terrainShadowAcross) == 2872);
+static_assert(offsetof(SceneData, debugLight) == 2904);
+static_assert(offsetof(SceneData, voxelNear) == 2912);
+static_assert(offsetof(SceneData, voxelCoverage) == 2916);
+static_assert(offsetof(SceneData, foliageSpecularAa) == 2920);
+static_assert(offsetof(SceneData, leafLight) == 2924);
+static_assert(offsetof(SceneData, voxelShadowOffset) == 2928);
+static_assert(offsetof(SceneData, crownFill) == 2932);
+static_assert(offsetof(SceneData, terrainShadowFarTexels) == 2944);
+static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 2952);
+static_assert(offsetof(SceneData, terrainShadowFarTexel) == 2960);
+static_assert(offsetof(SceneData, terrainShadowFarSize) == 2964);
+static_assert(offsetof(SceneData, nearField) == 2968);
+static_assert(offsetof(SceneData, shadowCasterRadius) == 2972);
+static_assert(offsetof(SceneData, voxelFine) == 2976);
+static_assert(offsetof(SceneData, voxelLeafAmbient) == 2980);
+static_assert(offsetof(SceneData, skyReflection) == 2984);
+static_assert(offsetof(SceneData, shadeLight) == 2988);
+static_assert(sizeof(SceneData) == 2992);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {

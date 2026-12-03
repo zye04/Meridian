@@ -46,22 +46,22 @@ TEST_CASE("cascade radii") {
   }
 }
 
-TEST_CASE("the cascade ladder spans the quad layout's range at half the ratio") {
+TEST_CASE("the cascade ladder halves the quad layout's steps to 1280 m, then ends as it does") {
   CHECK(cascadeRadius(0, kLadderCascades) == 20.0);
   CHECK(cascadeRadius(kLadderCascades.count - 1, kLadderCascades) ==
         cascadeRadius(kQuadCascades.count - 1, kQuadCascades));
-  for (uint32_t i = 0; i < kQuadCascades.count; ++i) {
-    // Every quad radius is a ladder radius, at the same texel.
+  for (uint32_t i = 0; i < 4; ++i) {
+    // Every quad radius to 1280 m is a ladder radius, at the same texel.
     CHECK(cascadeRadius(2 * i, kLadderCascades) == cascadeRadius(i, kQuadCascades));
     CHECK(cascadeHalfSize(2 * i, kLadderCascades) == cascadeHalfSize(i, kQuadCascades));
   }
-  // Far cells from the cascade past 1280 m in both: quad's last, the
-  // ladder's last two.
+  CHECK(cascadeRadius(kLadderCascades.count - 2, kLadderCascades) == kFarCellCascadeRadius);
+  // Far cells from the cascade past 1280 m, the last in both.
   for (uint32_t i = 0; i < kQuadCascades.count; ++i) {
     CHECK(castsFarCells(i, kQuadCascades) == (i == 4));
   }
   for (uint32_t i = 0; i < kLadderCascades.count; ++i) {
-    CHECK(castsFarCells(i, kLadderCascades) == (i >= 7));
+    CHECK(castsFarCells(i, kLadderCascades) == (i == kLadderCascades.count - 1));
   }
 }
 

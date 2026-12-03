@@ -730,11 +730,13 @@ sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".
 `--cascade-ladder on|off` (default off; spec
-`docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`): 9 sun cascades of
-radius 20 x 2^i m (20 .. 5120) instead of 5 of 20 x 4^i, so the texel halves in
-every second octave and shadows step 2x, not 4x, between cascades. Cascades past
-1280 m cast far cells and never scroll in both layouts. On adds four 2048^2
-maps (64 MiB), created when turned on; meant with `--shadow-scroll on`.
+`docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`): 8 sun cascades,
+radius 20 x 2^i m to 1280 m, then the quad layout's 5120 m, instead of 5 of
+20 x 4^i, so shadows step 2x, not 4x, between cascades out to 1280 m. The
+cascade past 1280 m casts far cells and never scrolls in both layouts (one
+far-cells cascade, so its costly re-render comes as rarely as without the
+ladder). On adds three 2048^2 maps (48 MiB), created when turned on; meant
+with `--shadow-scroll on`.
 `--cascade-blend F` (default 0.15, range 0.05..0.75): the share of each sun
 cascade's radius (20, 80, 320, 1280 m) over which it cross-fades into the
 next (lighting.glsl `cascadeVisibility`; the voxel sun lookup's offset ramp
