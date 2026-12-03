@@ -1359,7 +1359,8 @@ struct PushConstants {
   VkDeviceAddress sceneBuffer = 0;
   // The cluster draw list mesh.mesh reads: phase * kDrawBuckets + bucket.
   uint32_t drawList = 0;
-  uint32_t pad = 0;
+  // A pass's own value: cloud_shadow.comp's Effects::cloudFlatBase.
+  float value = 0.0f;
 };
 static_assert(sizeof(PushConstants) == 16);
 

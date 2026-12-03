@@ -945,6 +945,8 @@ layout(push_constant) uniform PushConstants {
     SceneBuffer scene;
     // The cluster draw list mesh.mesh draws.
     uint drawList;
+    // A pass's own value (PushConstants::value).
+    float value;
 } pc;
 #endif
 
