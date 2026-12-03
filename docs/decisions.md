@@ -8572,3 +8572,15 @@ ours look like melted wax. Each tried behind a flag, one launch each
   The softness is the quarter-resolution march with its whole-texel box
   filter (backlog "Cloud detail limited to quarter resolution").
 
+## Textures shared by content across models (trees lane, 2026-12-03)
+
+- **Found:** the Megascans tree variants each ship their own copy of their
+  species' bark, twig and leaf maps; loadGltf's texture cache was per
+  model, so every variant uploaded them again. light1-energy1 loads 264
+  KTX2 files with 57 distinct contents (1984 MiB on disk, 358 MiB unique);
+  energy2a (bark at 4096) 264 files, 54 distinct (4374 MiB, 931 MiB unique).
+- **Choice:** `Renderer::uploadTexture(contentKey, load)` keeps a texture
+  under a caller's content key and returns it when the key comes again;
+  loadGltf keys each image by FNV-1a over its KTX2 bytes and the colour
+  space. Textures are never freed one by one, so sharing is safe. Generic:
+  any glTFs holding the same image share it.

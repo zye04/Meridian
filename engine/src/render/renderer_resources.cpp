@@ -355,6 +355,16 @@ void Renderer::Impl::destroyImage(Image &image) {
   image = {};
 }
 
+TextureId Renderer::uploadTexture(uint64_t contentKey,
+                                  const std::function<TextureData()> &load) {
+  if (auto it = impl_->texturesByContent.find(contentKey); it != impl_->texturesByContent.end()) {
+    return it->second;
+  }
+  const TextureId id = uploadTexture(load());
+  impl_->texturesByContent.emplace(contentKey, id);
+  return id;
+}
+
 TextureId Renderer::uploadTexture(const TextureData &texture) {
   if (impl_->textures.size() == kMaxTextures) {
     throw std::runtime_error("texture table is full");
