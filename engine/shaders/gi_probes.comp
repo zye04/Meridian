@@ -133,10 +133,11 @@ void main() {
     if (pc.scene.farFieldEnabled != 0u) {
         vec3 reflected, transmitted;
         float meanDistance;
+        vec3 lobes;
         float transmittance = farFieldTransmittanceScatter(
             farField, origin, direction, 0.0,
             hit >= 0.0 ? min(hit, kGiTreeDistance) : kGiTreeDistance, reflected, transmitted,
-            meanDistance);
+            meanDistance, lobes);
         transmittance = giClumped(transmittance);
         vec3 leaf = vec3(0.0);
         if (transmittance < 0.99) {
@@ -145,9 +146,24 @@ void main() {
             // probe, and the light recolliding inside the crown (spectral
             // invariant, recollision probability from the escape upward).
             vec3 q = origin + meanDistance * direction;
-            float sunVisible = sun.y > 0.0
-                ? giClumped(farFieldTransmittance(farField, q, sun, 0.0, kGiLeafSunDistance, false))
-                : 0.0;
+            float sunVisible = 0.0;
+            if (sun.y > 0.0 && pc.scene.canopySun == 0u) {
+                sunVisible =
+                    giClumped(farFieldTransmittance(farField, q, sun, 0.0, kGiLeafSunDistance, false));
+            } else if (sun.y > 0.0) {
+                // The sun on the foliage the ray crosses is the mean of
+                // exp(-depth toward the sun) over the absorption, and that
+                // is convex in the depth: at the mean point alone it comes
+                // out too dark (Jensen), most under a deep canopy, where the
+                // light the floor gets is from the lit upper layers. Take it
+                // at the front and back lobes of the absorption instead.
+                vec3 front = origin + lobes.y * direction;
+                vec3 back = origin + lobes.z * direction;
+                sunVisible = lobes.x * giClumped(farFieldTransmittance(farField, front, sun, 0.0,
+                                                                       kGiLeafSunDistance, false)) +
+                             (1.0 - lobes.x) * giClumped(farFieldTransmittance(
+                                                   farField, back, sun, 0.0, kGiLeafSunDistance, false));
+            }
             float skyVisible = giClumped(
                 farFieldTransmittance(farField, q, vec3(0.0, 1.0, 0.0), 0.0, kGiTreeDistance, false));
             vec3 albedo = reflected + transmitted;

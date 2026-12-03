@@ -753,6 +753,8 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint shadeLight;
     // Effects::farMatte (voxel_shading.glsl voxelFarMatte).
     uint farMatte;
+    // Effects::canopySun (gi_probes.comp).
+    uint canopySun;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

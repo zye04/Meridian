@@ -279,6 +279,9 @@ struct Effects {
   // Voxel leaves turn matte with distance (roughness 0.85, a fifth of the
   // specular), fully by the forest patch switch: the far forest's sheen.
   bool farMatte = false;
+  // GI probes light the foliage a ray crosses by the sun at the front and
+  // back of its absorption, not at the mean depth (gi_probes.comp).
+  bool canopySun = false;
 };
 
 // GPU time of one named frame pass.
