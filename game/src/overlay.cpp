@@ -74,6 +74,8 @@ std::string lookToJson(const Look &look) {
                            ",\n  \"effectCloudCirrusBreakup\": " + number(e.cloudCirrusBreakup) +
                            ",\n  \"effectCloudFlatBase\": " + number(e.cloudFlatBase) +
                            ",\n  \"effectCloudCirrusVeil\": " + number(e.cloudCirrusVeil) +
+                           ",\n  \"effectCloudSunMarch\": " + number(e.cloudSunMarch) +
+                           ",\n  \"effectCloudForwardDiffuse\": " + number(e.cloudForwardDiffuse) +
                            ",\n  \"effectCloudCells\": " + std::to_string(e.cloudCells) +
                            ",\n  \"effectCutoutMipBias\": " + number(e.cutoutMipBias) +
                            ",\n  \"effectStableTaa\": " + number(e.stableTaa) + "\n}\n";
@@ -112,6 +114,8 @@ Look lookFromJson(std::string_view json, const Look &base) {
   e.cloudCirrusBreakup = meridian::jsonNumber(json, "effectCloudCirrusBreakup").value_or(b.cloudCirrusBreakup);
   e.cloudFlatBase = meridian::jsonNumber(json, "effectCloudFlatBase").value_or(b.cloudFlatBase);
   e.cloudCirrusVeil = meridian::jsonNumber(json, "effectCloudCirrusVeil").value_or(b.cloudCirrusVeil);
+  e.cloudSunMarch = flag("effectCloudSunMarch", b.cloudSunMarch);
+  e.cloudForwardDiffuse = meridian::jsonNumber(json, "effectCloudForwardDiffuse").value_or(b.cloudForwardDiffuse);
   e.cloudCells = static_cast<int>(meridian::jsonNumber(json, "effectCloudCells").value_or(b.cloudCells));
   e.cutoutMipBias = meridian::jsonNumber(json, "effectCutoutMipBias").value_or(b.cutoutMipBias);
   e.stableTaa = flag("effectStableTaa", b.stableTaa);
@@ -234,6 +238,8 @@ GradePanel::Changes GradePanel::draw() {
   slider("cirrus breakup", fx.cloudCirrusBreakup, 0.0f, 1.0f, changes.effects);
   slider("cloud flat base", fx.cloudFlatBase, 0.0f, 1.0f, changes.effects);
   slider("cirrus veil", fx.cloudCirrusVeil, 0.0f, 1.0f, changes.effects);
+  changes.effects |= ImGui::Checkbox("cloud sun march", &fx.cloudSunMarch);
+  slider("cloud forward diffuse", fx.cloudForwardDiffuse, 0.0f, 1.0f, changes.effects);
   changes.effects |= ImGui::SliderInt("cloud cells", &fx.cloudCells, 0, 3);
   slider("cut-out mip bias", fx.cutoutMipBias, -2.0f, 2.0f, changes.effects);
   changes.effects |= ImGui::Checkbox("stable TAA", &fx.stableTaa);

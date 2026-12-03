@@ -64,6 +64,8 @@ void main() {
     cloudCirrusBreakup = pc.cirrusBreakup;
     cloudCirrusVeil = pc.cirrusVeil;
     cloudFlatBase = pc.flatBase;
+    cloudSunMarch = pc.sunMarch != 0u;
+    cloudForwardDiffuse = pc.forwardDiffuse;
     ivec2 size = imageSize(cloudColor);
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(id, size))) {

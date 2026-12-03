@@ -8941,3 +8941,59 @@ differed, not brightness.
   the start view, the clearings forest, the forest edge and in motion
   (`--placement off`: 0.0000). Single views gain little at the start view
   (12.38 -> 12.24): few of its bricks are hidden.
+
+## Cloud contour lines: the sun march's shadow-map handover (sky lane, 2026-12-03)
+
+User screenshot toward the sun (`.superpowers/fable-review/reports/user-2026-12-03/clouds-toward-sun.png`
+in the main checkout): wavy contour lines just inside the rim of cloud
+undersides, ring marks on the tops, and flat grey slabs with a hard bright
+rim. Reproduced at `-801.5 1079.7 -107.5 0.261 0.85` (toward the sun
+0.198 0.643 -0.740), `--weather scattered`, frozen time.
+
+- **Cause, found by elimination** (one view, temporary switches, one launch
+  each): with `cloud-cells=0,cloud-flat-base=0` the view is clean;
+  `cloud-cells=2` adds thin embossed lines, `cloud-flat-base=1` makes them
+  strong. They stayed with the flat-base in-scatter ramp off, density gain
+  3, a tricubic base noise lookup, smooth-minimum (rounded) Worley billows,
+  half the view march step, no fine sun steps, no ambient probe, no detail
+  erosion and a blurred billow mip; they went with the sun optical depth
+  held constant. The view march's sun march (6 doubling steps, 1.26 km)
+  tests "left the layer" against the layer constants' top (4800 m), but at
+  `cloud-cells=2` cumulus end at ~3.6-3.8 km, so under a cloud the march
+  never exits and always adds the Beer shadow map's optical depth from
+  where it ends. The map's front depth (29 m texels) jumps at the edge of
+  every lobe above; bilinear between two surfaces gives a band of wrong
+  optical depth, which drew the lobes' outlines on the undersides
+  (contours) and tops (rings). Flat bases and thinner cells only gave the
+  outlines a level surface to show on. Billows off removed them only
+  because it turned the clouds into one solid mass.
+- **Choice (`--effects cloud-sun-march=1`, default off):** the march exits
+  at the tallest top the weather cells allow (`cloudLayer(1, 1)`) and takes
+  8 doubling steps (5.1 km) before the map; the map still serves lines that
+  don't leave the layer (low sun). View march and sky capture
+  (`CloudConstants`, 48 -> 56 bytes). The cloud shadow map marches its own
+  lines through the whole envelope (cloud_shadow.comp) with no handover, so
+  it needs no change; its march still spans the constants' top, so at
+  cells=2 a third of its 32 steps cross empty air (resolution, not
+  correctness; backlog).
+- **Choice (`--effects cloud-forward-diffuse=X`, 0..1, default off):** the
+  diffuse multiple-scattering term was isotropic at every depth, so toward
+  the sun the thin rim (single-scatter forward lobe, phase up to ~3.6) sat
+  on a body at the isotropic diffuse level (1/4 pi): a bright line on a
+  flat grey slab. Light that diffuses through a few mean free paths keeps
+  a forward bias (the two-stream picture: forward peak lost only after many
+  scatters), so the term's phase blends toward HG(g), g = 0.7 x exp(-tau /
+  30) of the sun optical depth tau: toward the sun the edge grades into the
+  body; away from the sun the thin parts take a little less.
+- **Measured** (Release, `--placement off --look clearings --weather
+  scattered --freeze-time --game-time 600`, 2560x1440, DLSS DLAA,
+  cells 2): `clouds` ms base -> both effects 0.51 -> 0.50 toward the sun,
+  0.54 -> 0.53 at 90 degrees, 0.62 -> 0.65 away, 0.46 -> 0.46 straight up
+  (the longer sun march costs nothing measurable: most samples now exit
+  earlier). Still-frame flicker (frames 60 vs 61, toward the sun,
+  `flicker.py`, sky rows 0-75 %): base `p99 0.88 p99.9 2.08`, both
+  `p99 0.98 p99.9 2.71` (brighter, higher-contrast edges toward the sun).
+  Look: `.superpowers/day3/sky/E_zoom.jpg` (zoom: before / sun-march /
+  both), `E_dirs.jpg` (rows: toward the sun, 90 degrees, away, up; left
+  base, right both), `E_f1_pair.jpg` (with flat-base, the user's defect
+  and after) in the palette worktree.
