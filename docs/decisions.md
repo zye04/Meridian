@@ -8471,3 +8471,21 @@ in-scatter has a vertical probability that is low at the base.
   VRAM (7876 MiB).
 - **Open:** the hue (h 137 target; his crowns h ~124) and a yellower
   transmission than reflection (cook: diffuseTransmissionColorFactor).
+
+## Cirrus as a veil (clouds lane, 2026-12-03)
+
+His videos have thin cirrus above the cumulus (audit
+`/home/zye/Projects/dev/chlorophyll-audit/answers/C-clouds.md`), so cirrus
+stays; what reads as an artefact in ours is the long, narrow, straight
+streaks, even after `cloud-cirrus` broke them up.
+
+- **Choice (`--effects cloud-cirrus-veil=X`, 0..1, default 0):** the
+  streak noise's across-wind scale x(1 + 2X) (no thin lines), its
+  threshold softened from 0.5-0.72 to 0.4-0.9, one more bend of 1.4X km at
+  8 km, and the sheet's density x(1 - 0.5X). View march only, like the
+  rest of the cirrus (a `CloudConstants` push constant).
+- **Measured** (Release, 2560x1440, `--look clearings --placement off
+  --weather scattered`, start view, with cells 2, cirrus 1, flat-base 1):
+  `clouds` ms unchanged (0.50 -> 0.49). Look:
+  `.superpowers/night3/clouds/N/st.jpg` (bottom: veil) in the clouds
+  worktree: the streaks fade to a faint soft sheet.

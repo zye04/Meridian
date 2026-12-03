@@ -308,6 +308,10 @@ const float kCirrusPhase = 0.75;
 // noise kCirrusFibre (m along, across) cuts the streaks into lengths that
 // fade at their ends.
 float cloudCirrusBreakup = 0.0;
+// Veil (Effects::cloudCirrusVeil, 0..1): the streaks widen across the wind
+// (up to 3x), their edges soften and they bend more, and the sheet is up
+// to half as opaque: a faint soft veil instead of ruled lines.
+float cloudCirrusVeil = 0.0;
 const float kCirrusTurnWarp = 5000.0;
 const float kCirrusFineWarp = 700.0;
 const vec2 kCirrusFibre = vec2(3072.0, 768.0);
@@ -336,14 +340,20 @@ CloudMarch cirrusLayer(vec3 direction, vec3 ambient) {
     vec2 p = world.xz - c.windOffset * 2.0;
     ivec3 period = ivec3(1 << 12);
     float b = cloudCirrusBreakup;
+    float veil = cloudCirrusVeil;
     vec2 r = vec2(dot(p, wind), dot(p, vec2(-wind.y, wind.x)));
     r.y += (3000.0 + b * kCirrusTurnWarp) * (gradientNoise(vec3(p / kCirrusScale.z, 0.5), period) - 0.5);
     if (b > 0.0) {
         r.y += b * kCirrusFineWarp * (gradientNoise(vec3(p / (kCirrusScale.y * 4.0), 4.5), period) - 0.5) * 2.0;
     }
-    float streaks = gradientOctaves(vec3(r / kCirrusScale.xy, 1.5), period, 3);
+    if (veil > 0.0) {
+        r.y += veil * 2.0 * kCirrusFineWarp * (gradientNoise(vec3(p / (kCirrusScale.y * 8.0), 6.5), period) - 0.5) * 2.0;
+    }
+    vec2 scale = kCirrusScale.xy * vec2(1.0, 1.0 + 2.0 * veil);
+    float streaks = gradientOctaves(vec3(r / scale, 1.5), period, 3);
     float patches = gradientOctaves(vec3(p / kCirrusScale.w, 2.5), period, 2);
-    float density = smoothstep(0.5, 0.72, streaks) * smoothstep(0.45, 0.6, patches) * amount;
+    float density = smoothstep(mix(0.5, 0.4, veil), mix(0.72, 0.9, veil), streaks) *
+                    smoothstep(0.45, 0.6, patches) * amount * (1.0 - 0.5 * veil);
     if (b > 0.0 && density > 0.0) {
         float fibres = gradientOctaves(vec3(r / kCirrusFibre, 5.5), period, 2);
         density *= mix(1.0, smoothstep(0.4, 0.65, fibres), b);

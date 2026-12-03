@@ -23,6 +23,9 @@ layout(push_constant) uniform CloudConstants {
     float cirrusBreakup;
     // Flat cumulus bases (cloudFlatBase in clouds.glsl).
     float flatBase;
+    // The cirrus veil (cloudCirrusVeil in clouds_march.glsl).
+    float cirrusVeil;
+    float pad;
 } pc;
 
 // The unjittered view ray through uv, as the march builds it.

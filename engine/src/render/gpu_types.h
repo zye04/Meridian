@@ -1380,8 +1380,11 @@ struct CloudConstants {
   float cirrusBreakup = 0.0f;
   // Effects::cloudFlatBase (the view march and the sky capture).
   float flatBase = 0.0f;
+  // Effects::cloudCirrusVeil (the view march's cirrus).
+  float cirrusVeil = 0.0f;
+  float pad = 0.0f;
 };
-static_assert(sizeof(CloudConstants) == 40);
+static_assert(sizeof(CloudConstants) == 48);
 
 // Must match Material in common.glsl.
 constexpr uint32_t kNoTexture = 0xFFFFFFFFu;

@@ -633,6 +633,7 @@ void Renderer::setEffects(const Effects &effects) {
   impl_->effects.cloudCirrusBreakup = std::clamp(effects.cloudCirrusBreakup, 0.0f, 1.0f);
   impl_->effects.cloudCells = std::clamp(effects.cloudCells, 0, 3);
   impl_->effects.cloudFlatBase = std::clamp(effects.cloudFlatBase, 0.0f, 1.0f);
+  impl_->effects.cloudCirrusVeil = std::clamp(effects.cloudCirrusVeil, 0.0f, 1.0f);
   impl_->effects.cloudShadowStrength = std::clamp(effects.cloudShadowStrength, 0.0f, 1.0f);
   impl_->effects.aerialDistanceScale = std::clamp(effects.aerialDistanceScale, 0.0f, 4.0f);
 }
