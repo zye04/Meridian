@@ -1,11 +1,117 @@
-# Resume here (entry point; rewritten 2026-12-02 after the night shift and the user's play session; section 0 added at the close of the evening shift, 20:15)
+# Resume here (entry point; section 00 added 2026-12-03 15:50 at the close of the night and day shifts; sections 0-10 date from 2026-12-02)
 
 Read this file first, top to bottom, before forming any opinion about what
 to do. It holds current truth only. History lives in git
 (`git log -- docs/superpowers/resume.md`) and in `docs/decisions.md`; known
 issues in `docs/backlog.md`. Update this file before a session ends.
 
-## 0. Evening shift 2026-12-02 (18:45-20:15): read this first
+## 00. Night and day of 2026-12-03 (01:30-09:15, 14:35-15:50): read this first
+
+Where this section and anything below differ, this section is newer. The
+full log, with every measurement and every wrong turn, is in the main
+checkout (git-ignored): `.superpowers/fable-review/director-night-2026-12-03.md`.
+Lane reports: `.superpowers/fable-review/reports/2026-12-03-{night,day}-<lane>.md`
+(each day report opens with a "Closing" section and the exact next step).
+Briefs: `.superpowers/fable-review/prompts/2026-12-03-{night,day}-*.md`.
+The machine was switched off at about 09:15 with lanes running; nothing
+was lost from git.
+
+**The configuration the user plays** (from the main checkout; `--look
+clearings` itself is unchanged, the night's work rides as flags after it):
+
+    flock /tmp/meridian-gpu.lock ./build-release/game/game --terrain assets/terrain/relief-0.5.height --trees --visibility on --look clearings --shadow-scroll on --gi-fresh-budget 1024 --camera -801.5 1079.7 -107.5 2.356 0.02 --sun 0.198 0.643 -0.740 --voxel-self-shadow 0 --voxel-shadow-offset on --cascade-ladder on --grass-trunk on --grass-banks on --foliage-specular-aa neighbours --forest-patches on --tree-palette energy2c --weather scattered --effects cloud-shadow=0.6,cloud-footprint=1,shade-light=1,cloud-cells=2,cloud-cirrus=1,cloud-cirrus-veil=1,far-matte=1,ground-canopy=1
+
+Verified from main after the reboot: 0 validation errors, about 11.4 ms at
+that pose, resident 6920 MiB. A view line's `--effects` replaces the whole
+set. `cloud-flat-base=1` is NOT in it (see clouds below). The palette
+`energy2c` lives in `assets/` (git-ignored) with warm cluster caches; its
+recipe is `tools/unreal/leaf-palette-energy2c.json`.
+
+**On main, each behind its flag, default unchanged:**
+- `--cascade-ladder on`: eight sun cascades (ratio 2 to 1280 m, then 5120 m);
+  tree shadows keep their dapple to about 100 m. Not at 200 m (backlog row).
+- `--voxel-self-shadow 0 --voxel-shadow-offset on`: the forest from the air
+  was dark from over-shadowing, not albedo (forest / meadow 0.18 -> 0.29,
+  his 1.jpg 0.43).
+- `--tree-palette energy2c`: the pick after four rejected variants. Bark
+  channel layout fixed (the cook read AO as roughness), trunk maps at 4096
+  (trunk-base texel density was 0.4-0.8 per mm at 2048: the blurry trunk),
+  Megascans roughness Min/Max baked. Textures are shared by content across
+  models (resident 7924 -> 6644 MiB).
+- `--grass-trunk on --grass-banks on`: no soil under lone trees, green banks.
+- `--forest-patches on`: patch proxies past 3.66 km; high aerial 36.8 ->
+  14.0 ms. No findable boundary in stills or a fly; with patches the far
+  field has 10-15 % more contrast than with trees (coverage: patches cover
+  about 10 points less ground; which side is right was being tested with
+  the path tracer when the machine went down).
+- `--effects ground-canopy=1`: GI probes' uncached ground hits took open sky;
+  the forest floor's sky was 3.4x the path tracer's, now 1.18x; the floor's
+  total light equals the tracer's (1.005x).
+- `--weather scattered`, `cloud-cells=2`, `cloud-cirrus-veil=1`,
+  `cloud-flat-base` (see below), `far-matte=1`, `--sky-reflection horizon`,
+  `--foliage-specular-aa neighbours` (same-leaf rule).
+- `--grass blades`: the FIRST ground-cover generator (blades to 192 m fading
+  into a shader grain). The user rejected it; see below. Off by default.
+- Tools: `meridian-cook --clusters` (cluster cache off the GPU),
+  `--capture-views` views named `*.pfm`, per-view camera motion in
+  `--capture-views`, `tools/routes/parity-relief.route` on a lane branch.
+- Exposure snaps to its target after a cut. Before this, every capture of
+  30-45 frames was 1-1.6 EV darker than the game: every absolute brightness
+  judgement made on captures before main 0517b605 is void (A/B ratios hold).
+
+**What the user said, in order (2026-12-03):**
+- "everything needs to be photorealistic"; no frame may show where grass
+  (or any representation) ends.
+- Afternoon topics: grass, sun light through the canopy, close lighting
+  under the trees ("inside the forests it doesn't look natural at all"),
+  small shadows (contact, micro).
+- On the grass, three times: the fade is "clearly noticeable when they
+  start, diminish and end"; "would need to span at least 3x the range
+  before starting to reduce"; "even at 3x the range it's still very very
+  noticeable".
+- A screenshot of the clouds toward the sun with contour lines
+  (`.superpowers/fable-review/reports/user-2026-12-03/clouds-toward-sun.png`).
+
+**In flight when the user shut down (15:50), each on a pushed branch; read
+the lane's Closing before touching it:**
+
+| Lane (worktree) | Branch | State |
+|---|---|---|
+| ground (`meridian-ground`) | `day-ground-table` | Third approach, just begun: a blade-field response table baked from the real blade shader, the ground past the blades shaded from it, so the far field is the prefiltered near field by construction. Proof by numbers first. Est. 3-4 h. `day-ground-agg` (d034920b): 3-D-distance quadtree, aggregation, `grass-range=N`; fixed from the air (no disc), two materials at eye height. `meridian-ground/build-release` is the user's pinned build of it |
+| canopy (`meridian-shade`) | `day-canopy` and its exposure branch | `exposure-shade=N` (coverage-weighted highlight rule + shade cap raised by N EV) being built. Settled forest interior: EV 9.80, display mean 46/255; the plain meter wants 7.41 (mean 100); the highlight rule and the 3 EV shade cap both bind. `canopy-sun` (+2-3 % for 0.5 ms) and `leaf-through` (no effect: leaf transmittance too low) are parked, not shipped |
+| near (`meridian-seam`) | `day-near` | `--gi hybrid` near field: clear win on grass, almost nothing in the forest (radius capped at 180 px). `near-reach=3` was worse (stole the fine samples). A 12-step cubic variant was next; if it finds little, the interior's flatness is exposure and content (bare floor), not occlusion |
+| shadows (`meridian-clouds`) | `day-shadows` | `contact-screen=1`: fixed-pattern screen-space march, 0.09-0.12 ms, blades cast and receive through depth. Stability pairs not yet run |
+| sky (`meridian-palette`) | `day-sky` | The contour lines are the view march's sun march never leaving the layer at `cloud-cells=2` (it tests against the global top) and falling back to the 29 m shadow map. Fix built: `cloud-sun-march=1`, `cloud-forward-diffuse=1`. Until merged keep `cloud-flat-base` out of the configuration |
+| perf (`meridian-far`) | `day-perf` | `--effects voxel-brick-hiz=1`: per-brick Hi-Z with a phase-1 retest, image-equal in stills and motion, -1 to -2.5 ms in forest views, nothing at the start view. Route pair and build-check owed. Relief route on the morning configuration: 14.77 ms average, 1 % low 44.7 fps, voxel passes 5.3-7.4 ms per ground segment |
+
+**Open, in the user's words or measured:**
+- Grass: the whole meadow must read as covered; see the ground lane.
+- Forest interior near black: exposure bounds (above), leaf energy (a
+  palette with twice the leaf energy is 1.1 EV brighter inside but equals
+  the meadow from outside), an empty forest floor.
+- Leaves: a milky grey-blue haze on sunlit leaves up close (no
+  `--sky-reflection` mode removes it); backlit leaves are dark slabs.
+- Clouds: tops read smooth (quarter-resolution march; half-res costs 15 %
+  more flicker and was rejected); cover 24 % against his 29-37 %.
+- No forest beyond the terrain crop.
+
+**What the director got wrong (so the next one does not):**
+- Judged the grass on stills and band means, twice. The user judges in
+  motion, walking and flying; a matched mean hides a difference in
+  structure. Ask "would the user find the line while playing".
+- Steered the dark forest to albedo; a lane's split showed the sun term.
+  Guessed cloud shadow, meadow albedo and a cloud ramp as causes; each was
+  wrong. Have a lane split the cause before steering.
+- Trusted capture brightness for hours while captures were 1-1.6 EV dark.
+- Lanes sat dead or idle for one to two hours twice (scout, audit) and one
+  polled 22 minutes for the GPU: check lanes on the clock, and lanes queue
+  on the flock, never poll.
+- Sent a command to the user while its build directory was being rebuilt.
+  The user's build directory is pinned; lanes build elsewhere.
+- Usage: eight Opus lanes plus a Fable director burn a 5-hour window in
+  under three hours; the week went from 50 % to 71 %.
+
+## 0. Evening shift 2026-12-02 (18:45-20:15)
 
 Eight lanes for ninety minutes. Where this section and sections 2-5 or 8
 differ, this section is the newer truth. Lane reports, each with a closing
