@@ -14,6 +14,9 @@ const uint kGrassBladesPerPatch = 32u;
 const uint kGrassMaxPatches = 32768u;
 // The tallest blade, m (a clump's tallest at full height).
 const float kGrassMaxHeight = 1.3;
+// The farthest a tip reaches sideways from its root, m: lean (bend <= 0.95)
+// plus the wind's push (<= 0.7), per m of the tallest blade (grass.mesh).
+const float kGrassMaxReach = 1.65 * kGrassMaxHeight;
 
 // Must match GrassPatchesHeader in C++: the mesh task arguments, the
 // blades' albedo (Renderer::Grass), then the list. A patch: its corner
