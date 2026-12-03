@@ -321,7 +321,7 @@ show one game minute of drift.
 
 `--lod-error PX` sets the LOD threshold (default 1 pixel; 0 = full
 detail, for A/B); `--bloom INTENSITY SCATTER` sets the glare (default
-0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-footprint=1,cloud-base-light=1,cloud-cirrus=1,cloud-cells=2,cloud-flat-base=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0,shade-light=1`
+0.015 0.7; `--bloom 0 0` = off, for A/B); `--effects pom=0,pom-depth=3,pom-shadow=0,terrain-detail=1,sward=0,canopy=0,micro=0,micro-strength=.5,contact=0,contact-length=2,bloom=0,cloud-outline=1,cloud-footprint=1,cloud-base-light=1,cloud-cirrus=1,cloud-cells=2,cloud-flat-base=1,cloud-shadow=0.6,aerial-distance=0.5,cutout-bias=0,taa-stable=0,gi-clumping=0,shade-light=1,far-matte=1`
 sets the live effect toggles (defaults = normal rendering; for A/B; `cloud-flat-base` (0..1, default 0) gives cumulus level, greyer bases under billowed tops: a narrower base ramp, half the erosion at the base, and the sun's in-scatter darkened over the lowest 14 % of the layer (decisions.md "Cloud flat bases"); `cloud-cells` (0..3, default 0) shrinks the weather cells to 4096 m / 2^N and thins cumulus by the square root, so fair weather is a field of more, smaller clouds; the view, the weather map, the cloud shadows and the sky capture all read it (decisions.md "Cloud cells: a field of smaller cumulus"); `cloud-shadow` (0..1, default 1) is how much of the clouds' sun shadow surfaces, GI and the sky irradiance take, `mix(1, T, S)` (Unreal's cloud shadow on surface strength; the clouds' own self-shadow keeps all of it); `aerial-distance` (0..4, default 1) scales the distance surfaces read the aerial perspective at (Unreal's aerial perspective view distance scale): below 1 less haze between the camera and the ground, the sky unchanged, 0 none (an A/B for how much of a far value is the air); `gi-clumping` is the clumping index on the GI's paths through the far-field canopy: 0, the default, measures it from the loaded trees' far-field bakes (startup prints `Far field clumping index`), a value 0.3..1 overrides it, and 1 is the uniform medium as before, decisions.md "GI canopy clumping"); `--far-sward on|off`
 (default on) sets the terrain's sward past the grass mat (`TerrainMaterial::sward`:
 canopy light, clumps and no plane sheen where the grass mat grows; `sward=0` in
@@ -686,7 +686,12 @@ patches:` with counts, MiB and ms) and the cell cull draws them instead of
 the cell's trees where a 4 m voxel projects at most `kVoxelPixels` x
 `--lod-error` pixels (3.66 km at 2560x1440), up to the far switch. Main
 view only: the cascades and GI are unchanged. `--effects patches=0` (a view
-option) draws the trees instead, for an A/B in one launch. The bake is
+option) draws the trees instead, for an A/B in one launch.
+`--effects far-matte=1` (default 0): leaf voxels (trees' and patches') turn
+matte from a quarter of the patch switch distance (~0.9 km at 2560x1440) to
+it (~3.66 km): roughness up to 0.85 and a fifth of the specular, the
+Megaplants far representation's answer, so the trees' far crowns lose the
+blue-grey sheen and meet the patches at the switch. The bake is
 cached in the placement cache (`forest-patches.bin`, one file, rebuilt when
 any input changes).
 `--far-shadows tlas|voxel` (default voxel): sun shadow rays from receivers

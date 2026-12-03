@@ -1156,6 +1156,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.voxelFine = impl_->voxelFine;
   scene.voxelLeafAmbient = impl_->voxelLeafAmbient;
   scene.shadeLight = impl_->shadeLight || impl_->effects.shadeLight ? 1u : 0u;
+  scene.farMatte = impl_->effects.farMatte ? 1u : 0u;
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);

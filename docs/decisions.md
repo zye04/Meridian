@@ -8580,3 +8580,20 @@ Behind `--forest-patches on`, default off.
 - **Removed** after review: with the thinned shell the two sides are not
   complementary (the patch's folded top against the trees' lower layers),
   and it bought nothing visible.
+
+## Far matte for voxel leaves (lane far, 2026-12-03 night)
+
+- **Why:** at the patch switch the trees' far crowns read blue-grey, soft
+  and larger than the patches' (climb view, frozen time, order swapped:
+  the step is real, not time or exposure). The light-split debug views had
+  the trees above the patches in specular (-0.014..-0.023 L for the
+  patches) and in sun (-0.013..-0.023); the Megaplants far representation
+  is matte (roughness 0.85, specular about a fifth of default).
+- **Built:** `--effects far-matte=1` (`Effects::farMatte`,
+  `SceneData::farMatte` at 2992, 2992 -> 3008 B): leaf voxels turn matte
+  over a quarter of the patch switch distance to the switch.
+- **Measured** (climb pose, frozen time, morning flags, rows 120-600):
+  forest pixels patches vs trees -0.0045/-0.0063/-0.0031/-0.0004 L without,
+  -0.0028/-0.0036/-0.0013/+0.0007 with; meadow pixels +0.003..+0.007 and
+  luminance std +10 % either way. It halves the forest step; the rest is
+  not specular (the trees' crowns stay larger and blue-grey at 1:1).

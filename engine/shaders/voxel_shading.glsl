@@ -83,6 +83,9 @@ uvec4 voxelShadingInfo(SceneBuffer scene, VoxelQuad q, bool cascade) {
 // apart (|N1 - N2|^2 = 2 - 2 cos). The value stands for the squared normal
 // change over both screen axes together (the sum the function expects).
 const float kVoxelNeighbourNormalChange = 1.0;
+// The forest patch voxel edge (forest_patch.h kPatchVoxelEdge): where it
+// projects to kVoxelPixels x the LOD threshold the patches take over.
+const float kFarMatteVoxelEdge = 4.0;
 
 SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
     SceneBuffer scene = pc.scene;
@@ -145,7 +148,23 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
         s.normal = -s.normal;
     }
 
+    // Far matte: from a quarter of the patch switch distance out to it, a
+    // leaf voxel turns as matte as the Megaplants far representation
+    // (roughness 0.85, a fifth of the specular), so far crowns lose the
+    // blue-grey sheen the patch voxels (several trees' lobes in one) never
+    // had, and the two agree at the switch.
+    float matte = 0.0;
+    if (scene.farMatte != 0u && isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
+        float switchDistance = kFarMatteVoxelEdge * abs(scene.projectionScale.y) * 0.5 /
+                               (scene.inverseResolution.y * kVoxelPixels * scene.lodErrorPixels);
+        matte = smoothstep(0.25 * switchDistance, switchDistance, length(relative));
+        s.perceptualRoughness = mix(s.perceptualRoughness, max(s.perceptualRoughness, 0.85), matte);
+    }
     Shading sh = beginShading(s, relative);
+    if (matte > 0.0) {
+        sh.f0 *= mix(1.0, 0.2, matte);
+        sh.energyCompensation = 1.0 + sh.f0 * (1.0 / max(sh.dfg.y, 1e-4) - 1.0);
+    }
     if (scene.leafLight != 0u && isLeafMesh(scene, scene.meshes.meshes[cluster.mesh])) {
         float leafCrownR = mix(1.0, exp(-voxelBoxDepth(axisWord, normalize(toLocal * reflect(-sh.V, sh.N)))),
                                scene.microShadowStrength);

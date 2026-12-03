@@ -275,6 +275,9 @@ struct Effects {
   bool forestPatches = true; // where baked (setForestPatches): draw patches; off = the trees (A/B)
   bool stableTaa = true; // TAA: Catmull-Rom history, 3x3 reconstruction, no motion sharpen; off = sharper, less stable
   bool shadeLight = false; // Renderer::setShadeLight, per view for A/B
+  // Voxel leaves turn matte with distance (roughness 0.85, a fifth of the
+  // specular), fully by the forest patch switch: the far forest's sheen.
+  bool farMatte = false;
 };
 
 // GPU time of one named frame pass.
