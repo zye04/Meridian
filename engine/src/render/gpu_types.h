@@ -678,6 +678,8 @@ struct SceneData {
   uint32_t farMatte = 0;
   // Effects::canopySun.
   uint32_t canopySun = 0;
+  // Effects::canopySky.
+  uint32_t canopySky = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -718,6 +720,7 @@ static_assert(offsetof(SceneData, skyReflection) == 2984);
 static_assert(offsetof(SceneData, shadeLight) == 2988);
 static_assert(offsetof(SceneData, farMatte) == 2992);
 static_assert(offsetof(SceneData, canopySun) == 2996);
+static_assert(offsetof(SceneData, canopySky) == 3000);
 static_assert(sizeof(SceneData) == 3008);
 
 // Must match MeshInfo in common.glsl.

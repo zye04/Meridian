@@ -53,6 +53,19 @@ mat3 frameRotation(uint frame) {
     return mat3(1.0) + s * k + (1.0 - c) * (k * k);
 }
 
+// The share of a uniform sky a point inside a horizontally uniform canopy
+// sees, from the canopy's transmittance straight up: with the optical depth
+// tau above it (spherical leaves, the same tau / mu along every zenith
+// cosine mu), the cosine-weighted hemisphere's transmittance is
+// 2 E3(tau) = 2 * integral over mu in (0, 1] of exp(-tau / mu) mu, below
+// the vertical exp(-tau) inside a canopy (4-point Gauss-Legendre).
+float canopyDiffuseTransmittance(float vertical) {
+    float tau = -log(max(vertical, 1e-6));
+    const vec4 x = vec4(0.0694318, 0.3300095, 0.6699905, 0.9305682);
+    const vec4 w = vec4(0.1739274, 0.3260726, 0.3260726, 0.1739274);
+    return 2.0 * dot(w, x * exp(-tau / x));
+}
+
 void main() {
     GiBuffer gi = pc.scene.gi;
     uint probe = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
@@ -169,6 +182,9 @@ void main() {
             vec3 albedo = reflected + transmitted;
             vec3 single = sunAtProbe * sunVisible * leafPhase(dot(sun, direction), reflected, transmitted) +
                           albedo / (2.0 * kPi) * skyVisible * skyIrradiance;
+            if (pc.scene.canopySky != 0u) {
+                skyVisible = canopyDiffuseTransmittance(skyVisible);
+            }
             float recollision = min(1.0 - skyVisible, 0.95);
             leaf = single / (1.0 - recollision * albedo);
         }
