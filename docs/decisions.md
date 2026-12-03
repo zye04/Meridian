@@ -8720,3 +8720,35 @@ changes level). No instance ids (one indirect draw, id 0 under the
 visibility buffer), no CPU work, ~512 KiB of VRAM. The blade albedo comes
 from the game (the grass tint x the scanned grass albedo); the sward's
 colour is the shaded mat's and about 0.07 of it.
+
+
+## Sward grain: one grass field to the horizon (ground lane, 2026-12-03)
+
+The user's condition for `--grass blades` (night of 2026-12-03): no frame
+may show "grass close to the camera and none on the mid to far field". With
+matched band means the frame still failed: the blade field was high-contrast
+and green, everything past it a smooth olive surface. Structure and hue
+differed, not brightness.
+
+- **Hue:** with `--grass blades` the sward and the blades share one tint,
+  halfway between the olive sward-only tint and the scanned grass's. Display
+  G/R at w4 by distance band: 1.28-1.37 everywhere (the reference's 2.jpg
+  1.3-1.5; before, 1.13 far and 1.6 near).
+- **Grain:** `TerrainMaterial::swardGrain` (surface.glsl `swardGrain`, two
+  spare bits of `swardNearScale`, no layout change): a stipple of tufts
+  about 2-4 pixels across at every distance. The tuft octave is picked
+  from the pixel footprint (cell = 2 x footprint, 0.125 m finest, doubling)
+  and cross-faded with the next, each octave a fixed world pattern, so
+  moving changes only their weights; each tuft is sharpened value noise
+  lit on its sun side (the noise a third of a cell toward the sun);
+  metre-scale patches at a quarter; triplanar on steep ground so it does
+  not stretch along slopes. Measured: band contrast (2-8 px DoG of
+  luminance over its mean, `.superpowers/night3/ground/grain.py` in the
+  ground worktree) of the far meadow at w4 0.14-0.15, against 2.jpg's
+  0.15-0.18 and 0.04 before; from the camera out it falls 0.53, 0.51, 0.45,
+  0.38, 0.34, 0.28, 0.26, 0.20, 0.15, no knee at the blades' end. First
+  tries: 0.5-4 m fixed octaves read as moss / camouflage blotches (0.13-0.15
+  but the wrong scale); 3.5 x footprint at amplitude 1.0 overshot (0.24-0.26).
+- **Cost:** `scene terrain` at w4 4.58 ms with the grain against ~3.7 ms
+  without (one run each, placement on, no trees), the triplanar's steep
+  slopes included. To bring down later (a single plane below ~40 degrees).
