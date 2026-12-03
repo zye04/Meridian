@@ -1922,6 +1922,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.exposure = impl_->exposureBuffer.address;
   postConstants.exposureCompensation = camera.exposureCompensation;
   postConstants.gradeExposureEv = impl_->grade.exposureEv;
+  postConstants.exposureShade = impl_->effects.exposureShade;
   postConstants.skyIrradiance = impl_->skyIrradianceBuffer.address;
 
   // --- Auto-exposure: histogram of the resolved frame, then adaptation.

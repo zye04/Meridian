@@ -24,6 +24,11 @@ const float kMeanToGreyEv = 0.8;
 // out the sky behind them. The Chlorophyll frames keep cloud tops at OKLCh
 // L ~0.87.
 const float kHighlightPercentile = 0.95;
+// Effects::exposureShade: a forest interior's sky gaps and sunflecks cover
+// ~11 % of the frame at the plain meter's exposure (clearings forest pose);
+// a camera or an eye exposes for the interior and lets them clip. Open
+// views have none over white at their meter, so they do not move.
+const float kShadeHighlightPercentile = 0.85;
 const float kHighlightMax = 2.0;
 // Shade: the exposure never rises more than this above the one an open,
 // sunlit landscape would meter at the camera's light
@@ -52,7 +57,8 @@ void main() {
     float cumulative = 0.0;
     float logSum = 0.0;
     float weightSum = 0.0;
-    float highlight = float(total) * kHighlightPercentile;
+    float highlight = float(total) *
+        (post.exposureShade > 0.0 ? kShadeHighlightPercentile : kHighlightPercentile);
     float highlightLog = kMinLogLuminance;
     for (uint i = 0u; i < kHistogramBins; ++i) {
         float count = float(post.histogram.bins[i]);
@@ -80,7 +86,7 @@ void main() {
         float openLuminance = kOpenReflectance / 3.14159265 * post.skyIrradiance.openIlluminance;
         float openEv = log2(max(openLuminance, 1e-6) * 100.0 / 12.5) - kMeanToGreyEv;
         target = max(target, highlightLog - log2(1.2 * kHighlightMax));
-        target = max(target, openEv - kMaxShadeLiftEv + post.gradeExposureEv) - post.exposureCompensation;
+        target = max(target, openEv - kMaxShadeLiftEv - post.exposureShade + post.gradeExposureEv) - post.exposureCompensation;
         target = clamp(target, kMinEv100, kMaxEv100);
     }
 
