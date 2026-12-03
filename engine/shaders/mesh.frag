@@ -197,6 +197,14 @@ void main() {
     Shading sh = beginShading(s, inRelativePosition);
     sh.leafSunSpecular = terrainSpecular;
     sh.leafAmbientSpecular = terrainSpecular;
+#ifdef GRASS
+    // Far blades are seen at grazing angles, where Fresnel would make the
+    // field a sheet of sky reflection brighter than the sward it ends in;
+    // a mat of blades hides most of that sheen in its own depth.
+    float grassSheen = mix(1.0, 0.2, smoothstep(10.0, 60.0, length(inRelativePosition)));
+    sh.leafSunSpecular = grassSheen;
+    sh.leafAmbientSpecular = grassSheen;
+#endif
 
     vec3 sunRadiance = vec3(0.0);
     // A coarse LOD triangle can face away from the sun where the
