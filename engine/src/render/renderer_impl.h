@@ -593,6 +593,11 @@ struct Renderer::Impl {
   // last frame (placeCloudShadow); a change re-marches the whole map.
   int64_t cloudShadowSnap[2] = {};
   bool cloudShadowFullRefresh = true;
+  // The weather cell the shadow map and the sky capture were last marched
+  // with (placeCloudShadow); a change (cloud-cells from the G panel)
+  // re-marches both whole, not half the rows or a quarter of the texels.
+  float cloudFieldCell = 0.0f;
+  bool cloudFieldChanged = false;
 
   std::vector<GpuMesh> meshes;
   // Per mesh, its far-field template voxels (ClusterLod::farBricks and

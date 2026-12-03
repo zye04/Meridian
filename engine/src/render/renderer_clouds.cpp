@@ -281,6 +281,8 @@ void Renderer::Impl::drawWeatherMap(VkCommandBuffer cmd, const FrameData &frame)
 // bilinear lookup instead of jumping a texel when it crosses a texel's
 // centre. Off with the clouds.
 void Renderer::Impl::placeCloudShadow(Vec3 cameraPosition, Vec3 sunDirection) {
+  cloudFieldChanged = clouds.weatherCell != cloudFieldCell;
+  cloudFieldCell = clouds.weatherCell;
   if (!cloudsEnabled) {
     clouds.shadowSize = 0.0f;
     return;
@@ -299,7 +301,7 @@ void Renderer::Impl::placeCloudShadow(Vec3 cameraPosition, Vec3 sunDirection) {
   clouds.shadowSize = static_cast<float>(kCloudShadowSize);
   // Half the rows per frame keep their texels' clouds only while the grid
   // stays put; a step of the grid shifts what every texel stands for.
-  cloudShadowFullRefresh = !historyValid;
+  cloudShadowFullRefresh = !historyValid || cloudFieldChanged;
   for (int i = 0; i < 2; ++i) {
     const Vec3 &axis = i == 0 ? basis.right : basis.up;
     const double u = x * axis.x + double{cameraPosition.y} * axis.y + z * axis.z;
@@ -337,7 +339,7 @@ void Renderer::Impl::drawCloudShadow(VkCommandBuffer cmd, const FrameData &frame
 
 // After the cloud shadow map (the march reads it): one texel of every 2x2
 // block of the sky capture, all of them when the history resets (first
-// frame, swapchain rebuild). Any march set serves: they share the capture
+// frame, swapchain rebuild) or the weather cell changed. Any march set serves: they share the capture
 // binding.
 void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame) {
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet, cloudMarchSets[0]};
@@ -345,11 +347,12 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
                           nullptr);
   CloudConstants push;
   push.sceneBuffer = frame.sceneBuffer.address;
-  push.historyValid = historyValid ? 1 : 0;
+  const bool partial = historyValid && !cloudFieldChanged;
+  push.historyValid = partial ? 1 : 0;
   push.baseLight = effects.cloudBaseLight;
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, skyCapturePipeline);
-  const uint32_t texels = historyValid ? kSkyCaptureResolution / 2 : kSkyCaptureResolution;
+  const uint32_t texels = partial ? kSkyCaptureResolution / 2 : kSkyCaptureResolution;
   vkCmdDispatch(cmd, texels / 8, texels / 8, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
