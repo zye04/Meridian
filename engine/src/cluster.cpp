@@ -1,3 +1,4 @@
+#include <unistd.h>
 #include <meridian/cluster.h>
 #include <meridian/farfield.h>
 #include <meridian/mesh.h>
@@ -782,8 +783,10 @@ ClusterLod buildClusterLod(const MeshData &mesh, const VoxelSource *voxels) {
 
 void writeClusterCache(const std::filesystem::path &file, uint64_t sourceKey,
                        const std::vector<ClusterLod> &lods) {
-  // Written aside and renamed, so a crash never leaves a half file behind.
-  const std::filesystem::path partial = file.string() + ".partial";
+  // Written aside and renamed, so a crash never leaves a half file behind;
+  // the pid keeps two writers of one model (the game and meridian-cook
+  // --clusters) off each other's partial file.
+  const std::filesystem::path partial = file.string() + "." + std::to_string(getpid()) + ".partial";
   std::error_code error;
   {
     std::ofstream out(partial, std::ios::binary | std::ios::trunc);
