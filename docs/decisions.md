@@ -8148,6 +8148,69 @@ over a view every streak runs the same way.
   call.
 
 
+## Cloud cells: a field of smaller cumulus (clouds lane, 2026-12-03)
+
+The reference skies (`assets/reference/chlorophyll/twitter-2026-11-25/2.jpg`,
+`7.jpg`) are a field of fair-weather cumulus, dozens in view, from a few
+hundred meters to about 2 km across, receding to the horizon. Ours had
+three or four large clouds: the weather noise's Worley cells are 4096 m
+("Cloud noise and the weather map"), so fair coverage (0.35) gives about
+one cloud per 4 km cell, and the cumulus layer is up to 2 km thick. The
+evening's shapes v1 (flatter cumulus, fragments from the base noise) cut
+density inside the same cells and gave fewer clouds, not more.
+
+- **Choice (`--effects cloud-cells=N`, 0..3, default 0):** the weather cell
+  is 4096 m / 2^N, set once per frame in `SceneData::clouds.weatherCell`,
+  which every reader of the weather noise takes (the weather map, its
+  fallback beyond the map, the cloud shadow map, the sky capture and the
+  view march), so the shadows on the ground are the clouds seen; a power
+  of two keeps the noise periodic (noisePeriod / cell stays an integer).
+  The coverage threshold is calibrated on the noise's statistics, not the
+  cell, so the covered fraction stays the same: more, smaller clouds. The
+  large-cell regions (2x) and the regional modulation scale with it, which
+  keeps mixed sizes. Cumulus thickness scales by sqrt(cell / 4096) (1.2 km
+  -> 600 m at N = 2 and coverage 0.35), so small clouds stay wider than
+  tall: at N = 2 without it they stood as pillars. The weather map's 117 m
+  texels hold 1 km cells (8-9 texels across); N = 3 (512 m) reads
+  fragmented and noisier.
+- **Measured** (Release, 2560x1440, DLSS DLAA, `--look clearings
+  --placement off --time-scale 0`, sun 0.198 0.643 -0.740, camera
+  `-801.5 1079.7 -107.5 2.356 0.25`): `clouds` ms 0.52 at N = 0, 0.54 at N =
+  2 (thinned), 0.59 at N = 3; `weather` 0.40-0.44 at every N (single runs,
+  spread ~0.05). From above the layer (`-801.5 5500 -107.5 3.40 -0.5`)
+  the cloud shadows shrink with the clouds (N = 0 large blotches, N = 2
+  patches the size of the clouds beside them).
+- **Look:** `.superpowers/night3/clouds/B/up_sheet.jpg` (N = 0..3, before
+  thinning), `C/up.jpg` (N = 2, 3 thinned), `C/air.jpg` (N = 0, 2, 3 from
+  above) in the clouds worktree. Not yet: the flat grey bases of the
+  reference, its paler sky.
+
+## Cloud reconstruction at half resolution: rejected (clouds lane, 2026-12-03)
+
+Unreal's rims come from a quarter-resolution trace resolved into a
+half-resolution target, one pixel of each 2x2 block per frame in the
+order 0, 2, 3, 1 (scout report
+`.superpowers/fable-review/reports/2026-12-02-evening-scout-unreal-clouds.md`).
+Built as `--effects cloud-reconstruct=1` (branch `clouds-wip` 6f9180d:
+the march traces one half-resolution sub-pixel per frame, R2-jittered
+inside it, and the resolve writes the in-layer half-resolution
+histories, a fresh pixel weighted 4x, the others the clipped history).
+
+- **Measured** (Release, 2560x1440, DLSS DLAA, `--look clearings
+  --placement off --time-scale 0`, sun 0.198 0.643 -0.740, rim view
+  `-801.5 1079.7 -107.5 0.6 0.4`; flicker = frames 60 vs 61, sky rows
+  0-45%, 4x4 box, |difference| /255): p99 / p99.9 1.38 / 3.42 off, 2.17 /
+  4.90 on. `clouds` ms +0.03 to +0.05 (0.52 -> 0.55, zoomed 0.53 -> 0.58,
+  start view 0.49 -> 0.54). At `--fov 31` the rims are covered in a
+  half-resolution speckle; the footprint march alone (`cloud-footprint=1`)
+  is smooth at the same zoom.
+- **Why it fails here:** the same sample count spread over four times the
+  pixels: each half-resolution pixel gets a quarter of a texel's samples,
+  and our march (one jittered ray, interleaved along-ray noise) is noisier
+  per sample than Unreal's. Without the 4x weight each pixel's history
+  spans four times as many frames, which smears more in motion (G19). Not
+  pursued; the turn sequence was not run.
+
 ## Far field check: extinction floor (ground lane, 2026-12-02)
 
 The checked run of `--look clearings` on the relief patch aborted with "GPU
@@ -8235,3 +8298,21 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   view mean difference 0.15/255. Cost: two texel fetches per triangle
   pixel; frame time within noise (7.0-7.3 ms either way).
 - Not checked: in motion across the switch; forest views.
+
+## Cloud base light: the sky capture follows it (clouds lane, 2026-12-03)
+
+"Cloud bases: more light diffusing through" lit only the view march: under
+`--weather overcast` with `cloud-base-light=1` the deck turned grey and
+the ground went black, because the sky capture (the ground's ambient and
+specular sky) still saw the old, darker deck. The capture now takes the
+same push constant (`sky_capture.comp` sets `cloudBaseLight`).
+
+- **Measured** (`build-check`, 2560x1440, DLSS DLAA, `--look clearings
+  --placement off --weather overcast --time-scale 0`, sun 0.198 0.643
+  -0.740, camera `-801.5 1079.7 -107.5 2.356 0.15`, 90 frames, mean
+  /255): sky rows 0-500 93.7 off -> 110.9 on, ground rows 1000-1440 66.3
+  -> 56.8; the deck neutral grey instead of the clear sky's blue, the
+  ground a little darker under the brighter deck (auto exposure), not
+  black. `clouds` ms 0.42 both. Look:
+  `.superpowers/night3/clouds/D/ovc.jpg` in the clouds worktree. Sunset
+  with the capture following: not checked.

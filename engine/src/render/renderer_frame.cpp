@@ -631,6 +631,7 @@ void Renderer::setEffects(const Effects &effects) {
   impl_->effects.cloudOutline = std::clamp(effects.cloudOutline, 0.0f, 3.0f);
   impl_->effects.cloudBaseLight = std::clamp(effects.cloudBaseLight, 0.0f, 2.0f);
   impl_->effects.cloudCirrusBreakup = std::clamp(effects.cloudCirrusBreakup, 0.0f, 1.0f);
+  impl_->effects.cloudCells = std::clamp(effects.cloudCells, 0, 3);
   impl_->effects.cloudShadowStrength = std::clamp(effects.cloudShadowStrength, 0.0f, 1.0f);
   impl_->effects.aerialDistanceScale = std::clamp(effects.aerialDistanceScale, 0.0f, 4.0f);
 }
@@ -748,6 +749,10 @@ void Renderer::setWeather(const Weather &weather) {
   const float type = std::clamp(here.type, 0.0f, 1.0f);
   clouds.groundCoverage = here.coverage;
   clouds.shadowStrength = impl_->effects.cloudShadowStrength;
+  // Every reader of the weather noise (the map, its fallback, the shadow
+  // map, the sky capture) takes the cell from here, so the shadows sit
+  // under the clouds seen; a power of two keeps the noise periodic.
+  clouds.weatherCell = static_cast<float>(kWeatherCell >> impl_->effects.cloudCells);
   impl_->cameraCloudLayer[0] = std::lerp(kStratusBottom, kCumulusBottom, type);
   impl_->cameraCloudLayer[1] = std::lerp(kStratusTop, kCumulusTop, type);
 

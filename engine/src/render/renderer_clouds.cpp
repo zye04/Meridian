@@ -346,6 +346,7 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
   CloudConstants push;
   push.sceneBuffer = frame.sceneBuffer.address;
   push.historyValid = historyValid ? 1 : 0;
+  push.baseLight = effects.cloudBaseLight;
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, skyCapturePipeline);
   const uint32_t texels = historyValid ? kSkyCaptureResolution / 2 : kSkyCaptureResolution;

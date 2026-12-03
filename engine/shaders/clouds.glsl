@@ -17,6 +17,8 @@ const int kWeatherFallbackOctaves = 1;
 const float kWeatherMapBlendTexels = 64.0;
 // Width of the coverage threshold's soft edge in weather noise units.
 const float kCoverageEdge = 0.15;
+// The weather cell at cloud-cells 0 (kWeatherCell, gpu_types.h).
+const float kDefaultWeatherCell = 4096.0;
 // Cell size of the weather noise's large-cell regions over weatherCell.
 const float kLargeCellScale = 2.0;
 // Mean of the weather Worley octaves (weatherNoise's 0.46 / mean regional).
@@ -214,11 +216,14 @@ vec4 weatherMapAt(vec3 world) {
 }
 
 // Bottom and top of the layer (m above sea level) for a cloud type (0
-// stratus .. 1 cumulus); cumulus towers grow with coverage.
+// stratus .. 1 cumulus); cumulus towers grow with coverage, and thin with
+// the square root of the weather cell (Effects::cloudCells) so smaller
+// cells stay wider than tall.
 vec2 cloudLayer(float type, float coverage) {
     Clouds c = pc.scene.clouds;
     float t = clamp(type, 0.0, 1.0);
-    float cumulusTop = mix(mix(c.cumulusBottom, c.cumulusTop, 0.4), c.cumulusTop, coverage);
+    float thickness = (c.cumulusTop - c.cumulusBottom) * sqrt(c.weatherCell / kDefaultWeatherCell);
+    float cumulusTop = c.cumulusBottom + thickness * mix(0.4, 1.0, coverage);
     return vec2(mix(c.stratusBottom, c.cumulusBottom, t), mix(c.stratusTop, cumulusTop, t));
 }
 
