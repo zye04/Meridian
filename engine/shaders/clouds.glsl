@@ -377,7 +377,9 @@ float cloudShadowMap(vec3 world, out float weight) {
 // applies. 1 above the layer.
 const vec2 kCloudShadowFallbackFit = vec2(0.72, 2.6); // a, p
 // Mean path through the layer between independent clouds (m), stratus to
-// cumulus: billowed cumulus cells are smaller and closer than stratus sheets.
+// cumulus, fitted at the default weather cell: billowed cumulus cells are
+// smaller and closer than stratus sheets. Scaled with the cell
+// (Effects::cloudCells); the layer's thickness scales in cloudLayer.
 const vec2 kCloudShadowCrossingLength = vec2(4900.0, 1550.0);
 
 float cloudShadowFallback(vec3 world, bool marched) {
@@ -393,7 +395,8 @@ float cloudShadowFallback(vec3 world, bool marched) {
     vec2 xz = world.xz + sun.xz * ((middle - world.y) / sunHeight);
     WeatherSample local = weatherAt(pc.scene, vec3(xz.x, 0.0, xz.y));
     float crossingLength = mix(kCloudShadowCrossingLength.x, kCloudShadowCrossingLength.y,
-                               clamp(local.type, 0.0, 1.0));
+                               clamp(local.type, 0.0, 1.0)) *
+                           (pc.scene.clouds.weatherCell / kDefaultWeatherCell);
     float crossings = (layer.y - bottom) * length(sun.xz) / (sunHeight * crossingLength);
     float meanCoverage = clamp(local.coverage * (1.0 + kCoverageEdge) - 0.5 * kCoverageEdge, 0.0, 1.0);
     float meanK = 1.0 - kCloudShadowFallbackFit.x * pow(clamp(local.type, 0.0, 1.0), kCloudShadowFallbackFit.y);
