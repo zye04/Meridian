@@ -222,8 +222,8 @@ vec4 weatherMapAt(vec3 world) {
 vec2 cloudLayer(float type, float coverage) {
     Clouds c = pc.scene.clouds;
     float t = clamp(type, 0.0, 1.0);
-    float thickness = (c.cumulusTop - c.cumulusBottom) * sqrt(c.weatherCell / kDefaultWeatherCell);
-    float cumulusTop = c.cumulusBottom + thickness * mix(0.4, 1.0, coverage);
+    float tallest = c.cumulusBottom + (c.cumulusTop - c.cumulusBottom) * sqrt(c.weatherCell / kDefaultWeatherCell);
+    float cumulusTop = mix(mix(c.cumulusBottom, tallest, 0.4), tallest, coverage);
     return vec2(mix(c.stratusBottom, c.cumulusBottom, t), mix(c.stratusTop, cumulusTop, t));
 }
 
