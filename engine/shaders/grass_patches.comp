@@ -75,11 +75,18 @@ void main() {
     vec3 camera = scene.cameraPosition;
     vec2 centre = floor(camera.xz / (2.0 * size)) * (2.0 * size);
     vec2 corner = centre + (vec2(i) - float(kGrassGrid / 2u)) * size;
+    float range = clamp(pc.patches.albedo.w, 1.0, 4.0);
+    // Outside this level's leaves (twice its parent's split distance away,
+    // horizontally), before any height sample.
+    vec2 away = max(max(corner - camera.xz, camera.xz - corner - size), 0.0);
+    if (length(away) >= 2.0 * grassSplitDistance(level, range) + 2.0 * size) {
+        return;
+    }
 
     float lowest;
     float highest;
     float d = nodeDistance(terrain, camera, corner, size, lowest, highest);
-    if (level > 0u && d < grassSplitDistance(level)) {
+    if (level > 0u && d < grassSplitDistance(level, range)) {
         return;
     }
     if (level + 1u < kGrassLevels) {
@@ -87,16 +94,17 @@ void main() {
         float parentLowest;
         float parentHighest;
         if (nodeDistance(terrain, camera, parent, 2.0 * size, parentLowest, parentHighest) >=
-            grassSplitDistance(level + 1u)) {
+            grassSplitDistance(level + 1u, range)) {
             return;
         }
-    } else if (d >= kGrassEnd) {
+    } else if (d >= grassEnd(range)) {
         return;
     }
 
     vec2 middle = corner + 0.5 * size;
     float ground = terrainHeight(terrain, middle);
-    float density = grassLevelDensity(level, length(vec3(middle.x, ground, middle.y) - camera));
+    float density =
+        grassLevelDensity(level, range, length(vec3(middle.x, ground, middle.y) - camera));
     // A tip leans and blows up to kGrassMaxReach beyond its root, so a
     // patch just outside a side plane can still have tips on screen.
     vec3 boxLo = vec3(corner.x - kGrassMaxReach, lowest, corner.y - kGrassMaxReach) - camera;

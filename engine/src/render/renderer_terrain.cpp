@@ -384,7 +384,7 @@ void Renderer::Impl::generateGrass(VkCommandBuffer cmd, const FrameData &frame) 
   }
   const GrassPatchesHeader initial{{0, 1, 1},
                                    0,
-                                   {grassAlbedo.x, grassAlbedo.y, grassAlbedo.z, 0.0f},
+                                   {grassAlbedo.x, grassAlbedo.y, grassAlbedo.z, effects.grassRange},
                                    {grassFarAlbedo.x, grassFarAlbedo.y, grassFarAlbedo.z, 0.0f}};
   vkCmdUpdateBuffer(cmd, grassPatches.buffer, 0, sizeof(initial), &initial);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,

@@ -209,13 +209,17 @@ void main() {
         side = vec3(1.0, 0.0, 0.0);
     }
 
-    // Aggregation: fewer blades far out stand for the ones they replace by
-    // widening (coverage share relative to level 0 at full count), at the
-    // same height; none narrower than about a render pixel, against jitter
-    // shimmer.
-    float share = count / float(kGrassBladesPerPatch) / float(1u << (2u * level));
-    float halfWidth = kBladeHalfWidth * max(inversesqrt(max(share, 1e-7)), 1.0);
+    // Aggregation: fewer blades far out stand for the ones they replace at
+    // the same height (share = their count relative to level 0's), widening
+    // by 1 / share so the cover seen from above holds, until a tuft is
+    // kTuftPixels wide; past that by 1 / sqrt(share), which holds its width
+    // in pixels (the ground under it carries the field's mean). None
+    // narrower than about a render pixel, against jitter shimmer.
+    const float kTuftPixels = 4.0; // half width
+    float share = max(count / float(kGrassBladesPerPatch) / float(1u << (2u * level)), 1e-7);
     float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / scene.projectionScale.y;
+    float halfWidth = kBladeHalfWidth * max(inversesqrt(share), 1.0);
+    halfWidth = max(halfWidth, min(kBladeHalfWidth / share, kTuftPixels * pixel));
     halfWidth = max(halfWidth, 0.6 * pixel);
 
     // Far out the field converges to the sward it ends in: one colour, no
