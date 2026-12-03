@@ -1908,15 +1908,17 @@ int main(int argc, char **argv) {
   renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
   renderer.setShadeLight(options.shadeLight);
   // Generated blades: the scanned grass's own tint near (a blade's green),
-  // the sward's (gGrassTint) by 60 m, so they hand over to it without a
-  // colour step.
+  // the sward's (gGrassTint) by 60 m, darker by kFarBladeShade there: sparse
+  // far blades are lit like an open surface, while the sward they meet is a
+  // shaded mat, so at the same albedo they read as a brighter band.
+  constexpr float kFarBladeShade = 0.6f;
   const auto bladeAlbedo = [](meridian::Vec3 tint) {
     return meridian::Vec3{std::min(tint.x, 2.0f) * kGrassMatAlbedo.x,
                           std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
                           std::min(tint.z, 2.0f) * kGrassMatAlbedo.z};
   };
   renderer.setGrass({options.grass, bladeAlbedo(gGrassTintGiven ? gGrassTint : kGrassTint),
-                     bladeAlbedo(gGrassTint)});
+                     bladeAlbedo(gGrassTint) * kFarBladeShade});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);
