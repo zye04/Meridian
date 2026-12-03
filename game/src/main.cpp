@@ -1653,7 +1653,8 @@ constexpr std::string_view kViewOptions[] = {
     "--camera",     "--sun",           "--grade",      "--haze",         "--fov",
     "--bloom",      "--effects",       "--game-time",  "--freeze-time",  "--time-scale",
     "--weather",    "--weather-front", "--debug-view", "--debug-filter", "--frames",
-    "--sky-reflection", "--foliage-roughness-floor", "--foliage-specular-aa"};
+    "--sky-reflection", "--foliage-roughness-floor", "--foliage-specular-aa",
+    "--voxel-self-shadow", "--voxel-shadow-offset"};
 
 struct CaptureView {
   std::string name;
@@ -2182,6 +2183,8 @@ int main(int argc, char **argv) {
     renderer.setSkyReflection(run->skyReflection);
     renderer.setFoliageRoughnessFloor(run->foliageRoughnessFloor);
     renderer.setFoliageSpecularAa(run->foliageSpecularAa);
+    renderer.setVoxelSelfShadow(run->voxelSelfShadow);
+    renderer.setVoxelShadowOffset(run->voxelShadowOffset);
     if (filterPickPending) {
       renderer.keepDebugTargets(false);
     }
