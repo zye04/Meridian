@@ -231,7 +231,8 @@ void main() {
         height *= 1.15;
     }
     // With distance the blade's normal turns to the ground's, as the sward's.
-    float flatten = 0.25 + 0.35 * smoothstep(5.0, 30.0, distanceToCamera);
+    float flatten = 0.25 + 0.35 * smoothstep(5.0, 30.0, distanceToCamera) +
+                    0.4 * smoothstep(30.0, 80.0, distanceToCamera);
 
     uint v0 = b * 8u;
     // A head is a near-square at the tip: the last two rows close together,
@@ -264,7 +265,9 @@ void main() {
             outPreviousClip[v] = scene.previousViewProjection *
                                  displayedPosition(scene, previousWorld - scene.previousCameraPosition);
             // Herb leaves lie low but open: shaded as the mat's middle.
-            outUv[v] = vec2(herb ? 0.5 + 0.3 * t : t, clumpShade);
+            // Far blades shade as the open ground they converge to: no
+            // darkening toward the root (the field's grain is gone).
+            outUv[v] = vec2(kind > 0.0 ? t : mix(herb ? 0.5 + 0.3 * t : t, 1.0, evenness), clumpShade);
             outTangent[v] = vec4(tint, kind);
             outMaterialIndex[v] = 0u;
         }
