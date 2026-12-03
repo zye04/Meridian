@@ -315,8 +315,9 @@ struct VoxelInputs {
 constexpr uint32_t kVoxelTextureSize = 512;
 
 // Fills every primitive's cluster hierarchy from the cache next to the
-// glTF, building and caching them when it is missing or stale.
-void loadClusters(const std::filesystem::path &gltf, std::vector<MeshData> &meshes,
+// glTF, building and caching them when it is missing or stale. Returns
+// whether a current cache is on disk afterwards.
+bool loadClusters(const std::filesystem::path &gltf, std::vector<MeshData> &meshes,
                   VoxelInputs &voxels) {
   const uint64_t key = clusterSourceKey(meshes, voxels.textureBytes, voxels.materials,
                                         voxels.primitiveMaterial, voxels.imageOf);
@@ -333,7 +334,7 @@ void loadClusters(const std::filesystem::path &gltf, std::vector<MeshData> &mesh
       meshes[i].clusters = std::move((*cached)[i]);
       appendClusterVertices(meshes[i]);
     }
-    return;
+    return true;
   }
   std::printf("Building clusters for %s\n", gltf.string().c_str());
   for (const std::vector<uint8_t> &bytes : voxels.textureBytes) {
@@ -364,7 +365,9 @@ void loadClusters(const std::filesystem::path &gltf, std::vector<MeshData> &mesh
     writeClusterCache(cache, key, lods);
   } catch (const std::exception &error) {
     std::fprintf(stderr, "warning: %s\n", error.what());
+    return false;
   }
+  return true;
 }
 
 // The parsed glTF, external buffers loaded.
@@ -390,7 +393,8 @@ fastgltf::Asset parseGltf(const std::filesystem::path &path) {
 // cluster hierarchy from the cache next to the glTF (built and written
 // when missing or stale). Needs no device.
 std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
-                                         const std::filesystem::path &path) {
+                                         const std::filesystem::path &path,
+                                         bool *cached = nullptr) {
   const std::filesystem::path directory = path.parent_path();
   std::vector<MeshData> primitives;
   for (const fastgltf::Mesh &mesh : asset.meshes) {
@@ -479,7 +483,10 @@ std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
       voxels.primitiveMaterial.clear();
     }
   }
-  loadClusters(path, primitives, voxels);
+  const bool current = loadClusters(path, primitives, voxels);
+  if (cached) {
+    *cached = current;
+  }
   return primitives;
 }
 
@@ -588,8 +595,10 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
   return model;
 }
 
-void buildClusterCache(const std::filesystem::path &path) {
-  clusteredPrimitives(parseGltf(path), path);
+bool buildClusterCache(const std::filesystem::path &path) {
+  bool cached = false;
+  clusteredPrimitives(parseGltf(path), path, &cached);
+  return cached;
 }
 
 } // namespace meridian

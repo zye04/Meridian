@@ -697,15 +697,20 @@ int main(int argc, char **argv) {
     return 0;
   }
   if (argc >= 3 && std::strcmp(argv[1], "--clusters") == 0) {
-    try {
-      for (int i = 2; i < argc; ++i) {
-        meridian::buildClusterCache(argv[i]);
+    // Every model is tried; the exit code says whether all were cached.
+    int failed = 0;
+    for (int i = 2; i < argc; ++i) {
+      try {
+        if (!meridian::buildClusterCache(argv[i])) {
+          std::fprintf(stderr, "error: %s: cluster cache not written\n", argv[i]);
+          ++failed;
+        }
+      } catch (const std::exception &error) {
+        std::fprintf(stderr, "error: %s: %s\n", argv[i], error.what());
+        ++failed;
       }
-    } catch (const std::exception &error) {
-      std::fprintf(stderr, "error: %s\n", error.what());
-      return 1;
     }
-    return 0;
+    return failed == 0 ? 0 : 1;
   }
   if (argc == 7 && std::strcmp(argv[1], "--heightfield") == 0) {
     try {
