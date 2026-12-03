@@ -916,6 +916,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "shade-light") e.shadeLight = value != 0.0f;
     else if (name == "patches") e.forestPatches = value != 0.0f;
     else if (name == "far-matte") e.farMatte = value != 0.0f;
+    else if (name == "ground-canopy") e.groundCanopy = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;

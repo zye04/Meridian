@@ -280,6 +280,9 @@ struct Effects {
   // Voxel leaves turn matte with distance (roughness 0.85, a fifth of the
   // specular), fully by the forest patch switch: the far forest's sheen.
   bool farMatte = false;
+  // GI probes' ground hits that the ground cache does not hold take the sky
+  // through the canopy above them, not the open sky (gi_probes.comp).
+  bool groundCanopy = false;
 };
 
 // GPU time of one named frame pass.

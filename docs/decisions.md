@@ -8761,3 +8761,42 @@ Behind `--forest-patches on`, default off.
   1024 --freeze-time --game-time 600 --tree-palette light1`, 2560x1440,
   `Loaded: resident`): 7924 MiB without sharing (main's binary, 08:27)
   -> 6644 MiB with it (08:07); energy2c with its 4096 bark 6888 MiB.
+
+
+## GI probes: ground hits under the canopy (shade lane, 2026-12-03)
+
+- **Problem:** under `--look clearings` (light1, seam's sun-term flags) the
+  forest floor at the napf interior (`85 1158.6 -53 -1.55 0.25`, `--forest-rule
+  real`, pinned EV 11.33) was ~1.7x the path tracer and bluer. A sky-only build
+  (sun zeroed at surfaces, probes, ground cache and the tracer's NEE) split it:
+  our floor's sky part was ~3.3x the tracer's (sky share 0.85 vs 0.49), the
+  sun bounce ~0.6x. Trunks and near leaves carried the same excess.
+- **Measured out** (floor change <= 3 % each): shade-light, cloud-shadow
+  strength, the clumping index, `--gi hybrid`, the dome picks, the probes'
+  escaping sky, the sky specular, the foliage hits' sky visibility. `--gi off`
+  made the floor ~16x brighter, so the excess was inside the probes.
+- **Cause:** a probe ray that meets ground the ground cache does not hold
+  (`cached.a < 1`) lit that ground with the open sky irradiance, as if no
+  canopy stood over it; half of every probe's rays point down. Zeroing the
+  ground hits' light took the floor's sky to 0.345 of before (tracer 0.296).
+- **Chosen:** `--effects ground-canopy=1` scales that ground's sky by the
+  canopy's hemispherical transmittance above the hit, 2 E3(tau) from the far
+  field's vertical optical depth (clumped as every GI path), a 4-point
+  Gauss-Legendre in the zenith cosine, within 0.0004 of the integral: the
+  share of a uniform sky a point under a horizontally uniform canopy sees
+  (one march, no constant). Default off until the user judges it.
+- **Measured** (Release, `Render 2560x1440`): sky-only floor 2.2677 -> 0.7945
+  (tracer 0.6710, so 3.4x -> 1.18x). The sun bounce stays ~0.6x (not
+  addressed). GI probes 1.07 -> 1.39 ms at the napf interior, 1.40 -> 1.39 at
+  the relief forest pose (single runs: the march runs only for uncached
+  ground). Relief (`--look clearings`, the user's flags), frozen time:
+  start view diff 0.24/255 (placement floor; forest band 27.96 -> 27.94,
+  meadow 47.40 -> 47.23); inside the clearings forest (`-292.4 1232.8 401.6
+  2.356 0.05`, the user's near-black frame) lower half rgb 8.88/11.15/7.78
+  -> 8.78/10.95/7.57: a little darker and less blue. Where the ground cache
+  holds the floor (most near views) nothing changes; the effect is largest
+  where probes see unseen ground, as at the napf interior.
+- **Not done:** why the ground cache holds so little under the forest
+  there; the 0.6x sun bounce (branch shade-canopy-sun has an unmeasured
+  two-lobe canopy sun).
+

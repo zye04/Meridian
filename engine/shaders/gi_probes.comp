@@ -53,6 +53,19 @@ mat3 frameRotation(uint frame) {
     return mat3(1.0) + s * k + (1.0 - c) * (k * k);
 }
 
+// The share of a uniform sky a point under a horizontally uniform canopy
+// sees, from the canopy's transmittance straight up: with the optical depth
+// tau above it (spherical leaves, tau / mu along every zenith cosine mu),
+// the cosine-weighted hemisphere's transmittance is 2 E3(tau) = 2 x the
+// integral over mu in (0, 1] of exp(-tau / mu) mu, below the vertical
+// exp(-tau) (4-point Gauss-Legendre, within 0.0004 of the integral).
+float canopyDiffuseTransmittance(float vertical) {
+    float tau = -log(max(vertical, 1e-6));
+    const vec4 x = vec4(0.0694318, 0.3300095, 0.6699905, 0.9305682);
+    const vec4 w = vec4(0.1739274, 0.3260726, 0.3260726, 0.1739274);
+    return 2.0 * dot(w, x * exp(-tau / x));
+}
+
 void main() {
     GiBuffer gi = pc.scene.gi;
     uint probe = gl_WorkGroupID.y * gl_NumWorkGroups.x + gl_WorkGroupID.x;
@@ -124,7 +137,16 @@ void main() {
             float height = length(atmosphere);
             vec3 sunAtSurface = transmittanceToSun(height, dot(atmosphere / height, sun));
             float lit = max(dot(n, sun), 0.0) * giGroundSunVisibility(p, n);
-            radiance += (1.0 - cached.a) * kGiGroundAlbedo / kPi * (sunAtSurface * lit + skyIrradiance);
+            vec3 groundSky = skyIrradiance;
+            if (pc.scene.groundCanopy != 0u && pc.scene.farFieldEnabled != 0u) {
+                // Ground under a canopy sees the sky through it: the
+                // hemisphere's share from the vertical depth above it.
+                FarFieldBuffer field = pc.scene.farField;
+                groundSky *= canopyDiffuseTransmittance(giClumped(farFieldTransmittance(
+                    field, p + vec3(0.0, 0.1, 0.0), vec3(0.0, 1.0, 0.0), 0.0, kGiTreeDistance,
+                    false)));
+            }
+            radiance += (1.0 - cached.a) * kGiGroundAlbedo / kPi * (sunAtSurface * lit + groundSky);
         }
     } else {
         vec4 clouds = skyCaptureAt(direction);
