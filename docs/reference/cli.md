@@ -389,8 +389,9 @@ prototypes`. Without them, the Megaplants.
 with a retinted leaf atlas (`tools/unreal/cook_palette.sh`, docs/assets.md):
 `chlorophyll1` every variant, `light1` the working look's (brighter leaves
 on the dome picks, the rest chlorophyll1), `light1-bark1` light1 plus
-the bark and twig palette and the leaf roughness floor 0.45 (decisions.md
-"Foliage and bark specular response"). A variant missing there loads
+the bark and twig palette and the Unreal MI roughness remap (decisions.md
+"Foliage and bark specular response", "Tree palette: bark brighter, MI
+roughness remap"). A variant missing there loads
 its original cook, with one warning; a named palette with no
 `<species>-NAME/` directory at all is an error; `none` loads the original cooks
 (main's leaf colours before 2026-11-28).

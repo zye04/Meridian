@@ -32,7 +32,8 @@ budget() {
 for species in blackalder europeanbeech europeanhornbeam; do
   [[ -d "$megascans/$species" ]] || continue
   staging="$megascans/_unreal/$species-$name"
-  python3 -I "$root/tools/unreal/retint_leaves.py" "$palette" "$megascans/_unreal/$species" "$staging"
+  python3 -I "$root/tools/unreal/retint_leaves.py" "$palette" "$megascans/_unreal/$species" "$staging" \
+    "${MERIDIAN_UNREAL_EXPORT:-$HOME/Downloads/unreal-export}/$species/inventory.json"
   out="$megascans/$species-$name"
   mkdir -p "$out"
   # Content-addressed encodings: sharing the originals' cache only adds files.

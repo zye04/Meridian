@@ -203,12 +203,17 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    by `tools/unreal/cook_palette.sh tools/unreal/leaf-palette-light1.json`
    (CPU, minutes per variant); `tools/fetch-sample-assets.sh` does not cook
    palettes. A palette may also name `bark` (trunk and tileable branch
-   textures) and `twig` (decoration cards) colour targets, and give any
-   part `"roughnessFloor": R` (the roughness channel floored at R; the
-   source materials remap it in Unreal): `leaf-palette-chlorophyll1-bark1.json`
-   then `leaf-palette-light1-bark1.json` cook `light1-bark1` (light1's
-   leaves with roughness at least 0.45, warm grey bark, brown twigs).
-   `MERIDIAN_COOK=<path>` picks the cook binary (default `build/`). Without them the game prints one `Tree palette light1: ...
+   textures) and `twig` (decoration cards) colour targets, give any part
+   `"roughnessFloor": R` (the roughness channel floored at R), and set
+   `"miRoughness": true` to bake each material instance's Roughness Min/Max
+   remap (Min + (Max - Min) r, read from the export's `inventory.json`,
+   which the PNG export does not apply) into the roughness textures:
+   `leaf-palette-chlorophyll1-bark1.json` then
+   `leaf-palette-light1-bark1.json` cook `light1-bark1` (light1's leaves
+   with the MI remap, beech leaf median 0.21 -> 0.45; warm grey bark at
+   L 0.52; brown twigs). `MERIDIAN_COOK=<path>` picks the cook binary
+   (default `build/`), `MERIDIAN_UNREAL_EXPORT=<dir>` the export
+   (default `~/Downloads/unreal-export`). Without them the game prints one `Tree palette light1: ...
    not cooked` warning and loads the original cooks (the old, yellower
    leaf colours); `--tree-palette none` does so silently.
 

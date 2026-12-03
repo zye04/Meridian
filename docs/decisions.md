@@ -8316,3 +8316,27 @@ same push constant (`sky_capture.comp` sets `cloudBaseLight`).
   black. `clouds` ms 0.42 both. Look:
   `.superpowers/night3/clouds/D/ovc.jpg` in the clouds worktree. Sunset
   with the capture following: not checked.
+
+## Tree palette: bark brighter, MI roughness remap (trees lane, 2026-12-03)
+
+- **Bark target raised to L 0.52 (h 95, C 0.020).** The first light1-bark1
+  cook used L 0.42, below every species' tiling bark (beech 0.489, alder
+  0.500, hornbeam 0.439 OKLab L, `retint_leaves.py` log), which covers most
+  of the trunk: the lone beech's shaded trunk went L 0.334 -> 0.288 against
+  his bark (lit L 0.63-0.71, 4.jpg). 0.52 sits just above the brightest
+  source, so each species' bark lands on one warm grey a little lighter
+  than any of them.
+- **Leaf roughness from the material instances, not a flat floor.** The
+  Unreal export's `inventory.json` holds each MI's scalars. The Megascans
+  master remaps the Mask's roughness by Roughness Min/Max (lerp), and the
+  PNG export writes the raw channel. Beech: leaves Min 0.3 Max 1.0 (median
+  0.21 -> 0.45, the floor measured as fleck-free last night), trunk base
+  textures 01 and 05 Min 0.4 Max 0.97, the rest 0..0.97-1.0; hornbeam:
+  tiling bark and decoration Min 0.3, trunk 01 Min 0.4, leaves 0..1;
+  alder: identity everywhere. So the remap answers the flecks where they
+  were (beech) and leaves hornbeam and alder leaves as they were, which a
+  remap was wrongly expected to roughen. The cook bakes it
+  (`"miRoughness": true`); the flat `roughnessFloor` stays available.
+- **Not used:** the MIs' Specular (trunk 1.0-3.3, leaves 0.2) and Bark
+  Detail Amount: their meaning depends on the master graph, which the
+  export does not hold.

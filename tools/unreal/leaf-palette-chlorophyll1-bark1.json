@@ -1,7 +1,8 @@
 {
   "name": "chlorophyll1-bark1",
   "strength": 1.0,
-  "leaf": {"L": 0.310, "C": 0.042, "h": 137.4, "roughnessFloor": 0.45},
-  "bark": {"L": 0.420, "C": 0.020, "h": 100.0},
+  "miRoughness": true,
+  "leaf": {"L": 0.310, "C": 0.042, "h": 137.4},
+  "bark": {"L": 0.520, "C": 0.020, "h": 95.0},
   "twig": {"L": 0.400, "C": 0.035, "h": 70.0}
 }
