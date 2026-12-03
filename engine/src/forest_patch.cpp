@@ -8,6 +8,8 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <string>
+#include <unistd.h>
 #include <map>
 #include <stdexcept>
 #include <thread>
@@ -534,6 +536,32 @@ template <typename T> bool readArray(std::ifstream &in, std::vector<T> &v, uint6
   v.resize(n);
   return bool(in.read(reinterpret_cast<char *>(v.data()), std::streamsize(n * sizeof(T))));
 }
+// Whether a read bake is whole and in range for the grid: every index the
+// GPU follows (cell -> clusters -> bricks -> voxels) stays inside its pool.
+bool patchesValid(const ForestPatches &p, const PatchGrid &grid) {
+  if (p.cells.size() != size_t{grid.cellsX} * grid.cellsZ ||
+      p.lod.voxelAxis.size() != p.lod.voxels.size()) {
+    return false;
+  }
+  for (const PatchCell &c : p.cells) {
+    if (uint64_t{c.firstCluster} + c.clusterCount > p.lod.clusters.size()) {
+      return false;
+    }
+  }
+  for (const Cluster &c : p.lod.clusters) {
+    if (c.voxelEdge != kPatchVoxelEdge ||
+        uint64_t{c.firstBrick} + c.brickCount > p.lod.bricks.size()) {
+      return false;
+    }
+  }
+  for (const VoxelBrickRef &b : p.lod.bricks) {
+    if (uint64_t{b.firstVoxel} + uint64_t(std::popcount(b.occupied)) > p.lod.voxels.size()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 template <typename T> void writeArray(std::ofstream &out, const std::vector<T> &v) {
   out.write(reinterpret_cast<const char *>(v.data()), std::streamsize(v.size() * sizeof(T)));
 }
@@ -568,7 +596,8 @@ ForestPatches cachedForestPatches(const PatchGrid &grid, std::span<const PatchTe
         h.version == kPatchCacheVersion && h.key == key &&
         readArray(in, p.lod.clusters, h.clusters) && readArray(in, p.lod.bricks, h.bricks) &&
         readArray(in, p.lod.voxels, h.voxels) && readArray(in, p.lod.voxelAxis, h.voxels) &&
-        readArray(in, p.cells, h.cells)) {
+        readArray(in, p.cells, h.cells) && in.peek() == std::char_traits<char>::eof() &&
+        patchesValid(p, grid)) {
       p.deposits = h.deposits;
       p.droppedHidden = h.droppedHidden;
       p.thinned = h.thinned;
@@ -589,7 +618,9 @@ ForestPatches cachedForestPatches(const PatchGrid &grid, std::span<const PatchTe
   h.thinned = p.thinned;
   std::error_code error;
   std::filesystem::create_directories(cacheDir, error);
-  const std::filesystem::path temporary = path.string() + ".tmp";
+  // Per process: launches in other worktrees share the cache directory.
+  const std::filesystem::path temporary =
+      path.string() + "." + std::to_string(uint64_t(getpid())) + ".tmp";
   {
     std::ofstream out{temporary, std::ios::binary | std::ios::trunc};
     out.write(reinterpret_cast<const char *>(&h), sizeof h);
@@ -599,12 +630,15 @@ ForestPatches cachedForestPatches(const PatchGrid &grid, std::span<const PatchTe
     writeArray(out, p.lod.voxelAxis);
     writeArray(out, p.cells);
     if (!out) {
+      out.close();
+      std::filesystem::remove(temporary, error);
       std::fprintf(stderr, "Forest patches: cannot write the cache %s\n", temporary.c_str());
       return p;
     }
   }
   std::filesystem::rename(temporary, path, error);
   if (error) {
+    std::filesystem::remove(temporary, error);
     std::fprintf(stderr, "Forest patches: cannot write the cache %s\n", path.c_str());
   }
   return p;

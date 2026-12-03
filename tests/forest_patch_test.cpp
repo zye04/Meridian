@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <vector>
 
@@ -346,4 +347,41 @@ TEST_CASE("a neighbour's taller crown over a column leaves the cell its own shel
     // Two 4 m voxels of 4 x 0.5 each.
     CHECK(depth == doctest::Approx(4.0f).epsilon(0.05));
   }
+}
+
+TEST_CASE("a truncated or corrupt patch cache is rebaked, not trusted") {
+  int lo[3] = {-8, 0, -8}, size[3] = {16, 16, 16};
+  const VoxelGrid grid = block(lo, size, payload(0.3f, 0.3f, 0.3f, {0.1f, 0.2f, 0.1f}));
+  const std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&grid, 1))};
+  const PatchGrid patchGrid{0.0f, 0.0f, 1, 1};
+  const std::vector<DecodedInstance> trees = {tree({32.0f, 0.0f, 32.0f})};
+  const std::vector<uint32_t> cellTrees = {0, 1};
+  const std::filesystem::path dir =
+      std::filesystem::temp_directory_path() / "meridian-forest-patch-cache-corrupt-test";
+  std::filesystem::remove_all(dir);
+  const ForestPatches baked = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
+  const std::filesystem::path file = dir / "forest-patches.bin";
+  const auto size0 = std::filesystem::file_size(file);
+  // Truncated: the header still says every array is there.
+  std::filesystem::resize_file(file, size0 - 8);
+  const ForestPatches truncated = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
+  CHECK(truncated.lod.voxels.size() == baked.lod.voxels.size());
+  CHECK(std::filesystem::file_size(file) == size0);
+  // A brick pointing past the voxel pool, behind a valid header.
+  {
+    std::fstream f{file, std::ios::in | std::ios::out | std::ios::binary};
+    // After the 72-byte header and the clusters.
+    const auto brickOffset = 72 + baked.lod.clusters.size() * sizeof(Cluster);
+    VoxelBrickRef bad = baked.lod.bricks[0];
+    bad.firstVoxel = 1u << 30;
+    f.seekp(std::streamoff(brickOffset));
+    f.write(reinterpret_cast<const char *>(&bad), sizeof bad);
+  }
+  const ForestPatches corrupt = cachedForestPatches(patchGrid, templates, trees, cellTrees, dir);
+  REQUIRE(!corrupt.lod.bricks.empty());
+  CHECK(corrupt.lod.bricks[0].firstVoxel == baked.lod.bricks[0].firstVoxel);
+  for (const auto &entry : std::filesystem::directory_iterator(dir)) {
+    CHECK(entry.path().extension() != ".tmp");
+  }
+  std::filesystem::remove_all(dir);
 }
