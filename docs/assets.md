@@ -211,7 +211,9 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    `leaf-palette-chlorophyll1-bark1.json` then
    `leaf-palette-light1-bark1.json` cook `light1-bark1` (light1's leaves
    with the MI remap, beech leaf median 0.21 -> 0.45; warm grey bark at
-   L 0.52; brown twigs). `MERIDIAN_COOK=<path>` picks the cook binary
+   L 0.52; brown twigs); `leaf-palette-chlorophyll1-energy1.json` then
+   `leaf-palette-light1-energy1.json` cook `light1-energy1` (the same,
+   with leaves at reflectance ~0.12 in G: decisions.md "Leaf energy"). `MERIDIAN_COOK=<path>` picks the cook binary
    (default `build/`), `MERIDIAN_UNREAL_EXPORT=<dir>` the export
    (default `~/Downloads/unreal-export`). Without them the game prints one `Tree palette light1: ...
    not cooked` warning and loads the original cooks (the old, yellower

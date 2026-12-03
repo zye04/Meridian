@@ -8365,3 +8365,28 @@ same push constant (`sky_capture.comp` sets `cloudBaseLight`).
   beech nothing moves (0.363 -> 0.364): it acts where a normal map is deep.
   Look: the shaded crack walls lose their silver (worktree
   `.superpowers/night3/trees/sheet-alder-horizon.jpg`).
+
+## Leaf energy (trees lane, 2026-12-03)
+
+- **Problem (lane shade's finding):** our leaves reflect rho_G 0.047 and
+  transmit 1.1x that (light1; chlorophyll1 rho_G 0.036), so a leaf's whole
+  energy in G is ~0.10 and crowns read black in the sun. The palette's
+  lightness target is the leaf reflectance (`retint_leaves.py`), and light1's
+  L 0.34 gives sRGB-linear (0.027, 0.047, 0.021); the measured beech ratio
+  t = 1.1 (cook_ready.py) is right. A broadband 0.057 reflectance
+  (EGU2019-6557) sits under the green peak, where broadleaves reflect about
+  0.10-0.15 and transmit 0.10-0.20 (LOPEX93 / PROSPECT figures).
+- **Choice:** `light1-energy1` = light1-bark1 with the picks' leaves at OKLCh
+  (0.46, 0.075, 137.4): rho (0.057, 0.122, 0.039), tau_G 0.134; others
+  `chlorophyll1-energy1` (0.44, 0.070): rho_G 0.106, tau_G 0.117. Cook only.
+- **Measured** (start preset, full forest, l8 light1 vs l10 light1-energy1,
+  `ratio.py`: mean linear Y of the brightest 30 % of a crown rect and a
+  sunlit meadow rect): start view crown/meadow 0.107 -> 0.584 (crown 0.0173
+  -> 0.0745, meadow 0.1613 -> 0.1277 as the exposure follows), aerial 0.314
+  -> 0.886; his video 0.24-0.33 (lane seam's metric). Whole-frame mean diff
+  10.03/255. Crown rect OKLCh L 0.176 -> 0.257, C 0.021 -> 0.063, h 142 ->
+  140; his forest in 4.jpg L 0.402 C 0.055 h 124: ours is now about as
+  saturated but 15 degrees bluer. Same GPU (11.57 vs 11.77 ms) and resident
+  VRAM (7876 MiB).
+- **Open:** the hue (h 137 target; his crowns h ~124) and a yellower
+  transmission than reflection (cook: diffuseTransmissionColorFactor).
