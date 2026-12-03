@@ -25,8 +25,11 @@ Clip project(const Mat4 &m, DVec3 relative) {
 const Vec3 kSuns[] = {normalize(Vec3{0.45f, 0.85f, 0.25f}), normalize(Vec3{0.9f, 0.05f, -0.4f}),
                       {0, 1, 0}};
 
-CascadeWindow windowFor(uint32_t i, const LightBasis &b, DVec3 camera, Vec3 sun) {
-  return cascadeWindow(i, b, camera, 2000.0, sun);
+const CascadeLayout kLayouts[] = {kQuadCascades, kLadderCascades};
+
+CascadeWindow windowFor(uint32_t i, const LightBasis &b, DVec3 camera, Vec3 sun,
+                        const CascadeLayout &layout = kQuadCascades) {
+  return cascadeWindow(i, b, camera, 2000.0, sun, layout);
 }
 
 } // namespace
@@ -34,10 +37,12 @@ CascadeWindow windowFor(uint32_t i, const LightBasis &b, DVec3 camera, Vec3 sun)
 TEST_CASE("cascade radii") {
   CHECK(cascadeRadius(0) == 20.0);
   CHECK(cascadeRadius(4) == 5120.0);
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    CHECK(cascadeHalfSize(i) > 1.25 * cascadeRadius(i));
-    const double texel = 2.0 * cascadeHalfSize(i) / kShadowMapSize;
-    CHECK(cascadeHalfSize(i) - 1.25 * cascadeRadius(i) == doctest::Approx(4.0 * texel));
+  for (const CascadeLayout &l : kLayouts) {
+    for (uint32_t i = 0; i < l.count; ++i) {
+      CHECK(cascadeHalfSize(i, l) > 1.25 * cascadeRadius(i, l));
+      const double texel = 2.0 * cascadeHalfSize(i, l) / kShadowMapSize;
+      CHECK(cascadeHalfSize(i, l) - 1.25 * cascadeRadius(i, l) == doctest::Approx(4.0 * texel));
+    }
   }
 }
 
@@ -163,28 +168,32 @@ TEST_CASE("recenter threshold") {
   const Vec3 sun = kSuns[0];
   const LightBasis b = lightBasis(sun);
   const DVec3 camera{0, 1300, 0};
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    const CascadeWindow w = windowFor(i, b, camera, sun);
-    const double margin = cascadeHalfSize(i) - cascadeRadius(i);
-    CHECK_FALSE(needsRecenter(i, w, b, w.center + b.u * (0.49 * margin)));
-    CHECK(needsRecenter(i, w, b, w.center + b.u * (0.51 * margin)));
-    CHECK(needsRecenter(i, w, b, w.center + b.v * (-0.51 * margin)));
-    CHECK_FALSE(needsRecenter(i, w, b, w.center + b.d * (0.49 * margin)));
-    CHECK(needsRecenter(i, w, b, w.center + b.d * (0.51 * margin)));
+  for (const CascadeLayout &l : kLayouts) {
+    for (uint32_t i = 0; i < l.count; ++i) {
+      const CascadeWindow w = windowFor(i, b, camera, sun, l);
+      const double margin = cascadeHalfSize(i, l) - cascadeRadius(i, l);
+      CHECK_FALSE(needsRecenter(i, w, b, w.center + b.u * (0.49 * margin), l));
+      CHECK(needsRecenter(i, w, b, w.center + b.u * (0.51 * margin), l));
+      CHECK(needsRecenter(i, w, b, w.center + b.v * (-0.51 * margin), l));
+      CHECK_FALSE(needsRecenter(i, w, b, w.center + b.d * (0.49 * margin), l));
+      CHECK(needsRecenter(i, w, b, w.center + b.d * (0.51 * margin), l));
+    }
   }
 }
 
 TEST_CASE("ShadowCascades: sun below horizon") {
   const Vec3 sun = normalize(Vec3{0.9f, -0.05f, -0.4f});
   const LightBasis b = lightBasis(sun);
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    const CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun);
-    CHECK(std::isfinite(w.center.x + w.center.y + w.center.z));
-    CHECK(std::isfinite(w.depthNear));
-    CHECK(w.depthNear <= kShadowRayLength);
-    CHECK(w.depthNear >= 0.0);
-    const Mat4 m = cascadeProjection(w, b);
-    CHECK(std::isfinite(m.m[2][0] + m.m[3][2]));
+  for (const CascadeLayout &l : kLayouts) {
+    for (uint32_t i = 0; i < l.count; ++i) {
+      const CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun, l);
+      CHECK(std::isfinite(w.center.x + w.center.y + w.center.z));
+      CHECK(std::isfinite(w.depthNear));
+      CHECK(w.depthNear <= kShadowRayLength);
+      CHECK(w.depthNear >= 0.0);
+      const Mat4 m = cascadeProjection(w, b);
+      CHECK(std::isfinite(m.m[2][0] + m.m[3][2]));
+    }
   }
 }
 
@@ -201,27 +210,29 @@ TEST_CASE("cascadeWindow depthNear") {
 TEST_CASE("scroll moves only the axis past the margin, onto the snapped grid") {
   const Vec3 sun = kSuns[0];
   const LightBasis b = lightBasis(sun);
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun);
-    widenDepth(w);
-    const double margin = cascadeHalfSize(i) - cascadeRadius(i);
-    const CascadeScroll still = cascadeScroll(i, w, b, w.center + b.u * (0.49 * margin), 2000.0, sun);
-    CHECK_FALSE(still.full);
-    CHECK(still.du == 0);
-    CHECK(still.dv == 0);
+  for (const CascadeLayout &l : kLayouts) {
+    for (uint32_t i = 0; i < l.count; ++i) {
+      CascadeWindow w = windowFor(i, b, {1119, 1355.9, -431}, sun, l);
+      widenDepth(w);
+      const double margin = cascadeHalfSize(i, l) - cascadeRadius(i, l);
+      const CascadeScroll still = cascadeScroll(i, w, b, w.center + b.u * (0.49 * margin), 2000.0, sun, l);
+      CHECK_FALSE(still.full);
+      CHECK(still.du == 0);
+      CHECK(still.dv == 0);
 
-    const DVec3 camera = w.center + b.u * (0.51 * margin) + b.v * (0.3 * margin);
-    const CascadeScroll s = cascadeScroll(i, w, b, camera, 2000.0, sun);
-    CHECK_FALSE(s.full);
-    CHECK(s.du == static_cast<int32_t>(std::floor(0.51 * margin / w.texel)));
-    CHECK(s.dv == 0);
-    // The scrolled window lands on the grid a full render at this camera uses.
-    const CascadeWindow scrolled = scrolledWindow(w, b, s);
-    const CascadeWindow fresh = windowFor(i, b, camera, sun);
-    CHECK(dot(scrolled.center, b.u) == doctest::Approx(dot(fresh.center, b.u)).epsilon(1e-12));
-    CHECK(dot(scrolled.center, b.v) == doctest::Approx(dot(w.center, b.v)).epsilon(1e-12));
-    CHECK(dot(scrolled.center, b.d) == doctest::Approx(dot(w.center, b.d)).epsilon(1e-12));
-    CHECK_FALSE(needsRecenter(i, scrolled, b, camera));
+      const DVec3 camera = w.center + b.u * (0.51 * margin) + b.v * (0.3 * margin);
+      const CascadeScroll s = cascadeScroll(i, w, b, camera, 2000.0, sun, l);
+      CHECK_FALSE(s.full);
+      CHECK(s.du == static_cast<int32_t>(std::floor(0.51 * margin / w.texel)));
+      CHECK(s.dv == 0);
+      // The scrolled window lands on the grid a full render at this camera uses.
+      const CascadeWindow scrolled = scrolledWindow(w, b, s);
+      const CascadeWindow fresh = windowFor(i, b, camera, sun, l);
+      CHECK(dot(scrolled.center, b.u) == doctest::Approx(dot(fresh.center, b.u)).epsilon(1e-12));
+      CHECK(dot(scrolled.center, b.v) == doctest::Approx(dot(w.center, b.v)).epsilon(1e-12));
+      CHECK(dot(scrolled.center, b.d) == doctest::Approx(dot(w.center, b.d)).epsilon(1e-12));
+      CHECK_FALSE(needsRecenter(i, scrolled, b, camera, l));
+    }
   }
 }
 
