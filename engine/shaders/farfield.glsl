@@ -202,11 +202,16 @@ uint voxelAlbedo(uint voxel) {
 // In field coordinates: world minus (originX, heightBase, originZ).
 
 const uint kFarMaxCellSteps = 512u;
+const float kLn2 = 0.6931472;
 
 struct FarScatterSum {
     vec3 reflected;
     vec3 transmitted;
     float meanDistance;
+    // The same weights and distance over the segments the ray entered with
+    // more than half its light left (the front lobe of the absorption).
+    float frontAbsorbed;
+    float frontDistance;
 };
 
 // Marches a cell's brick columns at `level` along origin + t direction over
@@ -275,6 +280,10 @@ float farMarchCellImpl(FarFieldBuffer farField, uvec2 cell, uint level, vec3 ori
                 scatter.transmitted +=
                     absorbed * farField.field.palette.albedo[farField.field.paletteSize + entry].rgb;
                 scatter.meanDistance += absorbed * 0.5 * (a + end);
+                if (opticalDepth < kLn2) {
+                    scatter.frontAbsorbed += absorbed;
+                    scatter.frontDistance += absorbed * 0.5 * (a + end);
+                }
             }
             if (opticalDepth + segment >= limit) {
                 hitVoxel = packed;
@@ -310,7 +319,7 @@ float farMarchCellImpl(FarFieldBuffer farField, uvec2 cell, uint level, vec3 ori
 float farMarchCell(FarFieldBuffer farField, uvec2 cell, uint level, vec3 origin, vec3 direction,
                    float tStart, float tEnd, float limit, inout float opticalDepth,
                    out uint hitVoxel) {
-    FarScatterSum unused = FarScatterSum(vec3(0.0), vec3(0.0), 0.0);
+    FarScatterSum unused = FarScatterSum(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
     return farMarchCellImpl(farField, cell, level, origin, direction, tStart, tEnd, limit,
                             opticalDepth, hitVoxel, false, unused);
 }
@@ -438,24 +447,30 @@ float farFieldMarch(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
 
 float farFieldTransmittance(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
                             float startDistance, float maxDistance, bool skipTlasCells) {
-    FarScatterSum unused = FarScatterSum(vec3(0.0), vec3(0.0), 0.0);
+    FarScatterSum unused = FarScatterSum(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
     return farFieldMarch(farField, worldOrigin, direction, startDistance, maxDistance,
                          skipTlasCells, false, unused);
 }
 
 // Transmittance plus, over what the ray crossed and weighted by the light
 // each voxel absorbed, the mean palette reflected and transmitted rgb and the
-// mean distance (all 0 for a ray that crosses nothing).
+// mean distance (all 0 for a ray that crosses nothing). `lobes`: the front
+// lobe's share of the absorbed light and mean distance, then the back
+// lobe's mean distance (the rest; the front's where there is no rest).
 float farFieldTransmittanceScatter(FarFieldBuffer farField, vec3 worldOrigin, vec3 direction,
                                    float startDistance, float maxDistance, out vec3 reflected,
-                                   out vec3 transmitted, out float meanDistance) {
-    FarScatterSum sum = FarScatterSum(vec3(0.0), vec3(0.0), 0.0);
+                                   out vec3 transmitted, out float meanDistance, out vec3 lobes) {
+    FarScatterSum sum = FarScatterSum(vec3(0.0), vec3(0.0), 0.0, 0.0, 0.0);
     float transmittance = farFieldMarch(farField, worldOrigin, direction, startDistance,
                                         maxDistance, false, true, sum);
     float absorbed = max(1.0 - transmittance, 1e-6);
     reflected = sum.reflected / absorbed;
     transmitted = sum.transmitted / absorbed;
     meanDistance = sum.meanDistance / absorbed;
+    float front = sum.frontDistance / max(sum.frontAbsorbed, 1e-6);
+    float backAbsorbed = sum.meanDistance > 0.0 ? absorbed - sum.frontAbsorbed : 0.0;
+    lobes = vec3(sum.frontAbsorbed / absorbed, front,
+                 backAbsorbed > 1e-6 ? (sum.meanDistance - sum.frontDistance) / backAbsorbed : front);
     return transmittance;
 }
 
