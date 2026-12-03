@@ -616,8 +616,10 @@ public:
   // wherever the sward grows, no placement or instance ids.
   struct Grass {
     bool enabled = false;
-    // The blades' linear base colour (the sward's colour is the mat's, darker).
+    // The blades' linear base colour near the camera and from 60 m out (the
+    // sward's colour is the mat's, darker).
     Vec3 albedo{0.2f, 0.35f, 0.06f};
+    Vec3 farAlbedo{0.2f, 0.35f, 0.06f};
   };
   void setGrass(const Grass &grass);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
