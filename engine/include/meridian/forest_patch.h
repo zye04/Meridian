@@ -25,13 +25,14 @@ constexpr float kPatchVoxelEdge = 4.0f;
 constexpr uint32_t kPatchClusterVoxels = 64;
 // The patch keeps its shell as seen from above: each column's top voxel of
 // the cell's own trees, and voxels fewer than kPatchShellLayers layers under
-// it that have open air beside (a neighbouring column ends below them); at
-// the default 1 that is the top voxel alone. The far view looks down on the
+// it that have open air beside (a neighbouring column ends below them): the
+// canopy's walls at forest edges, which an oblique view sees over the meadow
+// in front. The far view looks down on the
 // canopy, so the voxels under the shell only add stacked quads; their
 // optical depths (all three axes) fold into the column's lowest kept voxel,
 // so the column covers the ground as before from above and at grazing
 // angles.
-constexpr int kPatchShellLayers = 1;
+constexpr int kPatchShellLayers = 3;
 // A patch voxel's axis word (the depths its shading reads: leaf ambient,
 // self-shadow, crown fill) sums the forest within this many voxels of it,
 // about a crown's half-width at 4 m, as a tree voxel's word holds only its

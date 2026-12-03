@@ -386,7 +386,7 @@ TEST_CASE("a truncated or corrupt patch cache is rebaked, not trusted") {
   std::filesystem::remove_all(dir);
 }
 
-TEST_CASE("the default shell keeps each column's top voxel alone") {
+TEST_CASE("the default shell keeps tops and three layers of open walls") {
   int lo[3] = {-24, 0, -24}, size[3] = {48, 32, 48};
   const VoxelGrid grid = block(lo, size, payload(0.25f, 0.25f, 0.25f, {0.1f, 0.1f, 0.1f}));
   const std::vector<PatchTemplate> templates = {makePatchTemplate(std::span(&grid, 1))};
@@ -394,9 +394,9 @@ TEST_CASE("the default shell keeps each column's top voxel alone") {
   const std::vector<DecodedInstance> trees = {tree({32.0f, 0.0f, 32.0f})};
   const std::vector<uint32_t> cellTrees = {0, 1};
   const ForestPatches p = bakeForestPatches(patchGrid, templates, trees, cellTrees);
-  // 12 x 12 columns of 8 voxels: the edge columns' open sides do not keep
-  // more than the top at kPatchShellLayers 1.
-  CHECK(kPatchShellLayers == 1);
-  CHECK(p.lod.voxels.size() == 12 * 12);
+  // 12 x 12 columns of 8 voxels: inner columns keep their top, the 44 edge
+  // columns (open air beside) their top 3 layers.
+  CHECK(kPatchShellLayers == 3);
+  CHECK(p.lod.voxels.size() == 10 * 10 + 44 * 3);
   CHECK(p.lod.voxels.size() + p.thinned + p.droppedHidden == 12 * 8 * 12);
 }

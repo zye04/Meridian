@@ -8685,3 +8685,22 @@ Behind `--forest-patches on`, default off.
   -0.0028/-0.0036/-0.0013/+0.0007 with; meadow pixels +0.003..+0.007 and
   luminance std +10 % either way. It halves the forest step; the rest is
   not specular (the trees' crowns stay larger and blue-grey at 1:1).
+
+## Forest patches: three layers of canopy wall (lane far, 2026-12-03)
+
+- **Why:** with the trees' and the patches' crowns side by side at the
+  switch (climb pose, frozen time, order swapped, EV100 equal) the patched
+  far forest had 6-15 % more luminance contrast, meadow pixels +0.003..
+  +0.008 OKLab L and forest pixels -0.003..-0.006. At one layer each column
+  kept its top voxel only, so forest edges lost the canopy wall an oblique
+  view sees over the meadow in front.
+- **Built:** `kPatchShellLayers` 1 -> 3: voxels up to three layers under the
+  column top with open air beside stay (walls); the rest still fold.
+- **Measured** (morning flags, frozen time, 2560x1440): contrast excess
+  +6..15 % -> +4..11 %, meadow step about a quarter smaller, forest
+  -0.0035/-0.0036/-0.0005/+0.0012 (with far-matte
+  -0.0024/-0.0022/+0.0003/+0.0018). GPU: high aerial 13.33 -> 13.66 ms,
+  low 15.53 -> 15.63, climb 13.88 -> 13.84. Voxels at the clearings forest
+  7.70M -> 12.10M (real forest, offline count before the own-top fix:
+  10.98M -> 20.58M).
+  What remains is the trees' side (larger, softer, blue-grey far crowns).
