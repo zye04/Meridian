@@ -872,7 +872,7 @@ meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
 
 // "pom=0,micro=0,contact=0": comma-separated name=value over the defaults.
 // Names: pom, pom-depth, pom-shadow, terrain-detail, sward, canopy, micro, micro-strength, contact,
-// contact-length, bloom, shade-light (on/off are 0/1).
+// contact-length, bloom, shade-light, grass (on/off are 0/1).
 meridian::Effects parseEffects(const std::string &text) {
   meridian::Effects e;
   size_t begin = 0;
@@ -916,6 +916,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "shade-light") e.shadeLight = value != 0.0f;
     else if (name == "patches") e.forestPatches = value != 0.0f;
     else if (name == "far-matte") e.farMatte = value != 0.0f;
+    else if (name == "grass") e.grass = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;
@@ -1910,7 +1911,7 @@ int main(int argc, char **argv) {
   // the sward's (gGrassTint) by 60 m, darker by kFarBladeShade there: sparse
   // far blades are lit like an open surface, while the sward they meet is a
   // shaded mat, so at the same albedo they read as a brighter band.
-  constexpr float kFarBladeShade = 0.6f;
+  constexpr float kFarBladeShade = 0.5f;
   const auto bladeAlbedo = [](meridian::Vec3 tint) {
     return meridian::Vec3{std::min(tint.x, 2.0f) * kGrassMatAlbedo.x,
                           std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,

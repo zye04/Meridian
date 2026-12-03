@@ -279,6 +279,7 @@ struct Effects {
   // Voxel leaves turn matte with distance (roughness 0.85, a fifth of the
   // specular), fully by the forest patch switch: the far forest's sheen.
   bool farMatte = false;
+  bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
 };
 
 // GPU time of one named frame pass.

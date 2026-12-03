@@ -7,13 +7,13 @@
 // Nested camera-centred square grids of kGrassGrid^2 patches; level l's
 // patches are kGrassPatchSize x 2^l m and it covers what level l - 1 leaves
 // out. Must match gpu_types.h.
-const uint kGrassLevels = 4u;
+const uint kGrassLevels = 5u;
 const uint kGrassGrid = 64u;
 const float kGrassPatchSize = 0.375;
 const uint kGrassBladesPerPatch = 32u;
 const uint kGrassMaxPatches = 32768u;
 // The tallest blade, m (a clump's tallest at full height).
-const float kGrassMaxHeight = 0.8;
+const float kGrassMaxHeight = 1.3;
 
 // Must match GrassPatchesHeader in C++: the mesh task arguments, the
 // blades' albedo (Renderer::Grass), then the list. A patch: its corner
@@ -28,11 +28,19 @@ layout(buffer_reference, std430) buffer GrassPatchBuffer {
 };
 
 // The patch level's density falloff, 1 inside to 0.25 at the level's
-// outer half (so it meets the next level's 4x sparser patches at the
-// square between them); the last level fades to 0. x = distance / patch
-// size.
-float grassLevelDensity(float x, uint level) {
-    return mix(1.0, level + 1u == kGrassLevels ? 0.0 : 0.25, smoothstep(23.0, 32.0, x));
+// outer half, so it meets the next level's 4x sparser patches at the
+// square between them. x = distance / patch size.
+float grassLevelDensity(float x) {
+    return mix(1.0, 0.25, smoothstep(23.0, 32.0, x));
+}
+
+// Where the field ends, m (a circle, inside the last level's square): the
+// blades sink into the sward over its last 40 %, rather than thinning, so
+// the end has no edge (grassEndFade).
+const float kGrassEnd = 32.0 * kGrassPatchSize * float(1u << (kGrassLevels - 1u));
+
+float grassEndFade(float distanceToCamera) {
+    return 1.0 - smoothstep(0.6 * kGrassEnd, kGrassEnd, distanceToCamera);
 }
 
 #endif

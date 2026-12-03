@@ -65,8 +65,8 @@ void main() {
     vec2 corner = centre + (vec2(i) - float(kGrassGrid / 2u)) * size;
     vec2 middle = corner + 0.5 * size;
     float x = length(middle - scene.cameraPosition.xz) / size;
-    float density = grassLevelDensity(x, level);
-    if (density <= 0.0) {
+    float density = grassLevelDensity(x);
+    if (x * size > kGrassEnd + size) {
         return;
     }
 
