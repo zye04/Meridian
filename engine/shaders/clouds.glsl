@@ -234,9 +234,17 @@ vec2 cloudLayer(float type, float coverage) {
 // base and a long taper. The base ramp spans a fifth of the
 // layer: steeper, the density gain turns it into a hard plane whose
 // eroded rim shows as stacked steps along the underside.
+// Flat cumulus bases (Effects::cloudFlatBase, 0..1; the view march and the
+// sky capture set it, the shadow map keeps 0): the base ramp narrows to
+// 0.3 of its span and the billow and detail erosion are halved at the base,
+// back in full over the lowest third of the layer, so bases are smoother and
+// level and the billows grow toward the tops and sides; the view march
+// also darkens the sun's in-scatter over the lowest 14 % (cloudBaseInScatter).
+float cloudFlatBase = 0.0;
+
 vec2 cloudProfile(float type, float h) {
     float t = clamp(type, 0.0, 1.0);
-    return vec2(smoothstep(0.0, mix(0.15, 0.2, t), h),
+    return vec2(smoothstep(0.0, mix(0.15, 0.2, t) * (1.0 - 0.7 * cloudFlatBase * t), h),
                 1.0 - smoothstep(mix(0.7, 0.3, t), 1.0, h));
 }
 
@@ -278,7 +286,9 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     }
     // Billows fade out with distance: the coarse mips average to a uniform
     // erosion that would only thin far clouds.
-    float billowErosion = kBillowErosion * type * (1.0 - smoothstep(kBillowFadeLod.x, kBillowFadeLod.y, lod));
+    float baseErosion = mix(1.0, mix(0.5, 1.0, smoothstep(0.0, 0.35, h)), cloudFlatBase * type);
+    float billowErosion = kBillowErosion * type * baseErosion *
+                          (1.0 - smoothstep(kBillowFadeLod.x, kBillowFadeLod.y, lod));
     if (billowErosion > 0.0) {
         // lod - 2: texels 4x the detail's, so the footprint spans two mips fewer.
         vec3 billowNoise = textureLod(textures3D[c.detailNoise],
@@ -302,7 +312,7 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     // Cumulus billowy (inverted Worley) throughout: wispy bases cut by the
     // detail's cell ridges read as stacked steps along the underside.
     // Stratus wispy and eroded more.
-    float erosion = mix(detail, 1.0 - detail, type) * mix(kDetailErosion.x, kDetailErosion.y, type);
+    float erosion = mix(detail, 1.0 - detail, type) * mix(kDetailErosion.x, kDetailErosion.y, type) * baseErosion;
     return clamp(remap(cloud, erosion, 1.0, 0.0, 1.0) * kDensityGain, 0.0, 1.0);
 }
 

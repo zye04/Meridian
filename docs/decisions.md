@@ -8362,3 +8362,34 @@ the sward where the rock role does not take over.
   floor role, as intended) and the pale spots at edge trees seen from the
   air (r3). Crops `.superpowers/night3/ground/crop-w4-tree.jpg`,
   `crop-w4-foot.jpg`, pairs `pair-{w4,r3,w1}.jpg` (ground worktree).
+
+## Cloud flat bases (clouds lane, 2026-12-03)
+
+The reference cumulus (`twitter-2026-11-25/2.jpg`, `7.jpg`) have bright
+billowed tops and sides over a level, grey base; ours were evenly lit
+puffs, rounded all round, because the billow and detail erosion carve the
+underside as much as the top and the sun's in-scatter is the same at every
+height. Scout's reading of Nubis (2017, 2022;
+`.superpowers/fable-review/reports/2026-12-03-night-scout-cloud-shapes.md`):
+bottoms are a short vertical ramp, billows grow with height, and the sun's
+in-scatter has a vertical probability that is low at the base.
+
+- **Choice (`--effects cloud-flat-base=X`, 0..1, default 0):** for cumulus
+  (x type) the base ramp narrows to 0.3 of its span (`cloudProfile`), the
+  billow and detail erosion are halved at the base and back in full by a
+  third of the layer's height, and the view march multiplies the sun's
+  scattered light by Nubis' vertical in-scatter ramp, (0.1 + 0.9 x
+  ramp(h, 7 %, 14 %))^0.8 (`cloudBaseInScatter`); ambient and ground bounce
+  unchanged. Taken by the view march and the sky capture (a
+  `CloudConstants` push constant); the shadow map keeps 0 (the base shape
+  changes by less than its 29 m texels). A first version removed all
+  erosion over the lowest third: the bases were flat but, seen from below,
+  featureless soft blobs, and no darker.
+- **Measured** (build-check, 2560x1440, DLSS DLAA, `--look clearings
+  --placement off --time-scale 0`, sun 0.198 0.643 -0.740, with
+  `cloud-cells=2,cloud-cirrus=1`): `clouds` ms 0.55 -> 0.55 at
+  `-801.5 1079.7 -107.5 2.356 0.25`, 0.49 -> 0.51 at 45 degrees from the
+  sun (`1.06 0.3`). Less erosion leaves more cloud: the masses grow and
+  merge (larger clouds of 1-2 km with small ones between), the bases level
+  and a little greyer. Look: `.superpowers/night3/clouds/G/up.jpg` and
+  `G/s45.jpg` in the clouds worktree.
