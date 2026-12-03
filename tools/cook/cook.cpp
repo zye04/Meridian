@@ -14,6 +14,7 @@
 #include <basisu_comp.h>
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
+#include <meridian/model.h>
 #include <meridian/terrain.h>
 
 #include <algorithm>
@@ -695,6 +696,17 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+  if (argc >= 3 && std::strcmp(argv[1], "--clusters") == 0) {
+    try {
+      for (int i = 2; i < argc; ++i) {
+        meridian::buildClusterCache(argv[i]);
+      }
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "error: %s\n", error.what());
+      return 1;
+    }
+    return 0;
+  }
   if (argc == 7 && std::strcmp(argv[1], "--heightfield") == 0) {
     try {
       cookHeightfield(argv[2], static_cast<uint32_t>(std::stoul(argv[3])),
@@ -774,6 +786,7 @@ int main(int argc, char **argv) {
                  "       meridian-cook --tree <in.gltf> <output-dir> --triangles <n> "
                  "[--bark-texture <dir>]\n"
                  "       meridian-cook --stats <file.ktx2|.png>...\n"
+                 "       meridian-cook --clusters <model.gltf>...\n"
                  "       meridian-cook --coverage <tree.gltf>\n");
     return 2;
   }

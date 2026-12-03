@@ -367,22 +367,8 @@ void loadClusters(const std::filesystem::path &gltf, std::vector<MeshData> &mesh
   }
 }
 
-} // namespace
-
-// The rotation sign follows the extension's worked example (and three.js);
-// the matrix in its sample shader rotates the other way.
-void applyUvTransform(MeshData &mesh, const UvTransform &t) {
-  const float c = std::cos(t.rotation);
-  const float s = std::sin(t.rotation);
-  for (Vertex &v : mesh.vertices) {
-    const float u = v.uvX * t.scale[0];
-    const float w = v.uvY * t.scale[1];
-    v.uvX = c * u + s * w + t.offset[0];
-    v.uvY = -s * u + c * w + t.offset[1];
-  }
-}
-
-Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
+// The parsed glTF, external buffers loaded.
+fastgltf::Asset parseGltf(const std::filesystem::path &path) {
   fastgltf::Parser parser(fastgltf::Extensions::KHR_texture_basisu |
                           fastgltf::Extensions::KHR_materials_emissive_strength |
                           fastgltf::Extensions::KHR_texture_transform |
@@ -391,71 +377,21 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
   if (data.error() != fastgltf::Error::None) {
     throw std::runtime_error("cannot read " + path.string());
   }
-  const std::filesystem::path directory = path.parent_path();
-  auto loaded = parser.loadGltf(data.get(), directory,
+  auto loaded = parser.loadGltf(data.get(), path.parent_path(),
                                 fastgltf::Options::LoadExternalBuffers);
   if (loaded.error() != fastgltf::Error::None) {
     throw std::runtime_error("invalid glTF " + path.string() + ": " +
                              std::string(fastgltf::getErrorMessage(loaded.error())));
   }
-  fastgltf::Asset &asset = loaded.get();
+  return std::move(loaded.get());
+}
 
-  TextureCache textures(renderer, asset, directory);
-  std::vector<MaterialId> materials;
-  for (const fastgltf::Material &m : asset.materials) {
-    MaterialData material;
-    for (int c = 0; c < 4; ++c) {
-      material.baseColorFactor[c] = m.pbrData.baseColorFactor[c];
-    }
-    material.metallicFactor = m.pbrData.metallicFactor;
-    material.roughnessFactor = m.pbrData.roughnessFactor;
-    const float emissive = m.emissiveStrength * kEmissiveLuminance;
-    material.emissiveFactor = {m.emissiveFactor.x() * emissive,
-                               m.emissiveFactor.y() * emissive,
-                               m.emissiveFactor.z() * emissive};
-    material.baseColorTexture =
-        textures.get(textureInfo(m.pbrData.baseColorTexture), ColorSpace::Srgb);
-    material.metallicRoughnessTexture = textures.get(
-        textureInfo(m.pbrData.metallicRoughnessTexture), ColorSpace::Linear);
-    if (m.normalTexture) {
-      material.normalScale = m.normalTexture->scale;
-      material.normalTexture =
-          textures.get(&*m.normalTexture, ColorSpace::Linear);
-    }
-    if (m.occlusionTexture) {
-      material.occlusionStrength = m.occlusionTexture->strength;
-      material.occlusionTexture =
-          textures.get(&*m.occlusionTexture, ColorSpace::Linear);
-    }
-    material.emissiveTexture =
-        textures.get(textureInfo(m.emissiveTexture), ColorSpace::Srgb);
-    switch (m.alphaMode) {
-    case fastgltf::AlphaMode::Opaque:
-      material.alphaMode = AlphaMode::Opaque;
-      break;
-    case fastgltf::AlphaMode::Mask:
-      material.alphaMode = AlphaMode::Mask;
-      break;
-    case fastgltf::AlphaMode::Blend:
-      material.alphaMode = AlphaMode::Blend;
-      break;
-    }
-    material.alphaCutoff = m.alphaCutoff;
-    material.doubleSided = m.doubleSided;
-    if (m.diffuseTransmission) {
-      material.diffuseTransmission = m.diffuseTransmission->diffuseTransmissionFactor;
-      const auto &color = m.diffuseTransmission->diffuseTransmissionColorFactor;
-      material.diffuseTransmissionColor = {color.x(), color.y(), color.z()};
-      material.diffuseTransmissionColorTexture = textures.get(
-          textureInfo(m.diffuseTransmission->diffuseTransmissionColorTexture), ColorSpace::Srgb);
-    }
-    materials.push_back(renderer.createMaterial(material));
-    renderer.setMaterialName(materials.back(), std::string(m.name));
-  }
-  const MaterialId defaultMaterial = renderer.createMaterial({});
-
-  // Each glTF mesh may hold several primitives; upload each once and
-  // instance it for every node that references the mesh.
+// The asset's primitives, one per glTF primitive in order, with their
+// cluster hierarchy from the cache next to the glTF (built and written
+// when missing or stale). Needs no device.
+std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
+                                         const std::filesystem::path &path) {
+  const std::filesystem::path directory = path.parent_path();
   std::vector<MeshData> primitives;
   for (const fastgltf::Mesh &mesh : asset.meshes) {
     for (const fastgltf::Primitive &primitive : mesh.primitives) {
@@ -544,6 +480,85 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
     }
   }
   loadClusters(path, primitives, voxels);
+  return primitives;
+}
+
+} // namespace
+
+// The rotation sign follows the extension's worked example (and three.js);
+// the matrix in its sample shader rotates the other way.
+void applyUvTransform(MeshData &mesh, const UvTransform &t) {
+  const float c = std::cos(t.rotation);
+  const float s = std::sin(t.rotation);
+  for (Vertex &v : mesh.vertices) {
+    const float u = v.uvX * t.scale[0];
+    const float w = v.uvY * t.scale[1];
+    v.uvX = c * u + s * w + t.offset[0];
+    v.uvY = -s * u + c * w + t.offset[1];
+  }
+}
+
+Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
+  fastgltf::Asset asset = parseGltf(path);
+  const std::filesystem::path directory = path.parent_path();
+
+  TextureCache textures(renderer, asset, directory);
+  std::vector<MaterialId> materials;
+  for (const fastgltf::Material &m : asset.materials) {
+    MaterialData material;
+    for (int c = 0; c < 4; ++c) {
+      material.baseColorFactor[c] = m.pbrData.baseColorFactor[c];
+    }
+    material.metallicFactor = m.pbrData.metallicFactor;
+    material.roughnessFactor = m.pbrData.roughnessFactor;
+    const float emissive = m.emissiveStrength * kEmissiveLuminance;
+    material.emissiveFactor = {m.emissiveFactor.x() * emissive,
+                               m.emissiveFactor.y() * emissive,
+                               m.emissiveFactor.z() * emissive};
+    material.baseColorTexture =
+        textures.get(textureInfo(m.pbrData.baseColorTexture), ColorSpace::Srgb);
+    material.metallicRoughnessTexture = textures.get(
+        textureInfo(m.pbrData.metallicRoughnessTexture), ColorSpace::Linear);
+    if (m.normalTexture) {
+      material.normalScale = m.normalTexture->scale;
+      material.normalTexture =
+          textures.get(&*m.normalTexture, ColorSpace::Linear);
+    }
+    if (m.occlusionTexture) {
+      material.occlusionStrength = m.occlusionTexture->strength;
+      material.occlusionTexture =
+          textures.get(&*m.occlusionTexture, ColorSpace::Linear);
+    }
+    material.emissiveTexture =
+        textures.get(textureInfo(m.emissiveTexture), ColorSpace::Srgb);
+    switch (m.alphaMode) {
+    case fastgltf::AlphaMode::Opaque:
+      material.alphaMode = AlphaMode::Opaque;
+      break;
+    case fastgltf::AlphaMode::Mask:
+      material.alphaMode = AlphaMode::Mask;
+      break;
+    case fastgltf::AlphaMode::Blend:
+      material.alphaMode = AlphaMode::Blend;
+      break;
+    }
+    material.alphaCutoff = m.alphaCutoff;
+    material.doubleSided = m.doubleSided;
+    if (m.diffuseTransmission) {
+      material.diffuseTransmission = m.diffuseTransmission->diffuseTransmissionFactor;
+      const auto &color = m.diffuseTransmission->diffuseTransmissionColorFactor;
+      material.diffuseTransmissionColor = {color.x(), color.y(), color.z()};
+      material.diffuseTransmissionColorTexture = textures.get(
+          textureInfo(m.diffuseTransmission->diffuseTransmissionColorTexture), ColorSpace::Srgb);
+    }
+    materials.push_back(renderer.createMaterial(material));
+    renderer.setMaterialName(materials.back(), std::string(m.name));
+  }
+  const MaterialId defaultMaterial = renderer.createMaterial({});
+
+  // Each glTF mesh may hold several primitives; upload each once and
+  // instance it for every node that references the mesh.
+  std::vector<MeshData> primitives = clusteredPrimitives(asset, path);
   std::vector<std::vector<MeshId>> meshes(asset.meshes.size());
   size_t next = 0;
   for (size_t i = 0; i < asset.meshes.size(); ++i) {
@@ -571,6 +586,10 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
         }
       });
   return model;
+}
+
+void buildClusterCache(const std::filesystem::path &path) {
+  clusteredPrimitives(parseGltf(path), path);
 }
 
 } // namespace meridian
