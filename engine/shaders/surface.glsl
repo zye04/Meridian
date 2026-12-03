@@ -857,7 +857,9 @@ float grainOnPlane(vec2 q, float footprint, vec2 sunOffset) {
     const float kFinest = 0.125; // m
     // At most 32 m cells (2 x cell at the cross-fade): every octave's
     // lattice then divides the 4 km noise wrap, so crossing it never pops.
-    float level = clamp(log2(2.0 * footprint / kFinest), 0.0, 8.0);
+    // Past that the tufts fade out rather than stay finer than the pixel.
+    float rawLevel = log2(2.0 * footprint / kFinest);
+    float level = clamp(rawLevel, 0.0, 8.0);
     float i = floor(level);
     float f = level - i;
     float cell = kFinest * exp2(i);
@@ -866,6 +868,7 @@ float grainOnPlane(vec2 q, float footprint, vec2 sunOffset) {
     if (f > 0.0) {
         t += grainTuft(q, 2.0 * cell, seed + 1u, sunOffset) * f;
     }
+    t *= 1.0 - smoothstep(8.0, 9.0, rawLevel);
     // The metre-scale patches, faint.
     float patches = groundNoise(q, kNoiseCell / 4.0, 69u) - 0.5;
     return t + 0.25 * patches;
