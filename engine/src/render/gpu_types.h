@@ -1372,7 +1372,7 @@ struct CloudConstants {
   float outline = 0.0f;
   // Effects::cloudFootprint (the view march's jitter and detail noise mip).
   uint32_t footprint = 0;
-  // Effects::cloudBaseLight (the view march's lighting).
+  // Effects::cloudBaseLight (the view march's and the sky capture's lighting).
   float baseLight = 0.0f;
   // Effects::cloudCirrusBreakup (the view march's cirrus).
   float cirrusBreakup = 0.0f;

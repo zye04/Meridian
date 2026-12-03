@@ -16,7 +16,8 @@ layout(push_constant) uniform CloudConstants {
     // The view march jitters over its whole texel and picks the detail
     // noise mip by the texel's footprint (Effects::cloudFootprint).
     uint footprint;
-    // The view march's light inside clouds (cloudBaseLight in clouds_march.glsl).
+    // Light inside clouds, for the view march and the sky capture
+    // (cloudBaseLight in clouds_march.glsl).
     float baseLight;
     // The cirrus streaks' breakup (cloudCirrusBreakup in clouds_march.glsl).
     float cirrusBreakup;
