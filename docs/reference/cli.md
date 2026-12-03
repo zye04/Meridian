@@ -213,7 +213,7 @@ tiles the folder's PNGs in the order written into one labelled JPG
 `--reference SPP` (SPP >= 1; with `--capture`; builds the TLAS and BLAS; not with `--benchmark`,
 `--capture-sequence`, `--capture-albedo`, `--capture-guides` or camera velocities; needs
 native rendering: DLAA or `--render-scale 1`) is the
-reference path tracer (spec `docs/superpowers/archive/specs/2026-11-23-reference-path-tracer-design.md`,
+reference path tracer (spec `docs/history/designs/2026-11-23-reference-path-tracer-design.md`,
 renderer_reference.cpp, reference.comp): after the `--frames` warm-up the
 exposure and game time freeze and every frame adds one path traced sample
 per pixel (TLAS + heightfield, materials through surface.glsl as the raster
@@ -232,9 +232,7 @@ trees are their full geometry (the raster's voxels are what is judged).
 `--capture-albedo FILE.pfm` (with `--capture`) also saves the linear
 diffuse albedo the shading used on the same frame (scene attachment 3,
 kept alive for the run by `Renderer::enableAlbedoCapture`; the sky reads
-0.5); `python3 -I tools/albedo-audit.py FILE.pfm tools/albedo-regions.json
-VIEW` prints per-region mean albedo against approximate physical ranges
-and, for single-material rects, a source texture (materials spec D6).
+0.5).
 A `.pfm` capture path writes the linear HDR image the tonemap reads
 (the upscaler's output, pre-exposed) instead, for luminance ratios.
 `--capture-guides PREFIX` (with `--capture`) saves the scene attachments
@@ -246,8 +244,6 @@ per-channel mean and max |a - b| (exit 1 on a size mismatch or NaN/Inf).
 Under `--rr on` two runs differ even with `--placement off` (0.60/255 on
 the image; the pre-exposed sun buffer by ~0.4%, diffuse, specular, normal
 and motion exact), so compare the sun buffer against a floor run.
-`python3 -I tools/white-dots.py A.png [X0 Y0 X1 Y1]` counts leaf sparkle:
-pixels with OKLab L > 0.85 per 1e4 px (decisions.md "Foliage specular AA").
 
 ## Motion gates
 
@@ -483,7 +479,7 @@ grass to the trunk. `--grass-banks off|on` (default off): the grass mat, so the
 sward, holds on slopes up to where the ground turns to rock (48 degrees,
 `kRockNormalY`) instead of 35, so cut banks and gully walls stay green.
 `--grass off|blades` (default off): the ground-cover generator (spec
-`docs/superpowers/specs/2026-12-03-ground-cover-generator.md`): curved grass
+`docs/history/designs/2026-12-03-ground-cover-generator.md`): curved grass
 blades generated on the GPU every frame in nested patch grids around the camera
 (0.375 m patches to 12 m, doubling per level to 192 m), wherever the sward grows
 (its density bake; without placement, ground under ~35 degrees); far out the blades
@@ -514,8 +510,7 @@ ground `1119 1355.9 -431 -1.55 0.15`; above the layer `1119 6500 -431
 -1.55 -0.25` (pitch -0.1 looks across the weather map's 30 km edge);
 inside the layer (half-resolution march) `1119 3200 -431 -1.55 0`; the
 summit silhouette against clouds `1119 1356 -431 -1.55 0.03`; look
-development (`tools/cloud-compare.sh`, each beside its photo in
-`assets/reference/clouds/`, git-ignored): midday from the ground looking
+development (each has a photo in `assets/reference/clouds/`, git-ignored): midday from the ground looking
 up `1119 1356 -431 -1.55 0.5 --sun 0.45 0.85 0.25` (cloud1, cloud5), the
 same toward the horizon at pitch 0.1 (cloud3, cloud4), sunset from above
 the layer `1119 5500 -431 -1.55 -0.2 --sun -0.998 0.05 0.03 --weather
@@ -709,7 +704,7 @@ look as chosen. `gi-weighted` (A/B, not default) weights the canopy term
 by the share the probes leave to the fallback (`sh.gi.remaining`), so the
 crown counts once; with `--gi off` it equals `on`.
 `--forest-patches off|on` (default off): forest patch proxies (spec
-`docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md`, stage
+`docs/history/designs/2026-12-02-forest-patch-proxies-design.md`, stage
 1). On, `setPlacement` bakes each placement cell's far-layer trees into 4 m
 voxel clusters on the world lattice (forest_patch.h; prints `Forest
 patches:` with counts, MiB and ms) and the cell cull draws them instead of
@@ -742,7 +737,7 @@ replica) and the first build's ms.
 the fallback for weaker GPUs, where crown sky visibility is the only canopy
 occlusion of ambient): `probes`
 lights the ambient term from global-illumination probes (spec
-`docs/superpowers/archive/specs/2026-11-20-gi-design.md`): a camera-centred
+`docs/history/designs/2026-11-20-gi-design.md`): a camera-centred
 clipmap (5 levels, 2-32 m columns, 48^2 columns x 8 slices above the
 terrain under each column), traced in compute against the heightfield
 pyramid (`terrainRayDistance`) and, with `--trees`, the far-field voxels;
@@ -750,7 +745,7 @@ ground hits read a ground radiance cache (4 levels of 256^2 texels at 1-8
 m, albedo from the rendered image, relit by the sun with terrain, tree and
 cloud shadow plus the probes' own irradiance), misses the sky-view LUT + sky
 capture. No ray tracing. `hybrid` adds the near field (spec
-`docs/superpowers/specs/2026-12-02-ssilvb-near-field-design.md`): a
+`docs/history/designs/2026-12-02-ssilvb-near-field-design.md`): a
 half-size screen-space visibility bitmask (1.5 m, pass `gi screen` after
 contact shadows) whose open share and bent normal gate the probe light and
 whose bounce is added, in the next frame's shading (reprojected by each
@@ -796,7 +791,7 @@ sides; they render whole once the camera drifts that far along the sun
 or the box's sunward face falls short of what the camera needs now
 (descending). Decisions.md "Sun cascades scroll".
 `--cascade-ladder on|off` (default off; spec
-`docs/superpowers/specs/2026-12-02-cascade-ladder-design.md`): 8 sun cascades,
+`docs/history/designs/2026-12-02-cascade-ladder-design.md`): 8 sun cascades,
 radius 20 x 2^i m to 1280 m, then the quad layout's 5120 m, instead of 5 of
 20 x 4^i, so shadows step 2x, not 4x, between cascades out to 1280 m. The
 cascade past 1280 m casts far cells and never scrolls in both layouts (one

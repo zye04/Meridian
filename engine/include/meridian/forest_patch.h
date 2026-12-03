@@ -1,6 +1,6 @@
 #pragma once
 
-// Forest patch proxies (docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md):
+// Forest patch proxies (docs/history/designs/2026-12-02-forest-patch-proxies-design.md):
 // per 64 m placement cell, its trees baked into one set of voxel clusters on
 // the world lattice, drawn through the voxel brick path in place of the
 // trees once a patch voxel projects under the voxel LOD threshold. This is

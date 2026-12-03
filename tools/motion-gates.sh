@@ -47,7 +47,7 @@ val() { awk '{print $2}'; }
 
 # Sharpness in motion is the motion frame's own Laplacian std, thresholds
 # anchored to native TAA at 2560x1440 (0.101, 0.101, 0.221, 0.098 on
-# 2026-11-21; minimum = 90% of each, rounded down, docs/decisions.md); the
+# 2026-11-21; minimum = 90% of each, rounded down, docs/history/decisions.md); the
 # shimmer and SSIM limits are targets (native TAA misses them); the motion/still
 # ratio is informational (a sharper still, as under Ray Reconstruction,
 # lowers it without making the motion frame worse).

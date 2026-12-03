@@ -1,4 +1,4 @@
-// The voxel clusters of the cluster DAGs (docs/superpowers/archive/specs/
+// The voxel clusters of the cluster DAGs (docs/history/designs/
 // 2026-11-24-dag-voxel-foliage-design.md; cluster.h, voxelize.h): their
 // pools, the voxel lists cluster_cull.comp, voxel_bricks.comp and
 // voxel_instance.mesh pass along, and the voxel payload. Include after

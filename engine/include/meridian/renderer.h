@@ -532,7 +532,7 @@ public:
   // voxel LOD threshold. Call before setPlacement.
   void setForestPatches(bool enabled);
 
-  // Global illumination (docs/superpowers/archive/specs/2026-11-20-gi-design.md):
+  // Global illumination (docs/history/designs/2026-11-20-gi-design.md):
   // Off by default; Probes lights ambient from the terrain-following probe
   // clipmap traced against the heightfield and the far field.
   void setGiMode(GiMode mode);
