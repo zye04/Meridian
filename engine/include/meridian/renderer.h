@@ -183,6 +183,10 @@ struct TerrainMaterial {
   // in hollows and drier on convex ground (a meadow's uneven growth); 0 = one
   // colour.
   float swardMottle = 0.0f;
+  // 0..1 (in quarters on the GPU): the grain of grass tufts in the sward,
+  // light and shade at 0.5-4 m, each scale fading out as it nears pixel
+  // size, so the meadow keeps a grass texture far past any drawn blades.
+  float swardGrain = 0.0f;
   // The sward's colour (Sward::color) holds from swardFarDistance out; nearer
   // than a quarter of it the colour is Sward::color x swardNearScale (each
   // 0..2), ramping between by view distance: a far meadow tinted for the air

@@ -320,6 +320,7 @@ struct GpuTerrain {
   float swardMottle = 0.0f;
   // TerrainMaterial::swardNearScale, 10:10:10 bits of 0..2 (surface.glsl
   // terrainSurface), and swardFarDistance; 0 = one colour at every distance.
+  // Bits 30-31 of swardNearScale: TerrainMaterial::swardGrain x 3.
   uint32_t swardNearScale = 0;
   float swardFarDistance = 0.0f; // ends the struct on a 16-byte boundary
 };
