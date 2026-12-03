@@ -35,6 +35,14 @@ const float kAmbientOcclusion = 0.5;
 // keep theirs, and raises the clear-sky ambient at the base by
 // kBaseLightAmbient x x (Unreal: 0.5 at the base).
 float cloudBaseLight = 0.0;
+// The sun's in-scatter near the base (Schneider, Nubis 2017: the vertical
+// in-scatter probability): few paths reach the underside from above, so
+// with cloudFlatBase it ramps 0.1 -> 1 over 7-14 % of the layer's height
+// (exponent 0.8) and bases read grey under bright tops.
+float cloudBaseInScatter(float h) {
+    float ramp = pow(clamp((h - 0.07) / 0.07, 0.0, 1.0) * 0.9 + 0.1, 0.8);
+    return mix(1.0, ramp, cloudFlatBase);
+}
 const float kBaseLightAmbient = 0.15;
 // The view march's texel footprint per meter of distance (rad; 0 = off,
 // Effects::cloudFootprint): cloudDetailLod follows it per sample.
@@ -254,7 +262,7 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
             float diffuseWeight = kDiffuse.x * (1.0 + cloudBaseLight * (1.0 - exp(-opticalDepth)));
             scattered += diffuseWeight / (4.0 * kPi * (1.0 + diffuseFalloff * opticalDepth));
 
-            vec3 source = kAlbedo * (sunLight * scattered +
+            vec3 source = kAlbedo * (sunLight * scattered * cloudBaseInScatter(heightFraction) +
                                     ambient * mix(ambientBottom, 1.0, heightFraction) * ambientVisibility +
                                     ground * mix(1.0, kAmbientBottom.x, heightFraction));
             // Energy-conserving integration over the step (Hillaire 2016).

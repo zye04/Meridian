@@ -62,6 +62,7 @@ vec4 haze(vec2 uv, vec3 direction, float d) {
 void main() {
     cloudBaseLight = pc.baseLight;
     cloudCirrusBreakup = pc.cirrusBreakup;
+    cloudFlatBase = pc.flatBase;
     ivec2 size = imageSize(cloudColor);
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     if (any(greaterThanEqual(id, size))) {

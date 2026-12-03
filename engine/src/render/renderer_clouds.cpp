@@ -350,6 +350,7 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
   const bool partial = historyValid && !cloudFieldChanged;
   push.historyValid = partial ? 1 : 0;
   push.baseLight = effects.cloudBaseLight;
+  push.flatBase = effects.cloudFlatBase;
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, skyCapturePipeline);
   const uint32_t texels = partial ? kSkyCaptureResolution / 2 : kSkyCaptureResolution;
@@ -480,6 +481,7 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   push.footprint = effects.cloudFootprint ? 1 : 0;
   push.baseLight = effects.cloudBaseLight;
   push.cirrusBreakup = effects.cloudCirrusBreakup;
+  push.flatBase = effects.cloudFlatBase;
   cloudHistoryResolution = r;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);
