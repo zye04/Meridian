@@ -215,7 +215,8 @@ Mat4 toMat4(const fastgltf::math::fmat4x4 &m) {
   return result;
 }
 
-// FNV-1a over 8-byte words (and the tail), with the colour space: tree
+// An FNV-1a-style hash over 8-byte words (FNV-1a proper is per byte; the
+// tail is), with the colour space and the size: tree
 // variants ship byte-identical copies of their species' maps.
 uint64_t contentKey(std::span<const uint8_t> bytes, ColorSpace colorSpace) {
   uint64_t hash = 14695981039346656037ull ^ static_cast<uint64_t>(colorSpace);

@@ -8714,6 +8714,12 @@ Behind `--forest-patches on`, default off.
   energy2a (bark at 4096) 264 files, 54 distinct (4374 MiB, 931 MiB unique).
 - **Choice:** `Renderer::uploadTexture(contentKey, load)` keeps a texture
   under a caller's content key and returns it when the key comes again;
-  loadGltf keys each image by FNV-1a over its KTX2 bytes and the colour
-  space. Textures are never freed one by one, so sharing is safe. Generic:
+  loadGltf keys each image by an FNV-1a-style hash over 8-byte words of
+  its KTX2 bytes (and their size) and the colour space. Textures are never freed one by one, so sharing is safe. Generic:
   any glTFs holding the same image share it.
+- **Measured** (start preset with `--trees --visibility on --look clearings
+  --voxel-self-shadow 0 --voxel-shadow-offset on --cascade-ladder on
+  --grass-trunk on --grass-banks on --shadow-scroll on --gi-fresh-budget
+  1024 --freeze-time --game-time 600 --tree-palette light1`, 2560x1440,
+  `Loaded: resident`): 7924 MiB without sharing (main's binary, 08:27)
+  -> 6644 MiB with it (08:07); energy2c with its 4096 bark 6888 MiB.
