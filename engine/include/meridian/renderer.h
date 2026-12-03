@@ -257,7 +257,8 @@ struct Effects {
   bool cloudFootprint = false;      // cloud march jitter over the whole texel, detail noise mip by its footprint
   float cloudBaseLight = 0.0f;      // light deep inside clouds and at their bases, 0 = off, 0..2
   float cloudCirrusBreakup = 0.0f;  // cirrus streaks bent, turned and cut into fibres, 0 = off, 0..1
-  float cloudFlatBase = 0.0f;       // level, smooth cumulus bases, billows on tops and sides, 0..1
+  float cloudFlatBase = 0.0f;
+  float cloudBillows = 0.0f;        // billows faded by the view texel, stronger on tops (needs cloud-footprint), 0..1       // level, smooth cumulus bases, billows on tops and sides, 0..1
   int cloudCells = 0;               // weather cells 4096 m / 2^N (N 0..3): more, smaller clouds
   // How much of the clouds' sun shadow surfaces, GI and the sky irradiance
   // take, 0..1 (Unreal's cloud shadow on surface strength; the clouds' own

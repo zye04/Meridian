@@ -37,6 +37,12 @@ const float kDetailMean = 0.5;
 const float kBillowScale = 4.0;
 const float kBillowErosion = 0.8;
 const vec2 kBillowFadeLod = vec2(1.0, 3.0);
+// Billows by the view texel (Effects::cloudBillows, 0..1; the view march
+// sets it when it has the texel footprint, cloudDetailLod): they fade by
+// the footprint's mip instead of the march step's, which faded them on
+// every cloud a few kilometres away (melted-wax tops), and their erosion
+// grows by up to half again over the upper part of the layer.
+float cloudBillows = 0.0;
 // The shape cut (stratus, cumulus): thinning x shape below it is clear air.
 // It carves the gaps and rounds the cumulus tops (the profile thins
 // upward); low for stratus so overcast stays a nearly continuous sheet.
@@ -287,13 +293,19 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     // Billows fade out with distance: the coarse mips average to a uniform
     // erosion that would only thin far clouds.
     float baseErosion = mix(1.0, mix(0.5, 1.0, smoothstep(0.0, 0.35, h)), cloudFlatBase * type);
+    // lod - 2: texels 4x the detail's, so the footprint spans two mips fewer.
+    float billowLod = max(0.0, max(lod, cloudDetailLod) - 2.0);
+    float fadeLod = lod;
+    if (cloudBillows > 0.0) {
+        billowLod = max(0.0, cloudDetailLod - 2.0);
+        fadeLod = mix(lod, billowLod, cloudBillows);
+    }
     float billowErosion = kBillowErosion * type * baseErosion *
-                          (1.0 - smoothstep(kBillowFadeLod.x, kBillowFadeLod.y, lod));
+                          (1.0 + 0.5 * cloudBillows * smoothstep(0.35, 0.9, h)) *
+                          (1.0 - smoothstep(kBillowFadeLod.x, kBillowFadeLod.y, fadeLod));
     if (billowErosion > 0.0) {
-        // lod - 2: texels 4x the detail's, so the footprint spans two mips fewer.
         vec3 billowNoise = textureLod(textures3D[c.detailNoise],
-                                      shapePoint / (c.detailNoisePeriod * kBillowScale),
-                                      max(0.0, max(lod, cloudDetailLod) - 2.0)).rgb;
+                                      shapePoint / (c.detailNoisePeriod * kBillowScale), billowLod).rgb;
         float billows = 1.0 - dot(billowNoise, vec3(0.5, 0.3, 0.2));
         shape = clamp(remap(shape, billows * billowErosion, 1.0, 0.0, 1.0), 0.0, 1.0);
     }
