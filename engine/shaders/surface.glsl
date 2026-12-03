@@ -812,6 +812,28 @@ void applySward(inout Surface s, float cover, vec3 normal, vec2 p) {
     s.occlusion *= mix(1.0, skyShare, cover);
 }
 
+// The sward's colour at a view distance: Sward::color, x swardNearScale
+// near the camera when the far meadow is tinted for the air.
+vec3 swardColorAt(Terrain terrain, float distanceToCamera) {
+    vec3 swardColor = vec3(terrain.swardColor[0], terrain.swardColor[1], terrain.swardColor[2]);
+    if (terrain.swardFarDistance > 0.0) {
+        uint packed = terrain.swardNearScale;
+        vec3 nearScale = vec3(packed & 1023u, (packed >> 10) & 1023u, (packed >> 20) & 1023u) / 511.5;
+        float far = smoothstep(0.25 * terrain.swardFarDistance, terrain.swardFarDistance,
+                               distanceToCamera);
+        swardColor *= mix(nearScale, vec3(1.0), far);
+    }
+    return swardColor;
+}
+
+// Large-scale brightness and hue variation (~400 m and ~160 m), so no
+// stretch of one layer looks uniform; p in noise cells (terrainSurface).
+vec3 groundMacroTint(vec2 p) {
+    float macro = 0.6 * groundNoise(p, 0.1, 24u) + 0.4 * groundNoise(p, 0.25, 25u);
+    float hue = groundNoise(p, 0.25, 26u) - 0.5;
+    return (0.85 + 0.3 * macro) * vec3(1.0 + 0.1 * hue, 1.0, 1.0 - 0.1 * hue);
+}
+
 // Each role's weight from the ground's shape, the forest layer and noise,
 // stacked bottom to top in TerrainRole order (grass at the bottom, rock on
 // top) with height blends; ~5 m edge noise makes the borders irregular. A
@@ -918,15 +940,7 @@ Surface terrainSurface(vec3 normal) {
                       ? (1.0 - exp(-swardDensity(terrain) * terrain.swardCoverScale)) *
                             (1.0 - min(full * full, 1.0))
                       : 0.0;
-    vec3 swardColor = vec3(terrain.swardColor[0], terrain.swardColor[1], terrain.swardColor[2]);
-    if (terrain.swardFarDistance > 0.0) {
-        uint packed = terrain.swardNearScale;
-        vec3 nearScale = vec3(packed & 1023u, (packed >> 10) & 1023u, (packed >> 20) & 1023u) / 511.5;
-        float far = smoothstep(0.25 * terrain.swardFarDistance, terrain.swardFarDistance,
-                               length(surfaceIn.relativePosition));
-        swardColor *= mix(nearScale, vec3(1.0), far);
-    }
-    ground.baseColor = mix(ground.baseColor, swardColor, sward);
+    ground.baseColor = mix(ground.baseColor, swardColorAt(terrain, length(surfaceIn.relativePosition)), sward);
     // Uneven growth: 25 m and 8 m patches of lusher and drier sward, the
     // hollows lusher; each octave fades out before it gets under ~8 pixels
     // so the mottling never shimmers.
@@ -940,11 +954,7 @@ Surface terrainSurface(vec3 normal) {
         ground.baseColor *= mix(vec3(1.0), tint, terrain.swardMottle * sward);
     }
 
-    // Large-scale brightness and hue variation (~400 m and ~160 m), so no
-    // stretch of one layer looks uniform.
-    float macro = 0.6 * groundNoise(p, 0.1, 24u) + 0.4 * groundNoise(p, 0.25, 25u);
-    float hue = groundNoise(p, 0.25, 26u) - 0.5;
-    ground.baseColor *= (0.85 + 0.3 * macro) * vec3(1.0 + 0.1 * hue, 1.0, 1.0 - 0.1 * hue);
+    ground.baseColor *= groundMacroTint(p);
 
     Surface s;
     s.baseColor = ground.baseColor;

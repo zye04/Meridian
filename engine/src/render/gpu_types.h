@@ -30,7 +30,7 @@ namespace meridian {
 // Two frames in flight: the CPU records frame N+1 while the GPU renders N.
 constexpr uint32_t kFramesInFlight = 2;
 // Named GPU timestamps per frame (renderer_frame.cpp); one more query starts the frame.
-constexpr uint32_t kMaxPassTimes = 40;
+constexpr uint32_t kMaxPassTimes = 48;
 constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 // 16-bit float keeps smooth gradients across the full HDR range.
 constexpr VkFormat kHdrFormat = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -1245,6 +1245,28 @@ static_assert(sizeof(TerrainCounters) == 288);
 static_assert(offsetof(TerrainCounters, count) == 51 * 4);
 static_assert(offsetof(TerrainCounters, drawTasks) == 68 * 4);
 
+// The ground-cover generator (grass.glsl, spec
+// 2026-12-03-ground-cover-generator.md). Must match grass.glsl.
+constexpr uint32_t kGrassLevels = 4;
+constexpr uint32_t kGrassGrid = 64;
+constexpr uint32_t kGrassMaxPatches = 32768;
+// Must match GrassPatchBuffer: grass.mesh's task arguments, the blades'
+// albedo, then the patches (corner x, z, size, blade count).
+struct GrassPatchesHeader {
+  uint32_t drawTasks[3];
+  uint32_t pad;
+  float albedo[4];
+};
+static_assert(sizeof(GrassPatchesHeader) == 32);
+constexpr VkDeviceSize kGrassPatchesSize =
+    sizeof(GrassPatchesHeader) + VkDeviceSize{kGrassMaxPatches} * 4 * sizeof(float);
+// Must match GrassConstants in grass_patches.comp and grass.mesh; the same
+// 16 bytes as PushConstants, so the blades draw with the scene layout.
+struct GrassConstants {
+  VkDeviceAddress sceneBuffer = 0;
+  VkDeviceAddress patches = 0;
+};
+
 // Must match the push constants in terrain_select.comp.
 struct TerrainSelectConstants {
   VkDeviceAddress sceneBuffer = 0;
@@ -1371,6 +1393,7 @@ struct PushConstants {
   float value = 0.0f;
 };
 static_assert(sizeof(PushConstants) == 16);
+static_assert(sizeof(GrassConstants) == sizeof(PushConstants));
 
 // Must match CloudConstants in clouds_temporal.glsl.
 struct CloudConstants {

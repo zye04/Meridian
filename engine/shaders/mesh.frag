@@ -123,6 +123,36 @@ float sunVisibility(vec3 position, vec3 normal) {
 #define CLUSTER_SHADING_SCREEN_DERIVATIVES
 #include "cluster_shading.glsl"
 #endif
+#ifdef GRASS
+// A generated blade (grass.mesh): its albedo x the ground's large-scale
+// tint, as the sward under it; darker and less lit toward the root, where
+// the mat's neighbours hide sky and sun. inUv = (height along the blade,
+// clump shade), inTangent.rgb = albedo.
+Surface grassSurface() {
+    Terrain terrain = pc.scene.terrain;
+    float t = inUv.x;
+    vec2 p = (inRelativePosition.xz + terrain.noiseOffset) / kNoiseCell;
+    Surface s;
+    s.baseColor = groundMacroTint(p) * inTangent.rgb * mix(0.7, 1.0, t);
+    // A head (grass.mesh kind in inTangent.a) above 0.8 of the blade.
+    float head = smoothstep(0.78, 0.85, t);
+    if (inTangent.a > 1.5) {
+        s.baseColor = mix(s.baseColor, vec3(0.85, 0.45, 0.03), head);
+    } else if (inTangent.a > 0.5) {
+        s.baseColor = mix(s.baseColor, vec3(0.3, 0.27, 0.17), head);
+    }
+    s.alpha = 1.0;
+    s.metallic = 0.0;
+    s.perceptualRoughness = 0.6;
+    s.occlusion = mix(0.45, 1.0, t) * inUv.y;
+    s.microOcclusion = 1.0;
+    s.emissive = vec3(0.0);
+    vec3 n = normalize(inNormal);
+    s.normal = dot(n, inRelativePosition) > 0.0 ? -n : n;
+    s.sunShadow = mix(0.3, 1.0, smoothstep(0.0, 0.8, t));
+    return s;
+}
+#endif
 void main() {
 #ifdef DEPTH_ONLY
     Material cutoutMaterial = pc.scene.materials.materials[inMaterialIndex];
@@ -156,9 +186,14 @@ void main() {
     surfaceIn.height = 0.0;
     surfaceIn.streamFade = 1.0;
     surfaceIn.crownVisibility = 1.0;
+#ifdef GRASS
+    vec3 normal = vec3(0.0, 1.0, 0.0);
+    Surface s = grassSurface();
+#else
     vec3 normal = terrainNormal();
     Surface s = pc.scene.terrain.enabled != 0u ? terrainSurface(normal)
                                                : proceduralTerrain(normal);
+#endif
     Shading sh = beginShading(s, inRelativePosition);
     sh.leafSunSpecular = terrainSpecular;
     sh.leafAmbientSpecular = terrainSpecular;
@@ -174,6 +209,15 @@ void main() {
                         s.sunShadow);
         sunRadiance = sh.diffuseLight + sh.specularLight;
     }
+#ifdef GRASS
+    // Sun through the blade from behind (thin-leaf transmission).
+    float backNoL = -dot(sh.N, pc.scene.sunDirection);
+    if (backNoL > 0.0) {
+        addTransmittedSun(sh, 0.5 * s.baseColor, backNoL,
+                          sunVisibility(worldPosition, normal) * s.sunShadow);
+        sunRadiance = sh.diffuseLight + sh.specularLight;
+    }
+#endif
 #ifdef DEBUG_ID
     vec3 debugSunDiffuse = sh.diffuseLight;
     vec3 debugSunSpecular = sh.specularLight;

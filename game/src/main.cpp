@@ -1003,6 +1003,7 @@ struct Options {
   meridian::Renderer::SkyReflection skyReflection = meridian::Renderer::SkyReflection::Mix;
   float foliageRoughnessFloor = 0.0f;
   bool shadeLight = false;
+  bool grass = false;
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   bool cascadeLadder = false;
@@ -1477,6 +1478,12 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--shade-light takes off or on");
       }
       options.shadeLight = mode == "on";
+    } else if (arg == "--grass" && i + 1 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "off" && mode != "blades") {
+        throw std::runtime_error("--grass takes off or blades");
+      }
+      options.grass = mode == "blades";
     } else if (arg == "--crown-fill" && i + 1 < argc) {
       const std::string mode = argv[++i];
       const char *names[] = {"off", "on"};
@@ -1601,7 +1608,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass off|blades, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --forest-patches off|on, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered|horizon|filtered-horizon, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
@@ -1899,6 +1906,9 @@ int main(int argc, char **argv) {
   renderer.setVoxelFine(options.voxelFine);
   renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
   renderer.setShadeLight(options.shadeLight);
+  renderer.setGrass({options.grass, {std::min(gGrassTint.x, 2.0f) * kGrassMatAlbedo.x,
+                                     std::min(gGrassTint.y, 2.0f) * kGrassMatAlbedo.y,
+                                     std::min(gGrassTint.z, 2.0f) * kGrassMatAlbedo.z}});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);

@@ -1,0 +1,248 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "terrain.glsl"
+#include "grass.glsl"
+#include "wind.glsl"
+
+// One generated patch (grass_patches.comp) per workgroup, one blade per
+// thread: a quadratic Bezier spine in 4 rows of 2 vertices, 6 triangles.
+// Blades are defined on the finest grid: a level-l patch's blade b is
+// blade b / 4 of its child (b + a per-parent rotation) % 4, down to level
+// 0, where it is rank b of that cell. So where a coarse patch meets four
+// finer ones at a quarter of their count, both draw the same blades, and
+// a patch changing level as the camera moves changes nothing. Outputs what
+// mesh.frag's GRASS variant reads (the terrain's interface): uv = (height
+// along the blade, clump shade), tangent = the blade's albedo.
+
+layout(local_size_x = 32) in;
+layout(triangles, max_vertices = 256, max_primitives = 192) out;
+
+// Must match GrassConstants in C++ (the scene pipelines' 16 bytes).
+layout(push_constant) uniform GrassConstants {
+    SceneBuffer scene;
+    GrassPatchBuffer patches;
+} pc;
+
+layout(location = 0) out vec3 outRelativePosition[];
+layout(location = 1) out vec3 outNormal[];
+layout(location = 2) out vec4 outCurrentClip[];
+layout(location = 3) out vec4 outPreviousClip[];
+layout(location = 4) out vec2 outUv[];
+layout(location = 5) out vec4 outTangent[];
+layout(location = 6) flat out uint outMaterialIndex[];
+
+const float kBladeHeight = 0.32; // m, a clump of average height
+const float kBladeHalfWidth = 0.008; // m at the base
+const float kClumpCell = 0.7; // m, Voronoi cells of the clumps
+const float kRows[4] = float[](0.0, 0.4, 0.75, 1.0);
+
+vec4 hash4(uvec3 v) {
+    uvec3 h = pcg3d(v);
+    return vec4(h.x & 0xFFFFu, h.x >> 16, h.y & 0xFFFFu, h.z & 0xFFFFu) / 65535.0;
+}
+
+uint gridKey(float v) {
+    return uint(int(floor(v / kGrassPatchSize + 0.5)));
+}
+
+// The nearest clump centre to p (a jittered point per Voronoi cell) and
+// its hash.
+vec2 nearestClump(vec2 p, out vec4 clump) {
+    vec2 cell = floor(p / kClumpCell);
+    float best = 1e9;
+    vec2 centre = p;
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec2 c = cell + vec2(x, y);
+            vec4 h = hash4(uvec3(uint(int(c.x)), uint(int(c.y)), 0x9E37u));
+            vec2 q = (c + 0.15 + 0.7 * h.xy) * kClumpCell;
+            float d = dot(q - p, q - p);
+            if (d < best) {
+                best = d;
+                centre = q;
+                clump = h;
+            }
+        }
+    }
+    return centre;
+}
+
+// Smooth value noise on a cell grid, 0..1 (flower drifts).
+float driftNoise(vec2 p, float cell) {
+    vec2 q = p / cell;
+    vec2 i = floor(q);
+    vec2 f = q - i;
+    f = f * f * (3.0 - 2.0 * f);
+    float a = hash4(uvec3(uint(int(i.x)), uint(int(i.y)), 0xF10Eu)).x;
+    float b = hash4(uvec3(uint(int(i.x) + 1), uint(int(i.y)), 0xF10Eu)).x;
+    float c = hash4(uvec3(uint(int(i.x)), uint(int(i.y) + 1), 0xF10Eu)).x;
+    float d = hash4(uvec3(uint(int(i.x) + 1), uint(int(i.y) + 1), 0xF10Eu)).x;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+vec3 bezier(vec3 p0, vec3 p1, vec3 p2, float t) {
+    float s = 1.0 - t;
+    return s * s * p0 + 2.0 * s * t * p1 + t * t * p2;
+}
+
+vec3 bezierTangent(vec3 p0, vec3 p1, vec3 p2, float t) {
+    return 2.0 * (1.0 - t) * (p1 - p0) + 2.0 * t * (p2 - p1);
+}
+
+// The tip's push by the wind at a blade's root (m per m of height, xz): the
+// 1 m wind's speed with the gusts carried in it, and a wave carried at the
+// wind's speed (from its offset, the time integral, so speed changes never
+// jump). Evaluated with last frame's wind too, for the motion vectors.
+vec2 windPush(Wind w, vec2 root, float phase) {
+    float speed = length(windVelocity(w, 1.0)) * (1.0 + gust(w, root));
+    vec2 along = w.direction;
+    float travelled = dot(root - w.offset * windProfileScale(w, 1.0), along);
+    float wave = 0.75 + 0.25 * sin(travelled * 1.7 + phase);
+    return along * min(0.06 * speed * wave, 0.7);
+}
+
+// The control points of a blade under a push: the tip moves with it and
+// drops so the blade keeps roughly its length.
+void bladeSpine(vec3 root, float height, float bend, vec3 leanDir, vec2 push, out vec3 p1,
+                out vec3 p2) {
+    vec3 tip = leanDir * bend + vec3(push.x, 0.0, push.y);
+    float reach = min(length(tip), 0.95);
+    p1 = root + vec3(0.0, 0.6 * height, 0.0) + vec3(push.x, 0.0, push.y) * (0.25 * height);
+    p2 = root + vec3(0.0, height * sqrt(1.0 - reach * reach), 0.0) + tip * height;
+}
+
+void main() {
+    SceneBuffer scene = pc.scene;
+    Terrain terrain = scene.terrain;
+    uint patchIndex = gl_WorkGroupID.x;
+    if (patchIndex >= min(pc.patches.drawTasks[0], kGrassMaxPatches)) {
+        SetMeshOutputsEXT(0, 0);
+        return;
+    }
+    vec4 patchRecord = pc.patches.patches[patchIndex];
+    float size = patchRecord.z;
+    float count = patchRecord.w;
+    uint blades = min(uint(ceil(count)), kGrassBladesPerPatch);
+    SetMeshOutputsEXT(blades * 8u, blades * 6u);
+    uint b = gl_LocalInvocationIndex;
+    if (b >= blades) {
+        return;
+    }
+
+    // Down to the finest cell and this blade's rank in it.
+    uint level = uint(round(log2(size / kGrassPatchSize)));
+    vec2 corner = patchRecord.xy;
+    float s = size;
+    uint rank = b;
+    for (uint l = level; l > 0u; --l) {
+        uint rotation = pcg3d(uvec3(gridKey(corner.x), gridKey(corner.y), l)).x & 3u;
+        uint child = (rank + rotation) & 3u;
+        rank >>= 2;
+        s *= 0.5;
+        corner += vec2(child & 1u, child >> 1) * s;
+    }
+    vec4 h = hash4(uvec3(gridKey(corner.x), gridKey(corner.y), rank));
+    vec4 h2 = hash4(uvec3(gridKey(corner.x), gridKey(corner.y), rank + 0x10000u));
+    vec2 root = corner + h.xy * kGrassPatchSize;
+
+    vec4 clump;
+    vec2 clumpCentre = nearestClump(root, clump);
+    vec2 away = root - clumpCentre;
+    float awayLength = length(away);
+    vec2 lean = awayLength > 1e-3 ? away / awayLength : vec2(1.0, 0.0);
+    float angle = h.z * 6.2831853;
+    lean = normalize(mix(vec2(cos(angle), sin(angle)), lean, 0.6));
+
+    float height = kBladeHeight * mix(0.55, 1.35, clump.z) * mix(0.7, 1.2, h.w);
+    // The last blade grows in with the fractional count.
+    if (b + 1u == blades) {
+        height *= clamp(count - float(b), 0.0, 1.0);
+    }
+    float bend = mix(0.15, 0.55, h2.x) * mix(0.6, 1.2, awayLength / kClumpCell);
+
+    float ground = terrainHeight(terrain, root);
+    vec3 world0 = vec3(root.x, ground, root.y);
+    float distanceToCamera = length(world0 - scene.cameraPosition);
+    float detail = terrainDetailWeight(terrain, distanceToCamera);
+    if (detail > 0.0) {
+        world0.y += detail * terrainDetail(root).x;
+    }
+    // Below the visible ground a little, so a root never floats.
+    world0.y -= 0.02;
+    vec3 up = vec3(0.0, 1.0, 0.0);
+    vec3 leanDir = vec3(lean.x, 0.0, lean.y);
+    float phase = 6.2831853 * h2.w;
+    vec3 p1;
+    vec3 p2;
+    bladeSpine(world0, height, bend, leanDir, windPush(scene.wind, root, phase), p1, p2);
+    vec3 previousP1;
+    vec3 previousP2;
+    bladeSpine(world0, height, bend, leanDir, windPush(scene.previousWind, root, phase),
+               previousP1, previousP2);
+    // Flat side faces along the lean, as a blade bends over its face.
+    vec3 side = normalize(cross(up, leanDir));
+    if (dot(side, side) < 0.5) {
+        side = vec3(1.0, 0.0, 0.0);
+    }
+
+    // Fewer blades far out stay as covering by widening (coverage share
+    // relative to level 0 at full count), and none narrower than about a
+    // render pixel, against jitter shimmer.
+    float share = count / float(kGrassBladesPerPatch) / float(1u << (2u * level));
+    float halfWidth = kBladeHalfWidth * clamp(inversesqrt(max(share, 1e-4)), 1.0, 12.0);
+    float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / scene.projectionScale.y;
+    halfWidth = max(halfWidth, 0.6 * pixel);
+
+    vec3 tint = pc.patches.albedo.rgb *
+                vec3(mix(0.85, 1.15, clump.w), mix(0.9, 1.1, clump.x), mix(0.8, 1.2, h2.y)) *
+                mix(0.85, 1.15, h2.z);
+    float clumpShade = mix(0.7, 1.0, clump.y);
+    // Some blades carry a head: pale seed heads everywhere (the stipple that
+    // carries the mat's texture far out), orange-yellow flowers in drifts
+    // (30 m noise, as the reference meadow's). kind: 0 blade, 1 seed head,
+    // 2 flower; the head is the top row, held wide.
+    float drift = smoothstep(0.55, 0.75, 0.7 * driftNoise(root, 30.0) + 0.3 * driftNoise(root, 9.0));
+    float kind = h2.z < 0.03 ? 1.0 : (h2.y < 0.4 * drift ? 2.0 : 0.0);
+    if (kind > 0.0) {
+        height *= 1.15;
+    }
+    // With distance the blade's normal turns to the ground's, as the sward's.
+    float flatten = smoothstep(8.0, 40.0, distanceToCamera);
+
+    uint v0 = b * 8u;
+    for (uint r = 0u; r < 4u; ++r) {
+        float t = kRows[r];
+        vec3 spine = bezier(world0, p1, p2, t);
+        vec3 previousSpine = bezier(world0, previousP1, previousP2, t);
+        vec3 tangent = normalize(bezierTangent(world0, p1, p2, t));
+        vec3 faceNormal = normalize(cross(side, tangent));
+        float w = halfWidth * (r == 3u && kind > 0.0 ? (kind > 1.5 ? 2.2 : 1.2) : 1.0 - 0.85 * t * t);
+        for (uint e = 0u; e < 2u; ++e) {
+            float sideSign = e == 0u ? -1.0 : 1.0;
+            vec3 world = spine + side * (sideSign * w);
+            vec3 previousWorld = previousSpine + side * (sideSign * w);
+            vec3 normal = normalize(mix(normalize(faceNormal + side * (0.35 * sideSign)), up, flatten));
+            uint v = v0 + 2u * r + e;
+            vec3 relative = world - scene.cameraPosition;
+            vec4 displayed = displayedPosition(scene, relative);
+            gl_MeshVerticesEXT[v].gl_Position = scene.viewProjection * displayed;
+            outRelativePosition[v] = relative;
+            outNormal[v] = normal;
+            outCurrentClip[v] = scene.currentViewProjection * displayed;
+            outPreviousClip[v] = scene.previousViewProjection *
+                                 displayedPosition(scene, previousWorld - scene.previousCameraPosition);
+            outUv[v] = vec2(t, clumpShade);
+            outTangent[v] = vec4(tint, kind);
+            outMaterialIndex[v] = 0u;
+        }
+    }
+    uint p0 = b * 6u;
+    for (uint r = 0u; r < 3u; ++r) {
+        uint a = v0 + 2u * r;
+        gl_PrimitiveTriangleIndicesEXT[p0 + 2u * r] = uvec3(a, a + 1u, a + 2u);
+        gl_PrimitiveTriangleIndicesEXT[p0 + 2u * r + 1u] = uvec3(a + 1u, a + 3u, a + 2u);
+    }
+}
