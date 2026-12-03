@@ -1088,8 +1088,8 @@ void Renderer::Impl::createScenePipelines(bool debugId) {
   terrainPipeline = createGraphicsPipeline(dev, meshDesc);
   // The generator's blades: the terrain's interface, both sides (cull mode
   // is dynamic).
-  meshDesc.meshShader = "grass.mesh";
-  meshDesc.fragmentShader = visibility ? "grass_vt.frag" : "grass.frag";
+  meshDesc.meshShader = debugId ? "grass_debug.mesh" : "grass.mesh";
+  meshDesc.fragmentShader = debugId ? "grass_debug.frag" : visibility ? "grass_vt.frag" : "grass.frag";
   grassPipeline = createGraphicsPipeline(dev, meshDesc);
 
   // Far cells' canopy boxes, back faces culled; voxel.frag writes the march's

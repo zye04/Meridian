@@ -6,6 +6,9 @@
 #include "terrain.glsl"
 #include "grass.glsl"
 #include "wind.glsl"
+#define DEBUG_ID_CONSTANTS_ONLY
+#include "debug_id.glsl"
+#undef DEBUG_ID_CONSTANTS_ONLY
 
 // One generated patch (grass_patches.comp) per workgroup, one blade per
 // thread: a quadratic Bezier spine in 4 rows of 2 vertices, 6 triangles.
@@ -117,6 +120,13 @@ void bladeSpine(vec3 root, float height, float bend, vec3 leanDir, vec2 push, ou
 void main() {
     SceneBuffer scene = pc.scene;
     Terrain terrain = scene.terrain;
+#ifdef DEBUG_ID
+    // Solo: no blades (as the terrain, no instance or material to match).
+    if (debugFilterRejects(scene.debugFilter, ~0u, ~0u)) {
+        SetMeshOutputsEXT(0, 0);
+        return;
+    }
+#endif
     uint patchIndex = gl_WorkGroupID.x;
     if (patchIndex >= min(pc.patches.drawTasks[0], kGrassMaxPatches)) {
         SetMeshOutputsEXT(0, 0);

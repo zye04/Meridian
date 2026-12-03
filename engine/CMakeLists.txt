@@ -118,6 +118,8 @@ add_shader(mesh.frag terrain.frag TERRAIN ${MARCH_DEFINES})
 # path; the _vt variant writes id 0 under the visibility buffer.
 add_shader(mesh.frag grass.frag TERRAIN GRASS ${MARCH_DEFINES})
 add_shader(mesh.frag grass_vt.frag TERRAIN GRASS VISIBILITY_TARGET ${MARCH_DEFINES})
+add_shader(grass.mesh grass_debug.mesh DEBUG_ID)
+add_shader(mesh.frag grass_debug.frag TERRAIN GRASS DEBUG_ID ${MARCH_DEFINES})
 # The visibility buffer (--visibility on): id + depth for the cluster lists,
 # id 0 from the forward passes that share the scene pass.
 add_shader(mesh.mesh mesh_visibility.mesh VISIBILITY)
