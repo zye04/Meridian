@@ -8148,6 +8148,43 @@ over a view every streak runs the same way.
   call.
 
 
+## Cloud cells: a field of smaller cumulus (clouds lane, 2026-12-03)
+
+The reference skies (`assets/reference/chlorophyll/twitter-2026-11-25/2.jpg`,
+`7.jpg`) are a field of fair-weather cumulus, dozens in view, from a few
+hundred meters to about 2 km across, receding to the horizon. Ours had
+three or four large clouds: the weather noise's Worley cells are 4096 m
+("Cloud noise and the weather map"), so fair coverage (0.35) gives about
+one cloud per 4 km cell, and the cumulus layer is up to 2 km thick. The
+evening's shapes v1 (flatter cumulus, fragments from the base noise) cut
+density inside the same cells and gave fewer clouds, not more.
+
+- **Choice (`--effects cloud-cells=N`, 0..3, default 0):** the weather cell
+  is 4096 m / 2^N, set once per frame in `SceneData::clouds.weatherCell`,
+  which every reader of the weather noise takes (the weather map, its
+  fallback beyond the map, the cloud shadow map, the sky capture and the
+  view march), so the shadows on the ground are the clouds seen; a power
+  of two keeps the noise periodic (noisePeriod / cell stays an integer).
+  The coverage threshold is calibrated on the noise's statistics, not the
+  cell, so the covered fraction stays the same: more, smaller clouds. The
+  large-cell regions (2x) and the regional modulation scale with it, which
+  keeps mixed sizes. Cumulus thickness scales by sqrt(cell / 4096) (1.2 km
+  -> 600 m at N = 2 and coverage 0.35), so small clouds stay wider than
+  tall: at N = 2 without it they stood as pillars. The weather map's 117 m
+  texels hold 1 km cells (8-9 texels across); N = 3 (512 m) reads
+  fragmented and noisier.
+- **Measured** (Release, 2560x1440, DLSS DLAA, `--look clearings
+  --placement off --time-scale 0`, sun 0.198 0.643 -0.740, camera
+  `-801.5 1079.7 -107.5 2.356 0.25`): `clouds` ms 0.52 at N = 0, 0.54 at N =
+  2 (thinned), 0.59 at N = 3; `weather` 0.40-0.44 at every N (single runs,
+  spread ~0.05). From above the layer (`-801.5 5500 -107.5 3.40 -0.5`)
+  the cloud shadows shrink with the clouds (N = 0 large blotches, N = 2
+  patches the size of the clouds beside them).
+- **Look:** `.superpowers/night3/clouds/B/up_sheet.jpg` (N = 0..3, before
+  thinning), `C/up.jpg` (N = 2, 3 thinned), `C/air.jpg` (N = 0, 2, 3 from
+  above) in the clouds worktree. Not yet: the flat grey bases of the
+  reference, its paler sky.
+
 ## Cloud reconstruction at half resolution: rejected (clouds lane, 2026-12-03)
 
 Unreal's rims come from a quarter-resolution trace resolved into a
