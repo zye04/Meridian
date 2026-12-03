@@ -8486,6 +8486,19 @@ in-scatter has a vertical probability that is low at the base.
   transmits relatively less blue than it reflects.
 - **Bark channels:** energy2a/2b take the fixed staging (`.orm1`, bark
   at 4096): decisions.md "Bark Mask layout".
+- **Third round (light2, energy2c), the director's ruling on the A/B**
+  (start preset with `--voxel-self-shadow 0 --voxel-shadow-offset on`,
+  launches 06:35-06:48): seam-aerial forest/meadow light1 0.260, energy2a
+  0.428, energy2b 0.567 (his 0.43); lit crown h 130 / 112 / 112. By eye
+  both energy2 variants turn the forest olive-khaki, the meadow's tone, so
+  the two merge; his forest is a cool dark green clearly darker than a
+  bright meadow, and light1 is the closest. The ratio target misled: our
+  meadow is too dark and olive, so the meadow must come up, not the
+  forest. `light2` keeps light1's leaf colours (picks L 0.34, others
+  `chlorophyll2` L 0.31) at albedo C 0.036 (rendered ~0.045) and h 140
+  (the tint (1, 1, 0.7) pulls the rendered hue ~3 degrees yellower) with
+  the MI roughness, the bark fix at 4096 and brown twigs; `energy2c` is
+  the brighter candidate (L 0.3775 C 0.025 h 140: rho_G 0.060).
 
 ## Bark Mask layout (trees lane, 2026-12-03)
 
