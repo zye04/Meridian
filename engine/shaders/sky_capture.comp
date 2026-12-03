@@ -27,6 +27,7 @@ const float kCaptureStepGrowth = 0.03;
 const int kCaptureMaxSteps = 32;
 
 void main() {
+    cloudBaseLight = pc.baseLight;
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     ivec2 texel = id;
     if (pc.historyValid != 0u) {

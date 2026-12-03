@@ -51,7 +51,6 @@ Reports: `.superpowers/fable-review/reports/2026-12-02-evening-<lane>.md` (main 
 | Leaf roughness in the asset | Beech leaf atlas perceptual roughness median 0.21 (hornbeam 0.44, alder 0.56) taken raw; the fix is in the cook (`light1-bark1` on branch `shared-palette`, cooked, unreviewed) | Lane palette | Capture its look, review, merge |
 | Cascade ladder parked | Four cascades step 4x in texel size (2.4 / 9.8 / 39 / 157 cm), so a tree's shadow goes from blob to dapple at 320 m and 80 m; the ratio-2 ladder is built on `seam-2`, unreviewed | Lane seam | Review, `build-check`, a fly-in with trees and `--shadow-scroll on` |
 | Forest patch proxies stage 1 costs more than the trees | 49.89 ms against 36.59 at the high aerial: 101.7M near-opaque patch voxels draw as full quads (voxel bricks 11.57 -> 23.57 ms, voxel trees 1.00 -> 10.46) although traversal and cluster cull vanish; bake 34 s, +2.2 GiB | Lane far, branch `forest-patches` | Thin the patch at the bake; count on the CPU before any launch |
-| Cloud base light fails under overcast | With `cloud-base-light` the deck turns grey and the ground black: the sky capture that lights the ground ignores the flag | Lane clouds | Make the sky capture follow it, then re-check |
 
 ## Frozen (2026-11-28): unread until its area opens
 

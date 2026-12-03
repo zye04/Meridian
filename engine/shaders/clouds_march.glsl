@@ -28,8 +28,8 @@ const vec2 kAmbientBottom = vec2(0.35, 0.05);
 // its optical depth over the probe scaled by kAmbientOcclusion.
 const float kAmbientProbe = 100.0;
 const float kAmbientOcclusion = 0.5;
-// Light inside clouds (Effects::cloudBaseLight; the view march sets it, the
-// sky capture keeps 0): x divides the diffuse term's falloff by 1 + x (a
+// Light inside clouds (Effects::cloudBaseLight; the view march and the sky
+// capture set it, so the ground's ambient follows the clouds seen): x divides the diffuse term's falloff by 1 + x (a
 // more forward effective phase, so more light diffuses down to the bases),
 // scales its weight by 1 + x (1 - exp(-optical depth)), so lit surfaces
 // keep theirs, and raises the clear-sky ambient at the base by

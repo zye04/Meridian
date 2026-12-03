@@ -8298,3 +8298,21 @@ with that grade and that aerial scale; `--look clearings` is unchanged.
   view mean difference 0.15/255. Cost: two texel fetches per triangle
   pixel; frame time within noise (7.0-7.3 ms either way).
 - Not checked: in motion across the switch; forest views.
+
+## Cloud base light: the sky capture follows it (clouds lane, 2026-12-03)
+
+"Cloud bases: more light diffusing through" lit only the view march: under
+`--weather overcast` with `cloud-base-light=1` the deck turned grey and
+the ground went black, because the sky capture (the ground's ambient and
+specular sky) still saw the old, darker deck. The capture now takes the
+same push constant (`sky_capture.comp` sets `cloudBaseLight`).
+
+- **Measured** (`build-check`, 2560x1440, DLSS DLAA, `--look clearings
+  --placement off --weather overcast --time-scale 0`, sun 0.198 0.643
+  -0.740, camera `-801.5 1079.7 -107.5 2.356 0.15`, 90 frames, mean
+  /255): sky rows 0-500 93.7 off -> 110.9 on, ground rows 1000-1440 66.3
+  -> 56.8; the deck neutral grey instead of the clear sky's blue, the
+  ground a little darker under the brighter deck (auto exposure), not
+  black. `clouds` ms 0.42 both. Look:
+  `.superpowers/night3/clouds/D/ovc.jpg` in the clouds worktree. Sunset
+  with the capture following: not checked.
