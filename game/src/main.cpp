@@ -2431,7 +2431,9 @@ int main(int argc, char **argv) {
       std::filesystem::path path = *options.capturePath;
       renderer.requestCapture(path.replace_filename(path.stem().string() + suffix));
     } else if (!views.empty() && runFrame == run->frames) {
-      renderer.requestCapture(options.captureViewsDir / (views[viewIndex].name + ".png"));
+      const std::string &name = views[viewIndex].name;
+      renderer.requestCapture(options.captureViewsDir /
+                              (name.ends_with(".pfm") ? name : name + ".png"));
     }
     if (run->filterAt > 0 && runFrame == run->filterAt) {
       startFilter(run->filterStep);
