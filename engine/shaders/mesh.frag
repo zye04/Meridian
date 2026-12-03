@@ -139,7 +139,7 @@ Surface grassSurface() {
     if (inTangent.a > 1.5) {
         s.baseColor = mix(s.baseColor, vec3(0.85, 0.45, 0.03), head);
     } else if (inTangent.a > 0.5) {
-        s.baseColor = mix(s.baseColor, vec3(0.3, 0.27, 0.17), head);
+        s.baseColor = mix(s.baseColor, vec3(0.22, 0.2, 0.13), head);
     }
     s.alpha = 1.0;
     s.metallic = 0.0;
