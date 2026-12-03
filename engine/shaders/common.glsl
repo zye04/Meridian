@@ -750,6 +750,8 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint skyReflection;
     // Renderer::setShadeLight.
     uint shadeLight;
+    // Effects::leafThrough (cluster_shading.glsl leafThroughIrradiance).
+    uint leafThrough;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

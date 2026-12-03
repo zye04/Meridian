@@ -268,6 +268,9 @@ struct Effects {
   float giCanopyClumping = 0.0f;
   bool stableTaa = true; // TAA: Catmull-Rom history, 3x3 reconstruction, no motion sharpen; off = sharper, less stable
   bool shadeLight = false; // Renderer::setShadeLight, per view for A/B
+  // Near triangle leaves the cascades shade take the sun through the one or
+  // two leaf layers in its way (cluster_shading.glsl leafThroughIrradiance).
+  bool leafThrough = false;
 };
 
 // GPU time of one named frame pass.

@@ -901,6 +901,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "gi-clumping") e.giCanopyClumping = value;
     else if (name == "taa-stable") e.stableTaa = value != 0.0f;
     else if (name == "shade-light") e.shadeLight = value != 0.0f;
+    else if (name == "leaf-through") e.leafThrough = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;
