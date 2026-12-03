@@ -8473,6 +8473,19 @@ in-scatter has a vertical probability that is low at the base.
   VRAM (7876 MiB).
 - **Open:** the hue (h 137 target; his crowns h ~124) and a yellower
   transmission than reflection (cook: diffuseTransmissionColorFactor).
+- **Second round (energy2a/2b):** energy1 reads as saturated emerald and
+  too bright against the meadow (director's whole-frame verdict). His
+  crowns, rendered (`crownref.py`: brightest / darkest 20 % of a crown
+  rect, OKLCh): 1.jpg near forest (800x500+1700+800) overall L 0.345
+  C 0.025 h 143, lit L 0.568 C 0.048 h 120; 7.jpg trees (300x360+40+500,
+  340x440+1900+600) overall L 0.190-0.195 C 0.018-0.024, lit L 0.370-0.400
+  C 0.023-0.039 h 126-135, crown/meadow 0.20-0.26. Ours with energy1: lit
+  L 0.432 C 0.123 h 137, overall C 0.063. So chroma drops to C 0.03 and
+  the hue to 125; 2a / 2b bracket the lightness (rho_G 0.074 / 0.092)
+  for one launch each. The transmission takes a tint (1, 1, 0.45): a leaf
+  transmits relatively less blue than it reflects.
+- **Bark channels:** energy2a/2b take the fixed staging (`.orm1`, bark
+  at 4096): decisions.md "Bark Mask layout".
 
 ## Bark Mask layout (trees lane, 2026-12-03)
 
@@ -8492,7 +8505,8 @@ in-scatter has a vertical probability that is low at the base.
   Mask R, B metallic 0) and an occlusionTexture on the same image, so the
   AO reaches the engine's ambient and specular occlusion with no asset
   knowledge in the engine. A new staging directory (`.orm1`) carries it,
-  so the palettes cooked from `_unreal/<species>` keep their bytes.
+  so the palettes cooked from `_unreal/<species>` keep their bytes;
+  palettes opt in with `"staging"`.
 
 ## Cirrus as a veil (clouds lane, 2026-12-03)
 
