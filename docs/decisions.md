@@ -8432,8 +8432,10 @@ in-scatter has a vertical probability that is low at the base.
   surface and still fetches the sky.
 - **Choice:** horizon fading of the ambient reflection, (1 + R . Ng)^2
   clamped, Ng the mesh's interpolated normal (`Shading::geometricNormal`,
-  set by cluster_shading.glsl; N elsewhere, so terrain and voxels are
-  unchanged). A reflected ray below the geometric horizon sees the
+  set by cluster_shading.glsl, blended toward the terrain normal as a
+  fading instance's N is; N elsewhere, where R . N = V . N, so voxels
+  (N turned to the viewer) are unchanged and terrain changes only where
+  its shading normal faces away from the viewer). A reflected ray below the geometric horizon sees the
   surface, not the sky. Behind `--sky-reflection horizon|filtered-horizon`
   (bit 1 of `SceneData::skyReflection`, no new bytes); default unchanged.
 - **Sources:** J. Russell, "Horizon Occlusion for Normal Mapped
