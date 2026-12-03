@@ -1,7 +1,9 @@
 # Forest patch proxies (far forest drawn per patch, not per tree)
 
-Status: decided (2026-12-02 evening, director; plan
-`docs/superpowers/plans/2026-12-02-forest-patch-proxies.md`)
+Status: in progress (decided 2026-12-02 evening, director; plan
+`docs/superpowers/plans/2026-12-02-forest-patch-proxies.md`; stage 1 thinned
+on 2026-12-03, decisions.md "Forest patches: a shell from above, crown-scale
+axis words")
 
 ## Decisions (2026-12-02 evening, lane far)
 

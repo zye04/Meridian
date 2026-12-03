@@ -8520,9 +8520,11 @@ Behind `--forest-patches on`, default off.
   a patch voxel's view opacity is near 1 and it draws the full quad on
   every jitter phase (the trees' shrunk-quad rule, no different rule): the
   cost was the stacked opaque area.
-- **Built (bake only, `forest_patch.cpp`):** each 4 m column keeps its top
-  voxel, plus voxels within `kPatchShellLayers` (1) of it with open air
-  beside (a neighbouring column ends below them). The far view looks down
+- **Built (bake only, `forest_patch.cpp`):** each 4 m column keeps the top
+  voxel of the cell's own trees (a neighbour's overhanging crown does not
+  count); with `kPatchShellLayers` above 1 also voxels that many layers
+  under it with open air beside, but at the default 1 the top voxel alone
+  (2 layers: 15.9M voxels instead of 11.0M). The far view looks down
   on the canopy. The thinned (and hidden) voxels' optical depths, all three
   axes, fold into the column's lowest kept voxel. The vertical fold keeps
   the ground covered from above. The horizontal fold keeps it covered at

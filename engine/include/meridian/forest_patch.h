@@ -23,9 +23,10 @@ constexpr float kPatchVoxelEdge = 4.0f;
 // A patch cluster holds at most this many voxels: one voxel_bricks.comp
 // workgroup's listing.
 constexpr uint32_t kPatchClusterVoxels = 64;
-// The patch keeps its shell as seen from above: each column's top voxel,
-// and the voxels within kPatchShellLayers of it that have open air beside
-// (a neighbouring column ends below them). The far view looks down on the
+// The patch keeps its shell as seen from above: each column's top voxel of
+// the cell's own trees, and voxels fewer than kPatchShellLayers layers under
+// it that have open air beside (a neighbouring column ends below them); at
+// the default 1 that is the top voxel alone. The far view looks down on the
 // canopy, so the voxels under the shell only add stacked quads; their
 // optical depths (all three axes) fold into the column's lowest kept voxel,
 // so the column covers the ground as before from above and at grazing

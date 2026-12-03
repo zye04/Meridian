@@ -1,6 +1,6 @@
 # Forest patch proxies: plan
 
-Status: in progress (stage 1)
+Status: in progress (stage 1 thinned and under review on branch night-far, 2026-12-03; stages 2-3 not started)
 
 Spec: `docs/superpowers/specs/2026-12-02-forest-patch-proxies-design.md`
 (decided). Every stage ends in something that runs behind
