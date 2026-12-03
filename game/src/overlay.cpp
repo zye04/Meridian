@@ -67,6 +67,7 @@ std::string lookToJson(const Look &look) {
                            ",\n  \"effectMicroShadowStrength\": " + number(e.microShadowStrength) +
                            ",\n  \"effectContactShadows\": " + number(e.contactShadows) +
                            ",\n  \"effectContactLength\": " + number(e.contactLength) +
+                           ",\n  \"effectContactScreen\": " + number(e.contactScreen) +
                            ",\n  \"effectBloom\": " + number(e.bloom) +
                            ",\n  \"effectCloudOutline\": " + number(e.cloudOutline) +
                            ",\n  \"effectCloudFootprint\": " + number(e.cloudFootprint) +
@@ -107,6 +108,7 @@ Look lookFromJson(std::string_view json, const Look &base) {
       meridian::jsonNumber(json, "effectMicroShadowStrength").value_or(b.microShadowStrength);
   e.contactShadows = flag("effectContactShadows", b.contactShadows);
   e.contactLength = meridian::jsonNumber(json, "effectContactLength").value_or(b.contactLength);
+  e.contactScreen = flag("effectContactScreen", b.contactScreen);
   e.bloom = flag("effectBloom", b.bloom);
   e.cloudOutline = meridian::jsonNumber(json, "effectCloudOutline").value_or(b.cloudOutline);
   e.cloudFootprint = flag("effectCloudFootprint", b.cloudFootprint);
@@ -232,6 +234,7 @@ GradePanel::Changes GradePanel::draw() {
   effect("terrain detail", fx.terrainDetail, nullptr, 0.0f, "");
   effect("micro shadows", fx.microShadows, &fx.microShadowStrength, 1.0f, "strength");
   effect("contact shadows", fx.contactShadows, &fx.contactLength, 3.0f, "length x");
+  effect("contact screen-space", fx.contactScreen, nullptr, 0.0f, "");
   slider("cloud outline", fx.cloudOutline, 0.0f, 3.0f, changes.effects);
   changes.effects |= ImGui::Checkbox("cloud footprint", &fx.cloudFootprint);
   slider("cloud base light", fx.cloudBaseLight, 0.0f, 2.0f, changes.effects);

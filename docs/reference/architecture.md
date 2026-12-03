@@ -124,6 +124,9 @@ engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            tlas_fill.comp writes the placed TLAS records.
                            contact_shadows.comp: screen-space sun
                            shadows after the late scene pass.
+                           contact_shadows_screen.comp: the same,
+                           a fixed-pattern march along the sun's
+                           screen direction (contact-screen=1).
                            cell_cull.comp: placement cells -> instance
                            chunks for cull.comp -> BVH seeds for
                            cluster_traverse.comp -> work items for
@@ -431,7 +434,9 @@ outline: an unsharp mask of opacity and shading against a radius-2-texel
 tent, `Effects::cloudOutline`, push constant, off by default) and composites it over HDR (as storage, GENERAL), writes
 cloud motion where opacity > 0.5 and raises the transparency mask to the
 cloud coverage) -> contact shadows (contact_shadows.comp: with the
-complete depth, a 16-step march toward the sun over 0.25-1.5 m; where it
+complete depth, a 16-step march toward the sun over 0.25-1.5 m, or with
+`contact-screen=1` contact_shadows_screen.comp's fixed-pattern march along
+the sun's screen direction (up to 224 px over 0.3-2 m); where it
 hits the depth buffer, the pixel's exposed sun radiance (scene attachment
 6, written by mesh.frag, voxel.frag and voxel_instance.frag: the reflected
 sun after haze, pre-exposed, leaf transmission excluded on every tier; 0 for sky

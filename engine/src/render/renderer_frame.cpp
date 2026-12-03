@@ -1783,7 +1783,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     contactPush.sceneBuffer = scenePush.sceneBuffer;
     contactPush.size[0] = static_cast<int32_t>(renderExtent.width);
     contactPush.size[1] = static_cast<int32_t>(renderExtent.height);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->contactPipeline);
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+                      impl_->effects.contactScreen ? impl_->contactScreenPipeline
+                                                   : impl_->contactPipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->contactLayout,
                             0, 1, &impl_->contactSet, 0, nullptr);
     vkCmdPushConstants(cmd, impl_->contactLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,

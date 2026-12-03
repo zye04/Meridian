@@ -257,6 +257,9 @@ struct Effects {
   float microShadowStrength = 1.0f; // 0..1
   bool contactShadows = true;       // off skips the pass
   float contactLength = 1.0f;       // multiplier on the ray length, 0..3
+  // Contact shadows as a fixed-pattern screen-space march (contact_shadows_screen.comp)
+  // instead of the jittered world-space one.
+  bool contactScreen = false;
   bool bloom = true;                // off skips the pass
   float cloudOutline = 0.0f;        // cloud silhouette and lobe sharpening, 0 = off, 0..3
   bool cloudFootprint = false;      // cloud march jitter over the whole texel, detail noise mip by its footprint

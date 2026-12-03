@@ -8997,3 +8997,37 @@ rim. Reproduced at `-801.5 1079.7 -107.5 0.261 0.85` (toward the sun
   both), `E_dirs.jpg` (rows: toward the sun, 90 degrees, away, up; left
   base, right both), `E_f1_pair.jpg` (with flat-base, the user's defect
   and after) in the palette worktree.
+
+## Screen-space contact shadows, fixed pattern (shadows lane, 2026-12-03)
+
+- **Problem:** the contact pass (contact_shadows.comp) is a 16-step march
+  along the sun's direction with per-pixel jitter that changes every frame,
+  so the upscaler averages it; its jitter was a quarter of the meadow's
+  still-camera shimmer (backlog "Contact shadows: soft penumbra"), and a
+  fixed jitter left a static dither.
+- **Practice:** Bend Studio's screen-space shadows (Days Gone; Neon #7 in
+  research/2026-11-22-neon-triage.md): march the depth buffer along the sun's projected direction with a
+  fixed pattern, so the result needs no temporal filter. We keep one thread
+  per pixel; Bend's wavefront (one shared-memory tile per group) is not
+  built.
+- **Chosen:** `--effects contact-screen=1` (default off): 32 samples at 1 px,
+  32 at 2 px, 32 at 4 px (224 px at most), the ray's depth exact at each
+  sample (1/w is affine in screen space), occluders farther along the ray
+  shadow less (1 - f^2), ray length clamp(0.05 d, 0.3, 2.0) m. Bias,
+  thickness and the 40-60 m fade are the old pass's. Same descriptor set and
+  push constants as contact_shadows.comp; no SceneData change.
+- **Measured** (launch 4 and a build-check launch, 2560x1440 DLSS, morning
+  configuration + `--grass blades`, frozen time; report
+  2026-12-03-eve-perf-shadows.md). Stability, mean |frame 90 - frame 91|
+  walking 1.4 m/s in the clearings forest, all / bottom half: off 3.540 /
+  2.901, old 3.541 / 2.903, new 3.633 / 2.965, off again 3.607 / 2.955 (the
+  floor spans 3.54-3.61). Still and pan in launch 3: off 0.737, old 0.721,
+  new 0.718; pan 2.396, 2.369, 2.355. Absolute luminance (linear captures
+  scaled by their EV) against the pass off: trunk view old -28.4 %, new
+  -33.0 %; blades close-up old -43.8 %, new -47.9 %; start view old -6.7 %,
+  new -8.0 %. At a pinned exposure old and new look alike; the auto
+  exposure moves with either (blades EV 13.23 off, 11.69 old, 11.63 new).
+  GPU ms: start view 0.06 -> 0.10, trunk 0.15 -> 0.33, blades 0.17 -> 0.40.
+- **Verdict:** no stability gain over the jittered pass at these poses and
+  twice its cost; kept behind the flag as the base for a soft (penumbra)
+  version, not proposed as the default.

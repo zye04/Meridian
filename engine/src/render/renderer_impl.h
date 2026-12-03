@@ -264,6 +264,7 @@ struct Renderer::Impl {
   VkDescriptorSet contactSet = VK_NULL_HANDLE;
   VkPipelineLayout contactLayout = VK_NULL_HANDLE;
   VkPipeline contactPipeline = VK_NULL_HANDLE;
+  VkPipeline contactScreenPipeline = VK_NULL_HANDLE;
   // Blended instances sorted back to front each frame (reused storage).
   std::vector<std::pair<float, uint32_t>> blendedDraws;
 

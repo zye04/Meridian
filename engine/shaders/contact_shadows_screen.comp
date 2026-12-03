@@ -1,0 +1,132 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+
+// Screen-space sun shadows with a fixed pattern (Bend Studio's approach,
+// --effects contact-screen=1): the ray toward the sun is marched along its
+// projection on screen, one sample per pixel near the start, so thin
+// occluders (blades, twigs) are never stepped over, and the pattern is the
+// same every frame (no jitter for the upscaler to average or smear). The
+// ray's depth is exact at every sample: along a projected 3D line, 1/w is
+// affine in screen space. Like contact_shadows.comp, the occluded part of
+// the pixel's sun radiance is subtracted from the HDR colour, so it
+// multiplies with the cascades, micro shadows and N.L already in it.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 0) uniform sampler2D depthImage;
+layout(set = 0, binding = 1) uniform sampler2D sunLightImage;
+layout(set = 0, binding = 2, rgba16f) uniform image2D hdrImage;
+
+// Must match ContactShadowConstants in C++.
+layout(push_constant) uniform ContactShadowConstants {
+    SceneBuffer scene;
+    ivec2 size;
+} pc;
+
+// Samples per band and each band's stride in pixels: 32 at 1 px, 32 at
+// 2 px, 32 at 4 px, so 224 px at most.
+const int kBandSamples = 32;
+const int kBands = 3;
+// World length of the ray (m), grows with distance.
+const float kRayLengthPerMeter = 0.05;
+const float kMinRayLength = 0.3;
+const float kMaxRayLength = 2.0;
+// An occluder counts when the scene is in front of the ray by more than
+// the bias and less than the thickness (thin foliage: a blade or a leaf
+// shadows only what is right behind it).
+const float kBias = 0.01;
+const float kBiasPerMeter = 0.002;
+const float kThickness = 0.3;
+const float kThicknessPerMeter = 0.01;
+const float kFadeStart = 40.0;
+const float kFadeEnd = 60.0;
+
+float viewDistance(float depth) {
+    return pc.scene.nearPlane / depth;
+}
+
+void main() {
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, pc.size))) {
+        return;
+    }
+    float depth = texelFetch(depthImage, pixel, 0).r;
+    vec3 sunLight = texelFetch(sunLightImage, pixel, 0).rgb;
+    if (depth == 0.0 || max(sunLight.r, max(sunLight.g, sunLight.b)) == 0.0) {
+        return;
+    }
+    float distance = viewDistance(depth);
+    float fade = 1.0 - clamp((distance - kFadeStart) / (kFadeEnd - kFadeStart), 0.0, 1.0);
+    if (fade == 0.0) {
+        return;
+    }
+
+    vec2 pixelCenter = vec2(pixel) + 0.5;
+    vec2 ndc = pixelCenter / vec2(pc.size) * 2.0 - 1.0;
+    vec4 relative = inverse(pc.scene.viewProjection) * vec4(ndc, depth, 1.0);
+    vec3 start = relative.xyz / relative.w;
+
+    float rayLength = clamp(kRayLengthPerMeter * distance, kMinRayLength, kMaxRayLength) *
+                      pc.scene.contactLengthScale;
+    vec4 clipStart = pc.scene.viewProjection * vec4(start, 1.0);
+    vec4 clipEnd = pc.scene.viewProjection * vec4(start + pc.scene.sunDirection * rayLength, 1.0);
+    if (clipEnd.w <= pc.scene.nearPlane) {
+        // The ray leaves through the near plane: clip it there (w is
+        // linear in the ray parameter).
+        float t = (clipStart.w - pc.scene.nearPlane) / max(clipStart.w - clipEnd.w, 1e-6);
+        clipEnd = mix(clipStart, clipEnd, t * 0.999);
+    }
+    vec2 screenStart = (clipStart.xy / clipStart.w * 0.5 + 0.5) * vec2(pc.size);
+    vec2 screenEnd = (clipEnd.xy / clipEnd.w * 0.5 + 0.5) * vec2(pc.size);
+    float pixels = length(screenEnd - screenStart);
+    if (pixels < 1.0) {
+        return;
+    }
+    vec2 direction = (screenEnd - screenStart) / pixels;
+    float inverseWStart = 1.0 / clipStart.w;
+    float inverseWStep = (1.0 / clipEnd.w - inverseWStart) / pixels;
+
+    float slope = max(abs(viewDistance(texelFetch(depthImage, min(pixel + ivec2(1, 0), pc.size - 1), 0).r) - distance),
+                      abs(viewDistance(texelFetch(depthImage, min(pixel + ivec2(0, 1), pc.size - 1), 0).r) - distance));
+    float bias = kBias + kBiasPerMeter * distance + min(slope, kThickness);
+    float thickness = kThickness + kThicknessPerMeter * distance;
+
+    // Occluders near the start shadow fully; farther along the ray the
+    // shadow weakens (the sun's penumbra widens with the occluder distance).
+    float shadow = 0.0;
+    float offset = 0.0;
+    for (int band = 0; band < kBands && shadow < 1.0; ++band) {
+        float stride = float(1 << band);
+        for (int i = 0; i < kBandSamples; ++i) {
+            offset += stride;
+            if (offset > pixels) {
+                break;
+            }
+            ivec2 sampleTexel = ivec2(floor(pixelCenter + direction * offset));
+            if (any(lessThan(sampleTexel, ivec2(0))) || any(greaterThanEqual(sampleTexel, pc.size))) {
+                offset = pixels + 1.0;
+                break;
+            }
+            float sceneDepth = texelFetch(depthImage, sampleTexel, 0).r;
+            float rayDistance = 1.0 / (inverseWStart + inverseWStep * offset);
+            float sceneDistance = sceneDepth == 0.0 ? 1e30 : viewDistance(sceneDepth);
+            float gap = rayDistance - sceneDistance;
+            if (gap > bias && gap < thickness) {
+                float along = offset / pixels;
+                shadow = max(shadow, 1.0 - along * along);
+            }
+        }
+        if (offset > pixels) {
+            break;
+        }
+    }
+    if (shadow == 0.0) {
+        return;
+    }
+
+    vec4 color = imageLoad(hdrImage, pixel);
+    color.rgb = max(color.rgb - sunLight * (shadow * fade), vec3(0.0));
+    imageStore(hdrImage, pixel, color);
+}

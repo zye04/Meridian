@@ -1236,6 +1236,8 @@ void Renderer::Impl::createPipelines() {
   check(vkCreatePipelineLayout(dev, &contactLayoutInfo, nullptr, &contactLayout),
         "vkCreatePipelineLayout");
   contactPipeline = createComputePipeline(dev, "contact_shadows.comp", contactLayout);
+  contactScreenPipeline =
+      createComputePipeline(dev, "contact_shadows_screen.comp", contactLayout);
   histogramPipeline =
       createComputePipeline(dev, "histogram.comp", postLayout);
   exposurePipeline = createComputePipeline(dev, "exposure.comp", postLayout);
@@ -1568,6 +1570,7 @@ Renderer::~Renderer() {
   vkDestroyPipelineLayout(dev, impl_->bloomLayout, nullptr);
   vkDestroyPipeline(dev, impl_->histogramPipeline, nullptr);
   vkDestroyPipeline(dev, impl_->contactPipeline, nullptr);
+  vkDestroyPipeline(dev, impl_->contactScreenPipeline, nullptr);
   vkDestroyPipelineLayout(dev, impl_->contactLayout, nullptr);
   vkDestroyPipeline(dev, impl_->pyramidPipeline, nullptr);
   vkDestroyPipelineLayout(dev, impl_->pyramidLayout, nullptr);
