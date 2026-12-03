@@ -288,6 +288,10 @@ struct Effects {
   // through the canopy above them, not the open sky (gi_probes.comp).
   bool groundCanopy = false;
   bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
+  // The generator's ranges, x the default: full-density blades reach this
+  // much farther before the first aggregation step, and every later level
+  // with them (cost grows with its square).
+  float grassRange = 1.0f;
 };
 
 // GPU time of one named frame pass.
