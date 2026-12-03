@@ -288,6 +288,10 @@ struct Effects {
   // through the canopy above them, not the open sky (gi_probes.comp).
   bool groundCanopy = false;
   bool grass = true;       // the ground-cover generator's blades when on (setGrass), for A/B
+  // Voxel bricks tested against the depth pyramid (voxel_bricks.comp): phase
+  // 0 against last frame's, its rejects retested in phase 1 against this
+  // frame's, so no brick this frame shows is lost.
+  bool voxelBrickHiz = false;
 };
 
 // GPU time of one named frame pass.
@@ -453,6 +457,11 @@ public:
   uint32_t drawnVoxelTreeCount() const;
   // Their bricks and voxels drawn (both phases).
   uint32_t drawnVoxelBrickCount() const;
+  // Effects::voxelBrickHiz: the brick batches phase 0 recorded for the
+  // retest (last frame read back), and the most bricks in a frame since
+  // resetStatistics that found the record list full (drawn in phase 0).
+  uint32_t retestedBrickBatchCount() const;
+  uint32_t droppedBrickRetestCount() const;
   uint32_t drawnVoxelQuadCount() const;
   // Their screen area in pixels, that over the render's pixels (depth
   // complexity), and how many cover under one pixel.

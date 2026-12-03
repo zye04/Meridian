@@ -870,8 +870,12 @@ struct DrawCounters {
   // under one pixel (voxel_bricks.comp; both phases).
   uint32_t voxelArea;
   uint32_t voxelSubpixel;
+  // The brick retest's dispatch (x = records, Effects::voxelBrickHiz) and
+  // the bricks phase 0 hid with the record list full (drawn in phase 0).
+  uint32_t brickRetestDispatch[3];
+  uint32_t brickRetestDrops;
 };
-static_assert(sizeof(DrawCounters) == (56 + 8 * kBvhDepths + 27) * 4);
+static_assert(sizeof(DrawCounters) == (56 + 8 * kBvhDepths + 31) * 4);
 // The shaders index DrawCounters as a uint array (cull.glsl,
 // terrain_select.comp).
 static_assert(offsetof(DrawCounters, meshTasks) == 6 * 4);
@@ -895,6 +899,8 @@ static_assert(offsetof(DrawCounters, voxelBricks) == 170 * 4);
 static_assert(offsetof(DrawCounters, voxelQuads) == 172 * 4);
 static_assert(offsetof(DrawCounters, voxelDrops) == 176 * 4);
 static_assert(offsetof(DrawCounters, voxelArea) == 177 * 4);
+static_assert(offsetof(DrawCounters, brickRetestDispatch) == 179 * 4);
+static_assert(offsetof(DrawCounters, brickRetestDrops) == 182 * 4);
 
 // Must match InstanceData in common.glsl.
 struct InstanceData {
@@ -1133,6 +1139,11 @@ constexpr uint32_t kMaxVoxelInstances = 6650000;
 // (decisions.md "Leaf voxels draw shrunk quads on their jitter phases"):
 // the fly-toward, 37245138 under area-pixel-phase.
 constexpr uint32_t kMaxVoxelQuads = 55870000;
+// Brick retest records (voxel_bricks.comp: one per 64-brick batch in which
+// phase 0 hid bricks, 16 bytes), and the phase value of their dispatch.
+// Must match voxel_lod.glsl / voxel_bricks.comp.
+constexpr uint32_t kMaxBrickRetests = 1u << 19;
+constexpr uint32_t kBrickRetestPhase = 3;
 // The visibility id's bit budget (visibility.h): instance 24 bits, cluster
 // 26, triangle 7, a voxel's index in its phase list 26.
 static_assert(kMaxInstanceId < (1u << 24));
@@ -1218,7 +1229,9 @@ struct CullConstants {
   VkDeviceAddress workItems = 0;
   VkDeviceAddress counters = 0;
   VkDeviceAddress visibility = 0;
-  // 0, 1, or kCullRetest: phase 1 over the clusters phase 0 found occluded.
+  // 0, 1, or kCullRetest: phase 1 over the clusters phase 0 found occluded
+  // (voxel_bricks.comp: kBrickRetestPhase, phase 1 over phase 0's brick
+  // retest records).
   uint32_t phase = 0;
   uint32_t occlusion = 0;
   uint32_t pyramidLevels = 0;
@@ -1229,7 +1242,9 @@ struct CullConstants {
   VkDeviceAddress retest = 0;
   // This phase's instance chunks.
   VkDeviceAddress chunks = 0;
-  // The traversal's three node queues and the BVH depth it processes.
+  // The traversal's three node queues and the BVH depth it processes
+  // (voxel_bricks.comp: 1 when bricks are tested against the pyramid, with
+  // retest then holding the brick retest records).
   VkDeviceAddress nodeQueues = 0;
   uint32_t depth = 0;
   uint32_t pad = 0;

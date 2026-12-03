@@ -322,6 +322,9 @@ struct Renderer::Impl {
   Buffer drawLists;
   // Clusters the early cull found occluded, retested by the late cull.
   Buffer retestClusters;
+  // Voxel brick batches phase 0 hid in part, retested in phase 1
+  // (voxel_bricks.comp, Effects::voxelBrickHiz).
+  Buffer retestBricks;
   Buffer drawCounters;
   // Visible at the end of last frame's culling (1) or not: per instance id
   // (kPlacedBase + placedCount + the ring's of them), then per placement
@@ -476,6 +479,8 @@ struct Renderer::Impl {
   uint32_t drawnVoxelQuads = 0;
   double drawnVoxelArea = 0.0;
   uint32_t drawnSubpixelVoxels = 0;
+  uint32_t retestedBrickBatches = 0;
+  uint32_t droppedBrickRetests = 0;
 
   VkSampler nearestSampler = VK_NULL_HANDLE;
   VkSampler linearSampler = VK_NULL_HANDLE;

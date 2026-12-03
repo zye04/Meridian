@@ -245,6 +245,7 @@ void Renderer::Impl::resetDrawCounters(VkCommandBuffer cmd, const Buffer &counte
     }
   }
   initial.retestDispatch[1] = initial.retestDispatch[2] = 1;
+  initial.brickRetestDispatch[1] = initial.brickRetestDispatch[2] = 1;
   initial.farTasks[1] = initial.farTasks[2] = 1;
   for (uint32_t phase = 0; phase < 2; ++phase) {
     initial.voxelDispatch[phase][1] = initial.voxelDispatch[phase][2] = 1;
@@ -339,7 +340,10 @@ void Renderer::Impl::expandVoxelBricks(VkCommandBuffer cmd, const FrameData &fra
   if (voxelInstanceList.buffer == VK_NULL_HANDLE) {
     return;
   }
-  const CullConstants constants = cullConstants(frame, phase, shadow);
+  CullConstants constants = cullConstants(frame, phase, shadow);
+  const bool brickTest = !shadow && effects.voxelBrickHiz;
+  constants.retest = retestBricks.address;
+  constants.depth = brickTest ? 1 : 0;
   const Buffer &counters = shadow ? *shadow->counters : drawCounters;
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, voxelBricksPipeline);
   vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
@@ -347,6 +351,14 @@ void Renderer::Impl::expandVoxelBricks(VkCommandBuffer cmd, const FrameData &fra
   vkCmdDispatchIndirect(cmd, counters.buffer,
                         offsetof(DrawCounters, voxelDispatch) +
                             phase * sizeof(DrawCounters::voxelDispatch[0]));
+  if (brickTest && phase == 1) {
+    // The bricks phase 0 hid, against this frame's pyramid; it appends to
+    // the same lists, by atomics only, so no barrier between the two.
+    constants.phase = kBrickRetestPhase;
+    vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
+                       &constants);
+    vkCmdDispatchIndirect(cmd, counters.buffer, offsetof(DrawCounters, brickRetestDispatch));
+  }
   // voxel_instance.mesh reads the quad list and count; with the visibility
   // buffer the resolve reads the list too, from the fragment stage.
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -598,6 +610,10 @@ uint32_t Renderer::drawnVoxelTreeCount() const { return impl_->drawnVoxelTrees; 
 
 uint32_t Renderer::drawnVoxelBrickCount() const { return impl_->drawnVoxelBricks; }
 
+uint32_t Renderer::retestedBrickBatchCount() const { return impl_->retestedBrickBatches; }
+
+uint32_t Renderer::droppedBrickRetestCount() const { return impl_->droppedBrickRetests; }
+
 uint32_t Renderer::drawnVoxelQuadCount() const { return impl_->drawnVoxelQuads; }
 double Renderer::drawnVoxelQuadArea() const { return impl_->drawnVoxelArea; }
 double Renderer::drawnVoxelQuadComplexity() const {
@@ -828,6 +844,8 @@ void Renderer::Impl::readCounters(FrameData &frame) {
     drawnVoxelQuads += std::min(counters->voxelQuads[phase][0], kMaxVoxelQuads);
   }
   drawnVoxelArea = counters->voxelArea / 16.0;
+  retestedBrickBatches = std::min(counters->brickRetestDispatch[0], kMaxBrickRetests);
+  droppedBrickRetests = std::max(droppedBrickRetests, counters->brickRetestDrops);
   drawnSubpixelVoxels = counters->voxelSubpixel;
   visitedBvhNodes = counters->bvhNodes;
   drawnClusters = 0;
@@ -890,6 +908,7 @@ void Renderer::resetStatistics() {
   Impl &r = *impl_;
   r.droppedEntries = 0;
   r.droppedByList = {};
+  r.droppedBrickRetests = 0;
   r.mainNeed = {};
   r.cascadeNeed = {};
   r.cascadeNeeds = {};

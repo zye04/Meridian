@@ -918,6 +918,7 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "far-matte") e.farMatte = value != 0.0f;
     else if (name == "ground-canopy") e.groundCanopy = value != 0.0f;
     else if (name == "grass") e.grass = value != 0.0f;
+    else if (name == "voxel-brick-hiz") e.voxelBrickHiz = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;
@@ -2290,6 +2291,10 @@ int main(int argc, char **argv) {
                   renderer.drawnVoxelQuadCount(), renderer.drawnVoxelQuadArea(),
                   renderer.drawnVoxelQuadComplexity(),
                   100.0 * renderer.drawnSubpixelVoxelQuads() / renderer.drawnVoxelQuadCount());
+    }
+    if (renderer.retestedBrickBatchCount() > 0 || renderer.droppedBrickRetestCount() > 0) {
+      std::printf("voxel brick retests: %u batches in the last frame, most dropped in a frame %u\n",
+                  renderer.retestedBrickBatchCount(), renderer.droppedBrickRetestCount());
     }
     const meridian::Renderer::StreamStats stream = renderer.streamStats();
     std::printf("streamed: %u layers, window %ux%u, ring %u slots, %u live\n", stream.layers,
