@@ -8473,6 +8473,43 @@ in-scatter has a vertical probability that is low at the base.
   VRAM (7876 MiB).
 - **Open:** the hue (h 137 target; his crowns h ~124) and a yellower
   transmission than reflection (cook: diffuseTransmissionColorFactor).
+- **Second round (energy2a/2b):** energy1 reads as saturated emerald and
+  too bright against the meadow (director's whole-frame verdict). His
+  crowns, rendered (`crownref.py`: brightest / darkest 20 % of a crown
+  rect, OKLCh): 1.jpg near forest (800x500+1700+800) overall L 0.345
+  C 0.025 h 143, lit L 0.568 C 0.048 h 120; 7.jpg trees (300x360+40+500,
+  340x440+1900+600) overall L 0.190-0.195 C 0.018-0.024, lit L 0.370-0.400
+  C 0.023-0.039 h 126-135, crown/meadow 0.20-0.26. Ours with energy1: lit
+  L 0.432 C 0.123 h 137, overall C 0.063. So chroma drops to C 0.03 and
+  the hue to 125; 2a / 2b bracket the lightness (rho_G 0.074 / 0.092)
+  for one launch each. The transmission takes a tint (1, 1, 0.45): a leaf
+  transmits relatively less blue than it reflects.
+- **Bark channels:** energy2a/2b take the fixed staging (`.orm1`, bark
+  at 4096): decisions.md "Bark Mask layout".
+- **Third round (light2, energy2c), the director's ruling on the A/B**
+  (start preset with `--voxel-self-shadow 0 --voxel-shadow-offset on`,
+  launches 06:35-06:48): seam-aerial forest/meadow light1 0.260, energy2a
+  0.428, energy2b 0.567 (his 0.43); lit crown h 130 / 112 / 112. By eye
+  both energy2 variants turn the forest olive-khaki, the meadow's tone, so
+  the two merge; his forest is a cool dark green clearly darker than a
+  bright meadow, and light1 is the closest. The ratio target misled: our
+  meadow is too dark and olive, so the meadow must come up, not the
+  forest. `light2` keeps light1's leaf colours (picks L 0.34, others
+  `chlorophyll2` L 0.31) at albedo C 0.036 (rendered ~0.045) and h 140
+  (the tint (1, 1, 0.7) pulls the rendered hue ~3 degrees yellower) with
+  the MI roughness, the bark fix at 4096 and brown twigs; `energy2c` is
+  the brighter candidate (L 0.3775 C 0.025 h 140: rho_G 0.060).
+- **Pick: energy2c** (director's eye on the sheet, 2026-12-03 08:3x;
+  light2 the fallback). Targets, his frames rendered (`crownref.py`):
+  lit crowns L 0.37-0.57, C 0.023-0.048, h 120-135; aerial forest/meadow
+  0.43. Measured (start preset with `--voxel-self-shadow 0
+  --voxel-shadow-offset on --cascade-ladder on --grass-trunk on
+  --grass-banks on --freeze-time --game-time 600`, 2560x1440): lit crown
+  at the start view light1 L 0.314 C 0.053 h 130, light2 L 0.315 C 0.050
+  h 128, energy2c L 0.354 C 0.047 h 122; sunlit crown / sunlit meadow
+  0.201 / 0.201 / 0.301; lane seam's aerial forest/meadow (mean linear Y)
+  0.260 / 0.262 / 0.342. energy2c stays a cool green darker than the
+  meadow; the rest of the gap to 0.43 is the meadow (too dark, olive).
 
 ## Bark Mask layout (trees lane, 2026-12-03)
 
@@ -8492,7 +8529,8 @@ in-scatter has a vertical probability that is low at the base.
   Mask R, B metallic 0) and an occlusionTexture on the same image, so the
   AO reaches the engine's ambient and specular occlusion with no asset
   knowledge in the engine. A new staging directory (`.orm1`) carries it,
-  so the palettes cooked from `_unreal/<species>` keep their bytes.
+  so the palettes cooked from `_unreal/<species>` keep their bytes;
+  palettes opt in with `"staging"`.
 
 ## Cirrus as a veil (clouds lane, 2026-12-03)
 

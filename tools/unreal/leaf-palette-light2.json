@@ -1,0 +1,11 @@
+{
+  "name": "light2",
+  "staging": ".orm1",
+  "strength": 1.0,
+  "miRoughness": true,
+  "leaf": {"L": 0.340, "C": 0.036, "h": 140.0, "transmissionTint": [1.0, 1.0, 0.7]},
+  "bark": {"L": 0.520, "C": 0.020, "h": 95.0},
+  "twig": {"L": 0.400, "C": 0.035, "h": 70.0},
+  "picks": ["SM_EuropeanBeech_Field_01", "SM_EuropeanHornbeam_Field_01", "SM_BlackAlder_Field_01", "SM_BlackAlder_Field_02"],
+  "others": "chlorophyll2"
+}

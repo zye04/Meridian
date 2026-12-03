@@ -225,7 +225,14 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    with the MI remap, beech leaf median 0.21 -> 0.45; warm grey bark at
    L 0.52; brown twigs); `leaf-palette-chlorophyll1-energy1.json` then
    `leaf-palette-light1-energy1.json` cook `light1-energy1` (the same,
-   with leaves at reflectance ~0.12 in G: decisions.md "Leaf energy"). `MERIDIAN_COOK=<path>` picks the cook binary
+   with leaves at reflectance ~0.12 in G: decisions.md "Leaf energy").
+   A palette's `"staging": ".orm1"` cooks from `_unreal/<species>.orm1`
+   (`cook_ready.py ... _unreal/<species>.orm1 --bark-size 4096`: bark
+   channels fixed, bark at 4096), and a leaf `"transmissionTint": [r, g,
+   b]` becomes the leaves' diffuseTransmissionColorFactor (kept by the tree
+   cook): `leaf-palette-energy2a.json` / `energy2b.json` cook `energy2a` /
+   `energy2b` (every variant; leaves rho_G 0.074 / 0.092, C 0.03, h 125,
+   tint (1, 1, 0.45)). `MERIDIAN_COOK=<path>` picks the cook binary
    (default `build/`), `MERIDIAN_UNREAL_EXPORT=<dir>` the export
    (default `~/Downloads/unreal-export`). Without them the game prints one `Tree palette light1: ...
    not cooked` warning and loads the original cooks (the old, yellower
@@ -237,11 +244,15 @@ What the export holds (verified on Black Alder and European Beech):
   slot** (it only exists on the impostor LOD). Checked by UV ranges and
   heights: tiling UVs (v from -5 to 3) on the Tileable bark, 0..1 on the
   trunk base (0-1.5 m) and decoration, an atlas sub-range on TwoSided.
-- **Mask** (linear, `TC_MASKS`): R opacity (leaf and decoration cards; the
-  bark's R is not used), G roughness (leaves ~0.61), B translucency
-  (leaves ~0.42, twigs ~0), A unused. The Albedo's alpha is solid.
-  `cook_ready.py` writes the base colour with R as alpha, a
-  metallicRoughness map with G as roughness and metallic 0, and
+- **Mask** (linear, `TC_MASKS`): on leaf and decoration cards R opacity,
+  G roughness (leaves ~0.61), B translucency (leaves ~0.42, twigs ~0); on
+  bark (trunk, tiling) R roughness, G ambient occlusion, B height (G
+  correlates with B +0.37..+0.42, R -0.20..-0.30 on the beech's Trunk_01
+  and Tileable, 2026-12-03; staged before that date, bark read G as
+  roughness). A unused. The Albedo's alpha is solid.
+  `cook_ready.py` writes the base colour with R as alpha (cards), a
+  metallicRoughness map with the roughness in G and metallic 0 (bark: a
+  glTF ORM, the AO in R, also its occlusionTexture), and
   `diffuseTransmissionFactor` = 1.1 on leaves (mature beech leaves'
   transmittance over reflectance, decisions.md #32; the Mask's B is an
   artist weight and not used), decoration 0. That source factor means "the back transmits t times the
