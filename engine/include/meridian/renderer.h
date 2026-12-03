@@ -338,7 +338,8 @@ public:
   // The texture uploaded earlier under `contentKey` (a hash of its source
   // bytes and colour space, chosen by the caller), or `load()`'s, uploaded
   // and kept under that key: models whose files hold the same texture share
-  // one copy.
+  // one copy. The key is complete only while what `load()` and the upload
+  // produce depends on nothing but those bytes and the colour space.
   TextureId uploadTexture(uint64_t contentKey, const std::function<TextureData()> &load);
 
   MaterialId createMaterial(const MaterialData &material);
