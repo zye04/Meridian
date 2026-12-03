@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/gi.h>
+#include <meridian/lighting/global_illumination.h>
 
 #include <algorithm>
 #include <array>

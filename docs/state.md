@@ -21,7 +21,11 @@ the forest, 6.9 GiB of video memory, at 2560x1440 on the RTX 4080.
 ## Layout
 
     play.sh        launch the game
-    engine/        the engine (static library): C++ in src/ and include/, shaders in shaders/
+    engine/        the engine (static library), one folder per topic, the same names under
+                   include/meridian/ (headers), src/ (C++) and shaders/:
+                   core, geometry, cluster_lod, voxels, far_forest, terrain, placement,
+                   lighting, sky, post, reference, debug, renderer
+                   (what each holds: docs/reference/architecture.md, "Layout")
     game/          the game built on it: main.cpp (flags, the loop), overlays
     tests/         unit tests (ctest)
     tools/         asset pipeline (cook/, unreal/, usd2gltf/, fetch-*.sh) and image/benchmark checks
@@ -58,7 +62,7 @@ one surprise.
   62 flags and 23 effects today. The user sees the list of what goes before
   anything is cut; some tools stay on purpose (the reference path tracer).
 - Then: split the files that do several jobs (`game/src/main.cpp` 2,580
-  lines, `engine/src/render/renderer_frame.cpp` 2,300).
+  lines, `engine/src/renderer/renderer_frame.cpp` 2,300).
 
 ## Open, in the user's words
 

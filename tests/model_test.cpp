@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
-#include <meridian/mesh.h>
-#include <meridian/model.h>
+#include <meridian/geometry/mesh.h>
+#include <meridian/geometry/model.h>
 
 #include <vector>
 

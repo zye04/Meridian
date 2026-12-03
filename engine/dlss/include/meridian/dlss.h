@@ -2,7 +2,7 @@
 // Built only with MERIDIAN_DLSS=ON; the core library never sees NGX.
 #pragma once
 
-#include <meridian/upscaler_vk.h>
+#include <meridian/post/upscaler_vk.h>
 
 #include <filesystem>
 #include <memory>

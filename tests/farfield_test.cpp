@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/farfield.h>
+#include <meridian/far_forest/far_forest.h>
 
 #include <algorithm>
 #include <array>

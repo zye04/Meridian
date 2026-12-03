@@ -1,10 +1,10 @@
 #pragma once
 
-// What the geo channels (meridian/geo.h) mean and how each is encoded in
+// What the geo channels (meridian/terrain/terrain_channels.h) mean and how each is encoded in
 // its byte: shared by the cook, which writes them, and the game, whose
 // placement rules read them. The engine knows none of this.
 
-#include <meridian/placement.h>
+#include <meridian/placement/placement.h>
 
 #include <algorithm>
 #include <cmath>

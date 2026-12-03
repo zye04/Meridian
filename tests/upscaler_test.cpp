@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/upscaler.h>
+#include <meridian/post/upscaler.h>
 
 using meridian::Extent;
 

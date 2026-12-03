@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/grade.h>
+#include <meridian/post/grade.h>
 
 #include <algorithm>
 #include <cmath>

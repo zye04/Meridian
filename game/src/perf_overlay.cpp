@@ -1,7 +1,7 @@
 #include "perf_overlay.h"
 
 #include <imgui.h>
-#include <meridian/frame_stats.h>
+#include <meridian/core/frame_stats.h>
 
 #include <algorithm>
 #include <cfloat>

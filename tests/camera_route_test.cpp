@@ -3,7 +3,7 @@
 #include <cmath>
 #include <sstream>
 
-#include "meridian/camera_route.h"
+#include "meridian/core/camera_route.h"
 
 using namespace meridian;
 

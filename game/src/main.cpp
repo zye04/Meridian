@@ -8,16 +8,16 @@
 
 #include <imgui.h>
 
-#include <meridian/camera_route.h>
-#include <meridian/model.h>
-#include <meridian/placement.h>
+#include <meridian/core/camera_route.h>
+#include <meridian/geometry/model.h>
+#include <meridian/placement/placement.h>
 #include "geo_channels.h"
-#include <meridian/renderer.h>
-#include <meridian/shadow_cascades.h>
-#include <meridian/terrain.h>
-#include <meridian/texture.h>
-#include <meridian/weather.h>
-#include <meridian/window.h>
+#include <meridian/renderer/renderer.h>
+#include <meridian/lighting/shadow_cascades.h>
+#include <meridian/terrain/terrain.h>
+#include <meridian/geometry/texture.h>
+#include <meridian/sky/weather.h>
+#include <meridian/core/window.h>
 #ifdef MERIDIAN_HAS_DLSS
 #include <meridian/dlss.h>
 #endif

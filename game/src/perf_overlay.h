@@ -1,8 +1,8 @@
 #pragma once
 
-#include <meridian/frame_stats.h>
-#include <meridian/renderer.h>
-#include <meridian/window.h>
+#include <meridian/core/frame_stats.h>
+#include <meridian/renderer/renderer.h>
+#include <meridian/core/window.h>
 
 #include <deque>
 #include <filesystem>

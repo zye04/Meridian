@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/frame_stats.h>
+#include <meridian/core/frame_stats.h>
 
 #include <algorithm>
 #include <numeric>

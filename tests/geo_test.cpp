@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
-#include <meridian/geo.h>
-#include <meridian/terrain.h>
+#include <meridian/terrain/terrain_channels.h>
+#include <meridian/terrain/terrain.h>
 
 #include <filesystem>
 #include <fstream>

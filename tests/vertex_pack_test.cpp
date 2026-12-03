@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/vertex_pack.h>
+#include <meridian/geometry/vertex_pack.h>
 
 #include <cmath>
 #include <random>

@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <vector>
 
-#include <meridian/geo.h>
+#include <meridian/terrain/terrain_channels.h>
 
 namespace meridian {
 struct Heightfield;

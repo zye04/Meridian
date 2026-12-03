@@ -67,7 +67,17 @@ target_include_directories(basisu_encoder SYSTEM INTERFACE
     ${basis_universal_SOURCE_DIR}/encoder)
 
 set(SHADER_DIR ${CMAKE_BINARY_DIR}/shaders)
-file(GLOB SHADER_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
+file(GLOB_RECURSE SHADER_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
+# Shaders live in one folder per topic (shaders/sky, shaders/terrain, ...).
+# File names are unique across the folders, so a shader includes another by
+# bare name and add_shader finds its source by name.
+file(GLOB SHADER_TOPICS LIST_DIRECTORIES true ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*)
+set(SHADER_INCLUDE_FLAGS "")
+foreach(topic ${SHADER_TOPICS})
+  if(IS_DIRECTORY ${topic})
+    list(APPEND SHADER_INCLUDE_FLAGS -I${topic})
+  endif()
+endforeach()
 
 # Compiles shaders/<source> to <output>.spv; extra arguments become -D
 # defines, so one source can produce several variants.
@@ -77,12 +87,17 @@ function(add_shader source output)
     list(APPEND defines -D${define})
   endforeach()
   set(spv ${SHADER_DIR}/${output}.spv)
+  file(GLOB path ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*/${source})
+  list(LENGTH path matches)
+  if(NOT matches EQUAL 1)
+    message(FATAL_ERROR "shader ${source}: expected one file in shaders/*/, found ${matches}")
+  endif()
   add_custom_command(
     OUTPUT ${spv}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_DIR}
-    COMMAND Vulkan::glslc --target-env=vulkan1.3 -O ${defines}
-            ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${source} -o ${spv}
-    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/shaders/${source} ${SHADER_INCLUDES}
+    COMMAND Vulkan::glslc --target-env=vulkan1.3 -O ${defines} ${SHADER_INCLUDE_FLAGS}
+            ${path} -o ${spv}
+    DEPENDS ${path} ${SHADER_INCLUDES}
     VERBATIM)
   set_property(GLOBAL APPEND PROPERTY MERIDIAN_SHADERS ${spv})
 endfunction()
@@ -172,40 +187,40 @@ get_property(SHADER_OUTPUTS GLOBAL PROPERTY MERIDIAN_SHADERS)
 add_custom_target(shaders DEPENDS ${SHADER_OUTPUTS})
 
 add_library(meridian STATIC
-    src/cluster.cpp
-    src/visibility.cpp
-    src/clusterlod.cpp
-    src/frame_stats.cpp
-    src/farfield.cpp
-    src/voxelize.cpp
-    src/forest_patch.cpp
-    src/grade.cpp
-    src/model.cpp
-    src/placement.cpp
-    src/shadow_cascades.cpp
-    src/render/renderer_clouds.cpp
-    src/render/renderer_reference.cpp
-    src/render/renderer_debug.cpp
-    src/render/renderer_gi.cpp
-    src/render/renderer_visibility.cpp
-    src/render/renderer_shadows.cpp
-    src/render/renderer_farfield.cpp
-    src/render/renderer_farshadow.cpp
-    src/render/renderer_frame.cpp
-    src/render/renderer_placement.cpp
-    src/render/renderer_resources.cpp
-    src/render/renderer_setup.cpp
-    src/render/renderer_terrain.cpp
-    src/render/renderer_terrain_shadow.cpp
-    src/render/taa_upscaler.cpp
-    src/render/vulkan_util.cpp
-    src/gi.cpp
-    src/terrain.cpp
-    src/geo.cpp
-    src/texture.cpp
-    src/weather.cpp
-    src/vma.cpp
-    src/window.cpp)
+    src/cluster_lod/cluster.cpp
+    src/cluster_lod/visibility_buffer.cpp
+    src/cluster_lod/clusterlod_impl.cpp
+    src/core/frame_stats.cpp
+    src/far_forest/far_forest.cpp
+    src/voxels/voxelize.cpp
+    src/far_forest/forest_patch.cpp
+    src/post/grade.cpp
+    src/geometry/model.cpp
+    src/placement/placement.cpp
+    src/lighting/shadow_cascades.cpp
+    src/renderer/renderer_clouds.cpp
+    src/renderer/renderer_reference.cpp
+    src/renderer/renderer_debug.cpp
+    src/renderer/renderer_global_illumination.cpp
+    src/renderer/renderer_visibility.cpp
+    src/renderer/renderer_shadows.cpp
+    src/renderer/renderer_far_forest.cpp
+    src/renderer/renderer_far_shadow.cpp
+    src/renderer/renderer_frame.cpp
+    src/renderer/renderer_placement.cpp
+    src/renderer/renderer_resources.cpp
+    src/renderer/renderer_setup.cpp
+    src/renderer/renderer_terrain.cpp
+    src/renderer/renderer_terrain_shadow.cpp
+    src/renderer/taa_upscaler.cpp
+    src/renderer/vulkan_util.cpp
+    src/lighting/global_illumination.cpp
+    src/terrain/terrain.cpp
+    src/terrain/terrain_channels.cpp
+    src/geometry/texture.cpp
+    src/sky/weather.cpp
+    src/core/vulkan_memory_allocator.cpp
+    src/core/window.cpp)
 add_dependencies(meridian shaders)
 
 target_include_directories(meridian PUBLIC include)
@@ -222,5 +237,5 @@ target_link_libraries(meridian PRIVATE
     mikktspace
     meshoptimizer)
 target_include_directories(meridian SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clusterlod)
-set_source_files_properties(src/clusterlod.cpp PROPERTIES
+set_source_files_properties(src/cluster_lod/clusterlod_impl.cpp PROPERTIES
     COMPILE_OPTIONS "-w;-O2;-fno-sanitize=all")

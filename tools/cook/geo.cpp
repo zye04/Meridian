@@ -1,7 +1,7 @@
 #include "geo.h"
 #include "geo_channels.h"
 
-#include <meridian/terrain.h>
+#include <meridian/terrain/terrain.h>
 
 #include <algorithm>
 #include <array>

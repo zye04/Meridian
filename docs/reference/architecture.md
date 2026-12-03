@@ -6,6 +6,33 @@ current in the same commit as the change (CLAUDE.md working agreement).
 
 ## Layout
 
+Headers (`engine/include/meridian/`), sources (`engine/src/`) and shaders
+(`engine/shaders/`) use the same topic folders, so a topic is found under
+the same name in all three:
+
+| Folder | What lives there |
+|---|---|
+| `core/` | window, camera, camera routes, frame timing, the Vulkan memory allocator; `math/` beside it (vec3, mat4) |
+| `geometry/` | models (glTF), meshes, textures (KTX2), vertex packing; the mesh shaders |
+| `cluster_lod/` | the cluster LOD hierarchy (the equivalent of Unreal's Nanite): cluster DAG, GPU culling, depth pyramid, the visibility buffer |
+| `voxels/` | voxelizing trees, voxel shapes, voxel bricks and their drawing |
+| `far_forest/` | the forest past tree range: the far field and the forest patches |
+| `terrain/` | heightfield, terrain channels (`.geo`), ground material, grass |
+| `placement/` | the rules that scatter trees and plants, on CPU and GPU |
+| `lighting/` | sun shadow cascades, contact shadows, global illumination, surface lighting |
+| `sky/` | atmosphere, clouds, weather, wind |
+| `post/` | exposure, tone mapping, grade, bloom, anti-aliasing (TAA; DLSS is `engine/dlss/`) |
+| `reference/` | the path tracer used to check the raster lighting (shaders only) |
+| `debug/` | debug views |
+| `renderer/` | the conductor: `renderer.h` (public), `renderer_*.cpp` build the frame pass by pass from all of the above |
+| `common/` | shader code every pass shares (shaders only) |
+
+Shader file names are unique across the folders: a shader includes another
+by bare name, and the build finds a shader by name. The compiled `.spv`
+files land flat in the build's `shaders/` directory. The table of old and
+new paths is `docs/history/renames-2026-12-03.md`. The file list below
+names files without their topic folder.
+
 ```
 engine/include/meridian/   public API: renderer.h (Renderer, Lighting,
                            Atmosphere, materials), camera.h, mesh.h,
@@ -27,7 +54,7 @@ engine/include/meridian/   public API: renderer.h (Renderer, Lighting,
                            provider), weather.h (WeatherState,
                            presets, Weather: blend, wind integral,
                            history, stateAt; windVelocityAt;
-                           cloudShadowBasis, Beer shadow texel), gi.h
+                           cloudShadowBasis, Beer shadow texel), global_illumination.h
                            (GI clipmap constants, slice mapping, SH L1:
                            the CPU reference of gi.glsl), window.h,
                            shadow_cascades.h (sun shadow cascades: light
@@ -40,7 +67,7 @@ engine/dlss/               meridian_dlss (MERIDIAN_DLSS, default ON):
                            includes or links NGX. The build copies the
                            NGX snippets, dlss_third_party_notices.txt and
                            game/credits.txt next to the game binary
-engine/src/render/         renderer internals:
+engine/src/renderer/         renderer internals:
   gpu_types.h              constants + structs mirroring GLSL layouts
   vulkan_util.*            barriers, shader loading, pipeline builders
   renderer_impl.h          Renderer::Impl + submitNow()
@@ -65,12 +92,12 @@ engine/src/render/         renderer internals:
                            (placement.comp PLACEMENT_FOREST, _BYTES) into
                            bindless textures Terrain.forestTexture /
                            swardTexture
-  renderer_farfield.cpp    far field at setPlacement: prototype templates
+  renderer_far_forest.cpp    far field at setPlacement: prototype templates
                            from the meshes' 1 m voxels (cluster cache),
                            splat of the placed table into world bricks
                            (farfield_splat.comp), column map, Debug checks
-                           against the CPU replica (farfield.h/.cpp)
-  renderer_farshadow.cpp   the far shadow map (farfield_shadow.comp): two
+                           against the CPU replica (far_forest.h/.cpp)
+  renderer_far_shadow.cpp   the far shadow map (farfield_shadow.comp): two
                            maps, the first built whole on frame 1, a
                            rebuild sliced over frames after a sun turn
                            (farShadowStep), Debug check
@@ -92,7 +119,7 @@ engine/src/render/         renderer internals:
                            printAmbient, cloud march targets and
                            histories (quarter/half res) and the cloud
                            pass (march, resolve, composite)
-  renderer_gi.cpp          GI probe and ground cache buffers, clipmap
+  renderer_global_illumination.cpp          GI probe and ground cache buffers, clipmap
                            windows per frame, the ground relight, probe
                            trace and albedo feedback dispatches
   renderer_reference.cpp   reference path tracer: accumulation buffers,
@@ -105,7 +132,7 @@ engine/src/render/         renderer internals:
                            solo/hide (setDebugFilter); debug_view.h is
                            the public part
 engine/src/                model.cpp (glTF), texture.cpp (KTX2),
-                           cluster.cpp + clusterlod.cpp (meshoptimizer),
+                           cluster.cpp + clusterlod_impl.cpp (meshoptimizer),
                            terrain.cpp, placement.cpp, grade.cpp,
                            weather.cpp, window.cpp
 engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
@@ -147,7 +174,7 @@ engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            (visibility_masked.frag with the alpha test),
                            visibility_resolve.frag shades from it,
                            visibility.glsl: id layout and barycentrics
-                           (CPU reference visibility.h); surface.glsl: material and terrain
+                           (CPU reference visibility_buffer.h); surface.glsl: material and terrain
                            surface evaluation (mesh.frag's and ray hits',
                            through SurfaceInput); on the terrain, past the
                            grass mat, the sward (applySward: the sward
@@ -326,7 +353,7 @@ ClusterLod) and voxel, against the voxel's opacity along the view (a voxel witho
 of the model toward the camera exceeds 3.5; a masked cluster of radius <= 1 m also marches the
 terrain toward the sun once and packs the result into its entry's top 8
 bits, which mesh.frag uses instead of its per-fragment march) -> far
-shadow (renderer_farshadow.cpp, with the far field and `--far-shadows
+shadow (renderer_far_shadow.cpp, with the far field and `--far-shadows
 voxel`: while the far shadow map rebuilds after a sun turn,
 farfield_shadow.comp writes the next `kFarShadowTexelBudget` (131072)
 texels of the second map, which replaces the first once complete; the
@@ -362,7 +389,7 @@ foliage along a ray is lit where the ray meets it
 (`farFieldTransmittanceScatter`: the far-field march also returns the
 absorbed-weighted mean palette reflected and transmitted rgb and hit
 distance; from that point a sun march (at most 64 m) and an upward sky
-march, the spherical-leaf phase toward the probe (`leafPhase`, gi.h is its
+march, the spherical-leaf phase toward the probe (`leafPhase`, global_illumination.h is its
 CPU reference) and recollision 1 / (1 - p albedo) with p = 1 - sky
 visibility); read by the scene passes) -> gi ground
 (gi_ground.comp relights a quarter of the ground cache's texels per frame,
@@ -502,7 +529,7 @@ the layouts behind them.
   (the DFG pre-integrated `mix(dfg.x, dfg.y, f0)`), 5 normal RGBA16F (world
   `N`, facing the viewer on double-sided surfaces) with perceptual roughness
   in alpha; 6 sun light RGBA16F (contact shadows); 7 with `--visibility on`
-  the visibility id RG32UI (visibility.h: cluster triangle = instance,
+  the visibility id RG32UI (visibility_buffer.h: cluster triangle = instance,
   triangle, cluster, terrain sun code, kind; voxel = list index, phase,
   kind; written by the visibility pipelines, read by the resolve), else the debug id RGBA32UI
   (debug_id.glsl: kind << 24 | instance, cluster or far entry, distance,

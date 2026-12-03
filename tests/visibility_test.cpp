@@ -1,7 +1,7 @@
 #include <doctest/doctest.h>
 
-#include <meridian/cluster.h>
-#include <meridian/visibility.h>
+#include <meridian/cluster_lod/cluster.h>
+#include <meridian/cluster_lod/visibility_buffer.h>
 
 #include <cmath>
 #include <random>

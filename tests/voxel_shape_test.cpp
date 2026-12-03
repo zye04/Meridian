@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/voxel_shape.h>
+#include <meridian/voxels/voxel_shape.h>
 
 #include <algorithm>
 #include <cmath>

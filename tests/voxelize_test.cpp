@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/voxelize.h>
+#include <meridian/voxels/voxelize.h>
 
 #include <algorithm>
 #include <cmath>

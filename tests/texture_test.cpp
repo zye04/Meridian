@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/texture.h>
+#include <meridian/geometry/texture.h>
 
 #include <basisu_comp.h>
 

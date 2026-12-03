@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/weather.h>
+#include <meridian/sky/weather.h>
 
 #include <cmath>
 #include <stdexcept>

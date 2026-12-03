@@ -1,9 +1,9 @@
 #pragma once
 
-#include <meridian/grade.h>
+#include <meridian/post/grade.h>
 #include <meridian/math/vec3.h>
-#include <meridian/renderer.h>
-#include <meridian/window.h>
+#include <meridian/renderer/renderer.h>
+#include <meridian/core/window.h>
 
 #include <filesystem>
 #include <optional>

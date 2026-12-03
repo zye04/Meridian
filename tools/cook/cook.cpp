@@ -14,8 +14,8 @@
 #include <basisu_comp.h>
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>
-#include <meridian/model.h>
-#include <meridian/terrain.h>
+#include <meridian/geometry/model.h>
+#include <meridian/terrain/terrain.h>
 
 #include <algorithm>
 #include <array>

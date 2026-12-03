@@ -1,6 +1,6 @@
 #include <doctest/doctest.h>
-#include <meridian/geo.h>
-#include <meridian/placement.h>
+#include <meridian/terrain/terrain_channels.h>
+#include <meridian/placement/placement.h>
 
 #include <algorithm>
 #include <array>

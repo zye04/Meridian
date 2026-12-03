@@ -1,7 +1,7 @@
 #include "coverage.h"
 
-#include <meridian/cluster.h>
-#include <meridian/mesh.h>
+#include <meridian/cluster_lod/cluster.h>
+#include <meridian/geometry/mesh.h>
 
 #include <fastgltf/core.hpp>
 #include <fastgltf/tools.hpp>

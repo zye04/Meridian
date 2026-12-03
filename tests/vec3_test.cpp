@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/camera.h>
+#include <meridian/core/camera.h>
 #include <meridian/math/vec3.h>
 
 TEST_CASE("dot product") {

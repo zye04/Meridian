@@ -1,6 +1,6 @@
 #pragma once
 
-#include <meridian/window.h>
+#include <meridian/core/window.h>
 
 #include <map>
 #include <string>

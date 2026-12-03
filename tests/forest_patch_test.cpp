@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/forest_patch.h>
+#include <meridian/far_forest/forest_patch.h>
 
 #include <array>
 #include <bit>
@@ -418,8 +418,8 @@ TEST_CASE("the default shell keeps tops and three layers of open walls") {
 // switch test, voxel_shading.glsl's far-matte distance): each must match.
 TEST_CASE("shader copies of the patch voxel edge match kPatchVoxelEdge") {
   const std::pair<const char *, const char *> copies[] = {
-      {"cell_cull.comp", "const float kPatchVoxelEdge = "},
-      {"voxel_shading.glsl", "const float kFarMatteVoxelEdge = "}};
+      {"cluster_lod/cell_cull.comp", "const float kPatchVoxelEdge = "},
+      {"voxels/voxel_shading.glsl", "const float kFarMatteVoxelEdge = "}};
   for (const auto &[file, declaration] : copies) {
     std::ifstream in{std::filesystem::path(MERIDIAN_SHADER_DIR) / file};
     REQUIRE(in);

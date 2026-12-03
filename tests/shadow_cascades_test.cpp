@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/shadow_cascades.h>
+#include <meridian/lighting/shadow_cascades.h>
 
 #include <cmath>
 

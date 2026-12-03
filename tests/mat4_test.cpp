@@ -1,6 +1,6 @@
 #include <cmath>
 #include <doctest/doctest.h>
-#include <meridian/camera.h>
+#include <meridian/core/camera.h>
 #include <meridian/math/mat4.h>
 
 using meridian::Mat4;

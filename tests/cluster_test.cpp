@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/mesh.h>
+#include <meridian/geometry/mesh.h>
 
 #include <algorithm>
 #include <array>

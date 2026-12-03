@@ -2,8 +2,8 @@
 
 #include "overlay.h"
 
-#include <meridian/camera.h>
-#include <meridian/renderer.h>
+#include <meridian/core/camera.h>
+#include <meridian/renderer/renderer.h>
 
 #include <filesystem>
 #include <string>

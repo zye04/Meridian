@@ -1,5 +1,5 @@
 #include <doctest/doctest.h>
-#include <meridian/terrain.h>
+#include <meridian/terrain/terrain.h>
 
 #include <algorithm>
 #include <cmath>

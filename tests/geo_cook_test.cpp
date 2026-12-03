@@ -1,8 +1,8 @@
 #include <doctest/doctest.h>
 #include "geo.h"
 
-#include <meridian/geo.h>
-#include <meridian/terrain.h>
+#include <meridian/terrain/terrain_channels.h>
+#include <meridian/terrain/terrain.h>
 
 #include <cmath>
 #include <functional>
