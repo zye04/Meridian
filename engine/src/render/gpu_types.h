@@ -1253,7 +1253,7 @@ static_assert(offsetof(TerrainCounters, drawTasks) == 68 * 4);
 
 // The ground-cover generator (grass.glsl, spec
 // 2026-12-03-ground-cover-generator.md). Must match grass.glsl.
-constexpr uint32_t kGrassLevels = 5;
+constexpr uint32_t kGrassLevels = 9;
 constexpr uint32_t kGrassGrid = 64;
 constexpr uint32_t kGrassMaxPatches = 32768;
 // Must match GrassPatchBuffer: grass.mesh's task arguments, the blades'

@@ -4,10 +4,11 @@
 #ifndef GRASS_GLSL
 #define GRASS_GLSL
 
-// Nested camera-centred square grids of kGrassGrid^2 patches; level l's
-// patches are kGrassPatchSize x 2^l m and it covers what level l - 1 leaves
-// out. Must match gpu_types.h.
-const uint kGrassLevels = 5u;
+// A quadtree of patches, kGrassPatchSize x 2^l m at level l, each level a
+// camera-centred kGrassGrid^2 window of it; a node splits within
+// grassSplitDistance of the camera (3-D), and the leaves are drawn. Must
+// match gpu_types.h.
+const uint kGrassLevels = 9u;
 const uint kGrassGrid = 64u;
 const float kGrassPatchSize = 0.375;
 const uint kGrassBladesPerPatch = 32u;
@@ -30,20 +31,24 @@ layout(buffer_reference, std430) buffer GrassPatchBuffer {
     vec4 patches[];
 };
 
-// The patch level's density falloff, 1 inside to 0.25 at the level's
-// outer half, so it meets the next level's 4x sparser patches at the
-// square between them. x = distance / patch size.
-float grassLevelDensity(float x) {
-    return mix(1.0, 0.25, smoothstep(23.0, 32.0, x));
+// A node of level l splits when the camera is nearer its box than this
+// (doubling per level), so a level-l leaf lies between it and twice it
+// (inside its kGrassGrid window, which reaches 32 patches out).
+float grassSplitDistance(uint level) {
+    return 14.0 * kGrassPatchSize * float(1u << level);
 }
 
-// Where the field ends, m (a circle, inside the last level's square): the
-// blades sink into the sward over its last 70 %, rather than thinning, so
-// the end has no edge and its grain fades out (grassEndFade).
-const float kGrassEnd = 32.0 * kGrassPatchSize * float(1u << (kGrassLevels - 1u));
-
-float grassEndFade(float distanceToCamera) {
-    return 1.0 - smoothstep(0.3 * kGrassEnd, kGrassEnd, distanceToCamera);
+// A leaf's blade count, 1 at its split distance to 0.25 at its parent's
+// (twice that), where the parent takes over with its full count: a
+// coarse patch's blades are a quarter of its children's (grass.mesh), so
+// nothing pops. d = 3-D distance from the camera.
+float grassLevelDensity(uint level, float d) {
+    float r = grassSplitDistance(level);
+    return mix(1.0, 0.25, smoothstep(r, 2.0 * r, d));
 }
+
+// Where the field ends, m: the top level's leaves out to twice its split
+// distance (2.7 km), where tufts are a fraction of a pixel tall.
+const float kGrassEnd = 2.0 * 14.0 * kGrassPatchSize * float(1u << (kGrassLevels - 1u));
 
 #endif
