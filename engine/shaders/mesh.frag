@@ -144,12 +144,12 @@ Surface grassSurface() {
     s.alpha = 1.0;
     s.metallic = 0.0;
     s.perceptualRoughness = 0.75;
-    s.occlusion = mix(0.6, 1.0, t) * inUv.y;
+    s.occlusion = mix(0.7, 1.0, t) * inUv.y;
     s.microOcclusion = 1.0;
     s.emissive = vec3(0.0);
     vec3 n = normalize(inNormal);
     s.normal = dot(n, inRelativePosition) > 0.0 ? -n : n;
-    s.sunShadow = mix(0.4, 1.0, smoothstep(0.0, 0.8, t));
+    s.sunShadow = mix(0.55, 1.0, smoothstep(0.0, 0.8, t));
     return s;
 }
 #endif
@@ -221,7 +221,7 @@ void main() {
     // Sun through the blade from behind (thin-leaf transmission).
     float backNoL = -dot(sh.N, pc.scene.sunDirection);
     if (backNoL > 0.0) {
-        addTransmittedSun(sh, 0.5 * s.baseColor, backNoL,
+        addTransmittedSun(sh, 0.35 * s.baseColor, backNoL,
                           sunVisibility(worldPosition, normal) * s.sunShadow);
         sunRadiance = sh.diffuseLight + sh.specularLight;
     }
