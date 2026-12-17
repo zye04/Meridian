@@ -818,7 +818,8 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
       std::memcpy(stagingBytes + stagingOffsets[7], voxelBricks.data(), brickBytes);
       std::memcpy(stagingBytes + stagingOffsets[8], lod.voxels.data(), voxelBytes);
       std::memcpy(stagingBytes + stagingOffsets[9], lod.voxelAxis.data(), axisBytes);
-      // Each voxel's place in its brick, in its axis word's free high byte:
+      // Each voxel's place in its brick, in bits 24-29 of its axis word (free
+      // but in a folded voxel's all-ones word, so set, not or-ed):
       // voxel_bricks.comp reads it (voxelIndex) instead of selecting the n-th
       // occupancy bit, and with the same word drops a voxel its model hides
       // before loading the payload.
@@ -826,7 +827,8 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
       for (const VoxelBrickRef &b : lod.bricks) {
         uint32_t slot = b.firstVoxel;
         for (uint64_t bits = b.occupied; bits != 0; bits &= bits - 1) {
-          stagedAxis[slot++] |= uint32_t(std::countr_zero(bits)) << 24;
+          stagedAxis[slot] = (stagedAxis[slot] & 0xC0FFFFFFu) | uint32_t(std::countr_zero(bits)) << 24;
+          ++slot;
         }
       }
     }

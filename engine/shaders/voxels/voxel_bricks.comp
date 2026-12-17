@@ -237,8 +237,10 @@ void main() {
         // (bit t), then one reservation for the batch.
         uint kept = keptCount;
         // A batch that keeps no brick has nothing to scan, reserve or emit
-        // (every thread reads the same count, so they all leave together).
+        // (every thread reads the same count, so they all leave together,
+        // once all have read it: the next batch's thread 0 writes it again).
         if (kept == 0u) {
+            barrier();
             continue;
         }
         uint present = 0u;

@@ -230,9 +230,9 @@ bool voxelShrunkDraws(uint coverage, float f, float pixels, uint offset, float n
 // (mesh space), from its axis word (ClusterLod::voxelAxis: 4 bits per
 // direction +x, -x, +y, -y, +z, -z), weighted by d^2 like an ambient cube.
 const float kVoxelAxisDepthStep = 0.5;
-// A voxel's place in its brick (0-63, voxelCoords): its axis word's high
-// byte, written at upload (Renderer::loadMesh). Masked: a folded voxel's
-// word is all ones (cluster.cpp kFolded; it draws nowhere).
+// A voxel's place in its brick (0-63, voxelCoords): bits 24-29 of its axis
+// word, written at upload (Renderer::loadMesh). A folded voxel's word keeps
+// its other bits set (cluster.cpp kFolded).
 uint voxelIndex(uint axisWord) {
     return (axisWord >> 24) & 63u;
 }
