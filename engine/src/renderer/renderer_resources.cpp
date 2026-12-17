@@ -1,5 +1,6 @@
 #include "renderer_impl.h"
 
+#include <bit>
 #include <meridian/placement/placement.h>
 #include <meridian/geometry/vertex_pack.h>
 
@@ -816,6 +817,16 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
     if (brickCount > 0) {
       std::memcpy(stagingBytes + stagingOffsets[7], voxelBricks.data(), brickBytes);
       std::memcpy(stagingBytes + stagingOffsets[8], lod.voxels.data(), voxelBytes);
+      // Each voxel's place in its brick, in the transmission word's free
+      // high byte: voxel_bricks.comp reads it (voxelIndex) instead of
+      // selecting the n-th occupancy bit per voxel.
+      auto *stagedVoxels = reinterpret_cast<PackedVoxel *>(stagingBytes + stagingOffsets[8]);
+      for (const VoxelBrickRef &b : lod.bricks) {
+        uint32_t slot = b.firstVoxel;
+        for (uint64_t bits = b.occupied; bits != 0; bits &= bits - 1) {
+          stagedVoxels[slot++].transmission |= uint32_t(std::countr_zero(bits)) << 24;
+        }
+      }
       std::memcpy(stagingBytes + stagingOffsets[9], lod.voxelAxis.data(), axisBytes);
     }
   }

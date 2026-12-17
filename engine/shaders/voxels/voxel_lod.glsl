@@ -85,6 +85,12 @@ ivec3 voxelCoords(VoxelBrick brick, uint i) {
            ivec3(i & 3u, (i >> 2) & 3u, i >> 4);
 }
 
+// A voxel's place in its brick (0-63, voxelCoords): the transmission word's
+// high byte, written at upload (Renderer::loadMesh).
+uint voxelIndex(uvec4 v) {
+    return v.z >> 24;
+}
+
 vec3 voxelDepths(uvec4 v) {
     return vec3(uvec3(v.x, v.x >> 8, v.x >> 16) & 255u) * (1.0 / 16.0);
 }
