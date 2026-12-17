@@ -408,7 +408,10 @@ muted leaves at rho_G 0.074 / 0.092, a yellower transmission, the bark's
 own roughness and AO at 4096; decisions.md "Leaf energy"), `light2`
 (light1's leaf colours, chroma trimmed, with the MI roughness, the bark
 fix, brown twigs and a transmission tint; others `chlorophyll2`) and
-`energy2c` (every variant, rho_G 0.060, cool hue). A variant missing there loads
+`energy2c` (every variant, rho_G 0.060, cool hue) and `measured1` (energy2c's
+trees with the leaf colour of measured leaf spectra: the same rho_G 0.060,
+b/g 0.06, r/g 0.53, a yellower transmission; decisions.md "Leaf palette from
+measured spectra"). A variant missing there loads
 its original cook, with one warning; a named palette with no
 `<species>-NAME/` directory at all is an error; `none` loads the original cooks
 (main's leaf colours before 2026-11-28).

@@ -1,0 +1,9 @@
+{
+  "name": "measured1",
+  "staging": ".orm1",
+  "strength": 1.0,
+  "miRoughness": true,
+  "leaf": {"L": 0.3623, "C": 0.0838, "h": 126.8, "transmissionTint": [1.34, 1.0, 0.5]},
+  "bark": {"L": 0.520, "C": 0.020, "h": 95.0},
+  "twig": {"L": 0.400, "C": 0.035, "h": 70.0}
+}
