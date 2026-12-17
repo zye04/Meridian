@@ -47,8 +47,9 @@ void main() {
         return;
     }
     float depth = texelFetch(depthImage, pixel, 0).r;
-    vec3 sunLight = texelFetch(sunLightImage, pixel, 0).rgb;
-    if (depth == 0.0 || max(sunLight.r, max(sunLight.g, sunLight.b)) == 0.0) {
+    vec4 sunLight = texelFetch(sunLightImage, pixel, 0);
+    // Alpha 0: a surface whose sun visibility is its own (grass blades).
+    if (depth == 0.0 || sunLight.a == 0.0 || max(sunLight.r, max(sunLight.g, sunLight.b)) == 0.0) {
         return;
     }
     float distance = viewDistance(depth);
@@ -106,6 +107,6 @@ void main() {
     }
 
     vec4 color = imageLoad(hdrImage, pixel);
-    color.rgb = max(color.rgb - sunLight * fade, vec3(0.0));
+    color.rgb = max(color.rgb - sunLight.rgb * fade, vec3(0.0));
     imageStore(hdrImage, pixel, color);
 }

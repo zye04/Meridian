@@ -462,7 +462,9 @@ complete depth, a 16-step march toward the sun over 0.25-1.5 m; where it
 hits the depth buffer, the pixel's exposed sun radiance (scene attachment
 6, written by mesh.frag, voxel.frag and voxel_instance.frag: the reflected
 sun after haze, pre-exposed, leaf transmission excluded on every tier; 0 for sky
-and blended surfaces) is subtracted from the HDR colour, so ambient stays;
+and blended surfaces; alpha 0 marks a surface that owns its sun visibility
+and takes no contact shadow, the generated grass blades, 1 otherwise) is
+subtracted from the HDR colour, so ambient stays;
 faded out between 40 and 60 m; after the clouds, which stand in front of
 a surface that near only inside the layer) -> gi screen (only with `--gi
 hybrid`: gi_screen.comp traces a visibility bitmask at half the render size
@@ -530,7 +532,8 @@ the layouts behind them.
   pixels, gi_albedo.comp), 4 specular albedo RGBA8
   (the DFG pre-integrated `mix(dfg.x, dfg.y, f0)`), 5 normal RGBA16F (world
   `N`, facing the viewer on double-sided surfaces) with perceptual roughness
-  in alpha; 6 sun light RGBA16F (contact shadows); 7 with `--visibility on`
+  in alpha; 6 sun light RGBA16F (contact shadows; alpha 0 = no contact
+  shadow, the grass blades); 7 with `--visibility on`
   the visibility id RG32UI (visibility_buffer.h: cluster triangle = instance,
   triangle, cluster, terrain sun code, kind; voxel = list index, phase,
   kind; written by the visibility pipelines, read by the resolve), else the debug id RGBA32UI

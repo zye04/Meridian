@@ -144,12 +144,19 @@ Surface grassSurface() {
     s.alpha = 1.0;
     s.metallic = 0.0;
     s.perceptualRoughness = 0.75;
-    s.occlusion = mix(0.7, 1.0, t) * inUv.y;
+    // The blade's own sun and sky visibility, its one owner at every
+    // distance (no contact shadows), and the same canopy the sward is
+    // (applySward): the leaf area above this point, (1 - t) of the canopy's
+    // optical depth, along the sun's slant through the layer and the sky's
+    // diffuse path.
+    float above = terrain.swardExtinction * terrain.swardDepth * (1.0 - t);
+    float muS = max(dot(terrainNormal(), pc.scene.sunDirection), kSwardMinCosine);
+    s.occlusion = exp(-kSkyDiffusivity * above) * inUv.y;
     s.microOcclusion = 1.0;
     s.emissive = vec3(0.0);
     vec3 n = normalize(inNormal);
     s.normal = dot(n, inRelativePosition) > 0.0 ? -n : n;
-    s.sunShadow = mix(0.55, 1.0, smoothstep(0.0, 0.8, t));
+    s.sunShadow = exp(-above / muS);
     return s;
 }
 #endif
@@ -250,7 +257,12 @@ void main() {
 #endif
     outSpecularAlbedo = vec4(mix(sh.dfg.xxx, sh.dfg.yyy, sh.f0), 1.0);
     outNormalRoughness = vec4(sh.N, sh.perceptualRoughness);
+#ifdef GRASS
+    // Alpha 0: no contact shadows on a blade (its sun visibility is its own).
+    outSunLight = vec4(sunRadiance * pc.scene.sunIlluminance * pc.scene.exposure.exposure, 0.0);
+#else
     outSunLight = vec4(sunRadiance * pc.scene.sunIlluminance * pc.scene.exposure.exposure, 1.0);
+#endif
 #else
     ClusterPixel p;
     p.relative = inRelativePosition;
