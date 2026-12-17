@@ -218,7 +218,7 @@ void main() {
     // render pixel, against jitter shimmer.
     float share = count / float(kGrassBladesPerPatch) / float(1u << (2u * level));
     float halfWidth = kBladeHalfWidth * clamp(inversesqrt(max(share, 1e-4)), 1.0, 24.0);
-    float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / scene.projectionScale.y;
+    float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / abs(scene.projectionScale.y);
     halfWidth = max(halfWidth, 0.6 * pixel);
 
     // Far out the field converges to the sward it ends in: one colour, no
