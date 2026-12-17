@@ -448,14 +448,6 @@ void setLeafLight(inout Shading sh, vec3 albedo, float visibility, float visibil
     sh.leafAlbedo = albedo;
 }
 
-// The canopy term's weight: 1, the crown at full weight (as chosen, GI on or
-// off), or with GiWeighted only on the share the GI probes leave to the
-// fallback, since inside the clipmap the probes already trace the canopy.
-// Needs sh.gi (addAmbientLight samples it first).
-float leafCanopyWeight(Shading sh) {
-    return pc.scene.leafLight == kLeafLightGiWeighted && pc.scene.giMode != 0u ? sh.gi.remaining : 1.0;
-}
-
 // The canopy term on a leaf's diffuse irradiance `irradiance`, the probes'
 // share plus `analytic` x the share left to the fallback. GiWeighted puts
 // the crown factor on the fallback's share alone (E = P + r F A): the
@@ -466,6 +458,19 @@ vec3 leafCanopyIrradiance(Shading sh, vec3 irradiance, vec3 analytic, float visi
         return irradiance + sh.gi.remaining * (crown - 1.0) * analytic;
     }
     return crown * irradiance;
+}
+
+// The same split on a leaf's ambient reflection: `radiance` along R, with
+// `analytic` the fallback's share of it (the open sky along R, no probe
+// occlusion) and `irradiance` the fallback's diffuse irradiance. Along R the
+// crown shows the neighbouring leaves (albedo x irradiance / pi) where it
+// hides the sky.
+vec3 leafCanopyRadiance(Shading sh, vec3 radiance, vec3 analytic, vec3 irradiance, vec3 open) {
+    if (pc.scene.leafLight == kLeafLightGiWeighted && pc.scene.giMode != 0u) {
+        vec3 crown = mix(sh.leafAlbedo * irradiance / kPi, analytic, sh.leafVisibilityR);
+        return radiance + sh.gi.remaining * (crown - analytic);
+    }
+    return mix(sh.leafAlbedo * open / kPi, radiance, sh.leafVisibilityR);
 }
 
 // `surfaceShadow`: the surface's own sun occlusion on top of the ray's
@@ -545,14 +550,14 @@ void addAmbientLight(inout Shading sh, float occlusion) {
     if ((pc.scene.skyReflection & 1u) != 0u) {
         rough = mix(rough, 1.0, smoothstep(0.3, 0.4, sh.perceptualRoughness));
     }
-    vec3 skyRadiance = mix((skyLuminance(sh.position, R) * cloudsInR.a + cloudsInR.rgb) * skyOcclusion,
-                           roughIrradiance / kPi, rough);
+    vec3 sharpSky = skyLuminance(sh.position, R) * cloudsInR.a + cloudsInR.rgb;
+    vec3 skyRadiance = mix(sharpSky * skyOcclusion, roughIrradiance / kPi, rough);
     if (sh.leafVisibility >= 0.0) {
         // Lit by the ambient that reaches this point (the probes' or the sky's).
         vec3 open = diffuseIrradiance;
-        float weight = leafCanopyWeight(sh);
         diffuseIrradiance = leafCanopyIrradiance(sh, open, analytic, sh.leafVisibility);
-        skyRadiance = mix(skyRadiance, mix(sh.leafAlbedo * open / kPi, skyRadiance, sh.leafVisibilityR), weight);
+        skyRadiance = leafCanopyRadiance(sh, skyRadiance, mix(sharpSky, skyIrradiance / kPi, rough),
+                                         analytic, open);
     }
     vec3 specularReflectance = mix(sh.dfg.xxx, sh.dfg.yyy, sh.f0) * sh.energyCompensation;
     float specularOcclusion = specularAmbientOcclusion(sh.NoV, occlusion * nearVisibility, sh.a);
