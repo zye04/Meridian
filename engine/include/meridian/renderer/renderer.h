@@ -582,11 +582,6 @@ public:
   // derivatives never see.
   enum class FoliageSpecularAa : uint32_t { Off, On, Neighbours };
   void setFoliageSpecularAa(FoliageSpecularAa mode);
-  // Leaf voxels look the sun cascades up at their centre (Off, the default)
-  // or, as before, a voxel edge and the normal offset toward the sun (On,
-  // the A/B).
-  enum class VoxelShadowOffset : uint32_t { Off, On };
-  void setVoxelShadowOffset(VoxelShadowOffset mode);
   // Crown fill (on by default, off for A/B): sun light scattered between a
   // crown's leaves, strongest next to the sunlit surface (lighting.glsl
   // addCrownFill); leaf voxels only, weighted by the cascades' footprint.

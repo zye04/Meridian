@@ -464,7 +464,6 @@ struct Renderer::Impl {
   float voxelNear = 0.0f;
   VoxelCoverage voxelCoverage = VoxelCoverage::AreaPixelPhase;
   uint32_t foliageSpecularAa = 1;
-  uint32_t voxelShadowOffset = 0;
   uint32_t crownFill = 1;
   uint32_t skyReflection = 0;
   float foliageRoughnessFloor = 0.0f;

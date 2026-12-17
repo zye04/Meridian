@@ -647,8 +647,7 @@ struct SceneData {
   uint32_t foliageSpecularAa = 0;
   // Renderer::setLeafLight.
   uint32_t leafLight = 0;
-  // Renderer::setVoxelShadowOffset.
-  uint32_t voxelShadowOffset = 0;
+  uint32_t pad6 = 0;
   // Renderer::setCrownFill.
   uint32_t crownFill = 0;
   // Renderer::setVoxelSelfShadow.
@@ -707,7 +706,7 @@ static_assert(offsetof(SceneData, voxelNear) == 2912);
 static_assert(offsetof(SceneData, voxelCoverage) == 2916);
 static_assert(offsetof(SceneData, foliageSpecularAa) == 2920);
 static_assert(offsetof(SceneData, leafLight) == 2924);
-static_assert(offsetof(SceneData, voxelShadowOffset) == 2928);
+static_assert(offsetof(SceneData, pad6) == 2928);
 static_assert(offsetof(SceneData, crownFill) == 2932);
 static_assert(offsetof(SceneData, terrainShadowFarTexels) == 2944);
 static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 2952);

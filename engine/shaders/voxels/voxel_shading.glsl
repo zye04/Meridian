@@ -210,12 +210,12 @@ SceneOutputs shadeVoxelPixel(vec3 relative, uvec4 voxel, uvec4 info) {
         // returns to the offset start, which the ray-traced and far-shadow
         // paths keep too.
         float offset = 1.0;
-        if (scene.voxelShadowOffset == 0u && scene.shadowMode == 0u && !farShadowReceiver(origin)) {
+        if (scene.shadowMode == 0u && !farShadowReceiver(origin)) {
             offset = smoothstep(kFarCellCascadeRadius * (1.0 - scene.cascadeBlend), kFarCellCascadeRadius,
                                 length(relative));
         }
-        // A select at the ends keeps `on` and the far range bit-exact under any
-        // lowering of mix.
+        // A select at the ends keeps the far range bit-exact under any lowering
+        // of mix.
         vec3 lookup = offset >= 1.0 ? origin : (offset <= 0.0 ? world : mix(world, origin, offset));
         float visibility = traceSunVisibility(origin, origin, rayDirection, 0.0, false,
                                               lookup - scene.cameraPosition, rayDirection * offset);

@@ -181,7 +181,7 @@ options, which change without a reload: `--camera`, `--sun`, `--grade`,
 `--freeze-time`, `--time-scale`, `--weather`, `--weather-front`,
 `--debug-view`, `--debug-filter` (its frame counts from the view's
 start), `--frames`, `--sky-reflection`, `--foliage-roughness-floor`,
-`--foliage-specular-aa`, `--voxel-self-shadow`, `--voxel-shadow-offset`,
+`--foliage-specular-aa`, `--voxel-self-shadow`,
 `--camera-velocity`, `--camera-angular-velocity`, `--camera-yaw-rate` (the
 view's motion, ending at its `--camera` on its last frame; the line, or the
 launch, must give `--frames`).
@@ -635,13 +635,6 @@ both neighbours, so the result does not depend on the 2x2 quad's parity):
 neighbouring leaves face every way, which one triangle's derivatives never
 see, so leaves a few pixels across stop sparkling at the voxel switch.
 Without the visibility buffer it acts as `on`.
-`--voxel-shadow-offset off|on` (default off; `on` for A/B, the old lookup):
-leaf voxels look the sun cascades up at their centre with no offset
-(voxel_instance.frag); `on` moves the lookup a voxel edge and the 1.5-texel
-normal offset toward the sun, as before (decisions.md "Voxel sun lookup").
-The ray-traced (`--shadows rt`) and far-shadow paths keep the offset start
-either way, and so does the coarsest cascade (the lookup blends back across
-cascade 3's outer blend band, where the far-cell casters take over).
 `--sky-reflection mix|filtered|horizon|filtered-horizon` (default mix):
 the sharp sky in the ambient reflection. `mix` blends it with the probes'
 rough irradiance by alpha (perceptual roughness 0.6 still mirrors 64 %

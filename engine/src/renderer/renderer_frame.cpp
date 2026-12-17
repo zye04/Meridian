@@ -679,9 +679,6 @@ void Renderer::setFoliageSpecularAa(FoliageSpecularAa mode) {
   impl_->foliageSpecularAa = static_cast<uint32_t>(mode);
 }
 
-void Renderer::setVoxelShadowOffset(VoxelShadowOffset mode) {
-  impl_->voxelShadowOffset = static_cast<uint32_t>(mode);
-}
 
 void Renderer::setCrownFill(CrownFill mode) { impl_->crownFill = static_cast<uint32_t>(mode); }
 void Renderer::setSkyReflection(SkyReflection mode) {
@@ -1173,7 +1170,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                        : 0;
   scene.voxelNear = impl_->voxelNear;
   scene.foliageSpecularAa = impl_->foliageSpecularAa;
-  scene.voxelShadowOffset = impl_->voxelShadowOffset;
   scene.crownFill = impl_->crownFill;
   scene.skyReflection = impl_->skyReflection;
   scene.foliageRoughnessFloor = impl_->foliageRoughnessFloor;

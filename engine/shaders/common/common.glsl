@@ -725,8 +725,7 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint foliageSpecularAa;
     // Renderer::setLeafLight (lighting.glsl setLeafLight).
     uint leafLight;
-    // Renderer::setVoxelShadowOffset (voxel_instance.frag).
-    uint voxelShadowOffset;
+    uint pad6;
     // Renderer::setCrownFill (lighting.glsl addCrownFill).
     uint crownFill;
     float voxelSelfShadow;
