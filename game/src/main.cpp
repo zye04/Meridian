@@ -316,12 +316,6 @@ constexpr float kGrassMatFootprint = 0.1414f; // m between clumps at full densit
 // leaf area index observations", grasslands mean 2.5 +- 1.4).
 constexpr float kMeadowLeafAreaIndex = 2.5f;
 
-// The generated blades' sky light over the sward's at the same sun light
-// (the sward coloured by kGrassMatShade): 2.7-3.6 at 4-64 m from eye height,
-// across the meadow and up a slope, side and front sun (lane grass,
-// 2026-12-17, debug views sun and ambient, blades on vs --effects grass=0).
-constexpr float kBladeSkyOverSun = 3.0f;
-
 meridian::Sward grassMatSward() {
   const float scale = 0.5f * (kGrassMatScale[0] + kGrassMatScale[1]);
   const float depth = kGrassMatClumpHeight * scale;
@@ -2015,14 +2009,6 @@ int main(int argc, char **argv) {
     material.swardLayerId = kGrassMatLayerId;
     if (!options.groundCover) {
       material.sward.fullDistance = 0.0f;
-    }
-    // With generated blades the sward is their canopy: their transmission
-    // (mesh.frag's grass path transmits 0.35 of what a lit face reflects),
-    // and their sky light, kBladeSkyOverSun times what the sun colour gives.
-    if (options.grass) {
-      material.sward.transmission = 0.35f / 1.35f;
-      material.sward.color = material.sward.color * kBladeSkyOverSun;
-      material.sward.sunScale = 1.0f / kBladeSkyOverSun;
     }
   }
   if (options.trees) {
