@@ -128,8 +128,10 @@ struct BladeShape {
     float pixel; // m per render pixel at the root
 };
 
+// The reference patch (--grass-reference) keeps the near shape at every
+// distance: no growth, no end, no pixel minimum.
 BladeShape bladeShape(SceneBuffer scene, vec2 root, float ground, vec3 camera, float baseHeight,
-                      float bladeCount, uint b, uint level, float minHalfWidth) {
+                      float bladeCount, uint b, uint level, float minHalfWidth, bool reference) {
     BladeShape shape;
     float d = length(vec3(root.x, ground, root.y) - camera);
     float detail = terrainDetailWeight(scene.terrain, d);
@@ -138,13 +140,14 @@ BladeShape bladeShape(SceneBuffer scene, vec2 root, float ground, vec3 camera, f
     // The last blade grows in with the fractional count. Far out the blades
     // grow (fewer, taller and wider, so cover and the silhouette's roughness
     // hold), then sink into the sward at the end.
+    float lod = reference ? 0.0 : d;
     shape.height = baseHeight * clamp(bladeCount - float(b), 0.0, 1.0) *
-                   mix(1.0, 1.5, smoothstep(20.0, 150.0, d)) * grassEndFade(d);
+                   mix(1.0, 1.5, smoothstep(20.0, 150.0, lod)) * grassEndFade(lod);
     // Fewer blades far out stay as covering by widening (coverage share
     // relative to level 0 at full count), and none narrower than about a
     // render pixel, against jitter shimmer.
     float share = bladeCount / float(kGrassBladesPerPatch) / float(1u << (2u * level));
-    shape.pixel = d * 2.0 * scene.inverseResolution.y / abs(scene.projectionScale.y);
+    shape.pixel = reference ? 0.0 : d * 2.0 * scene.inverseResolution.y / abs(scene.projectionScale.y);
     shape.halfWidth = max(kBladeHalfWidth * clamp(inversesqrt(max(share, 1e-4)), 1.0, 24.0),
                           max(0.6 * shape.pixel, minHalfWidth));
     return shape;
@@ -211,10 +214,12 @@ void main() {
 
     float ground = terrainHeight(terrain, root);
     float distanceToCamera = length(vec3(root.x, ground, root.y) - scene.cameraPosition);
+    bool reference = pc.patches.reference.w == 1.0;
+    float lodDistance = reference ? 0.0 : distanceToCamera;
     // Far out the field converges to the sward it ends in: one colour, no
     // per-blade or per-clump variation, no heads, so its grain is gone
     // before its end and the end cannot be found.
-    float evenness = smoothstep(30.0, 120.0, distanceToCamera);
+    float evenness = smoothstep(30.0, 120.0, lodDistance);
     // Some blades carry a head: pale seed heads everywhere (the stipple that
     // carries the mat's texture far out), orange-yellow flowers in drifts
     // (30 m noise, as the reference meadow's). kind: 0 blade, 1 seed head,
@@ -223,7 +228,7 @@ void main() {
     float heads = 1.0 - evenness;
     // Seed heads only near the camera: past ~15 m their pale dots and the
     // lit tips made a lighter band that showed where the field ends.
-    float seeds = 1.0 - smoothstep(8.0, 20.0, distanceToCamera);
+    float seeds = 1.0 - smoothstep(8.0, 20.0, lodDistance);
     float kind = herb ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
     if (kind > 0.0) {
         baseHeight *= 1.15;
@@ -235,10 +240,14 @@ void main() {
         count * grassLevelDensity(length(middle - scene.previousCameraPosition.xz) / size) /
         grassLevelDensity(length(middle - scene.cameraPosition.xz) / size);
     float minHalfWidth = herb ? 0.022 * mix(0.8, 1.2, h2.y) : 0.0;
+    if (reference) {
+        previousCount = count;
+    }
     BladeShape shape = bladeShape(scene, root, ground, scene.cameraPosition, baseHeight, count, b,
-                                  level, minHalfWidth);
+                                  level, minHalfWidth, reference);
     BladeShape previousShape = bladeShape(scene, root, ground, scene.previousCameraPosition,
-                                          baseHeight, previousCount, b, level, minHalfWidth);
+                                          baseHeight, previousCount, b, level, minHalfWidth,
+                                          reference);
     // The blade is built relative to each frame's camera: world coordinates
     // kilometres out would re-round its vertices every frame as it sways.
     vec3 root0 = vec3(root.x, shape.rootY, root.y) - scene.cameraPosition;
@@ -262,7 +271,7 @@ void main() {
     vec3 variation = vec3(mix(0.85, 1.15, clump.w), mix(0.9, 1.1, clump.x), mix(0.8, 1.2, h2.y)) *
                      mix(0.85, 1.15, h2.z) * (herb ? vec3(0.7, 0.85, 1.3) : vec3(1.0));
     vec3 tint = pc.patches.albedo.rgb * mix(variation, vec3(1.0), evenness);
-    float clumpShade = mix(mix(0.7, 1.0, clump.y), 0.85, smoothstep(30.0, 120.0, distanceToCamera));
+    float clumpShade = mix(mix(0.7, 1.0, clump.y), 0.85, smoothstep(30.0, 120.0, lodDistance));
 
     uint v0 = b * 8u;
     // A head is a near-square at the tip: the last two rows close together,

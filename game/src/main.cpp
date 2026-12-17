@@ -27,6 +27,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <array>
 #include <optional>
 #include <random>
 #include <sstream>
@@ -1010,6 +1011,10 @@ struct Options {
   float foliageRoughnessFloor = 0.0f;
   bool shadeLight = false;
   bool grass = false;
+  // --grass-reference ref|clip x z: the diagnostic reference patch
+  // (Renderer::Grass::reference).
+  meridian::Renderer::Grass::Reference grassReferenceMode = meridian::Renderer::Grass::Reference::Off;
+  std::optional<std::array<float, 2>> grassReference;
   float voxelSelfShadow = 0.0f;
   float cascadeBlend = 0.15f;
   bool cascadeLadder = false;
@@ -1490,6 +1495,16 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--grass takes off or blades");
       }
       options.grass = mode == "blades";
+    } else if (arg == "--grass-reference" && i + 3 < argc) {
+      const std::string mode = argv[++i];
+      if (mode != "ref" && mode != "clip") {
+        throw std::runtime_error("--grass-reference takes ref or clip, then x z");
+      }
+      options.grass = true;
+      options.grassReferenceMode = mode == "ref" ? meridian::Renderer::Grass::Reference::Reference
+                                                 : meridian::Renderer::Grass::Reference::Clip;
+      options.grassReference = {std::stof(argv[i + 1]), std::stof(argv[i + 2])};
+      i += 2;
     } else if (arg == "--crown-fill" && i + 1 < argc) {
       const std::string mode = argv[++i];
       const char *names[] = {"off", "on"};
@@ -1614,7 +1629,7 @@ Options parseOptions(int argc, char **argv) {
                                " (use --camera x y z yaw pitch, --sun x y z, "
                                "--camera-velocity x y z, "
                                "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
-                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass off|blades, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
+                               "--scatter n, --placement off, --rocks on|off, --ground-cover on|off, --tree-palette name|none, --forest-picks all|open|domes, --look clearings|clearings-shade, --forest-rule real|clearings, --forest-footprint m, --grass-trunk off|on, --grass-banks off|on, --grass off|blades, --grass-reference ref|clip x z, --grass-tint r g b, --sward-tint r g b, --lone-tree path x z, --streamed on|off, --far-sward on|off, --reference spp, "
                                "--reference-mode radiance|albedo|white|leaf|sun, --trees, --no-occlusion, "
                                "--far-field off, --far-shadows tlas|voxel, --forest-patches off|on, --gi off|probes, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
                                "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, --voxel-shadow-offset off|on, --crown-fill off|on, --sky-reflection mix|filtered|horizon|filtered-horizon, --foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, --shade-light off|on, --leaf-light off|on|gi-weighted, "
@@ -1922,7 +1937,9 @@ int main(int argc, char **argv) {
                           std::min(tint.y, 2.0f) * kGrassMatAlbedo.y,
                           std::min(tint.z, 2.0f) * kGrassMatAlbedo.z};
   };
-  renderer.setGrass({options.grass, bladeAlbedo(gGrassTint)});
+  renderer.setGrass({options.grass, bladeAlbedo(gGrassTint), options.grassReferenceMode,
+                     options.grassReference ? (*options.grassReference)[0] : 0.0f,
+                     options.grassReference ? (*options.grassReference)[1] : 0.0f});
   renderer.setLeafLight(options.leafLight);
   renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);

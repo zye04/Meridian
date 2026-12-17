@@ -700,6 +700,9 @@ void Renderer::setShadeLight(bool on) { impl_->shadeLight = on; }
 void Renderer::setGrass(const Grass &grass) {
   impl_->grass = grass.enabled;
   impl_->grassAlbedo = grass.albedo;
+  impl_->grassReference[0] = grass.referenceX;
+  impl_->grassReference[1] = grass.referenceZ;
+  impl_->grassReference[3] = static_cast<float>(grass.reference);
 }
 
 void Renderer::Impl::setAaSettings(const AaSettings &settings) {

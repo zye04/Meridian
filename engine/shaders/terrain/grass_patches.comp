@@ -42,31 +42,56 @@ float grassCover(Terrain terrain, vec2 p) {
     return 1.0 - smoothstep(0.6, 0.75, length(slope));
 }
 
+// The reference patch (--grass-reference ref, a diagnostic): only level-0
+// patches over a kGrassReferenceSize square, all at full count, so the
+// finest population is kept at every distance.
+const uint kGrassReferenceCells = uint(kGrassReferenceSize / kGrassPatchSize);
+
 void main() {
     SceneBuffer scene = pc.scene;
     Terrain terrain = scene.terrain;
     uint index = gl_GlobalInvocationID.x;
-    uint level = index / (kGrassGrid * kGrassGrid);
-    if (level >= kGrassLevels) {
-        return;
-    }
-    uint cell = index % (kGrassGrid * kGrassGrid);
-    ivec2 i = ivec2(cell % kGrassGrid, cell / kGrassGrid);
-    float size = kGrassPatchSize * float(1u << level);
-    vec2 centre = floor(scene.cameraPosition.xz / (2.0 * size)) * (2.0 * size);
-    if (level > 0u) {
-        // The finer level's square, in this level's patch indices.
-        vec2 finer = floor(scene.cameraPosition.xz / size) * size;
-        ivec2 lo = ivec2(kGrassGrid / 2u - kGrassGrid / 4u) + ivec2(round((finer - centre) / size));
-        if (all(greaterThanEqual(i, lo)) && all(lessThan(i, lo + ivec2(kGrassGrid / 2u)))) {
+    vec4 reference = pc.patches.reference;
+    vec2 corner;
+    float size;
+    float density;
+    if (reference.w == 1.0) {
+        if (index >= kGrassReferenceCells * kGrassReferenceCells) {
+            return;
+        }
+        size = kGrassPatchSize;
+        corner = reference.xy - 0.5 * kGrassReferenceSize +
+                 vec2(index % kGrassReferenceCells, index / kGrassReferenceCells) * size;
+        density = 1.0;
+    } else {
+        uint level = index / (kGrassGrid * kGrassGrid);
+        if (level >= kGrassLevels) {
+            return;
+        }
+        uint cell = index % (kGrassGrid * kGrassGrid);
+        ivec2 i = ivec2(cell % kGrassGrid, cell / kGrassGrid);
+        size = kGrassPatchSize * float(1u << level);
+        vec2 centre = floor(scene.cameraPosition.xz / (2.0 * size)) * (2.0 * size);
+        if (level > 0u) {
+            // The finer level's square, in this level's patch indices.
+            vec2 finer = floor(scene.cameraPosition.xz / size) * size;
+            ivec2 lo = ivec2(kGrassGrid / 2u - kGrassGrid / 4u) + ivec2(round((finer - centre) / size));
+            if (all(greaterThanEqual(i, lo)) && all(lessThan(i, lo + ivec2(kGrassGrid / 2u)))) {
+                return;
+            }
+        }
+        corner = centre + (vec2(i) - float(kGrassGrid / 2u)) * size;
+        float x = length(corner + 0.5 * size - scene.cameraPosition.xz) / size;
+        density = grassLevelDensity(x);
+        if (x * size > kGrassEnd + size) {
             return;
         }
     }
-    vec2 corner = centre + (vec2(i) - float(kGrassGrid / 2u)) * size;
     vec2 middle = corner + 0.5 * size;
-    float x = length(middle - scene.cameraPosition.xz) / size;
-    float density = grassLevelDensity(x);
-    if (x * size > kGrassEnd + size) {
+    // reference.w 2: the normal patches, only inside the reference square
+    // (the same ground as the reference, for comparisons).
+    if (reference.w == 2.0 &&
+        any(greaterThan(abs(middle - reference.xy), vec2(0.5 * kGrassReferenceSize)))) {
         return;
     }
 

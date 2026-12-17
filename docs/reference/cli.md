@@ -494,6 +494,14 @@ instance ids, no shadow casting; the blades sway in the wind. Costs about
 1.2 ms at the start view (blades 0.33 ms, the grain ~0.9 ms in `scene
 terrain`). `--effects grass=0` hides the blades per view
 (the sward keeps the flag's tint and grain), for on/off pairs.
+`--grass-reference ref|clip X Z` (a diagnostic; implies `--grass blades`):
+`ref` draws only a 48 m square of the finest patches centred on world (X,
+Z), at full count and with the near blade shape at every distance (no
+growth, end, pixel minimum, evenness or head fade): the full-density
+meadow the coarser representations are measured against. `clip` draws the
+normal patches, only those inside the same square, so the two captures differ
+only there (the ground outside is the same scene: normalise exposure on it).
+
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
 the blades, the far sward and the grass ground layer follow it.

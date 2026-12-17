@@ -349,6 +349,7 @@ struct Renderer::Impl {
   // grassPatches, grass.mesh draws them.
   bool grass = false;
   Vec3 grassAlbedo;
+  float grassReference[4] = {};
   Buffer grassPatches;
   VkPipelineLayout grassPatchesLayout = VK_NULL_HANDLE;
   VkPipeline grassPatchesPipeline = VK_NULL_HANDLE;

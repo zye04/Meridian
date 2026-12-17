@@ -12,6 +12,8 @@ const uint kGrassGrid = 64u;
 const float kGrassPatchSize = 0.375;
 const uint kGrassBladesPerPatch = 32u;
 const uint kGrassMaxPatches = 32768u;
+// The reference patch's side, m (grass_patches.comp).
+const float kGrassReferenceSize = 48.0;
 // The tallest blade, m (a clump's tallest at full height).
 const float kGrassMaxHeight = 1.3;
 // The farthest a tip reaches sideways from its root, m: lean (bend <= 0.95)
@@ -26,6 +28,7 @@ layout(buffer_reference, std430) buffer GrassPatchBuffer {
     uint drawTasks[3];
     uint pad;
     vec4 albedo;
+    vec4 reference; // --grass-reference: centre x, z; w 1 ref, 2 clip, 0 off
     vec4 patches[];
 };
 

@@ -638,6 +638,13 @@ public:
     bool enabled = false;
     // The blades' linear base colour.
     Vec3 albedo{0.2f, 0.35f, 0.06f};
+    // Diagnostic, a 48 m square centred on (referenceX, referenceZ):
+    // Reference draws only its finest patches, at full count and near shape
+    // at every distance (the representations' ground truth); Clip draws the
+    // normal patches inside it only (the same ground, to compare).
+    enum class Reference { Off, Reference, Clip } reference = Reference::Off;
+    float referenceX = 0.0f;
+    float referenceZ = 0.0f;
   };
   void setGrass(const Grass &grass);
   // Leaf light (on by default, off for A/B): leaves keep the sun highlight
