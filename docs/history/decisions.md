@@ -9052,3 +9052,11 @@ The ground cache's screen albedo feedback (gi_albedo.comp) had two camera-depend
   the fallback's share of the reflection only, as on the diffuse. No
   measurable change at the start, branch or forest views (signed mean diff
   <= 0.001/255); it acts only on leaves beyond the probes.
+
+## GI probes: canopy scattering intervals measured, single point kept (2026-12-17)
+
+Astra review 4.2: the probe trace lights the foliage along a ray at one absorption-weighted mean point, which under-collects a crown's sunlit outer layer. Diagnostic build, forest interior floor (`-292.4 1232.8 401.6 2.356 -0.45`), tracer 256 spp, sky-only split (sun zeroed at surfaces, probes, ground cache and NEE), shaded floor pixels by the raster's sun attachment. Sun part vs tracer: 1 point 0.93x, 2 intervals ([0, m], [m, end]) 0.99x, 4 intervals 1.02x. Probe floor irradiance +1.0 % / +1.5 %. Cost: gi probes 1.41 -> 2.18 / 2.47 ms. Terrain sun test at the scatter point: no change (<= 0.1 %), +0.6 ms. Kept the single point. The floor's sky is 0.60x the tracer's there, unmoved by the intervals: that is the remaining forest-floor deficit at this pose (the reviewer's "one vertical sky ray" is the next lead).
+
+## GI ground cache: scrolled-in slots claimed before the relight (2026-12-17)
+
+Astra review 11.1: gi_ground reset scrolled-in slots (albedo, stamp) in the dispatch that also reads coarser levels' albedo as fallback; workgroups are unordered, so on a camera jump of ~128 m+ per frame without a cut (route hops, teleports) a fine texel could take another place's albedo for up to 4 frames. Now two dispatches: claim (pc.drawList 1), barrier, relight. Identical captures (0.0000/255, also a 150 m/frame jump), same ms; one dispatch per level coarsest-first was also correct but doubled gi ground (0.13 -> 0.27 ms).
