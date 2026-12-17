@@ -117,6 +117,39 @@ void bladeSpine(vec3 root, float height, float bend, vec3 leanDir, vec2 push, ou
     p2 = root + vec3(0.0, height * sqrt(1.0 - reach * reach), 0.0) + tip * height;
 }
 
+// What of a blade changes with its distance from the camera and with its
+// patch's blade count (which falls with distance), for one frame's camera:
+// evaluated for last frame's too, so the previous position is last frame's
+// blade.
+struct BladeShape {
+    float rootY; // world, the root just below the ground with its detail
+    float height;
+    float halfWidth;
+    float pixel; // m per render pixel at the root
+};
+
+BladeShape bladeShape(SceneBuffer scene, vec2 root, float ground, vec3 camera, float baseHeight,
+                      float bladeCount, uint b, uint level, float minHalfWidth) {
+    BladeShape shape;
+    float d = length(vec3(root.x, ground, root.y) - camera);
+    float detail = terrainDetailWeight(scene.terrain, d);
+    // Below the visible ground a little, so a root never floats.
+    shape.rootY = ground - 0.02 + (detail > 0.0 ? detail * terrainDetail(root).x : 0.0);
+    // The last blade grows in with the fractional count. Far out the blades
+    // grow (fewer, taller and wider, so cover and the silhouette's roughness
+    // hold), then sink into the sward at the end.
+    shape.height = baseHeight * clamp(bladeCount - float(b), 0.0, 1.0) *
+                   mix(1.0, 1.5, smoothstep(20.0, 150.0, d)) * grassEndFade(d);
+    // Fewer blades far out stay as covering by widening (coverage share
+    // relative to level 0 at full count), and none narrower than about a
+    // render pixel, against jitter shimmer.
+    float share = bladeCount / float(kGrassBladesPerPatch) / float(1u << (2u * level));
+    shape.pixel = d * 2.0 * scene.inverseResolution.y / abs(scene.projectionScale.y);
+    shape.halfWidth = max(kBladeHalfWidth * clamp(inversesqrt(max(share, 1e-4)), 1.0, 24.0),
+                          max(0.6 * shape.pixel, minHalfWidth));
+    return shape;
+}
+
 void main() {
     SceneBuffer scene = pc.scene;
     Terrain terrain = scene.terrain;
@@ -169,28 +202,15 @@ void main() {
     // A third of the clumps are mostly broad-leaf herbs (clover-like: short,
     // wide leaves lying outward), which break the blades' spike pattern.
     bool herb = clump.x < 0.33 && h.w < 0.7;
-    float height = herb ? 0.13 * mix(0.7, 1.3, h2.x)
-                        : kBladeHeight * mix(0.45, 1.6, clump.z) * mix(0.6, 1.3, h.w);
-    // The last blade grows in with the fractional count.
-    if (b + 1u == blades) {
-        height *= clamp(count - float(b), 0.0, 1.0);
-    }
+    float baseHeight = herb ? 0.13 * mix(0.7, 1.3, h2.x)
+                            : kBladeHeight * mix(0.45, 1.6, clump.z) * mix(0.6, 1.3, h.w);
     // Droop by clump: some clumps stand, others fold over.
     float bend = herb ? mix(0.75, 0.95, h2.x)
                       : min(mix(0.1, 0.45, h2.x) + 0.5 * clump.w * clump.w, 0.95) *
                             mix(0.7, 1.2, awayLength / kClumpCell);
 
     float ground = terrainHeight(terrain, root);
-    vec3 world0 = vec3(root.x, ground, root.y);
-    float distanceToCamera = length(world0 - scene.cameraPosition);
-    float detail = terrainDetailWeight(terrain, distanceToCamera);
-    if (detail > 0.0) {
-        world0.y += detail * terrainDetail(root).x;
-    }
-    // Far out the blades grow (fewer, taller and wider, so cover and the
-    // silhouette's roughness hold), then sink into the sward at the end.
-    height *= mix(1.0, 1.5, smoothstep(20.0, 150.0, distanceToCamera)) *
-              grassEndFade(distanceToCamera);
+    float distanceToCamera = length(vec3(root.x, ground, root.y) - scene.cameraPosition);
     // Far out the field converges to the sward it ends in: one colour, no
     // per-blade or per-clump variation, no heads, so its grain is gone
     // before its end and the end cannot be found.
@@ -206,46 +226,44 @@ void main() {
     float seeds = 1.0 - smoothstep(8.0, 20.0, distanceToCamera);
     float kind = herb ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
     if (kind > 0.0) {
-        height *= 1.15;
+        baseHeight *= 1.15;
     }
-    // Below the visible ground a little, so a root never floats.
-    world0.y -= 0.02;
+    // Last frame's count: the level's density falloff moved with the camera,
+    // the sward's cover did not.
+    vec2 middle = patchRecord.xy + 0.5 * size;
+    float previousCount =
+        count * grassLevelDensity(length(middle - scene.previousCameraPosition.xz) / size) /
+        grassLevelDensity(length(middle - scene.cameraPosition.xz) / size);
+    float minHalfWidth = herb ? 0.022 * mix(0.8, 1.2, h2.y) : 0.0;
+    BladeShape shape = bladeShape(scene, root, ground, scene.cameraPosition, baseHeight, count, b,
+                                  level, minHalfWidth);
+    BladeShape previousShape = bladeShape(scene, root, ground, scene.previousCameraPosition,
+                                          baseHeight, previousCount, b, level, minHalfWidth);
     // The blade is built relative to each frame's camera: world coordinates
     // kilometres out would re-round its vertices every frame as it sways.
-    vec3 root0 = world0 - scene.cameraPosition;
-    vec3 previousRoot0 = world0 - scene.previousCameraPosition;
+    vec3 root0 = vec3(root.x, shape.rootY, root.y) - scene.cameraPosition;
+    vec3 previousRoot0 = vec3(root.x, previousShape.rootY, root.y) - scene.previousCameraPosition;
     vec3 up = vec3(0.0, 1.0, 0.0);
     vec3 leanDir = vec3(lean.x, 0.0, lean.y);
     float phase = 6.2831853 * h2.w;
     vec3 p1;
     vec3 p2;
-    bladeSpine(root0, height, bend, leanDir, windPush(scene.wind, root, phase), p1, p2);
+    bladeSpine(root0, shape.height, bend, leanDir, windPush(scene.wind, root, phase), p1, p2);
     vec3 previousP1;
     vec3 previousP2;
-    bladeSpine(previousRoot0, height, bend, leanDir, windPush(scene.previousWind, root, phase),
-               previousP1, previousP2);
+    bladeSpine(previousRoot0, previousShape.height, bend, leanDir,
+               windPush(scene.previousWind, root, phase), previousP1, previousP2);
     // Flat side faces along the lean, as a blade bends over its face.
     vec3 side = normalize(cross(up, leanDir));
     if (dot(side, side) < 0.5) {
         side = vec3(1.0, 0.0, 0.0);
     }
 
-    // Fewer blades far out stay as covering by widening (coverage share
-    // relative to level 0 at full count), and none narrower than about a
-    // render pixel, against jitter shimmer.
-    float share = count / float(kGrassBladesPerPatch) / float(1u << (2u * level));
-    float halfWidth = kBladeHalfWidth * clamp(inversesqrt(max(share, 1e-4)), 1.0, 24.0);
-    float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / abs(scene.projectionScale.y);
-    halfWidth = max(halfWidth, 0.6 * pixel);
-
     vec3 variation = vec3(mix(0.85, 1.15, clump.w), mix(0.9, 1.1, clump.x), mix(0.8, 1.2, h2.y)) *
                      mix(0.85, 1.15, h2.z) * (herb ? vec3(0.7, 0.85, 1.3) : vec3(1.0));
     vec3 tint = mix(pc.patches.albedo.rgb, pc.patches.farAlbedo.rgb,
                     smoothstep(15.0, 60.0, distanceToCamera)) *
                 mix(variation, vec3(1.0), evenness);
-    if (herb) {
-        halfWidth = max(halfWidth, 0.022 * mix(0.8, 1.2, h2.y));
-    }
     float clumpShade = mix(mix(0.7, 1.0, clump.y), 0.85, smoothstep(30.0, 120.0, distanceToCamera));
     float evenShade = smoothstep(12.0, 60.0, distanceToCamera);
     // With distance the blade's normal turns to the ground's, as the sward's.
@@ -263,15 +281,18 @@ void main() {
         vec3 tangent = normalize(bezierTangent(root0, p1, p2, t));
         vec3 faceNormal = normalize(cross(side, tangent));
         const float kLeaf[4] = float[](0.3, 1.0, 0.8, 0.15);
-        float w = halfWidth * (herb ? kLeaf[r]
-                               : 1.0 - 0.85 * t * t);
+        float taper = herb ? kLeaf[r] : 1.0 - 0.85 * t * t;
+        float w = shape.halfWidth * taper;
+        float previousW = previousShape.halfWidth * taper;
         if (kind > 0.0 && r >= 2u) {
-            w = max(kind > 1.5 ? 0.0125 : 0.006, 0.6 * pixel);
+            float headWidth = kind > 1.5 ? 0.0125 : 0.006;
+            w = max(headWidth, 0.6 * shape.pixel);
+            previousW = max(headWidth, 0.6 * previousShape.pixel);
         }
         for (uint e = 0u; e < 2u; ++e) {
             float sideSign = e == 0u ? -1.0 : 1.0;
             vec3 relative = spine + side * (sideSign * w);
-            vec3 previousRelative = previousSpine + side * (sideSign * w);
+            vec3 previousRelative = previousSpine + side * (sideSign * previousW);
             vec3 normal = normalize(mix(normalize(faceNormal + side * (0.35 * sideSign)), up, flatten));
             uint v = v0 + 2u * r + e;
             vec4 displayed = displayedPosition(scene, relative);
