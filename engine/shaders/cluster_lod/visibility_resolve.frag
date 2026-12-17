@@ -55,22 +55,36 @@ const uint kStatsEveryFrames = 16u;
 // Renderer::FoliageSpecularAa::Neighbours.
 const uint kFoliageSpecularAaNeighbours = 2u;
 
-// Whether a partner pixel's id shows another surface than this triangle's:
-// a triangle of the same cluster that shares a vertex with it is the same
-// leaf (a card's other half, a bent leaf's strip), not a neighbouring one.
-bool anotherSurface(SceneBuffer scene, ClusterContext c, uvec2 id, uint packed, uvec2 partner) {
-    if (partner == id) {
+// A triangle's three mesh-local vertex indices: clusters of one mesh index
+// the same vertex buffer, so triangles share a vertex across clusters too.
+uvec3 meshVertices(SceneBuffer scene, ClusterInfo cluster, uint packed) {
+    return uvec3(scene.clusterVertices.vertices[cluster.firstVertex + (packed & 0xFFu)],
+                 scene.clusterVertices.vertices[cluster.firstVertex + ((packed >> 8) & 0xFFu)],
+                 scene.clusterVertices.vertices[cluster.firstVertex + (packed >> 16)]);
+}
+
+// Whether a neighbouring pixel's id shows another surface than this
+// triangle's: a triangle of the same mesh that shares a vertex with it is
+// the same leaf (a card's other half, a bent leaf's strip, the leaf's part
+// in the next cluster), not a neighbouring one.
+bool anotherSurface(SceneBuffer scene, ClusterContext c, uvec2 id, uvec3 vertices, uvec2 other) {
+    if (other == id) {
         return false;
     }
-    if (visibilityKind(partner) != kVisibilityClusterTriangle ||
-        visibilityInstance(partner) != visibilityInstance(id) ||
-        visibilityCluster(partner) != visibilityCluster(id)) {
+    if (visibilityKind(other) != kVisibilityClusterTriangle ||
+        visibilityInstance(other) != visibilityInstance(id)) {
         return true;
     }
-    uint other = scene.clusterTriangles.triangles[c.cluster.firstTriangle + visibilityTriangle(partner)];
-    uvec3 a = uvec3(packed & 0xFFu, (packed >> 8) & 0xFFu, packed >> 16);
-    uvec3 b = uvec3(other & 0xFFu, (other >> 8) & 0xFFu, other >> 16);
-    bvec3 sameVertex = bvec3(any(equal(a, b.xxx)), any(equal(a, b.yyy)), any(equal(a, b.zzz)));
+    ClusterInfo cluster = visibilityCluster(other) == visibilityCluster(id)
+                              ? c.cluster
+                              : scene.clusters.clusters[visibilityCluster(other)];
+    if (cluster.mesh != c.cluster.mesh) {
+        return true;
+    }
+    uvec3 b = meshVertices(scene, cluster,
+                           scene.clusterTriangles.triangles[cluster.firstTriangle + visibilityTriangle(other)]);
+    bvec3 sameVertex = bvec3(any(equal(vertices, b.xxx)), any(equal(vertices, b.yyy)),
+                             any(equal(vertices, b.zzz)));
     return !any(sameVertex);
 }
 
@@ -142,14 +156,21 @@ void main() {
     p.previousClip = b.x * v0.previousClip + b.y * v1.previousClip + b.z * v2.previousClip;
     p.partnerEdge = vec2(0.0);
     if (scene.foliageSpecularAa == kFoliageSpecularAaNeighbours) {
-        // The partners the forward path's dFdx and dFdy pair this pixel with.
+        // Both neighbours on each axis, so the measure does not depend on
+        // which side of a 2x2 quad an edge falls (the XOR partner alone
+        // switched a pixel between leaf and edge as the jitter moved it).
         ivec2 pixel = ivec2(gl_FragCoord.xy);
         ivec2 last = textureSize(visibilityIds, 0) - 1;
-        ivec2 partner = pixel ^ 1;
-        uvec2 idX = texelFetch(visibilityIds, ivec2(min(partner.x, last.x), pixel.y), 0).xy;
-        uvec2 idY = texelFetch(visibilityIds, ivec2(pixel.x, min(partner.y, last.y)), 0).xy;
-        p.partnerEdge = vec2(anotherSurface(scene, c, id, packed, idX),
-                             anotherSurface(scene, c, id, packed, idY));
+        uvec3 vertices = meshVertices(scene, c.cluster, packed);
+        float left = float(anotherSurface(scene, c, id, vertices,
+            texelFetch(visibilityIds, ivec2(max(pixel.x - 1, 0), pixel.y), 0).xy));
+        float right = float(anotherSurface(scene, c, id, vertices,
+            texelFetch(visibilityIds, ivec2(min(pixel.x + 1, last.x), pixel.y), 0).xy));
+        float down = float(anotherSurface(scene, c, id, vertices,
+            texelFetch(visibilityIds, ivec2(pixel.x, max(pixel.y - 1, 0)), 0).xy));
+        float up = float(anotherSurface(scene, c, id, vertices,
+            texelFetch(visibilityIds, ivec2(pixel.x, min(pixel.y + 1, last.y)), 0).xy));
+        p.partnerEdge = 0.5 * vec2(left + right, down + up);
     }
 
     SceneOutputs o = shadeClusterPixel(p);

@@ -626,11 +626,12 @@ their specular lobe by the normal variation a pixel covers (lighting.glsl
 normal's screen derivatives, voxels by `kVoxelNeighbourNormalChange` over
 the voxel's size in pixels (voxel_instance.frag).
 `neighbours` (also a view option) adds, with `--visibility on`, a normal
-change of 1 (`kLeafNeighbourNormalChange`) on each axis whose pixel-quad
-partner holds another surface (visibility_resolve.frag `anotherSurface`:
-a voxel, nothing, another instance or cluster, or a triangle of the same
-cluster that shares no vertex with this one; a card's other half is the
-same leaf):
+change of 1 (`kLeafNeighbourNormalChange`) times, on each axis, the share
+of the two neighbouring pixels that hold another surface
+(visibility_resolve.frag `anotherSurface`: a voxel, nothing, another
+instance or mesh, or a triangle of the same mesh, in any cluster, that
+shares no vertex with this one; a card's other half is the same leaf;
+both neighbours, so the result does not depend on the 2x2 quad's parity):
 neighbouring leaves face every way, which one triangle's derivatives never
 see, so leaves a few pixels across stop sparkling at the voxel switch.
 Without the visibility buffer it acts as `on`.

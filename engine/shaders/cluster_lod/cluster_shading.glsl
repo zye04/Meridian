@@ -50,12 +50,12 @@ struct ClusterPixel {
     // derivatives, for the specular AA.
     vec3 normalDx;
     vec3 normalDy;
-    // 1 on each axis whose pixel-quad partner is another triangle or a
-    // voxel (visibility resolve, --foliage-specular-aa neighbours), else 0.
+    // Per axis, the share of the two neighbouring pixels that show another
+    // surface (visibility resolve, --foliage-specular-aa neighbours), else 0.
     vec2 partnerEdge;
 };
 
-// A partner pixel on another leaf: leaves face every way, as voxels
+// A neighbouring pixel on another leaf: leaves face every way, as voxels
 // (kVoxelNeighbourNormalChange).
 const float kLeafNeighbourNormalChange = 1.0;
 
