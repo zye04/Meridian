@@ -226,9 +226,10 @@ bool voxelShrunkDraws(uint coverage, float f, float pixels, uint offset, float n
 // direction +x, -x, +y, -y, +z, -z), weighted by d^2 like an ambient cube.
 const float kVoxelAxisDepthStep = 0.5;
 // A voxel's place in its brick (0-63, voxelCoords): its axis word's high
-// byte, written at upload (Renderer::loadMesh).
+// byte, written at upload (Renderer::loadMesh). Masked: a folded voxel's
+// word is all ones (cluster.cpp kFolded; it draws nowhere).
 uint voxelIndex(uint axisWord) {
-    return axisWord >> 24;
+    return (axisWord >> 24) & 63u;
 }
 float voxelBoxDepth(uint axisWord, vec3 d) {
     uvec3 shift = 4u * (uvec3(0u, 2u, 4u) + uvec3(lessThan(d, vec3(0.0))));
