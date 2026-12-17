@@ -63,7 +63,13 @@ void main() {
                           (cascade ? -scene.sunDirection : relative));
     float spread = abs(view.x) + abs(view.y) + abs(view.z);
 
-    vec4 center = scene.viewProjection * displayedPosition(scene, relative);
+    vec4 displayed = displayedPosition(scene, relative);
+    vec4 center = scene.viewProjection * displayed;
+    // The quad's axes on screen, in pixels: along `radial` it is `stretch`
+    // times as long (voxelRadialStretch), across it as before.
+    vec2 radial = vec2(1.0, 0.0);
+    float stretch = cascade ? 1.0 : voxelRadialStretch(scene, displayed.xyz, center, radial);
+    mat2 axes = mat2(radial * stretch, vec2(-radial.y, radial.x));
     mat4 vp = scene.viewProjection;
     vec2 perMetre = cascade ? vec2(length(vec3(vp[0][0], vp[1][0], vp[2][0])),
                                    length(vec3(vp[0][1], vp[1][1], vp[2][1])))
@@ -80,7 +86,7 @@ void main() {
         // one lattice row don't share screen rows.
         uint place = voxelHash(q.clusterEntry.x, q.brick, v, q.cluster.firstVertex, q.i).y;
         vec2 u = vec2(place & 0xFFFFu, place >> 16) * (2.0 / 65535.0) - 1.0;
-        center.xy += u * (fullHalf - halfSize);
+        center.xy += (axes * u) * (fullHalf - halfSize);
     }
 #ifndef VISIBILITY
     uvec4 info = voxelShadingInfo(scene, q, cascade);
@@ -88,7 +94,7 @@ void main() {
     for (uint corner = 0u; corner < 4u; ++corner) {
         uint vertex = slot * 4u + corner;
         vec2 offset = vec2(corner & 1u, corner >> 1) * 2.0 - 1.0;
-        gl_MeshVerticesEXT[vertex].gl_Position = center + vec4(offset * halfSize, 0.0, 0.0);
+        gl_MeshVerticesEXT[vertex].gl_Position = center + vec4((axes * offset) * halfSize, 0.0, 0.0);
 #ifndef VISIBILITY
         outRelative[vertex] = relative;
         outVoxel[vertex] = packed;

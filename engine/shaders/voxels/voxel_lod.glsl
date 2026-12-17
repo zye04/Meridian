@@ -174,13 +174,36 @@ float voxelAreaFraction(float f, float pixels) {
     return pixels > 0.0 ? min(max(f, 1.0 / pixels), 1.0) : 1.0;
 }
 
+// Off the optical axis the screen cuts a view ray obliquely, so what is
+// perpendicular to the ray (a voxel's cross-section, and the spacing of its
+// lattice neighbours) is stretched on screen by 1 / cos(angle to the axis)
+// along the direction away from the screen centre: 1.74x at the left and
+// right edges of a 110 degree view. A quad sized by depth alone leaves that
+// share of the lattice open, as columns of gaps. Returns the stretch for the
+// point `displayed` (camera relative) at clip position `center`; `radial` is
+// the unit direction it acts along, in pixels.
+float voxelRadialStretch(SceneBuffer scene, vec3 displayed, vec4 center, out vec2 radial) {
+    radial = vec2(1.0, 0.0);
+    if (center.w <= 0.0) {
+        return 1.0;
+    }
+    vec2 pixels = center.xy / (center.w * scene.inverseResolution);
+    float offAxis = length(pixels);
+    if (offAxis > 1.0) {
+        radial = pixels / offAxis;
+    }
+    return clamp(length(displayed) / center.w, 1.0, 4.0);
+}
+
 // The full quad voxel_instance.mesh draws for a voxel of edge `edge`
 // (metres) at `relative`, seen along unit `view` (mesh space), in pixels.
 float voxelQuadPixels(SceneBuffer scene, vec3 relative, vec3 view, float edge) {
-    vec4 center = scene.viewProjection * displayedPosition(scene, relative);
+    vec4 displayed = displayedPosition(scene, relative);
+    vec4 center = scene.viewProjection * displayed;
     float spread = abs(view.x) + abs(view.y) + abs(view.z);
     vec2 halfSize = 0.5 * edge * sqrt(spread) * abs(scene.projectionScale);
-    return center.w > 0.0 ? halfSize.x * halfSize.y /
+    vec2 radial;
+    return center.w > 0.0 ? voxelRadialStretch(scene, displayed.xyz, center, radial) * halfSize.x * halfSize.y /
                                 (center.w * center.w * scene.inverseResolution.x * scene.inverseResolution.y)
                           : 0.0;
 }
