@@ -7,7 +7,7 @@
 // Nested camera-centred square grids of kGrassGrid^2 patches; level l's
 // patches are kGrassPatchSize x 2^l m and it covers what level l - 1 leaves
 // out. Must match gpu_types.h.
-const uint kGrassLevels = 5u;
+const uint kGrassLevels = 6u;
 const uint kGrassGrid = 64u;
 const float kGrassPatchSize = 0.375;
 const uint kGrassBladesPerPatch = 32u;
@@ -37,12 +37,12 @@ float grassLevelDensity(float x) {
 }
 
 // Where the field ends, m (a circle, inside the last level's square): the
-// blades sink into the sward over its last 70 %, rather than thinning, so
+// blades sink into the sward over its last 25 %, rather than thinning, so
 // the end has no edge and its grain fades out (grassEndFade).
 const float kGrassEnd = 32.0 * kGrassPatchSize * float(1u << (kGrassLevels - 1u));
 
 float grassEndFade(float distanceToCamera) {
-    return 1.0 - smoothstep(0.3 * kGrassEnd, kGrassEnd, distanceToCamera);
+    return 1.0 - smoothstep(0.75 * kGrassEnd, kGrassEnd, distanceToCamera);
 }
 
 #endif
