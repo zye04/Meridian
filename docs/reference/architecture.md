@@ -392,8 +392,9 @@ distance; from that point a sun march (at most 64 m) and an upward sky
 march, the spherical-leaf phase toward the probe (`leafPhase`, global_illumination.h is its
 CPU reference) and recollision 1 / (1 - p albedo) with p = 1 - sky
 visibility); read by the scene passes) -> gi ground
-(gi_ground.comp relights a quarter of the ground cache's texels per frame,
-plus new or stale ones, with this frame's probes) -> early scene
+(gi_ground.comp, two dispatches: one claims the texels that scrolled in,
+then a quarter of the ground cache's texels per frame, plus new or stale
+ones, are relit with this frame's probes) -> early scene
 pass into HDR RGBA16F + RG16F motion + R8 transparency mask + the Ray
 Reconstruction guides (RGBA8 diffuse albedo, RGBA8 specular albedo, RGBA16F
 world normal + roughness; null views unless the upscaler wants them, the diffuse albedo also when GI is on) + RGBA16F sun light (the

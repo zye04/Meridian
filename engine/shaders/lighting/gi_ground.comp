@@ -39,7 +39,19 @@ void main() {
                         giWrapN(slot.y - window.origin.y, kGiGroundTexels));
     uint index = giGroundIndex(level, texel);
     GiGroundTexel record = gi.groundBuffer.texels[index];
-    bool fresh = gi.reset != 0u || record.radiance.a == 0.0 || record.texel != texel;
+    // pc.drawList 1: the first dispatch, which only claims the slots that
+    // scrolled in; the relight, a second dispatch, reads a coarser level's
+    // slot as fallback albedo, and workgroups of one dispatch can't order
+    // that read against the slot's reset (renderer_global_illumination.cpp).
+    if (pc.drawList != 0u) {
+        if (record.texel != texel) {
+            gi.groundBuffer.texels[index].albedo = vec4(0.0);
+            gi.groundBuffer.texels[index].radiance = vec4(0.0);
+            gi.groundBuffer.texels[index].texel = texel;
+        }
+        return;
+    }
+    bool fresh = gi.reset != 0u || record.radiance.a == 0.0;
     uint quarter = pcg3d(uvec3(uvec2(texel + 32768), level)).x & 3u;
     if (!fresh && quarter != (gi.frame & 3u)) {
         return;
@@ -60,9 +72,5 @@ void main() {
     vec3 irradiance = giIrradiance(giSample(p, n), n, skyIrradiance);
     vec3 radiance = albedo / kPi * (sunAtSurface * (max(dot(n, sun), 0.0) * visibility) + irradiance);
 
-    if (record.texel != texel) {
-        gi.groundBuffer.texels[index].albedo = vec4(0.0);
-        gi.groundBuffer.texels[index].texel = texel;
-    }
     gi.groundBuffer.texels[index].radiance = vec4(radiance, 1.0);
 }

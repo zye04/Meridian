@@ -1,5 +1,7 @@
 #include "renderer_impl.h"
 
+#include <cstddef>
+
 #include <meridian/lighting/global_illumination.h>
 
 namespace meridian {
@@ -202,14 +204,19 @@ void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
 
 // The ground relight, after drawGiProbes (same bindings): it reads this
 // frame's probes, which every window probe has (the probe trace reads
-// last frame's ground).
+// last frame's ground). Two dispatches: the slots that scrolled in are
+// claimed first (pc.drawList 1), then relit.
 void Renderer::Impl::drawGiGround(VkCommandBuffer cmd) {
   vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giGroundPipeline);
   constexpr uint32_t kGroups = kGiGroundTexels / 8;
-  vkCmdDispatch(cmd, kGroups, kGroups, kGiGroundLevels);
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  for (const uint32_t claim : {1u, 0u}) {
+    vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, offsetof(PushConstants, drawList),
+                       sizeof(claim), &claim);
+    vkCmdDispatch(cmd, kGroups, kGroups, kGiGroundLevels);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  }
 }
 
 // After the scene passes: scatter this frame's near-ground albedo into the
