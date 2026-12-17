@@ -9060,3 +9060,17 @@ Astra review 4.2: the probe trace lights the foliage along a ray at one absorpti
 ## GI ground cache: scrolled-in slots claimed before the relight (2026-12-17)
 
 Astra review 11.1: gi_ground reset scrolled-in slots (albedo, stamp) in the dispatch that also reads coarser levels' albedo as fallback; workgroups are unordered, so on a camera jump of ~128 m+ per frame without a cut (route hops, teleports) a fine texel could take another place's albedo for up to 4 frames. Now two dispatches: claim (pc.drawList 1), barrier, relight. Identical captures (0.0000/255, also a 150 m/frame jump), same ms; one dispatch per level coarsest-first was also correct but doubled gi ground (0.13 -> 0.27 ms).
+
+## Triangle/voxel switch: the step table (lane seam, 2026-12-17)
+
+Isolated hornbeam at 45 / 60 m (play.sh, FOV 110), triangles forced by `--voxel-near 5000`
+vs voxels, debug views as steps. Final crown luminance voxels / triangles 1.15. Ambient
+0.99-1.00 since gi-weighted (was 15.2 vs 22.4 on 2026-12-02). Sun 1.08-1.09 with play.sh's
+`--voxel-shadow-offset on`, 1.00 with the engine default off. Remaining final step 1.09:
+area-pixel-phase coverage ~4-5 points (coverage 0.313 vs 0.338, the meadow shows through
+after accumulation; hash 1.03), contact shadows ~1-2 points (9 % vs 7 % taken), the rest
+albedo/specular. Crown fill and voxel self-shadow weigh 0 under ~68 m: not part of the seam.
+play.sh no longer passes `--voxel-shadow-offset on` and the old lookup is deleted from the
+engine (a3c3f1cd, df21bd24): voxel crowns that change read 0.80-0.81x at the start and air
+views (8.8 % and 11.7 % of the frame), 0.90x backlit; default-lookup captures identical before
+and after the deletion (lone tree and air 0.0000, start within the run-to-run floor 0.14).
