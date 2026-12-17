@@ -191,6 +191,23 @@ void main() {
     // silhouette's roughness hold), then sink into the sward at the end.
     height *= mix(1.0, 1.5, smoothstep(20.0, 150.0, distanceToCamera)) *
               grassEndFade(distanceToCamera);
+    // Far out the field converges to the sward it ends in: one colour, no
+    // per-blade or per-clump variation, no heads, so its grain is gone
+    // before its end and the end cannot be found.
+    float evenness = smoothstep(30.0, 120.0, distanceToCamera);
+    // Some blades carry a head: pale seed heads everywhere (the stipple that
+    // carries the mat's texture far out), orange-yellow flowers in drifts
+    // (30 m noise, as the reference meadow's). kind: 0 blade, 1 seed head,
+    // 2 flower; the head is the top row, held wide.
+    float drift = smoothstep(0.45, 0.7, 0.7 * driftNoise(root, 30.0) + 0.3 * driftNoise(root, 9.0));
+    float heads = 1.0 - evenness;
+    // Seed heads only near the camera: past ~15 m their pale dots and the
+    // lit tips made a lighter band that showed where the field ends.
+    float seeds = 1.0 - smoothstep(8.0, 20.0, distanceToCamera);
+    float kind = herb ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
+    if (kind > 0.0) {
+        height *= 1.15;
+    }
     // Below the visible ground a little, so a root never floats.
     world0.y -= 0.02;
     // The blade is built relative to each frame's camera: world coordinates
@@ -221,10 +238,6 @@ void main() {
     float pixel = distanceToCamera * 2.0 * scene.inverseResolution.y / abs(scene.projectionScale.y);
     halfWidth = max(halfWidth, 0.6 * pixel);
 
-    // Far out the field converges to the sward it ends in: one colour, no
-    // per-blade or per-clump variation, no heads, so its grain is gone
-    // before its end and the end cannot be found.
-    float evenness = smoothstep(30.0, 120.0, distanceToCamera);
     vec3 variation = vec3(mix(0.85, 1.15, clump.w), mix(0.9, 1.1, clump.x), mix(0.8, 1.2, h2.y)) *
                      mix(0.85, 1.15, h2.z) * (herb ? vec3(0.7, 0.85, 1.3) : vec3(1.0));
     vec3 tint = mix(pc.patches.albedo.rgb, pc.patches.farAlbedo.rgb,
@@ -234,20 +247,7 @@ void main() {
         halfWidth = max(halfWidth, 0.022 * mix(0.8, 1.2, h2.y));
     }
     float clumpShade = mix(mix(0.7, 1.0, clump.y), 0.85, smoothstep(30.0, 120.0, distanceToCamera));
-    // Some blades carry a head: pale seed heads everywhere (the stipple that
-    // carries the mat's texture far out), orange-yellow flowers in drifts
-    // (30 m noise, as the reference meadow's). kind: 0 blade, 1 seed head,
-    // 2 flower; the head is the top row, held wide.
-    float drift = smoothstep(0.45, 0.7, 0.7 * driftNoise(root, 30.0) + 0.3 * driftNoise(root, 9.0));
-    float heads = 1.0 - evenness;
-    // Seed heads only near the camera: past ~15 m their pale dots and the
-    // lit tips made a lighter band that showed where the field ends.
-    float seeds = 1.0 - smoothstep(8.0, 20.0, distanceToCamera);
-    float kind = herb ? 0.0 : (h2.z < 0.03 * seeds ? 1.0 : (h2.y < 0.25 * drift * heads ? 2.0 : 0.0));
     float evenShade = smoothstep(12.0, 60.0, distanceToCamera);
-    if (kind > 0.0) {
-        height *= 1.15;
-    }
     // With distance the blade's normal turns to the ground's, as the sward's.
     float flatten = 0.25 + 0.35 * smoothstep(5.0, 30.0, distanceToCamera) +
                     0.4 * smoothstep(30.0, 80.0, distanceToCamera);
