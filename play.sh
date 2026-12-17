@@ -27,6 +27,7 @@ exec flock /tmp/meridian-gpu.lock ./build-release/game/game \
   --shadow-scroll on \
   --gi-fresh-budget 1024 \
   --camera -801.5 1079.7 -107.5 2.356 0.02 \
+  --fov 110 \
   --sun 0.198 0.643 -0.740 \
   --voxel-self-shadow 0 \
   --voxel-shadow-offset on \
