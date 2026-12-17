@@ -236,6 +236,11 @@ void main() {
         // The kept bricks' present voxels: thread i decides items i + 64 t
         // (bit t), then one reservation for the batch.
         uint kept = keptCount;
+        // A batch that keeps no brick has nothing to scan, reserve or emit
+        // (every thread reads the same count, so they all leave together).
+        if (kept == 0u) {
+            continue;
+        }
         uint present = 0u;
         if (i < kept) {
             VoxelBrick brick = pools.bricks.bricks[keptPool[i]];
