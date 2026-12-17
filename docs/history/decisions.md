@@ -9005,3 +9005,23 @@ rim. Reproduced at `-801.5 1079.7 -107.5 0.261 0.85` (toward the sun
 - **Measured** (clearings forest pose `-292.4 1232.8 401.6 2.356 0.2`, morning configuration, energy2c, frozen 600, 60 frames, Render 2560x1440, 0 validation errors; day-canopy report section 4): off EV 9.77 / display mean 48.7 / p5 6.6; N = 1 8.54 / 74.1 / 15.2; N = 1.5 8.04 / 87.0 / 21.4; N = 2 7.54 / 101.4 / 29.8. Contrast (std) 63-68 throughout. Start view: off and N = 2 identical (EV 12.71, mean 97.5). N is the director's pick from `es-sheet.jpg`; whether the darkest 5 % stays near black is a look call, not a number.
 - **Pumping** (one view walking from the meadow into the forest, 1200 frames at 1/60 s, `--camera -318.4 1223.5 416.6 4.189 0 --camera-velocity -3.47 -1.59 2.0`, a frame every 10; off against N = 1.5): the per-frame log2 ratio of the linear frame means (N / off) is 0.00 in the open, rises to 0.46 at most in the forest and returns to 0.01 at the end; it never goes below -0.00, so N does not expose darker than off anywhere. Its largest step between two saved frames is 0.08 EV (10 frames), against 0.25 EV that the adaptation rate (1.5 EV/s) allows over the same time: no overshoot, no extra pumping. The ratio is a proxy for the exposure difference (tone mapping and content move it too); the game prints only the final EV (10.96 for both).
 - **Not done:** the walk back (forest to meadow) was not run; local exposure (Unreal 5 local exposure, bilateral grid) stays the alternative if a lifted global exposure greys the interior.
+
+## Leaf light: gi-weighted by default, crown factor on the fallback only (lane shade, 2026-12-17)
+
+The Astra review (4.1) found the canopy ambient attenuated twice: with GI on, `--leaf-light on`
+applied the crown term at full weight to probe irradiance that already traced the canopy, and
+the gi-weighted A/B weighted the term on the finished mix, (P + rA)(1 - r + rF), still
+attenuating probe energy through the clipmap edge. Both held in the code. gi-weighted now
+computes E = P + r F A for the front and back ambient diffuse (lighting.glsl
+`leafCanopyIrradiance`, shared by triangles and voxels) and is the default; `on` stays for A/B.
+Reverses "Leaf light: adaxial-only specular and the canopy ambient" (full weight kept as the
+look chosen then) on the tracer's evidence.
+Measured (Release 2560x1440 DLAA, play.sh, `--streamed off --bloom 0 0`, pom 0, fixed exposure
+via EV scaling, reference 256 spp): forest interior (-292.4 1232.8 401.6 2.356 0.2) shaded-leaf
+median raster/reference on 0.62-0.68, gi-weighted 1.07-1.23, off 1.13-1.39; mean on 0.76-0.84,
+gi-weighted 1.04-1.10; gi-weighted's darkest 5-10 % sit 1.6-2.0x the tracer (sub-probe
+visibility the 2 m field lacks). Backlit crowns (start position, yaw 0.26 pitch 0.15): p25 on
+0.75, gi-weighted 1.16, mean all modes 0.73-0.75 (tracer clouds differ). Whole frame on ->
+gi-weighted: start 1.06, interior 16.28, backlit 1.94 /255. GPU interior 13.26 -> 13.26 ms.
+Not done: the ambient specular along R keeps the weighted mix (lane leafspec's split);
+`--gi hybrid` near-field visibility for leaves now applies to the fallback share only.
