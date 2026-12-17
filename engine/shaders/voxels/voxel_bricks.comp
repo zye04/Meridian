@@ -87,7 +87,7 @@ uint workgroupScan(uint site, uint x, out uint total) {
 
 // Item j of the kept bricks' flattened present voxels: its brick's rank k.
 // A brick's present voxels sit in the pool in occupancy order, so the item
-// is voxel slot firstVoxel + (j - brickStart[k]), and the payload there
+// is voxel slot firstVoxel + (j - brickStart[k]), and the axis word there
 // says which of the brick's 64 places it is (voxelIndex).
 uint presentBrick(uint j, uint kept) {
     uint lo = 0u, hi = kept;
@@ -260,29 +260,30 @@ void main() {
             uint k = presentBrick(i + t * 64u, kept);
             VoxelBrick brick = pools.bricks.bricks[rankedPool[k]];
             uint slot = brick.firstVoxel + (i + t * 64u - brickStart[k]);
-            uvec4 packedVoxel = pools.voxels.voxels[slot];
-            uint voxel = voxelIndex(packedVoxel);
+            uint axisWord = pools.axis.words[slot];
+            uint voxel = voxelIndex(axisWord);
             vec3 local = (vec3(voxelCoords(brick, voxel)) + 0.5) * v;
-            // A cascade looks along the sun (orthographic).
-            vec3 view = normalize(toLocal * (scene.shadowView != 0u
-                                                 ? -scene.sunDirection
-                                                 : (instance.transform * vec4(local, 1.0)).xyz -
-                                                       scene.cameraPosition));
-            float opacity = voxelViewOpacity(voxelDepths(packedVoxel), view);
-            uvec3 hash = voxelHash(entry.x, brick, v, cluster.firstVertex, voxel);
             vec3 relative = (instance.transform * vec4(local, 1.0)).xyz - scene.cameraPosition;
-            // voxel_instance.mesh's full quad, in pixels.
-            float pixels = voxelQuadPixels(scene, relative, view, v * instance.scale);
-            bool whole = voxelDrawsWhole(scene.voxelCoverage, scene.shadowView != 0u, packedVoxel);
-            if ((whole ? voxelDraws(packedVoxel, opacity, voxelUnit(hash.x))
-                       : voxelShrunkDraws(scene.voxelCoverage, opacity, pixels, hash.z, voxelUnit(hash.x))) &&
-                voxelBoxDepth(pools.axis.words[slot], -view) < kVoxelHiddenDepth) {
-                drawnMask[t >> 5] |= 1u << (t & 31u);
-                if (!whole) {
-                    pixels *= voxelAreaFraction(opacity, pixels);
+            // A cascade looks along the sun (orthographic).
+            vec3 view = normalize(toLocal * (scene.shadowView != 0u ? -scene.sunDirection : relative));
+            // What the model hides from the camera goes first: it needs the
+            // axis word alone, not the payload.
+            if (voxelBoxDepth(axisWord, -view) < kVoxelHiddenDepth) {
+                uvec4 packedVoxel = pools.voxels.voxels[slot];
+                float opacity = voxelViewOpacity(voxelDepths(packedVoxel), view);
+                uvec3 hash = voxelHash(entry.x, brick, v, cluster.firstVertex, voxel);
+                // voxel_instance.mesh's full quad, in pixels.
+                float pixels = voxelQuadPixels(scene, relative, view, v * instance.scale);
+                bool whole = voxelDrawsWhole(scene.voxelCoverage, scene.shadowView != 0u, packedVoxel);
+                if (whole ? voxelDraws(packedVoxel, opacity, voxelUnit(hash.x))
+                          : voxelShrunkDraws(scene.voxelCoverage, opacity, pixels, hash.z, voxelUnit(hash.x))) {
+                    drawnMask[t >> 5] |= 1u << (t & 31u);
+                    if (!whole) {
+                        pixels *= voxelAreaFraction(opacity, pixels);
+                    }
+                    area += uint(min(pixels, 65536.0) * 16.0 + 0.5);
+                    subpixel += pixels < 1.0 ? 1u : 0u;
                 }
-                area += uint(min(pixels, 65536.0) * 16.0 + 0.5);
-                subpixel += pixels < 1.0 ? 1u : 0u;
             }
         }
         atomicAdd(areaSum, area);
@@ -305,8 +306,8 @@ void main() {
                 // Found again: up to 64 items per thread leave no room to keep it.
                 uint k = presentBrick(i + t * 64u, kept);
                 uint pool = rankedPool[k];
-                uint voxel = voxelIndex(pools.voxels.voxels[pools.bricks.bricks[pool].firstVoxel +
-                                                            (i + t * 64u - brickStart[k])]);
+                uint voxel = voxelIndex(pools.axis.words[pools.bricks.bricks[pool].firstVoxel +
+                                                         (i + t * 64u - brickStart[k])]);
                 scene.voxelInstances.entries[quadBase + quadFirst + slot++] =
                     uvec2(clusterEntry | sunState << 31, pool << 6 | voxel);
             }

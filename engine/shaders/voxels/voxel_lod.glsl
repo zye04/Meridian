@@ -85,12 +85,6 @@ ivec3 voxelCoords(VoxelBrick brick, uint i) {
            ivec3(i & 3u, (i >> 2) & 3u, i >> 4);
 }
 
-// A voxel's place in its brick (0-63, voxelCoords): the transmission word's
-// high byte, written at upload (Renderer::loadMesh).
-uint voxelIndex(uvec4 v) {
-    return v.z >> 24;
-}
-
 vec3 voxelDepths(uvec4 v) {
     return vec3(uvec3(v.x, v.x >> 8, v.x >> 16) & 255u) * (1.0 / 16.0);
 }
@@ -231,6 +225,11 @@ bool voxelShrunkDraws(uint coverage, float f, float pixels, uint offset, float n
 // (mesh space), from its axis word (ClusterLod::voxelAxis: 4 bits per
 // direction +x, -x, +y, -y, +z, -z), weighted by d^2 like an ambient cube.
 const float kVoxelAxisDepthStep = 0.5;
+// A voxel's place in its brick (0-63, voxelCoords): its axis word's high
+// byte, written at upload (Renderer::loadMesh).
+uint voxelIndex(uint axisWord) {
+    return axisWord >> 24;
+}
 float voxelBoxDepth(uint axisWord, vec3 d) {
     uvec3 shift = 4u * (uvec3(0u, 2u, 4u) + uvec3(lessThan(d, vec3(0.0))));
     vec3 depth = vec3((uvec3(axisWord) >> shift) & 15u) * kVoxelAxisDepthStep;
