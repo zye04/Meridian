@@ -30,7 +30,6 @@ exec flock /tmp/meridian-gpu.lock ./build-release/game/game \
   --fov 110 \
   --sun 0.198 0.643 -0.740 \
   --voxel-self-shadow 0 \
-  --voxel-shadow-offset on \
   --cascade-ladder on \
   --grass-trunk on \
   --grass-banks on \
