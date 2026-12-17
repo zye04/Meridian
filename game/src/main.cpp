@@ -1003,7 +1003,7 @@ struct Options {
   float voxelNear = 0.0f;
   meridian::VoxelCoverage voxelCoverage = meridian::VoxelCoverage::AreaPixelPhase;
   meridian::Renderer::FoliageSpecularAa foliageSpecularAa = meridian::Renderer::FoliageSpecularAa::On;
-  meridian::Renderer::LeafLight leafLight = meridian::Renderer::LeafLight::On;
+  meridian::Renderer::LeafLight leafLight = meridian::Renderer::LeafLight::GiWeighted;
   meridian::Renderer::VoxelShadowOffset voxelShadowOffset = meridian::Renderer::VoxelShadowOffset::Off;
   meridian::Renderer::CrownFill crownFill = meridian::Renderer::CrownFill::On;
   meridian::Renderer::SkyReflection skyReflection = meridian::Renderer::SkyReflection::Mix;

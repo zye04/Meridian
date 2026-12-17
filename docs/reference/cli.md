@@ -690,19 +690,21 @@ the meadow, and so tree shadows on it, ~2.5x. And the crown fill on voxel crowns
 voxel self-shadow on its beam (it falls off with depth already): with
 `--voxel-crown-light` (in `--look clearings`; without it this part does
 nothing), shaded voxel crowns x1.27, the tracer's shortfall there.
-`--leaf-light off|on|gi-weighted` (default on; `off` for A/B): leaf triangles and leaf
+`--leaf-light off|on|gi-weighted` (default gi-weighted; `on` and `off` for A/B): leaf triangles and leaf
 voxels alike (lighting.glsl `setLeafLight`) keep the sun highlight and the
 ambient specular on the face seen as adaxial only, share 0.5 + 0.5 N.y of
 the normal toward the viewer (measured tree leaves: the abaxial face is
 diffuse); where the crown hides the sky (triangles: the crown sky
 visibility; voxels: the model's depth up and sideways, and along R) the leaf
 sees its neighbours, omega x the ambient (one scattering), both scaled by the
-micro shadow strength. GI off: this replaces the crown occlusion. GI on: it
-applies at full weight to the probes' ambient, which already traces the
-canopy, so inside the clipmap the crown darkens leaves twice; that is the
-look as chosen. `gi-weighted` (A/B, not default) weights the canopy term
-by the share the probes leave to the fallback (`sh.gi.remaining`), so the
-crown counts once; with `--gi off` it equals `on`.
+micro shadow strength. GI off: this replaces the crown occlusion, in every
+mode. GI on, `gi-weighted`: the crown factor applies only to the share the
+probes leave to the analytic fallback (`sh.gi.remaining`), E = P + r F A
+for the front and back ambient diffuse (`leafCanopyIrradiance`), since the
+probes already trace the canopy; the specular along R is weighted by the
+same share. `on` applies it at full weight to the probes' ambient as well,
+so inside the clipmap the crown darkens leaves twice (the look before
+2026-12-17).
 `--forest-patches off|on` (default off): forest patch proxies (spec
 `docs/history/designs/2026-12-02-forest-patch-proxies-design.md`, stage
 1). On, `setPlacement` bakes each placement cell's far-layer trees into 4 m
