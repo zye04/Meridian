@@ -65,11 +65,13 @@ void main() {
 
     vec4 displayed = displayedPosition(scene, relative);
     vec4 center = scene.viewProjection * displayed;
-    // The quad's axes on screen, in pixels: along `radial` it is `stretch`
-    // times as long (voxelRadialStretch), across it as before.
+    // The quad on screen, in pixels: `stretch` times as long along `radial`
+    // (voxelRadialStretch), as before across it. Symmetric, I + (s - 1) r r^T,
+    // so it is the identity on the optical axis and never turns the quad or
+    // its hashed placement with the radial direction as the camera turns.
     vec2 radial = vec2(1.0, 0.0);
     float stretch = cascade ? 1.0 : voxelRadialStretch(scene, displayed.xyz, center, radial);
-    mat2 axes = mat2(radial * stretch, vec2(-radial.y, radial.x));
+    mat2 axes = mat2(1.0) + (stretch - 1.0) * outerProduct(radial, radial);
     mat4 vp = scene.viewProjection;
     vec2 perMetre = cascade ? vec2(length(vec3(vp[0][0], vp[1][0], vp[2][0])),
                                    length(vec3(vp[0][1], vp[1][1], vp[2][1])))
