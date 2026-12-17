@@ -212,6 +212,11 @@ bool voxelPhaseDraws(float p, uint phase, uint phases, uint offset, float noise)
     float t = float(phases) * p;
     uint whole = uint(t);
     uint draws = min(whole + (noise < t - float(whole) ? 1u : 0u), phases);
+    // The eight phases of DLAA: the same in shifts.
+    if (phases == 8u) {
+        uint j = (phase + offset) & 7u;
+        return ((j + 1u) * draws) >> 3 > (j * draws) >> 3;
+    }
     uint j = (phase + offset) % phases;
     return (j + 1u) * draws / phases > j * draws / phases;
 }
