@@ -2010,6 +2010,11 @@ int main(int argc, char **argv) {
     if (!options.groundCover) {
       material.sward.fullDistance = 0.0f;
     }
+    // With generated blades the sward is their canopy: their transmission
+    // (mesh.frag's grass path transmits 0.35 of what a lit face reflects).
+    if (options.grass) {
+      material.sward.transmission = 0.35f / 1.35f;
+    }
   }
   if (options.trees) {
     material.forestLayerId = kForestLayerId;
