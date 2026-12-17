@@ -133,6 +133,10 @@ struct Sward {
   // clump width this gives the ground the sward covers, 1 - exp(-density x
   // clumps x clump area) (clumps placed at random overlap, Poisson).
   float clumpsPerArea = 0.0f;
+  // The share of `color` the sun lights (the sky lights all of it): a
+  // canopy of blades hides more of itself from the sun than from the sky,
+  // so its sky colour is the brighter (game: measured against the blades).
+  float sunScale = 1.0f;
 };
 
 // The ground turns to rock as the terrain normal's y falls from

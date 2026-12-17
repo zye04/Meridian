@@ -484,6 +484,7 @@ void Renderer::setTerrainMaterial(const TerrainMaterial &material) {
   terrain.swardDepth = material.sward.depth;
   terrain.swardExtinction = material.sward.extinction;
   terrain.swardTransmission = material.sward.transmission;
+  terrain.swardSunScale = material.sward.sunScale;
   terrain.swardFullDistance = material.sward.fullDistance;
   terrain.swardMottle = std::clamp(material.swardMottle, 0.0f, 1.0f);
   terrain.swardFarDistance = std::max(material.swardFarDistance, 0.0f);
