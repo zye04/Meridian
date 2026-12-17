@@ -56,7 +56,9 @@ add_library(mikktspace STATIC ${mikktspace_SOURCE_DIR}/mikktspace.c)
 target_include_directories(mikktspace SYSTEM PUBLIC ${mikktspace_SOURCE_DIR})
 target_compile_options(mikktspace PRIVATE -w)
 target_compile_options(fastgltf PRIVATE -w)
-target_compile_options(fastgltf_simdutf PRIVATE -w)
+if(TARGET fastgltf_simdutf) # absent when fastgltf finds a system simdutf
+  target_compile_options(fastgltf_simdutf PRIVATE -w)
+endif()
 # Third-party code: no warnings, and always optimized and unsanitized. The
 # encoder is unusably slow in Debug, and its UB reports are upstream bugs we
 # can't act on.
