@@ -250,7 +250,12 @@ void main() {
                     (sh.specularLight - debugSunSpecular) * debugScale, vec2(0.0));
     endInvocationInterlockARB();
 #endif
+#ifdef GRASS
     outDiffuseAlbedo = vec4(sh.diffuseColor, 1.0);
+#else
+    // Alpha 0 marks terrain: the ground cache takes its albedo only from it (gi_albedo.comp).
+    outDiffuseAlbedo = vec4(sh.diffuseColor, 0.0);
+#endif
     outSpecularAlbedo = vec4(mix(sh.dfg.xxx, sh.dfg.yyy, sh.f0), 1.0);
     outNormalRoughness = vec4(sh.N, sh.perceptualRoughness);
     outSunLight = vec4(sunRadiance * pc.scene.sunIlluminance * pc.scene.exposure.exposure, 1.0);

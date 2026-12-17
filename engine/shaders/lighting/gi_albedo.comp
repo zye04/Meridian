@@ -9,15 +9,14 @@
 #include "gi.glsl"
 
 // The ground cache's albedo from the rendered image (gi.glsl). SCATTER: each
-// visible pixel on or near the terrain (within kMaxHeight above it: not
-// rocks, trunks or walls) adds its diffuse albedo to the accumulator of the
-// texel it lies in, at every level whose window holds it. RESOLVE: per
-// texel, blends the mean of what was added into the stored albedo and
-// raises its confidence.
+// visible terrain pixel (diffuse albedo alpha 0, mesh.frag; not grass, rocks,
+// trunks or leaves, whatever their height) adds its diffuse albedo to the
+// accumulator of the texel it lies in, at every level whose window holds it.
+// RESOLVE: per texel, blends the mean of what was added into the stored
+// albedo and raises its confidence.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const float kMaxHeight = 1.5;
 const float kFixed = 1023.0;
 const float kRate = 0.1;
 
@@ -35,8 +34,9 @@ void main() {
     if (any(greaterThanEqual(pixel, size)) || terrain.width == 0u) {
         return;
     }
+    vec4 surface = texelFetch(albedoImage, pixel, 0);
     float depth = texelFetch(depthImage, pixel, 0).r;
-    if (depth == 0.0) {
+    if (depth == 0.0 || surface.a != 0.0) {
         return;
     }
     vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
@@ -45,10 +45,7 @@ void main() {
     // The depth holds the displayed position; the world is flat.
     relative.y += curvatureDrop(pc.scene, relative);
     vec3 p = pc.scene.cameraPosition + relative;
-    if (p.y - terrainHeight(terrain, p.xz) > kMaxHeight) {
-        return;
-    }
-    uvec3 albedo = uvec3(texelFetch(albedoImage, pixel, 0).rgb * kFixed + 0.5);
+    uvec3 albedo = uvec3(surface.rgb * kFixed + 0.5);
     GiBuffer gi = pc.scene.gi;
     for (uint k = 0u; k < kGiGroundLevels; ++k) {
         GiLevel level = gi.ground[k];

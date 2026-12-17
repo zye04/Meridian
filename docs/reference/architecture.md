@@ -525,7 +525,9 @@ the layouts behind them.
   blend op MAX), all others have write mask 0; the cloud composite raises
   it to the cloud coverage (`max`, as a storage image).
 - Scene attachments: 0 HDR RGBA16F, 1 motion RG16F, 2 transparency mask
-  R8, 3 diffuse albedo RGBA8 (`diffuseColor`), 4 specular albedo RGBA8
+  R8, 3 diffuse albedo RGBA8 (`diffuseColor`; alpha 0 on terrain, 1 on
+  everything else, so the ground cache takes its albedo only from terrain
+  pixels, gi_albedo.comp), 4 specular albedo RGBA8
   (the DFG pre-integrated `mix(dfg.x, dfg.y, f0)`), 5 normal RGBA16F (world
   `N`, facing the viewer on double-sided surfaces) with perceptual roughness
   in alpha; 6 sun light RGBA16F (contact shadows); 7 with `--visibility on`
