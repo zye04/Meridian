@@ -9029,3 +9029,26 @@ Not done: the ambient specular along R keeps the weighted mix (lane leafspec's s
 ## GI ground cache: albedo only from terrain, with the matching matrix (2026-12-17)
 
 The ground cache's screen albedo feedback (gi_albedo.comp) had two camera-dependent inputs, both from the Astra review (4.3). First, it rebuilt positions from the jittered depth with the unjittered inverse: at the start view 2.2 % of samples landed in another 1 m texel (1.2 % in the forest), so it now uses `viewProjection`. Second, it accepted any pixel within 1.5 m of the terrain height, so trunk bases, rocks, low leaves and blades fed the ground. Terrain now writes diffuse albedo alpha 0 (mesh.frag; every other writer 1), and the scatter takes only those pixels. Two routes to one frozen forest pose: level-0 texels differing by more than 1/255 went from 21.8 % to 11.9 %, and ground radiance difference from 8.6 % to 5.4 %. The rest is the screen path itself (material by distance, the 0.1 blend), which only a world-side reflectance removes. Whole frames at settled poses unchanged within the floor; `--gi off` identical.
+
+## Leaf sky sheen and the neighbours specular AA (leafspec lane, 2026-12-17)
+
+- **Sheen:** the blue-grey layer on shaded leaves is the ambient specular
+  (+18 % luminance, b/g 0.587 -> 0.690 on shaded leaves of the branch view
+  `-292.4 1232.8 401.6 2.356 -0.35`), but the path tracer shows it too and
+  bluer (shaded leaves raster/reference Y 0.86 and 0.91, b/g 0.886 vs 0.991 and
+  0.982 vs 1.094 at the branch and forest views). Not changed: removing it
+  would compensate the asset's reflectance. `--sky-reflection` modes leave it
+  (filtered-horizon b/g 0.655); a prefiltered sky changes sharpness, not hue,
+  so it was not built. Sunlit leaves' pale white is sun specular, and they
+  sit 1.1-1.2x the reference.
+- **Neighbours AA (`001b7067`):** both neighbours per axis instead of the
+  quad's XOR partner; the same mesh across clusters is the same leaf when a
+  vertex is shared. Raw leaf roughness jumping > 0.2 between consecutive
+  frames (forest view): 13.1 % -> 7.7 % (on: 2.5 %). The final image was
+  already steady through DLSS (frame pair 1.001/255 vs on 1.007). Median leaf
+  roughness 0.555 -> 0.651. Flecks at p21 (lone light1 hornbeam) 928 -> 843
+  pixels > 180. Resolve +0.03 ms.
+- **Leaf specular split (`57ebcffd`):** with gi-weighted, the crown acts on
+  the fallback's share of the reflection only, as on the diffuse. No
+  measurable change at the start, branch or forest views (signed mean diff
+  <= 0.001/255); it acts only on leaves beyond the probes.
