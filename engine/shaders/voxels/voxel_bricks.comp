@@ -262,6 +262,9 @@ void main() {
         }
         barrier();
         uvec2 drawnMask = uvec2(0u);
+        // The first voxel this thread draws, as the list holds it: most
+        // threads draw none or one, and need not find it again to emit it.
+        uint firstDrawn = 0u;
         uint area = 0u, subpixel = 0u;
         for (uint t = 0u; i + t * 64u < items; ++t) {
             uint k = presentBrick(i + t * 64u, kept);
@@ -284,6 +287,9 @@ void main() {
                 bool whole = voxelDrawsWhole(scene.voxelCoverage, scene.shadowView != 0u, packedVoxel);
                 if (whole ? voxelDraws(packedVoxel, opacity, voxelUnit(hash.x))
                           : voxelShrunkDraws(scene.voxelCoverage, opacity, pixels, hash.z, voxelUnit(hash.x))) {
+                    if (drawnMask == uvec2(0u)) {
+                        firstDrawn = rankedPool[k] << 6 | voxel;
+                    }
                     drawnMask[t >> 5] |= 1u << (t & 31u);
                     if (!whole) {
                         pixels *= voxelAreaFraction(opacity, pixels);
@@ -306,17 +312,22 @@ void main() {
             }
         }
         barrier();
+        bool first = true;
         for (uint w = 0u; w < 2u; ++w) {
             while (drawnMask[w] != 0u && slot < quadCount) {
                 uint t = w * 32u + uint(findLSB(drawnMask[w]));
                 drawnMask[w] &= drawnMask[w] - 1u;
-                // Found again: up to 64 items per thread leave no room to keep it.
-                uint k = presentBrick(i + t * 64u, kept);
-                uint pool = rankedPool[k];
-                uint voxel = voxelIndex(pools.axis.words[pools.bricks.bricks[pool].firstVoxel +
-                                                         (i + t * 64u - brickStart[k])]);
+                uint drawn = firstDrawn;
+                if (!first) {
+                    // Found again: up to 64 items per thread leave no room to keep them all.
+                    uint k = presentBrick(i + t * 64u, kept);
+                    uint pool = rankedPool[k];
+                    drawn = pool << 6 | voxelIndex(pools.axis.words[pools.bricks.bricks[pool].firstVoxel +
+                                                                    (i + t * 64u - brickStart[k])]);
+                }
+                first = false;
                 scene.voxelInstances.entries[quadBase + quadFirst + slot++] =
-                    uvec2(clusterEntry | sunState << 31, pool << 6 | voxel);
+                    uvec2(clusterEntry | sunState << 31, drawn);
             }
         }
         barrier();
