@@ -456,6 +456,18 @@ float leafCanopyWeight(Shading sh) {
     return pc.scene.leafLight == kLeafLightGiWeighted && pc.scene.giMode != 0u ? sh.gi.remaining : 1.0;
 }
 
+// The canopy term on a leaf's diffuse irradiance `irradiance`, the probes'
+// share plus `analytic` x the share left to the fallback. GiWeighted puts
+// the crown factor on the fallback's share alone (E = P + r F A): the
+// probes' energy already went through the canopy and stays as it is.
+vec3 leafCanopyIrradiance(Shading sh, vec3 irradiance, vec3 analytic, float visibility) {
+    vec3 crown = mix(sh.leafAlbedo, vec3(1.0), visibility);
+    if (pc.scene.leafLight == kLeafLightGiWeighted && pc.scene.giMode != 0u) {
+        return irradiance + sh.gi.remaining * (crown - 1.0) * analytic;
+    }
+    return crown * irradiance;
+}
+
 // `surfaceShadow`: the surface's own sun occlusion on top of the ray's
 // `visibility` (micro shadow, parallax self-shadow); 1 where it has none.
 void addSunLight(inout Shading sh, float visibility, float surfaceShadow) {
@@ -488,9 +500,9 @@ void addAmbientLight(inout Shading sh, float occlusion) {
     vec3 R = reflect(-sh.V, sh.N);
     vec3 roughIrradiance = skyIrradiance;
     float nearVisibility = 1.0;
+    vec3 analytic = diffuseIrradiance;
     if (pc.scene.giMode != 0u) {
         sh.gi = giSample(sh.worldPosition, sh.N);
-        vec3 analytic = diffuseIrradiance;
         diffuseIrradiance = giIrradiance(sh.gi, sh.N, diffuseIrradiance);
         if (pc.scene.giMode == 2u) {
             // The near field lets the probes through where it is open, along
@@ -539,7 +551,7 @@ void addAmbientLight(inout Shading sh, float occlusion) {
         // Lit by the ambient that reaches this point (the probes' or the sky's).
         vec3 open = diffuseIrradiance;
         float weight = leafCanopyWeight(sh);
-        diffuseIrradiance = mix(open, mix(sh.leafAlbedo * open, open, sh.leafVisibility), weight);
+        diffuseIrradiance = leafCanopyIrradiance(sh, open, analytic, sh.leafVisibility);
         skyRadiance = mix(skyRadiance, mix(sh.leafAlbedo * open / kPi, skyRadiance, sh.leafVisibilityR), weight);
     }
     vec3 specularReflectance = mix(sh.dfg.xxx, sh.dfg.yyy, sh.f0) * sh.energyCompensation;
@@ -607,13 +619,12 @@ void addTransmittedAmbient(inout Shading sh, vec3 transmitted, float occlusion) 
     vec3 groundIrradiance =
         kGroundAlbedo * (sh.sunAtSurface * max(sh.L.y, 0.0) + skyIrradiance);
     vec3 backIrradiance = mix(groundIrradiance, skyIrradiance, -sh.N.y * 0.5 + 0.5);
+    vec3 analytic = backIrradiance;
     if (pc.scene.giMode != 0u) {
         backIrradiance = giIrradiance(sh.gi, -sh.N, backIrradiance);
     }
     if (sh.leafVisibility >= 0.0) {
-        backIrradiance = mix(backIrradiance,
-                             mix(sh.leafAlbedo * backIrradiance, backIrradiance, sh.leafVisibility),
-                             leafCanopyWeight(sh));
+        backIrradiance = leafCanopyIrradiance(sh, backIrradiance, analytic, sh.leafVisibility);
     }
     sh.diffuseLight += transmitted / kPi * backIrradiance *
                        multiBounceOcclusion(occlusion, sh.diffuseColor);
