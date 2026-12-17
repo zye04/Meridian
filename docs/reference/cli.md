@@ -481,19 +481,15 @@ sward, holds on slopes up to where the ground turns to rock (48 degrees,
 `--grass off|blades` (default off): the ground-cover generator (spec
 `docs/history/designs/2026-12-03-ground-cover-generator.md`): curved grass
 blades generated on the GPU every frame in nested patch grids around the camera
-(0.375 m patches to 12 m, doubling per level to 384 m), wherever the sward grows
-(its density bake; without placement, ground under ~35 degrees); the blades
-sink into the sward over the last quarter of that range, where one is about a
-pixel. A blade's sun and sky visibility is its own (Beer-Lambert through the
-canopy's leaf area above each point, the sward's extinction; no contact
-shadows on blades), the same at every distance. The flag also gives the sward
-the blades' green (halfway between the olive sward-only tint and the scanned
-grass's, unless `--grass-tint` is given), their transmission, a sky colour
-measured against them (`Sward::sunScale`) and a grass grain
+(0.375 m patches to 12 m, doubling per level to 192 m), wherever the sward grows
+(its density bake; without placement, ground under ~35 degrees); far out the blades
+converge to the sward and sink into it, so the field has no visible end. The flag
+also gives the sward the blades' green (halfway between the olive sward-only tint
+and the scanned grass's, unless `--grass-tint` is given) and a grass grain
 (`TerrainMaterial::swardGrain`, decisions.md "Sward grain"). No placement, no
 instance ids, no shadow casting; the blades sway in the wind. Costs about
-1.3 ms at the start view (blades 0.71 ms in `scene grass`, the grain ~0.9 ms
-in `scene terrain`). `--effects grass=0` hides the blades per view
+1.2 ms at the start view (blades 0.33 ms, the grain ~0.9 ms in `scene
+terrain`). `--effects grass=0` hides the blades per view
 (the sward keeps the flag's tint and grain), for on/off pairs.
 `--grass-tint R G B` (each 0..4) replaces the grass tint (default 1.15 1.9 0.95; linear
 multipliers on the scanned grass albedo, the blades clamp each channel at 2):
