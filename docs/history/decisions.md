@@ -9025,3 +9025,7 @@ visibility the 2 m field lacks). Backlit crowns (start position, yaw 0.26 pitch 
 gi-weighted: start 1.06, interior 16.28, backlit 1.94 /255. GPU interior 13.26 -> 13.26 ms.
 Not done: the ambient specular along R keeps the weighted mix (lane leafspec's split);
 `--gi hybrid` near-field visibility for leaves now applies to the fallback share only.
+
+## GI ground cache: albedo only from terrain, with the matching matrix (2026-12-17)
+
+The ground cache's screen albedo feedback (gi_albedo.comp) had two camera-dependent inputs, both from the Astra review (4.3). First, it rebuilt positions from the jittered depth with the unjittered inverse: at the start view 2.2 % of samples landed in another 1 m texel (1.2 % in the forest), so it now uses `viewProjection`. Second, it accepted any pixel within 1.5 m of the terrain height, so trunk bases, rocks, low leaves and blades fed the ground. Terrain now writes diffuse albedo alpha 0 (mesh.frag; every other writer 1), and the scatter takes only those pixels. Two routes to one frozen forest pose: level-0 texels differing by more than 1/255 went from 21.8 % to 11.9 %, and ground radiance difference from 8.6 % to 5.4 %. The rest is the screen path itself (material by distance, the 0.1 blend), which only a world-side reflectance removes. Whole frames at settled poses unchanged within the floor; `--gi off` identical.
