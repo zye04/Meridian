@@ -8,6 +8,16 @@ namespace meridian::editor {
 
 void Editor::addPanel(Panel panel) { panels_.push_back(std::move(panel)); }
 
+bool Editor::togglePanel(std::string_view title) {
+  for (Panel &panel : panels_) {
+    if (panel.title == title && !panel.ownsWindow) {
+      panel.open = !panel.open;
+      return true;
+    }
+  }
+  return false;
+}
+
 void Editor::addMenu(std::string name, std::function<void()> items) {
   menus_.emplace_back(std::move(name), std::move(items));
 }

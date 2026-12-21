@@ -70,6 +70,7 @@ std::string lookToJson(const Look &look) {
                            ",\n  \"effectBloom\": " + number(e.bloom) +
                            ",\n  \"effectCloudOutline\": " + number(e.cloudOutline) +
                            ",\n  \"effectCloudFootprint\": " + number(e.cloudFootprint) +
+                           ",\n  \"effectCloudBaseLight\": " + number(e.cloudBaseLight) +
                            ",\n  \"effectCloudCirrusBreakup\": " + number(e.cloudCirrusBreakup) +
                            ",\n  \"effectCloudFlatBase\": " + number(e.cloudFlatBase) +
                            ",\n  \"effectCloudCirrusVeil\": " + number(e.cloudCirrusVeil) +
@@ -109,6 +110,9 @@ Look lookFromJson(std::string_view json, const Look &base) {
   e.bloom = flag("effectBloom", b.bloom);
   e.cloudOutline = meridian::jsonNumber(json, "effectCloudOutline").value_or(b.cloudOutline);
   e.cloudFootprint = flag("effectCloudFootprint", b.cloudFootprint);
+  // A registered setting now (sky.cloud-base-light): main.cpp puts the file's
+  // value in the settings' user layer; kept here so the file round-trips.
+  e.cloudBaseLight = meridian::jsonNumber(json, "effectCloudBaseLight").value_or(b.cloudBaseLight);
   e.cloudCirrusBreakup = meridian::jsonNumber(json, "effectCloudCirrusBreakup").value_or(b.cloudCirrusBreakup);
   e.cloudFlatBase = meridian::jsonNumber(json, "effectCloudFlatBase").value_or(b.cloudFlatBase);
   e.cloudCirrusVeil = meridian::jsonNumber(json, "effectCloudCirrusVeil").value_or(b.cloudCirrusVeil);

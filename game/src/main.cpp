@@ -922,7 +922,11 @@ meridian::Effects parseEffects(const std::string &text, std::vector<CliSetting> 
     }
     const std::string name = item.substr(0, eq);
     if (const ctl::Setting *setting = settingsRegistry().findLegacyEffect(name)) {
-      registered.push_back({std::string(setting->spec.key), item.substr(eq + 1), "--effects " + name});
+      std::string value = item.substr(eq + 1);
+      if (setting->type == ctl::Type::Bool) { // --effects bools were any number, on when != 0
+        value = std::stof(value) != 0.0f ? "on" : "off";
+      }
+      registered.push_back({std::string(setting->spec.key), value, "--effects " + name});
       continue;
     }
     const float value = std::stof(item.substr(eq + 1));
@@ -1289,6 +1293,8 @@ Options parseOptions(int argc, char **argv) {
     } else if (arg == "--bloom") {
       options.bloom = meridian::Bloom{number(i), number(i)};
     } else if (arg == "--effects" && i + 1 < argc) {
+      std::erase_if(options.settings,
+                    [](const CliSetting &e) { return e.origin.starts_with("--effects"); });
       options.effects = parseEffects(argv[++i], options.settings);
     } else if (arg == "--shadows") {
       const std::string mode = argv[++i];
@@ -1421,6 +1427,8 @@ Options parseOptions(int argc, char **argv) {
       effects.cloudShadowStrength = 0.6f;
       effects.cloudFootprint = true;
       effects.shadeLight = true;
+      std::erase_if(options.settings,
+                    [](const CliSetting &e) { return e.origin.starts_with("--effects"); });
       options.effects = effects;
       options.shadeLight = true;
       options.voxelLeafAmbient = meridian::Renderer::VoxelLeafAmbient::Crown;
@@ -1894,15 +1902,34 @@ int scoreForest(const Options &options) {
   return 0;
 }
 
-// The inspector's "Restart with these settings": starts this binary again
-// with the launch's arguments, then every live edit and staged load-phase
-// change as --set (later flags win), then the current camera.
-[[noreturn]] void restartWithSettings(int argc, char **argv, const ctl::Stack &settings,
-                                      const meridian::Camera &camera) {
+// The arguments of a restart ("Restart with these settings", the restart
+// command): the launch's, without the one-shot --editor-command and --set-at
+// (they would redo themselves over the edits), then --editor if the editor
+// is open, every live edit and staged load-phase change as --set (later
+// flags win), and the current camera.
+std::vector<std::string> restartArgs(int argc, char **argv, const ctl::Stack &settings,
+                                     const meridian::Camera &camera, bool editorMode) {
   const ctl::Registry &registry = settings.registry();
-  std::vector<std::string> args(argv, argv + argc);
+  std::vector<std::string> args;
+  bool hasEditor = false;
+  for (int i = 0; i < argc; ++i) {
+    const std::string_view arg = argv[i];
+    if (arg == "--editor-command" && i + 1 < argc) {
+      i += 1;
+      continue;
+    }
+    if (arg == "--set-at" && i + 2 < argc) {
+      i += 2;
+      continue;
+    }
+    hasEditor = hasEditor || arg == "--editor";
+    args.emplace_back(arg);
+  }
+  if (editorMode && !hasEditor) {
+    args.emplace_back("--editor");
+  }
   const auto set = [&](const std::string &key, const ctl::Value &value) {
-    args.push_back("--set");
+    args.emplace_back("--set");
     args.push_back(key + "=" + registry.format(*registry.find(key), value));
   };
   for (const auto &[key, entry] : settings.entries(ctl::Layer::Live)) {
@@ -1914,30 +1941,17 @@ int scoreForest(const Options &options) {
   char pose[160];
   std::snprintf(pose, sizeof(pose), "%.3f %.3f %.3f %.4f %.4f", camera.position.x,
                 camera.position.y, camera.position.z, camera.yaw, camera.pitch);
-  args.push_back("--camera");
-  for (std::istringstream words(pose); words;) {
-    std::string word;
-    if (words >> word) {
-      args.push_back(word);
-    }
+  args.emplace_back("--camera");
+  std::istringstream words(pose);
+  for (std::string word; words >> word;) {
+    args.push_back(word);
   }
-  std::printf("Restarting:");
-  for (const std::string &arg : args) {
-    std::printf(" %s", arg.c_str());
-  }
-  std::printf("\n");
-  std::fflush(stdout);
-  std::vector<char *> pointers;
-  for (std::string &arg : args) {
-    pointers.push_back(arg.data());
-  }
-  pointers.push_back(nullptr);
-  execv("/proc/self/exe", pointers.data());
-  std::perror("restart: execv");
-  std::exit(1);
+  return args;
 }
 
-int main(int argc, char **argv) {
+// The game itself; `restart` is filled when it should start again (main
+// does that once everything here has shut down).
+int run(int argc, char **argv, std::vector<std::string> &restart) {
   Options options = parseOptions(argc, argv);
   // The olive sward-only tint stands in for missing blades; with generated
   // blades the sward and blades share one green halfway between it and the
@@ -2309,6 +2323,24 @@ int main(int argc, char **argv) {
         throw std::runtime_error("cannot read grade file " + o.gradePath->string());
       }
     }
+    // The grade file's registered effects (sky.cloud-base-light) are the
+    // settings' user layer: under presets and the command line, and unused
+    // when --effects is given, as the file's effects were.
+    settings.clear(ctl::Layer::User);
+    if ((o.gradePath || interactive) && !o.effects) {
+      if (std::ifstream file(gradePath); file) {
+        std::stringstream text;
+        text << file.rdbuf();
+        if (const auto value = meridian::jsonNumber(text.str(), "effectCloudBaseLight")) {
+          try {
+            settings.put(ctl::Layer::User, "sky.cloud-base-light", *value, gradePath.string());
+          } catch (const std::invalid_argument &error) {
+            std::fprintf(stderr, "%s: %s (ignored)\n", gradePath.c_str(), error.what());
+          }
+        }
+      }
+    }
+    applySettings();
     return GradePanel(builtIn, look, gradePath);
   };
   GradePanel gradePanel = setLook(options);
@@ -2329,6 +2361,9 @@ int main(int argc, char **argv) {
   // waits for the GPU, which must not happen inside an ImGui frame).
   bool settingsDirty = false;
   bool panelOpen = gradePanel.visible() || nrPanel.visible() || inspectorOpen; // any panel: cursor free, camera still
+  if (inspectorOpen) {
+    window.setCursorCaptured(false);
+  }
   perf.setVisible(options.overlayPerf);
   meridian::Camera camera = start;
   camera.position = ground(0.0f, 0.0f) + meridian::Vec3{0.0f, 1.7f, 0.0f};
@@ -2408,9 +2443,10 @@ int main(int argc, char **argv) {
     putCommandLine(*run);
     settings.resolve();
     for (const ctl::Setting &setting : registry.all()) {
-      if (setting.spec.phase != ctl::Phase::Live) {
-        meridian::RendererSettings launch = launchSettings;
-        if (setting.get(&launch) != registry.get(setting)) {
+      // launchSettings is a RendererSettings: compare only its own fields.
+      if (setting.spec.phase != ctl::Phase::Live &&
+          setting.owner == typeid(meridian::RendererSettings)) {
+        if (setting.get(&launchSettings) != registry.get(setting)) {
           throw std::runtime_error("view " + view.name + ": " + std::string(setting.spec.key) +
                                    " needs a reload: give it to the launch, not to a view");
         }
@@ -2534,6 +2570,8 @@ int main(int argc, char **argv) {
   // ---- The editor (F1, --editor): a docked engine UI over the 3D view ----
   // Commands are what the console, and later scripts and agents, run; the
   // panels and menus call the same things.
+  // Capture runs may show it too (their input is off): checks of the UI itself.
+  bool editorMode = options.editor;
   bool editorSelect = false; // a click or `select`: pick after this frame's draw
   uint32_t selectX = 0, selectY = 0;
   ctl::Commands commands;
@@ -2546,9 +2584,14 @@ int main(int argc, char **argv) {
     ctl::readPreset(file, ctl::Layer::Preset, path);
     size_t staged = 0;
     for (const auto &[key, entry] : file.entries(ctl::Layer::Preset)) {
-      if (registry.find(key)->spec.phase == ctl::Phase::Load) {
-        settings.stage(key, entry.value);
-        ++staged;
+      const ctl::Setting &setting = *registry.find(key);
+      if (setting.spec.phase == ctl::Phase::Load) {
+        if (entry.value == registry.get(setting)) {
+          settings.unstage(key);
+        } else {
+          settings.stage(key, entry.value);
+          ++staged;
+        }
       } else {
         settings.put(ctl::Layer::Live, key, entry.value, path.string());
       }
@@ -2672,8 +2715,10 @@ int main(int argc, char **argv) {
                   return ctl::Result{true, text};
                 }});
   commands.add({"restart", "", "starts again with every live edit and staged change",
-                [&](std::span<const std::string>) -> ctl::Result {
-                  restartWithSettings(argc, argv, settings, camera);
+                [&](std::span<const std::string>) {
+                  restart = restartArgs(argc, argv, settings, camera, editorMode);
+                  window.close(); // the loop ends, everything shuts down, main restarts
+                  return ctl::Result{true, "restarting after this frame"};
                 }});
   commands.add({"select", "[X Y]",
                 "selects what a render pixel shows (default the centre), as a click does",
@@ -2690,6 +2735,22 @@ int main(int argc, char **argv) {
                   editorSelect = true;
                   return ctl::Result{true, "selecting after the next frame"};
                 }});
+  commands.add({"filter", "solo|hide instance|material ID | clear",
+                "solo or hide one instance or material (as F8 and the Details panel do)",
+                [&](std::span<const std::string> args) {
+                  if (args.size() == 1 && args[0] == "clear") {
+                    renderer.setDebugFilter({});
+                    return ctl::Result{true, "filter cleared"};
+                  }
+                  if (args.size() != 3 || (args[0] != "solo" && args[0] != "hide") ||
+                      (args[1] != "instance" && args[1] != "material")) {
+                    return ctl::Result{false, "filter takes solo|hide instance|material ID, or clear"};
+                  }
+                  renderer.setDebugFilter({args[0] == "solo" ? meridian::DebugFilterMode::Solo
+                                                             : meridian::DebugFilterMode::Hide,
+                                           args[1] == "material", uint32_t(std::stoul(args[2]))});
+                  return ctl::Result{true, "filter " + args[0] + " " + args[1] + " " + args[2]};
+                }});
   commands.add({"quit", "", "closes the game", [&](std::span<const std::string>) {
                   window.close();
                   return ctl::Result{true, "bye"};
@@ -2698,9 +2759,10 @@ int main(int argc, char **argv) {
   meridian::editor::Editor editor;
   meridian::editor::StatsPanel statsPanel;
   meridian::editor::DebugPanel debugPanel;
-  // Capture runs may show it too (their input is off): checks of the UI itself.
-  bool editorMode = options.editor;
+  debugPanel.setRun([&](const std::string &line) { console.run(line); });
   bool f1WasDown = false;
+  bool escWasDown = false;
+  bool dropTextFocus = false;
   bool editorNav = false;       // right mouse held over the view: flying
   float flySpeedScale = 1.0f;
   char presetPathInput[512] = "presets/";
@@ -2749,7 +2811,7 @@ int main(int argc, char **argv) {
     ImGui::Separator();
     if (ImGui::MenuItem("Clear solo/hide", nullptr, false,
                         renderer.debugFilter().mode != meridian::DebugFilterMode::None)) {
-      renderer.setDebugFilter({});
+      console.run("filter clear");
     }
   });
   editor.addMenu("World", [&] {
@@ -2939,8 +3001,15 @@ int main(int argc, char **argv) {
     lastFrame = now;
 
     window.pollEvents();
-    if (window.isKeyDown(meridian::Key::Escape) && !ImGui::GetIO().WantTextInput) {
-      window.close();
+    {
+      // Edge-triggered and never while a text field or popup has the keys:
+      // Esc there only leaves the field.
+      const bool escDown = window.isKeyDown(meridian::Key::Escape);
+      if (escDown && !escWasDown && !ImGui::GetIO().WantTextInput &&
+          !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId)) {
+        window.close();
+      }
+      escWasDown = escDown;
     }
     if (totalFrames > 0) { // the first frame's time is loading
       perf.addFrame(frameMs, renderer);
@@ -2979,8 +3048,12 @@ int main(int argc, char **argv) {
         nrPanel.handleToggle(window);
       }
       const bool f2Down = window.isKeyDown(meridian::Key::F2);
-      if (f2Down && !f2WasDown && !typing && !editorMode) {
-        inspectorOpen = !inspectorOpen;
+      if (f2Down && !f2WasDown && !typing) {
+        if (editorMode) {
+          editor.togglePanel("Settings###settings");
+        } else {
+          inspectorOpen = !inspectorOpen;
+        }
       }
       f2WasDown = f2Down;
       if (editorMode) {
@@ -2993,6 +3066,7 @@ int main(int argc, char **argv) {
         if (rmb && !editorNav && editor.viewportHovered()) {
           editorNav = true;
           window.setCursorCaptured(true);
+          dropTextFocus = true; // WASD fly, not type into the console
         } else if (!rmb && editorNav) {
           editorNav = false;
           window.setCursorCaptured(false);
@@ -3010,23 +3084,23 @@ int main(int argc, char **argv) {
       }
       fWasDown = fDown;
       const bool f5Down = window.isKeyDown(meridian::Key::F5);
-      if (f5Down && !f5WasDown) {
+      if (f5Down && !f5WasDown && !typing) {
         const auto next = (uint32_t(renderer.debugView()) + 1) % uint32_t(meridian::DebugView::Count);
         renderer.setDebugView(meridian::DebugView(next));
         std::printf("Debug view: %s\n", meridian::debugViewName(meridian::DebugView(next)));
       }
       f5WasDown = f5Down;
       const bool f6Down = window.isKeyDown(meridian::Key::F6);
-      reportRequested = f6Down && !f6WasDown;
+      reportRequested = reportRequested || (f6Down && !f6WasDown && !typing);
       f6WasDown = f6Down;
       const bool f7Down = window.isKeyDown(meridian::Key::F7);
-      if (f7Down && !f7WasDown) {
+      if (f7Down && !f7WasDown && !typing) {
         timeFrozen = !timeFrozen;
         std::printf("Time: %s\n", timeFrozen ? "frozen" : "running");
       }
       f7WasDown = f7Down;
       const bool f8Down = window.isKeyDown(meridian::Key::F8);
-      if (f8Down && !f8WasDown) {
+      if (f8Down && !f8WasDown && !typing) {
         startFilter((filterStep + 1) % int(std::size(kFilterSteps)));
       }
       f8WasDown = f8Down;
@@ -3088,11 +3162,16 @@ int main(int argc, char **argv) {
         reportRequested || (options.reportAt > 0 && totalFrames == options.reportAt);
     if (reporting) {
       report.begin(renderer);
+      reportRequested = false;
     }
     const bool crosshair = renderer.debugView() != meridian::DebugView::None;
     if (panelOpen || perf.visible() || crosshair || editorMode) {
       renderer.beginOverlay();
       if (editorMode) {
+        if (dropTextFocus) {
+          ImGui::SetWindowFocus(nullptr);
+          dropTextFocus = false;
+        }
         editor.draw();
         if (openLoadPreset) {
           ImGui::OpenPopup("Load settings preset");
@@ -3118,11 +3197,9 @@ int main(int argc, char **argv) {
         // target is kept for this frame, and picked after its draw.
         if (!editorNav && editor.viewportHovered() &&
             ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
-          int width = 0, height = 0;
-          window.framebufferSize(width, height);
           const ImGuiIO &io = ImGui::GetIO();
-          const float fx = io.MousePos.x * io.DisplayFramebufferScale.x / float(std::max(width, 1));
-          const float fy = io.MousePos.y * io.DisplayFramebufferScale.y / float(std::max(height, 1));
+          const float fx = std::clamp(io.MousePos.x / std::max(io.DisplaySize.x, 1.0f), 0.0f, 1.0f);
+          const float fy = std::clamp(io.MousePos.y / std::max(io.DisplaySize.y, 1.0f), 0.0f, 1.0f);
           selectX = std::min(uint32_t(fx * float(renderer.renderWidth())), renderer.renderWidth() - 1);
           selectY = std::min(uint32_t(fy * float(renderer.renderHeight())), renderer.renderHeight() - 1);
           renderer.keepDebugTargets(true);
@@ -3152,7 +3229,7 @@ int main(int argc, char **argv) {
         }
         if (changes.effects) {
           effectsBase = gradePanel.effects();
-          applySettings();
+          settingsDirty = true; // applied before the next frame, not inside this ImGui frame
         }
         if (changes.bloom) {
           renderer.setBloom(gradePanel.look().bloom);
@@ -3171,7 +3248,8 @@ int main(int argc, char **argv) {
           std::fflush(stdout);
         }
         if (edit.restart) {
-          restartWithSettings(argc, argv, settings, camera);
+          restart = restartArgs(argc, argv, settings, camera, editorMode);
+          window.close();
         }
       }
       if (perf.visible()) {
@@ -3198,7 +3276,15 @@ int main(int argc, char **argv) {
     if (report.pending()) {
       report.finish(renderer, {camera, lighting.sunDirection, gradePanel.look(), gameSeconds,
                                interactive ? 120 : runFrame, run->timeScale, timeFrozen,
-                               renderer.debugFilter()});
+                               renderer.debugFilter(), [&] {
+                                 // Live edits, so the repro line shows the same settings.
+                                 std::vector<std::string> args;
+                                 for (const auto &[key, entry] : settings.entries(ctl::Layer::Live)) {
+                                   args.push_back("--set");
+                                   args.push_back(key + "=" + registry.format(*registry.find(key), entry.value));
+                                 }
+                                 return args;
+                               }()});
     }
     if (editorSelect) {
       debugPanel.select(renderer.pick(selectX, selectY));
@@ -3256,4 +3342,32 @@ int main(int argc, char **argv) {
     printStats(totalFrames, renderer.validationErrorCount());
   }
   return renderer.validationErrorCount() == 0 && benchmarkWritten ? 0 : 1;
+}
+
+int main(int argc, char **argv) {
+  std::vector<std::string> restart;
+  const int code = run(argc, argv, restart);
+  if (restart.empty()) {
+    return code;
+  }
+  // The binary's path: after a rebuild the running one is "(deleted)", and
+  // the restart should pick up the new build at the same path.
+  std::string exe = std::filesystem::read_symlink("/proc/self/exe").string();
+  if (constexpr std::string_view deleted = " (deleted)"; exe.ends_with(deleted)) {
+    exe.resize(exe.size() - deleted.size());
+  }
+  std::printf("Restarting: %s", exe.c_str());
+  for (size_t i = 1; i < restart.size(); ++i) {
+    std::printf(" %s", restart[i].c_str());
+  }
+  std::printf("\n");
+  std::fflush(stdout);
+  std::vector<char *> pointers;
+  for (std::string &arg : restart) {
+    pointers.push_back(arg.data());
+  }
+  pointers.push_back(nullptr);
+  execv(exe.c_str(), pointers.data());
+  std::perror("restart: execv");
+  return 1;
 }

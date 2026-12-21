@@ -105,9 +105,20 @@ dragged, tabbed and closed (Window menu: show them again, Reset layout).
   rebuild keys as live edits, load keys staged), `save-preset [FILE]`
   (everything above the baseline; default `presets/session-TIME.json`),
   `camera [X Y Z YAW PITCH]`, `select [X Y]` (render pixels; default the
-  centre), `debug-view NAME`, `capture [FILE.png]`, `weather PRESET
-  [SECONDS]`, `time [SECONDS|freeze|run]`, `restart`, `quit`. Every line
-  run and its result also print to stdout; Up/Down walk the history.
+  centre), `debug-view NAME`, `filter solo|hide instance|material ID |
+  clear`, `capture [FILE.png]`, `weather PRESET [SECONDS]`, `time
+  [SECONDS|freeze|run]`, `restart`, `quit`. Double quotes keep spaces in a
+  word; `#` at the start of a word starts a comment. Every line run and its
+  result also print to stdout; Up/Down walk the history. The Details
+  panel's buttons and the View menu run these commands too, so they show in
+  the console.
+- **Restart** (File, the toolbar, `restart`): the game shuts down normally
+  (a running F4 recording is written), then starts again from the same
+  path, so a rebuilt binary is picked up, with the launch's flags minus
+  `--editor-command` and `--set-at`, plus `--editor` if the editor was
+  open, every live edit and staged change as `--set`, and the camera.
+- F6 report bundles' repro line carries the live edits as `--set`, and
+  drops `--editor`, `--editor-command` and `--set-at`.
 - `--editor-command LINE` (repeatable): console lines run when the editor
   opens. With `--editor` in a capture run, the editor is drawn into the
   capture (a check of the UI; input stays off in scripted runs).
@@ -155,8 +166,12 @@ GPU and recreates targets or pipelines (temporal history resets);
 rebuild- or load-phase setting from the launch's.
 
 The registered `--effects` keys (`cloud-base-light`, `voxel-brick-hiz`)
-are settings now: a later `--effects` without them no longer resets them,
-and the grade file and the G panel no longer hold `cloud-base-light`.
+are settings now, set from the command line layer; a later `--effects` or
+`--look` still replaces them with the rest of the set, as before. The
+grade file's `effectCloudBaseLight` is the settings' user layer (under
+presets and the command line; unused when `--effects` is given, as before);
+the G panel no longer has its slider (the inspector does), and the panel's
+Save writes the value the file was loaded with.
 
 | Key | Values | Default | Phase | Old flag | What it does |
 |---|---|---|---|---|---|

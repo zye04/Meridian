@@ -21,7 +21,8 @@ const std::map<std::string_view, int> kDroppedOptions = {
     {"--frames", 1},          {"--dump-weather-map", 1}, {"--score-forest", 1},
     {"--reference", 1},       {"--reference-mode", 1}, {"--debug-view", 1},
     {"--report-at", 1},       {"--game-time", 1},     {"--freeze-time", 0},
-    {"--debug-filter", 2}};
+    {"--debug-filter", 2},    {"--editor", 0},        {"--editor-command", 1},
+    {"--set-at", 2}};
 
 // Kept options that a --capture-views line may also set (main.cpp
 // kViewOptions), with their value counts: they go on the view line.
@@ -196,6 +197,9 @@ void Report::finish(meridian::Renderer &renderer, const ReportState &state) {
   view += " --frames " + std::to_string(state.reproFrames);
   std::string line = "flock /tmp/meridian-gpu.lock " + quoted(executable_.string());
   for (const std::string &arg : keptArgs_) {
+    line += " " + quoted(arg);
+  }
+  for (const std::string &arg : state.liveSettings) {
     line += " " + quoted(arg);
   }
   // The second line is the same shot as a --capture-views line (which skips

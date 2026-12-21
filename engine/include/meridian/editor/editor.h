@@ -12,6 +12,7 @@
 
 #include <functional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace meridian::editor {
@@ -37,6 +38,8 @@ struct Panel {
 class Editor {
 public:
   void addPanel(Panel panel);
+  // Shows or hides a panel the shell draws (by title); false if none.
+  bool togglePanel(std::string_view title);
   // A menu of the main menu bar, after File and before View and Help.
   void addMenu(std::string name, std::function<void()> items);
   // Items of the File menu (before Quit).

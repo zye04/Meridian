@@ -24,6 +24,9 @@ struct ReportState {
   bool timeFrozen = false;
   // F8's solo/hide in effect (in the shot; repro.txt doesn't redo it).
   meridian::DebugFilter filter;
+  // The live settings edits (the inspector, the console) as --set pairs:
+  // repro.txt's launch line carries them.
+  std::vector<std::string> liveSettings;
 };
 
 class Report {

@@ -185,9 +185,11 @@ void DebugPanel::draw(Renderer &renderer) {
   for (uint32_t v = 0; v < static_cast<uint32_t>(DebugView::Count); ++v) {
     const DebugView view = static_cast<DebugView>(v);
     if (ImGui::RadioButton(debugViewName(view), current == view)) {
-      renderer.setDebugView(view);
-      std::printf("debug-view %s\n", debugViewName(view));
-      std::fflush(stdout);
+      if (run_) {
+        run_(std::string("debug-view ") + debugViewName(view));
+      } else {
+        renderer.setDebugView(view);
+      }
     }
     if (v % 4 != 3 && v + 1 < static_cast<uint32_t>(DebugView::Count)) {
       ImGui::SameLine();
@@ -237,28 +239,38 @@ void DebugPanel::draw(Renderer &renderer) {
   ImGui::Text("EV %+.2f (exposure %.3g)", p.ev, p.exposure);
 
   const DebugFilter filter = renderer.debugFilter();
+  const auto apply = [&](DebugFilterMode mode, bool material, uint32_t target) {
+    if (run_) {
+      run_(mode == DebugFilterMode::None
+               ? std::string("filter clear")
+               : std::string("filter ") + (mode == DebugFilterMode::Solo ? "solo " : "hide ") +
+                     (material ? "material " : "instance ") + std::to_string(target));
+    } else {
+      renderer.setDebugFilter({mode, material, target});
+    }
+  };
   const bool instanceKind = p.kind == PickKind::Triangles || p.kind == PickKind::Voxels;
   ImGui::BeginDisabled(!instanceKind);
   if (ImGui::Button("Solo instance")) {
-    renderer.setDebugFilter({DebugFilterMode::Solo, false, p.instance});
+    apply(DebugFilterMode::Solo, false, p.instance);
   }
   ImGui::SameLine();
   if (ImGui::Button("Hide instance")) {
-    renderer.setDebugFilter({DebugFilterMode::Hide, false, p.instance});
+    apply(DebugFilterMode::Hide, false, p.instance);
   }
   ImGui::EndDisabled();
   ImGui::BeginDisabled(!p.material);
   if (ImGui::Button("Solo material")) {
-    renderer.setDebugFilter({DebugFilterMode::Solo, true, *p.material});
+    apply(DebugFilterMode::Solo, true, p.material.value_or(0));
   }
   ImGui::SameLine();
   if (ImGui::Button("Hide material")) {
-    renderer.setDebugFilter({DebugFilterMode::Hide, true, *p.material});
+    apply(DebugFilterMode::Hide, true, p.material.value_or(0));
   }
   ImGui::EndDisabled();
   ImGui::BeginDisabled(filter.mode == DebugFilterMode::None);
   if (ImGui::Button("Clear filter")) {
-    renderer.setDebugFilter({});
+    apply(DebugFilterMode::None, false, 0);
   }
   ImGui::EndDisabled();
   ImGui::SameLine();

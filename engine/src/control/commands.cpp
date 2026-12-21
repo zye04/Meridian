@@ -13,17 +13,54 @@ void Commands::add(Command command) {
   commands_.emplace(std::move(name), std::move(command));
 }
 
+std::vector<std::string> splitWords(std::string_view line) {
+  std::vector<std::string> words;
+  std::string word;
+  bool inWord = false, quoted = false;
+  for (size_t i = 0; i < line.size(); ++i) {
+    const char c = line[i];
+    if (quoted) {
+      if (c == '"') {
+        quoted = false;
+      } else {
+        word += c;
+      }
+    } else if (c == '"') {
+      quoted = inWord = true;
+    } else if (c == ' ' || c == '\t') {
+      if (inWord) {
+        words.push_back(std::move(word));
+        word.clear();
+        inWord = false;
+      }
+    } else if (c == '#' && !inWord) {
+      break; // a comment starts a word
+    } else {
+      word += c;
+      inWord = true;
+    }
+  }
+  if (quoted) {
+    throw std::invalid_argument("unclosed quote");
+  }
+  if (inWord) {
+    words.push_back(std::move(word));
+  }
+  return words;
+}
+
 Result Commands::run(std::string_view line) {
-  const std::string text(line.substr(0, line.find('#')));
-  std::istringstream words(text);
-  std::string name;
-  if (!(words >> name)) {
+  std::vector<std::string> args;
+  try {
+    args = splitWords(line);
+  } catch (const std::invalid_argument &error) {
+    return {false, error.what()};
+  }
+  if (args.empty()) {
     return {};
   }
-  std::vector<std::string> args;
-  for (std::string word; words >> word;) {
-    args.push_back(word);
-  }
+  const std::string name = args.front();
+  args.erase(args.begin());
   const auto it = commands_.find(name);
   if (it == commands_.end()) {
     return {false, "unknown command " + name + " (help lists them)"};

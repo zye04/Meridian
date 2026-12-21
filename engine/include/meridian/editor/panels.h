@@ -8,6 +8,7 @@
 #include <meridian/renderer/renderer.h>
 
 #include <array>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -60,12 +61,17 @@ private:
 // material.
 class DebugPanel {
 public:
+  // Runs the panel's actions as command lines ("debug-view lod", "filter
+  // solo instance 12", "filter clear"), so they log and replay like typed
+  // ones. Without it the panel calls the renderer directly.
+  void setRun(std::function<void(const std::string &)> run) { run_ = std::move(run); }
   void draw(Renderer &renderer);
   void select(std::optional<PixelPick> pick) { selection_ = std::move(pick); }
   const std::optional<PixelPick> &selection() const { return selection_; }
 
 private:
   std::optional<PixelPick> selection_;
+  std::function<void(const std::string &)> run_;
 };
 
 } // namespace meridian::editor

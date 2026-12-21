@@ -32,14 +32,19 @@ class Commands {
 public:
   // Throws std::logic_error on a duplicate name.
   void add(Command command);
-  // Splits a line on whitespace ("set a=1 b=2"); '#' starts a comment. An
-  // empty line is ok and does nothing.
+  // Splits a line on whitespace ("set a=1 b=2"); double quotes keep spaces
+  // and '#' in a word ("capture \"my shot.png\""); '#' at the start of a
+  // word starts a comment. An empty line is ok and does nothing.
   Result run(std::string_view line);
   const std::map<std::string, Command> &all() const { return commands_; }
 
 private:
   std::map<std::string, Command> commands_;
 };
+
+// The words of a command line, as Commands::run splits it (throws
+// std::invalid_argument on an unclosed quote).
+std::vector<std::string> splitWords(std::string_view line);
 
 // help, set, get, reset, list: the settings commands over a stack's Live
 // layer. `changed` runs after a set or reset that changed a live or rebuild

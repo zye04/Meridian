@@ -725,3 +725,46 @@ helper process).
     sanitizer reports;
   - command tests cover set (all or nothing, staging), get, reset, list and
     help.
+
+2026-12-21, after a Gemini Neon review of the implementation (all findings
+checked against the code before fixing):
+
+- **Fixed:**
+  - File > Report bundle did nothing: F6 overwrote the request every frame.
+  - Esc in a text field could close the game: it is now edge-triggered and
+    ignored while typing or while a popup is open. F-keys are ignored
+    while typing, too.
+  - Flying with the right mouse typed into the focused console: entering
+    fly now clears ImGui's focus.
+  - `--overlay settings` started with the cursor captured.
+  - The inspector could throw on an out-of-range int or a non-finite drag:
+    ints are clamped, and refused values are dropped.
+  - A preset's int could hit undefined behaviour (a cast before the range
+    check).
+  - G panel effect edits applied settings inside the ImGui frame: they now
+    wait for the frame boundary.
+  - Click-to-pixel mapping could be off on a resize frame: it now uses
+    fractions of the display.
+  - **Restart:**
+    - it ran `execv` from inside a frame: `run()` now returns, everything
+      shuts down, and `main` restarts;
+    - after a rebuild it now starts the new binary at the same path;
+    - it drops `--editor-command` and `--set-at`, so they don't redo
+      themselves over the edits;
+    - it keeps `--editor`;
+    - load-preset no longer stages load-phase values equal to the running
+      ones.
+  - The grade file's `effectCloudBaseLight` is read and written again, and
+    feeds the user layer.
+  - A later `--effects` or `--look` resets the registered effect keys again,
+    and `--effects` bools take any number again.
+  - Report repro lines carry the live edits and drop the editor flags.
+  - The inspector's reset logs `reset KEY`.
+  - The Details panel and the View menu run commands (new `filter`), so
+    their actions log and replay.
+  - Commands take double quotes.
+- **Kept as is:**
+  - `load-preset` merges into the live layer (it means "apply these values
+    now"), so a key from an earlier preset stays until reset.
+  - The G panel's Save writes the cloud base light the file was loaded
+    with, not an inspector edit; both move with the grade file in step 2.

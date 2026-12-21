@@ -247,6 +247,8 @@ TEST_CASE("settings: preset files with unknown keys or bad values are refused") 
   refuses(R"({"settings": {"t.mode": "d"}})", "t.mode: takes a, b, c");
   refuses(R"({"settings": {"t.vec": [1, 2]}})", "t.vec: takes [x, y, z]");
   refuses(R"({"setting": {}})", "setting");
+  refuses(R"({"settings": {"t.int": 1e20}})", "t.int: takes an integer"); // no UB cast
+  refuses(R"({"settings": {"t.int": 2.5}})", "t.int: takes an integer");
   std::filesystem::remove(path);
   CHECK(stack.entries(Layer::Preset).empty());
 }
@@ -364,4 +366,16 @@ TEST_CASE("commands: set, get, reset and list over the live layer") {
   CHECK_FALSE(commands.run("set t.nope=1").ok);
   CHECK(commands.run("help set").message.starts_with("set KEY=VALUE"));
   CHECK_THROWS_AS(commands.add({"set", "", "again", nullptr}), std::logic_error);
+}
+
+TEST_CASE("commands: words split on spaces, quotes keep them, # starts a comment") {
+  using V = std::vector<std::string>;
+  CHECK(splitWords("set a=1  b=2") == V{"set", "a=1", "b=2"});
+  CHECK(splitWords("capture \"my shot #2.png\"") == V{"capture", "my shot #2.png"});
+  CHECK(splitWords("set a=1 # a note") == V{"set", "a=1"});
+  CHECK(splitWords("set t.text=a#b") == V{"set", "t.text=a#b"}); // '#' inside a word stays
+  CHECK(splitWords("   ").empty());
+  CHECK_THROWS_AS(splitWords("capture \"open"), std::invalid_argument);
+  Commands commands;
+  CHECK_FALSE(commands.run("help \"open").ok);
 }

@@ -3,6 +3,7 @@
 #include <glaze/glaze.hpp>
 
 #include <charconv>
+#include <cmath>
 #include <fstream>
 #include <optional>
 #include <sstream>
@@ -92,7 +93,8 @@ Value fromJson(const Registry &registry, const Setting &s, const glz::generic &j
       throw wrong("an integer");
     }
     const double d = json.get<double>();
-    if (d != static_cast<double>(static_cast<int>(d))) {
+    // Range first: casting a double outside int's range is undefined.
+    if (!(d >= -2147483648.0 && d <= 2147483647.0) || d != std::trunc(d)) {
       throw wrong("an integer");
     }
     value = static_cast<int>(d);

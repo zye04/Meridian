@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <stdexcept>
 
 namespace meridian::control {
 
@@ -51,7 +52,8 @@ bool widget(const Setting &s, const char *label, Value &value) {
     int v = std::get<int>(value);
     const bool changed =
         s.spec.range ? ImGui::SliderInt(label, &v, static_cast<int>(s.spec.range->min),
-                                        static_cast<int>(s.spec.range->max))
+                                        static_cast<int>(s.spec.range->max), "%d",
+                                        ImGuiSliderFlags_AlwaysClamp)
                      : ImGui::DragInt(label, &v);
     if (changed) {
       value = v;
@@ -187,20 +189,25 @@ InspectorResult Inspector::drawContents(Stack &stack) {
       }
       ImGui::EndTooltip();
     }
+    bool valid = true;
     if (changed) {
-      if (load) {
-        if (value == registry.get(*s)) {
-          stack.unstage(key);
+      try {
+        if (load) {
+          if (value == registry.get(*s)) {
+            stack.unstage(key);
+          } else {
+            stack.stage(key, value);
+          }
         } else {
-          stack.stage(key, value);
+          stack.put(Layer::Live, key, value, "inspector");
+          stack.resolve();
+          result.changed = true;
         }
-      } else {
-        stack.put(Layer::Live, key, value, "inspector");
-        stack.resolve();
-        result.changed = true;
+      } catch (const std::invalid_argument &) {
+        valid = false; // e.g. a drag to a non-finite value: the old value stays
       }
     }
-    if (committed) {
+    if (committed && valid) {
       result.commands.push_back("set " + std::string(key) + "=" + registry.format(*s, value));
     }
 
@@ -231,8 +238,7 @@ InspectorResult Inspector::drawContents(Stack &stack) {
         stack.erase(Layer::Live, key);
         stack.resolve();
         result.changed = true;
-        result.commands.push_back("set " + std::string(key) + "=" +
-                                  registry.format(*s, registry.get(*s)));
+        result.commands.push_back("reset " + std::string(key));
       }
     }
     ImGui::PopID();
