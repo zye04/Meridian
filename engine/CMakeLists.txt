@@ -31,10 +31,11 @@ FetchContent_Declare(meshoptimizer
     GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
     GIT_TAG v1.3
     SYSTEM)
-# Dear ImGui: the in-game overlay. It has no CMake; the library is built here.
+# Dear ImGui: the in-game overlay and the editor. It has no CMake; the
+# library is built here. The docking branch: the editor docks its panels.
 FetchContent_Declare(imgui
     GIT_REPOSITORY https://github.com/ocornut/imgui.git
-    GIT_TAG v1.93.0
+    GIT_TAG v1.93.0-docking
     GIT_SHALLOW TRUE
     SYSTEM)
 # glaze: JSON for the settings registry (presets, --list-settings --json).
@@ -234,7 +235,10 @@ add_library(meridian STATIC
     src/control/settings.cpp
     src/control/renderer_settings.cpp
     src/control/json_io.cpp
-    src/control/inspector.cpp)
+    src/control/inspector.cpp
+    src/control/commands.cpp
+    src/editor/editor.cpp
+    src/editor/panels.cpp)
 add_dependencies(meridian shaders)
 
 target_include_directories(meridian PUBLIC include)

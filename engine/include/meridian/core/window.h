@@ -4,7 +4,9 @@ struct GLFWwindow;
 
 namespace meridian {
 
-enum class Key { Escape, W, A, S, D, F, G, N, F2, F3, F4, F5, F6, F7, F8, Space, LeftShift, LeftControl };
+enum class Key { Escape, W, A, S, D, F, G, N, F1, F2, F3, F4, F5, F6, F7, F8, Space, LeftShift, LeftControl };
+
+enum class MouseButton { Left, Right, Middle };
 
 struct MouseDelta {
   float x = 0.0f;
@@ -27,6 +29,7 @@ public:
   void close();
   void setTitle(const char *title);
   bool isKeyDown(Key key) const;
+  bool isMouseButtonDown(MouseButton button) const;
 
   // Hides the cursor and locks it to the window for mouse-look.
   void setCursorCaptured(bool captured);

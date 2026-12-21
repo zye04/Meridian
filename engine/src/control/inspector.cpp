@@ -126,14 +126,19 @@ ImVec4 sourceColour(Layer layer) {
 } // namespace
 
 InspectorResult Inspector::draw(Stack &stack, bool *open) {
-  InspectorResult result;
-  Registry &registry = stack.registry();
   ImGui::SetNextWindowSize(ImVec2(520, 560), ImGuiCond_FirstUseEver);
   ImGui::SetNextWindowPos(ImVec2(40, 40), ImGuiCond_FirstUseEver);
-  if (!ImGui::Begin("Settings (F2)", open)) {
-    ImGui::End();
-    return result;
+  InspectorResult result;
+  if (ImGui::Begin("Settings (F2)###settings", open)) {
+    result = drawContents(stack);
   }
+  ImGui::End();
+  return result;
+}
+
+InspectorResult Inspector::drawContents(Stack &stack) {
+  InspectorResult result;
+  Registry &registry = stack.registry();
   ImGui::TextDisabled("Edits apply on the next frame and print as set commands.");
   ImGui::SetNextItemWidth(-1.0f);
   ImGui::InputTextWithHint("##filter", "search key or description", filter_, sizeof(filter_));
@@ -248,7 +253,6 @@ InspectorResult Inspector::draw(Stack &stack, bool *open) {
       }
     }
   }
-  ImGui::End();
   return result;
 }
 

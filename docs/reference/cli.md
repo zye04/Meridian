@@ -7,7 +7,7 @@ keeps the build/test/capture essentials. Every game run goes through
 
 ## Controls, overlays, benchmark
 
-Controls: WASD, mouse, Esc. Fly mode: Space/Ctrl up/down, 30 m/s,
+Controls: WASD, mouse, Esc; `F1` the editor (below). Fly mode: Space/Ctrl up/down, 30 m/s,
 Shift x5. `F` toggles walk mode: eye 1.7 m above the ground, WASD horizontal at 1.4 m/s (Shift 5 m/s), no vertical keys.
 Runs are fullscreen on the primary monitor at its mode's size by default; `--windowed`
 opens a 1280x720 window instead (the compositor may resize it, so its size varies).
@@ -74,6 +74,48 @@ patch (`--terrain assets/terrain/relief-0.5.height`, poses moved by
 there; its forest-interior end key is lifted to ground + 1.7 m (in
 parity.route it is 9.5 m underground, and the frames below the terrain
 cost 21.9 ms against 9.5-11 above it).
+
+## The editor
+
+`F1` (or `--editor` at launch) switches between the game and the editor:
+a docked engine UI over the 3D view (`engine/include/meridian/editor/`).
+The view stays open in the middle; panels dock around it and can be
+dragged, tabbed and closed (Window menu: show them again, Reset layout).
+
+- **Navigation**: hold the right mouse button over the view to look
+  around; WASD, Space/Ctrl, Shift as in the game; the mouse wheel while
+  flying scales the fly speed (also the toolbar's speed slider). `F`
+  toggles walking while flying. Left click selects what that pixel shows.
+- **Panels**: Settings (the inspector, F2's), Grade (the G panel, when
+  open), Details (debug views; the selection's kind, instance, mesh,
+  material, cluster and LOD level, base colour, sun/ambient split, HDR and
+  EV, with solo/hide of its instance or material), Camera (position,
+  yaw/pitch, fly speed, walk, "Copy as --camera", back to start), World
+  (game time, freeze, weather presets), Console, Stats (fps, frame/GPU/CPU
+  wait, a frame-time graph, what was drawn, cull drops and validation
+  errors, GPU passes slowest first).
+- **Menus**: File (save/load a settings preset, screenshot, report bundle,
+  restart with these settings, quit), View (debug views, clear solo/hide),
+  World (freeze time, walk, weather), Window, Help > Controls.
+- **Toolbar**: fly/walk, time, debug view, fly speed, screenshot, save
+  preset, and "Restart to apply" while load-phase changes are staged.
+- **Console**: the same commands everything else runs (`help` lists them):
+  `set KEY=VALUE ...` (all or nothing; load-phase keys are staged),
+  `get`, `reset KEY|all`, `list [FILTER]`, `load-preset FILE` (live and
+  rebuild keys as live edits, load keys staged), `save-preset [FILE]`
+  (everything above the baseline; default `presets/session-TIME.json`),
+  `camera [X Y Z YAW PITCH]`, `select [X Y]` (render pixels; default the
+  centre), `debug-view NAME`, `capture [FILE.png]`, `weather PRESET
+  [SECONDS]`, `time [SECONDS|freeze|run]`, `restart`, `quit`. Every line
+  run and its result also print to stdout; Up/Down walk the history.
+- `--editor-command LINE` (repeatable): console lines run when the editor
+  opens. With `--editor` in a capture run, the editor is drawn into the
+  capture (a check of the UI; input stays off in scripted runs).
+
+A selection keeps the debug targets for the frame of the click only:
+kept targets turn the visibility buffer path off (`visibilityActive`), so
+the editor does not keep them all the time, and switching to a debug view
+still waits for the GPU once.
 
 ## Settings: the registry, presets, the inspector
 

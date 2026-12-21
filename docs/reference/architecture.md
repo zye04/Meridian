@@ -24,7 +24,8 @@ the same name in all three:
 | `post/` | exposure, tone mapping, grade, bloom, anti-aliasing (TAA; DLSS is `engine/dlss/`) |
 | `reference/` | the path tracer used to check the raster lighting (shaders only) |
 | `debug/` | debug views |
-| `control/` | the settings registry and layer stack (`settings.h`), the renderer's entries (`renderer_settings.h`), preset files and listings (`json_io.h`, the only user of glaze), the ImGui inspector (`inspector.h`) |
+| `control/` | the settings registry and layer stack (`settings.h`), the renderer's entries (`renderer_settings.h`), preset files and listings (`json_io.h`, the only user of glaze), the ImGui inspector (`inspector.h`), the command dispatcher and the settings commands (`commands.h`) |
+| `editor/` | the editor shell: menu bar, toolbar, status bar, a dockspace open in the middle on the 3D view, dockable panels (`editor.h`); the engine's panels: console, stats, debug views and the selection (`panels.h`) |
 | `renderer/` | the conductor: `renderer.h` (public), `renderer_*.cpp` build the frame pass by pass from all of the above |
 | `common/` | shader code every pass shares (shaders only) |
 

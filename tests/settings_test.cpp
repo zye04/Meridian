@@ -1,3 +1,4 @@
+#include <meridian/control/commands.h>
 #include <meridian/control/json_io.h>
 #include <meridian/control/renderer_settings.h>
 #include <meridian/control/settings.h>
@@ -313,4 +314,54 @@ TEST_CASE("settings: the renderer's entries are sane") {
   CHECK(listJson(stack).find("\"key\": \"forest.patches\"") != std::string::npos);
   CHECK(listMarkdown(stack).find("`geometry.visibility-buffer`") != std::string::npos);
   CHECK(listText(stack).find("lighting.sky-reflection = filtered-horizon") != std::string::npos);
+}
+
+TEST_CASE("commands: set, get, reset and list over the live layer") {
+  Registry r;
+  registerTest(r);
+  TestSettings t;
+  r.bind(t);
+  Stack stack(r);
+  stack.resolve();
+  int changes = 0;
+  Commands commands;
+  addSettingsCommands(commands, stack, [&] { ++changes; });
+
+  CHECK(commands.run("").ok);
+  CHECK(commands.run("   # only a comment").ok);
+  Result result = commands.run("set t.float=1.5 t.bool=on");
+  CHECK(result.ok);
+  CHECK(t.f == 1.5f);
+  CHECK(t.b);
+  CHECK(changes == 1); // one batch, one apply
+  CHECK(stack.source("t.float") == Layer::Live);
+  CHECK(commands.run("get t.float").message == "t.float=1.5  (live: console)");
+
+  // All or nothing: one bad pair leaves every value as it was.
+  result = commands.run("set t.float=1.75 t.int=99");
+  CHECK_FALSE(result.ok);
+  CHECK(result.message.find("t.int") != std::string::npos);
+  CHECK(t.f == 1.5f);
+  CHECK(changes == 1);
+
+  // Load-phase keys are staged for a restart, not applied.
+  result = commands.run("set t.inner=0.9");
+  CHECK(result.ok);
+  CHECK(result.message.find("staged") != std::string::npos);
+  CHECK(t.inner.f == 0.5f);
+  CHECK(stack.staged().contains("t.inner"));
+  CHECK(changes == 1);
+
+  CHECK(commands.run("list t.f").message.find("t.float=1.5  [live, live]") != std::string::npos);
+  CHECK(commands.run("reset all").ok);
+  CHECK(t.f == 1.0f);
+  CHECK_FALSE(t.b);
+  CHECK(stack.staged().empty());
+  CHECK(changes == 2);
+
+  CHECK_FALSE(commands.run("frobnicate").ok);
+  CHECK_FALSE(commands.run("set").ok);
+  CHECK_FALSE(commands.run("set t.nope=1").ok);
+  CHECK(commands.run("help set").message.starts_with("set KEY=VALUE"));
+  CHECK_THROWS_AS(commands.add({"set", "", "again", nullptr}), std::logic_error);
 }

@@ -570,6 +570,16 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
 void Renderer::beginOverlay() {
   ImGui_ImplVulkan_NewFrame();
   ImGui_ImplGlfw_NewFrame();
+  // The swapchain is sized to the monitor mode when fullscreen, while GLFW
+  // can still report the window's tiled size (Window::framebufferSize):
+  // scale the overlay to the swapchain so it covers the whole image, with
+  // the mouse still in window coordinates.
+  ImGuiIO &io = ImGui::GetIO();
+  if (io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f) {
+    io.DisplayFramebufferScale =
+        ImVec2(static_cast<float>(impl_->swapchain.extent.width) / io.DisplaySize.x,
+               static_cast<float>(impl_->swapchain.extent.height) / io.DisplaySize.y);
+  }
   ImGui::NewFrame();
   impl_->overlayPending = true;
 }

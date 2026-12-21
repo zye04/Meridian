@@ -688,3 +688,40 @@ helper process).
   launch to the next at these views, so a 0.13 that showed up once in a
   default run is that noise, not a change. The flag runs, the `--set` runs
   and the preset runs matched exactly.
+
+2026-12-21, the editor (step 3, pulled forward at the director's request,
+"a proper game-engine-like interface"):
+
+- **What landed:**
+  - `engine/editor/`: a shell with a menu bar, toolbar, status bar, and a
+    dockspace whose centre passes through to the 3D view, plus panels
+    docked around it;
+  - engine panels: console, stats, debug views and the selection;
+  - game panels: settings, grade, camera, world;
+  - right-mouse fly and left-click select;
+  - a minimal command dispatcher (`control/commands.h`, part of step 1)
+    that the console, menus and toolbar all go through;
+  - ImGui moved to its `v1.93.0-docking` tag.
+- **Deviations from the plan:**
+  - **An editor mode of the game binary (F1), not a separate `editor`
+    executable.** Splitting `main.cpp` into a library both could link is
+    its own piece of work; the panels are already split between the engine
+    (reusable) and the game.
+  - **The view is the whole frame showing through the dockspace's centre,
+    not a viewport panel.** A panel would need the renderer to draw into an
+    image at the panel's size that ImGui can show; the 3D image still spans
+    the window behind the panels.
+  - **Debug views do not switch instantly.** Keeping the debug targets
+    turns the visibility buffer path off (`visibilityActive`), so the editor
+    keeps them only for the frame of a click (a selection), as F8 does.
+- **Fixed on the way:** the overlay now scales to the swapchain
+  (`beginOverlay`). GLFW can report the window's tiled size while the
+  swapchain is the monitor mode, which drew the UI over only part of the
+  image.
+- **Gates:**
+  - plain captures (no editor) match the C++20 build exactly;
+  - a Debug run with the editor drawn, a selection, a debug view, and the
+    visibility buffer switched on and off has 0 validation errors and no
+    sanitizer reports;
+  - command tests cover set (all or nothing, staging), get, reset, list and
+    help.

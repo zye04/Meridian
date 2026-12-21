@@ -1486,6 +1486,9 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
 
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr;
+  // Panels can dock into each other and into the editor's dockspace
+  // (editor/editor.h).
+  ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_DockingEnable;
   ImGui::StyleColorsDark();
   // The backend's default 13 px font is tiny on a 1440p fullscreen window.
   ImGui::GetStyle().FontSizeBase = 18.0f;

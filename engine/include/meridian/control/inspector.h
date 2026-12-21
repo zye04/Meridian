@@ -28,6 +28,9 @@ class Inspector {
 public:
   // Call between beginOverlay and draw. `open` is the window's close box.
   InspectorResult draw(Stack &stack, bool *open);
+  // The contents only, inside a window someone else began (the editor's
+  // Settings panel).
+  InspectorResult drawContents(Stack &stack);
 
 private:
   char filter_[128] = {};

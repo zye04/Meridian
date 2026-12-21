@@ -21,6 +21,9 @@
 #include <meridian/control/inspector.h>
 #include <meridian/control/json_io.h>
 #include <meridian/control/renderer_settings.h>
+#include <meridian/control/commands.h>
+#include <meridian/editor/editor.h>
+#include <meridian/editor/panels.h>
 #ifdef MERIDIAN_HAS_DLSS
 #include <meridian/dlss.h>
 #endif
@@ -36,6 +39,9 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <ctime>
+#include <map>
+#include <span>
 #include <tuple>
 #include <unistd.h>
 #include <utility>
@@ -70,7 +76,8 @@ const meridian::Grade kStartingGrade{
 
 // walkOn: the eye follows the ground at eye height, WASD stays horizontal.
 void updateFlyCamera(meridian::Camera &camera, const meridian::Window &window,
-                     float deltaSeconds, const meridian::Heightfield *walkOn) {
+                     float deltaSeconds, const meridian::Heightfield *walkOn,
+                     float speedScale = 1.0f) {
   using meridian::Key;
 
   meridian::MouseDelta mouse = window.mouseDelta();
@@ -108,7 +115,7 @@ void updateFlyCamera(meridian::Camera &camera, const meridian::Window &window,
     float speed = walkOn ? (sprint ? kWalkSprintSpeed : kWalkSpeed)
                          : (sprint ? kMoveSpeed * kSprintMultiplier : kMoveSpeed);
     camera.position =
-        camera.position + meridian::normalize(move) * (speed * deltaSeconds);
+        camera.position + meridian::normalize(move) * (speed * speedScale * deltaSeconds);
   }
   if (walkOn) {
     camera.position.y =
@@ -987,6 +994,11 @@ struct Options {
   bool overlayPerf = false;
   bool overlayNr = false;
   bool overlaySettings = false;
+  // --editor: start in the editor (F1 toggles it).
+  bool editor = false;
+  // --editor-command LINE (repeatable): console lines run when the editor
+  // opens (checks of the editor in capture runs).
+  std::vector<std::string> editorCommands;
   // Timed run with real frame times and no input; the CSV goes to benchmarkPath.
   float benchmarkSeconds = 0.0f;
   std::filesystem::path benchmarkPath;
@@ -1249,6 +1261,10 @@ Options parseOptions(int argc, char **argv) {
     } else if (arg == "--capture-views" && i + 2 < argc) {
       options.captureViewsPath = argv[++i];
       options.captureViewsDir = argv[++i];
+    } else if (arg == "--editor") {
+      options.editor = true;
+    } else if (arg == "--editor-command" && i + 1 < argc) {
+      options.editorCommands.emplace_back(argv[++i]);
     } else if (arg == "--windowed") {
       options.fullscreen = false;
     } else if (arg == "--haze" && i + 1 < argc) {
@@ -2515,6 +2531,384 @@ int main(int argc, char **argv) {
     }
   };
 
+  // ---- The editor (F1, --editor): a docked engine UI over the 3D view ----
+  // Commands are what the console, and later scripts and agents, run; the
+  // panels and menus call the same things.
+  bool editorSelect = false; // a click or `select`: pick after this frame's draw
+  uint32_t selectX = 0, selectY = 0;
+  ctl::Commands commands;
+  meridian::editor::Console console(commands);
+  ctl::addSettingsCommands(commands, settings, [&] { settingsDirty = true; });
+  const auto loadPresetLive = [&](const std::filesystem::path &path) {
+    // Live and rebuild keys become live edits; load-phase ones are staged
+    // for a restart, as the inspector stages them.
+    ctl::Stack file(registry);
+    ctl::readPreset(file, ctl::Layer::Preset, path);
+    size_t staged = 0;
+    for (const auto &[key, entry] : file.entries(ctl::Layer::Preset)) {
+      if (registry.find(key)->spec.phase == ctl::Phase::Load) {
+        settings.stage(key, entry.value);
+        ++staged;
+      } else {
+        settings.put(ctl::Layer::Live, key, entry.value, path.string());
+      }
+    }
+    settings.resolve();
+    settingsDirty = true;
+    return ctl::Result{true, "loaded " + std::to_string(file.entries(ctl::Layer::Preset).size()) +
+                                 " setting(s) from " + path.string() +
+                                 (staged ? " (" + std::to_string(staged) + " staged: restart)" : "")};
+  };
+  // Everything set above the baseline (presets, command line, live edits),
+  // so the file reproduces this session's settings on the same baseline.
+  const auto savePreset = [&](const std::filesystem::path &path) {
+    std::map<std::string, ctl::Value> values;
+    for (const ctl::Layer layer : {ctl::Layer::Preset, ctl::Layer::CommandLine, ctl::Layer::Live}) {
+      for (const auto &[key, entry] : settings.entries(layer)) {
+        values[key] = entry.value;
+      }
+    }
+    for (const auto &[key, value] : settings.staged()) {
+      values[key] = value;
+    }
+    if (path.has_parent_path()) {
+      std::filesystem::create_directories(path.parent_path());
+    }
+    ctl::writePreset(registry, values, path);
+    return ctl::Result{true, "saved " + std::to_string(values.size()) + " setting(s) to " +
+                                 path.string()};
+  };
+  const auto timestamp = [] {
+    const std::time_t now = std::time(nullptr);
+    char text[32];
+    std::strftime(text, sizeof(text), "%Y%m%d-%H%M%S", std::localtime(&now));
+    return std::string(text);
+  };
+  commands.add({"load-preset", "FILE", "applies a preset file as live edits",
+                [&](std::span<const std::string> args) {
+                  if (args.size() != 1) {
+                    return ctl::Result{false, "load-preset takes FILE"};
+                  }
+                  return loadPresetLive(args[0]);
+                }});
+  commands.add({"save-preset", "[FILE]",
+                "writes every setting set above the baseline (default presets/session-TIME.json)",
+                [&](std::span<const std::string> args) {
+                  const std::filesystem::path path =
+                      args.empty() ? std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() /
+                                         "presets" / ("session-" + timestamp() + ".json")
+                                   : std::filesystem::path(args[0]);
+                  return savePreset(path);
+                }});
+  commands.add({"camera", "[X Y Z YAW PITCH]", "prints or sets the camera (as --camera)",
+                [&](std::span<const std::string> args) {
+                  if (args.size() == 5) {
+                    camera.position = {std::stof(args[0]), std::stof(args[1]), std::stof(args[2])};
+                    camera.yaw = std::stof(args[3]);
+                    camera.pitch = std::stof(args[4]);
+                  } else if (!args.empty()) {
+                    return ctl::Result{false, "camera takes X Y Z YAW PITCH"};
+                  }
+                  char text[160];
+                  std::snprintf(text, sizeof(text), "--camera %.2f %.2f %.2f %.4f %.4f",
+                                camera.position.x, camera.position.y, camera.position.z,
+                                camera.yaw, camera.pitch);
+                  return ctl::Result{true, text};
+                }});
+  commands.add({"debug-view", "NAME", "switches the debug view (none, base-color, lod, ...)",
+                [&](std::span<const std::string> args) {
+                  const auto view = args.size() == 1 ? meridian::parseDebugView(args[0])
+                                                     : std::nullopt;
+                  if (!view) {
+                    std::string names;
+                    for (uint32_t v = 0; v < uint32_t(meridian::DebugView::Count); ++v) {
+                      names += std::string(v ? ", " : "") +
+                               meridian::debugViewName(meridian::DebugView(v));
+                    }
+                    return ctl::Result{false, "debug-view takes " + names};
+                  }
+                  renderer.setDebugView(*view);
+                  return ctl::Result{true, std::string("debug view ") +
+                                               meridian::debugViewName(*view)};
+                }});
+  commands.add({"capture", "[FILE.png]", "saves the next frame (default meridian-TIME.png)",
+                [&](std::span<const std::string> args) {
+                  const std::filesystem::path path =
+                      args.empty() ? std::filesystem::path("meridian-" + timestamp() + ".png")
+                                   : std::filesystem::path(args[0]);
+                  renderer.requestCapture(path);
+                  return ctl::Result{true, "capturing the next frame to " + path.string()};
+                }});
+  commands.add({"weather", "PRESET [SECONDS]",
+                "blends to clear, fair, scattered, broken or overcast (default over 20 s)",
+                [&](std::span<const std::string> args) {
+                  static constexpr std::string_view kPresets[] = {"clear", "fair", "scattered",
+                                                                   "broken", "overcast"};
+                  if (args.empty() || std::find(std::begin(kPresets), std::end(kPresets),
+                                                args[0]) == std::end(kPresets)) {
+                    return ctl::Result{false, "weather takes clear, fair, scattered, broken or "
+                                              "overcast, and seconds"};
+                  }
+                  const float seconds = args.size() > 1 ? std::stof(args[1]) : 20.0f;
+                  if (!(seconds > 0.0f)) {
+                    return ctl::Result{false, "weather: seconds must be > 0"};
+                  }
+                  weather.setTarget(meridian::weatherPreset(args[0]), seconds);
+                  return ctl::Result{true, "weather -> " + args[0] + " over " +
+                                               std::to_string(seconds) + " game s"};
+                }});
+  commands.add({"time", "[SECONDS | freeze | run]", "the game clock (wind, clouds, weather)",
+                [&](std::span<const std::string> args) {
+                  if (!args.empty() && args[0] == "freeze") {
+                    timeFrozen = true;
+                  } else if (!args.empty() && args[0] == "run") {
+                    timeFrozen = false;
+                  } else if (!args.empty()) {
+                    gameSeconds = std::stod(args[0]);
+                  }
+                  char text[96];
+                  std::snprintf(text, sizeof(text), "game time %.1f s%s", gameSeconds,
+                                timeFrozen ? " (frozen)" : "");
+                  return ctl::Result{true, text};
+                }});
+  commands.add({"restart", "", "starts again with every live edit and staged change",
+                [&](std::span<const std::string>) -> ctl::Result {
+                  restartWithSettings(argc, argv, settings, camera);
+                }});
+  commands.add({"select", "[X Y]",
+                "selects what a render pixel shows (default the centre), as a click does",
+                [&](std::span<const std::string> args) {
+                  if (args.size() != 0 && args.size() != 2) {
+                    return ctl::Result{false, "select takes X Y (render pixels) or nothing"};
+                  }
+                  selectX = args.empty() ? renderer.renderWidth() / 2 : uint32_t(std::stoul(args[0]));
+                  selectY = args.empty() ? renderer.renderHeight() / 2 : uint32_t(std::stoul(args[1]));
+                  if (selectX >= renderer.renderWidth() || selectY >= renderer.renderHeight()) {
+                    return ctl::Result{false, "select: outside the render"};
+                  }
+                  renderer.keepDebugTargets(true);
+                  editorSelect = true;
+                  return ctl::Result{true, "selecting after the next frame"};
+                }});
+  commands.add({"quit", "", "closes the game", [&](std::span<const std::string>) {
+                  window.close();
+                  return ctl::Result{true, "bye"};
+                }});
+
+  meridian::editor::Editor editor;
+  meridian::editor::StatsPanel statsPanel;
+  meridian::editor::DebugPanel debugPanel;
+  // Capture runs may show it too (their input is off): checks of the UI itself.
+  bool editorMode = options.editor;
+  bool f1WasDown = false;
+  bool editorNav = false;       // right mouse held over the view: flying
+  float flySpeedScale = 1.0f;
+  char presetPathInput[512] = "presets/";
+  bool openLoadPreset = false;
+  if (editorMode || options.editor) {
+    meridian::editor::applyEditorStyle();
+  }
+  editor.setQuit([&] { window.close(); });
+  editor.setControls({
+      "F1: editor on/off (off: the game, mouse-look always on)",
+      "Right mouse held over the view: look around; WASD, Space/Ctrl up/down, Shift faster",
+      "Mouse wheel while flying: fly speed",
+      "Left click in the view: select what a pixel shows (Details)",
+      "F2 settings, G look/grade, F3 performance, F5 next debug view, F6 report",
+      "F7 freeze time, F8 solo/hide the centre pick, Esc quit",
+      "Console: help lists commands; Up/Down walk the history",
+  });
+  editor.setFileMenu([&] {
+    if (ImGui::MenuItem("Save settings preset")) {
+      console.run("save-preset");
+    }
+    if (ImGui::MenuItem("Load settings preset...")) {
+      openLoadPreset = true;
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Screenshot")) {
+      console.run("capture");
+    }
+    if (ImGui::MenuItem("Report bundle", "F6")) {
+      reportRequested = true;
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Restart with these settings", nullptr, false,
+                        !settings.staged().empty() || !settings.entries(ctl::Layer::Live).empty())) {
+      console.run("restart");
+    }
+  });
+  editor.addMenu("View", [&] {
+    for (uint32_t v = 0; v < uint32_t(meridian::DebugView::Count); ++v) {
+      const meridian::DebugView view = meridian::DebugView(v);
+      if (ImGui::MenuItem(meridian::debugViewName(view), v == 0 ? "" : nullptr,
+                          renderer.debugView() == view)) {
+        console.run(std::string("debug-view ") + meridian::debugViewName(view));
+      }
+    }
+    ImGui::Separator();
+    if (ImGui::MenuItem("Clear solo/hide", nullptr, false,
+                        renderer.debugFilter().mode != meridian::DebugFilterMode::None)) {
+      renderer.setDebugFilter({});
+    }
+  });
+  editor.addMenu("World", [&] {
+    ImGui::MenuItem("Freeze time", "F7", &timeFrozen);
+    ImGui::MenuItem("Walk (on the ground)", "F", &walking);
+    if (ImGui::BeginMenu("Weather")) {
+      for (const char *preset : {"clear", "fair", "scattered", "broken", "overcast"}) {
+        if (ImGui::MenuItem(preset)) {
+          console.run(std::string("weather ") + preset);
+        }
+      }
+      ImGui::EndMenu();
+    }
+  });
+  editor.setToolbar([&] {
+    if (ImGui::Button(walking ? "Walk" : "Fly")) {
+      walking = !walking;
+    }
+    ImGui::SetItemTooltip("Fly or walk on the ground (F)");
+    ImGui::SameLine();
+    if (ImGui::Button(timeFrozen ? "Time: frozen" : "Time: running")) {
+      timeFrozen = !timeFrozen;
+    }
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(170.0f);
+    if (ImGui::BeginCombo("##view", meridian::debugViewName(renderer.debugView()))) {
+      for (uint32_t v = 0; v < uint32_t(meridian::DebugView::Count); ++v) {
+        const meridian::DebugView view = meridian::DebugView(v);
+        if (ImGui::Selectable(meridian::debugViewName(view), renderer.debugView() == view)) {
+          console.run(std::string("debug-view ") + meridian::debugViewName(view));
+        }
+      }
+      ImGui::EndCombo();
+    }
+    ImGui::SetItemTooltip("Debug view (F5 cycles)");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(150.0f);
+    ImGui::SliderFloat("##speed", &flySpeedScale, 0.05f, 20.0f, "speed x%.2f",
+                       ImGuiSliderFlags_Logarithmic);
+    ImGui::SetItemTooltip("Fly speed (mouse wheel while flying)");
+    ImGui::SameLine();
+    if (ImGui::Button("Screenshot")) {
+      console.run("capture");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Save preset")) {
+      console.run("save-preset");
+    }
+    if (!settings.staged().empty()) {
+      ImGui::SameLine();
+      ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.55f, 0.12f, 0.08f, 1.0f));
+      if (ImGui::Button("Restart to apply")) {
+        console.run("restart");
+      }
+      ImGui::PopStyleColor();
+    }
+    ImGui::SameLine(ImGui::GetWindowWidth() - 230.0f);
+    ImGui::TextDisabled("GPU %.2f ms   %.0f fps", renderer.gpuFrameMs(),
+                        ImGui::GetIO().Framerate);
+  });
+  editor.setStatusBar([&] {
+    ImGui::Text("%.1f, %.1f, %.1f   yaw %.2f pitch %.2f", camera.position.x, camera.position.y,
+                camera.position.z, camera.yaw, camera.pitch);
+    ImGui::SameLine(0.0f, 30.0f);
+    if (const auto &pick = debugPanel.selection()) {
+      ImGui::Text("selected: %s %s", meridian::pickKindName(pick->kind),
+                  pick->meshName.empty() ? pick->materialName.c_str() : pick->meshName.c_str());
+      ImGui::SameLine(0.0f, 30.0f);
+    }
+    const size_t live = settings.entries(ctl::Layer::Live).size();
+    ImGui::TextDisabled("%zu live edit(s)%s   right mouse: fly   left click: select   F1: game",
+                        live,
+                        settings.staged().empty() ? "" : ", restart pending");
+  });
+
+  editor.addPanel({.title = "Settings###settings",
+                   .dock = meridian::editor::Dock::Left,
+                   .draw = [&] {
+                     const ctl::InspectorResult edit = inspector.drawContents(settings);
+                     settingsDirty = settingsDirty || edit.changed;
+                     for (const std::string &command : edit.commands) {
+                       console.log(command);
+                     }
+                     if (edit.restart) {
+                       console.run("restart");
+                     }
+                   }});
+  editor.addPanel({.title = "Grade",
+                   .dock = meridian::editor::Dock::Left,
+                   .ownsWindow = true,
+                   .isOpen = [&] { return gradePanel.visible(); },
+                   .setOpen = [&](bool open) {
+                     gradePanel.setVisible(window, open);
+                     window.setCursorCaptured(editorNav);
+                   }});
+  editor.addPanel({.title = "Details",
+                   .dock = meridian::editor::Dock::Right,
+                   .draw = [&] { debugPanel.draw(renderer); }});
+  editor.addPanel({.title = "Camera",
+                   .dock = meridian::editor::Dock::Right,
+                   .draw = [&] {
+                     float position[3] = {camera.position.x, camera.position.y, camera.position.z};
+                     if (ImGui::DragFloat3("position", position, 0.5f, 0.0f, 0.0f, "%.1f")) {
+                       camera.position = {position[0], position[1], position[2]};
+                     }
+                     ImGui::DragFloat("yaw", &camera.yaw, 0.005f, 0.0f, 0.0f, "%.3f rad");
+                     ImGui::SliderFloat("pitch", &camera.pitch, -1.5f, 1.5f, "%.3f rad");
+                     ImGui::SliderFloat("fly speed", &flySpeedScale, 0.05f, 20.0f, "x%.2f",
+                                        ImGuiSliderFlags_Logarithmic);
+                     ImGui::Checkbox("walk on the ground", &walking);
+                     ImGui::Text("Field of view %.0f deg (Grade panel)",
+                                 gradePanel.look().fovDegrees);
+                     if (ImGui::Button("Copy as --camera")) {
+                       const ctl::Result line = commands.run("camera");
+                       ImGui::SetClipboardText(line.message.c_str());
+                       console.log(line.message + "  (copied)");
+                     }
+                     ImGui::SameLine();
+                     if (ImGui::Button("Back to start")) {
+                       camera = startCamera;
+                     }
+                   }});
+  editor.addPanel({.title = "World",
+                   .dock = meridian::editor::Dock::Right,
+                   .draw = [&] {
+                     ImGui::Text("Game time %.1f s", gameSeconds);
+                     ImGui::Checkbox("freeze time", &timeFrozen);
+                     ImGui::SeparatorText("Weather (blends over 20 game s)");
+                     for (const char *preset : {"clear", "fair", "scattered", "broken",
+                                                "overcast"}) {
+                       if (ImGui::Button(preset)) {
+                         console.run(std::string("weather ") + preset);
+                       }
+                       ImGui::SameLine();
+                     }
+                     ImGui::NewLine();
+                     ImGui::SeparatorText("Sun");
+                     ImGui::Text("Azimuth %.1f deg, elevation %.1f deg (Grade panel)",
+                                 gradePanel.look().sunAzimuthDegrees,
+                                 gradePanel.look().sunElevationDegrees);
+                     if (ImGui::Button("Open the Grade panel")) {
+                       gradePanel.setVisible(window, true);
+                       window.setCursorCaptured(editorNav);
+                     }
+                   }});
+  editor.addPanel({.title = "Console",
+                   .dock = meridian::editor::Dock::Bottom,
+                   .draw = [&] { console.draw(); }});
+  editor.addPanel({.title = "Stats",
+                   .dock = meridian::editor::Dock::Bottom,
+                   .draw = [&] { statsPanel.draw(renderer); }});
+  if (editorMode) {
+    window.setCursorCaptured(false);
+    console.log("Meridian editor. help lists the commands; F1 switches to the game.");
+    for (const std::string &line : options.editorCommands) {
+      console.run(line);
+    }
+  }
+
   while (!window.shouldClose() &&
          (interactive ||
           (benchmark         ? !benchmarkDone
@@ -2545,11 +2939,12 @@ int main(int argc, char **argv) {
     lastFrame = now;
 
     window.pollEvents();
-    if (window.isKeyDown(meridian::Key::Escape)) {
+    if (window.isKeyDown(meridian::Key::Escape) && !ImGui::GetIO().WantTextInput) {
       window.close();
     }
     if (totalFrames > 0) { // the first frame's time is loading
       perf.addFrame(frameMs, renderer);
+      statsPanel.addFrame(frameMs);
       // Measure after pipelines and exposure have settled.
       if (benchmark && !perf.recording() && totalFrames == kBenchmarkWarmupFrames) {
         perf.startRecording();
@@ -2563,21 +2958,54 @@ int main(int argc, char **argv) {
     }
 
     if (interactive) {
-      gradePanel.handleToggle(window);
-      nrPanel.handleToggle(window);
+      const bool typing = ImGui::GetIO().WantTextInput;
+      const bool f1Down = window.isKeyDown(meridian::Key::F1);
+      if (f1Down && !f1WasDown && !typing) {
+        editorMode = !editorMode;
+        editorNav = false;
+        if (editorMode) {
+          meridian::editor::applyEditorStyle();
+          inspectorOpen = false; // the editor's Settings panel takes over
+          window.setCursorCaptured(false);
+        } else {
+          panelOpen = gradePanel.visible() || nrPanel.visible();
+          window.setCursorCaptured(!panelOpen);
+        }
+      }
+      f1WasDown = f1Down;
+      const bool gradeWasVisible = gradePanel.visible();
+      if (!typing) {
+        gradePanel.handleToggle(window);
+        nrPanel.handleToggle(window);
+      }
       const bool f2Down = window.isKeyDown(meridian::Key::F2);
-      if (f2Down && !f2WasDown) {
+      if (f2Down && !f2WasDown && !typing && !editorMode) {
         inspectorOpen = !inspectorOpen;
       }
       f2WasDown = f2Down;
-      if (const bool open = gradePanel.visible() || nrPanel.visible() || inspectorOpen;
-          open != panelOpen) {
+      if (editorMode) {
+        // The editor keeps the cursor free; the right mouse button held over
+        // the view flies the camera, as engine viewports do.
+        if (gradePanel.visible() != gradeWasVisible) {
+          window.setCursorCaptured(editorNav);
+        }
+        const bool rmb = window.isMouseButtonDown(meridian::MouseButton::Right);
+        if (rmb && !editorNav && editor.viewportHovered()) {
+          editorNav = true;
+          window.setCursorCaptured(true);
+        } else if (!rmb && editorNav) {
+          editorNav = false;
+          window.setCursorCaptured(false);
+        }
+        panelOpen = true;
+      } else if (const bool open = gradePanel.visible() || nrPanel.visible() || inspectorOpen;
+                 open != panelOpen) {
         panelOpen = open;
         window.setCursorCaptured(!open);
       }
       perf.handleKeys(window);
       const bool fDown = window.isKeyDown(meridian::Key::F);
-      if (fDown && !fWasDown && !panelOpen) {
+      if (fDown && !fWasDown && (!panelOpen || editorNav)) {
         walking = !walking;
       }
       fWasDown = fDown;
@@ -2602,7 +3030,12 @@ int main(int argc, char **argv) {
         startFilter((filterStep + 1) % int(std::size(kFilterSteps)));
       }
       f8WasDown = f8Down;
-      if (!panelOpen) {
+      if (editorNav) {
+        flySpeedScale = std::clamp(flySpeedScale * std::pow(1.2f, ImGui::GetIO().MouseWheel),
+                                   0.05f, 20.0f);
+        updateFlyCamera(camera, window, deltaSeconds, walking ? &terrain : nullptr,
+                        flySpeedScale);
+      } else if (!panelOpen) {
         updateFlyCamera(camera, window, deltaSeconds,
                         walking ? &terrain : nullptr);
       }
@@ -2657,8 +3090,45 @@ int main(int argc, char **argv) {
       report.begin(renderer);
     }
     const bool crosshair = renderer.debugView() != meridian::DebugView::None;
-    if (panelOpen || perf.visible() || crosshair) {
+    if (panelOpen || perf.visible() || crosshair || editorMode) {
       renderer.beginOverlay();
+      if (editorMode) {
+        editor.draw();
+        if (openLoadPreset) {
+          ImGui::OpenPopup("Load settings preset");
+          openLoadPreset = false;
+        }
+        if (ImGui::BeginPopupModal("Load settings preset", nullptr,
+                                   ImGuiWindowFlags_AlwaysAutoResize)) {
+          ImGui::TextUnformatted("A preset file ({\"settings\": {...}}), as --settings takes:");
+          ImGui::SetNextItemWidth(480.0f);
+          const bool enter = ImGui::InputText("##path", presetPathInput, sizeof(presetPathInput),
+                                              ImGuiInputTextFlags_EnterReturnsTrue);
+          if (enter || ImGui::Button("Load")) {
+            console.run(std::string("load-preset ") + presetPathInput);
+            ImGui::CloseCurrentPopup();
+          }
+          ImGui::SameLine();
+          if (ImGui::Button("Cancel")) {
+            ImGui::CloseCurrentPopup();
+          }
+          ImGui::EndPopup();
+        }
+        // A left click in the view selects what that pixel shows: the id
+        // target is kept for this frame, and picked after its draw.
+        if (!editorNav && editor.viewportHovered() &&
+            ImGui::IsMouseClicked(ImGuiMouseButton_Left)) {
+          int width = 0, height = 0;
+          window.framebufferSize(width, height);
+          const ImGuiIO &io = ImGui::GetIO();
+          const float fx = io.MousePos.x * io.DisplayFramebufferScale.x / float(std::max(width, 1));
+          const float fy = io.MousePos.y * io.DisplayFramebufferScale.y / float(std::max(height, 1));
+          selectX = std::min(uint32_t(fx * float(renderer.renderWidth())), renderer.renderWidth() - 1);
+          selectY = std::min(uint32_t(fy * float(renderer.renderHeight())), renderer.renderHeight() - 1);
+          renderer.keepDebugTargets(true);
+          editorSelect = true;
+        }
+      }
       if (crosshair) {
         // The pixel the report picks: the render's centre.
         const ImVec2 size = ImGui::GetIO().DisplaySize;
@@ -2691,7 +3161,7 @@ int main(int argc, char **argv) {
       if (nrPanel.visible()) {
         nrPanel.draw();
       }
-      if (inspectorOpen) {
+      if (inspectorOpen && !editorMode) {
         const ctl::InspectorResult edit = inspector.draw(settings, &inspectorOpen);
         settingsDirty = settingsDirty || edit.changed;
         for (const std::string &command : edit.commands) {
@@ -2729,6 +3199,19 @@ int main(int argc, char **argv) {
       report.finish(renderer, {camera, lighting.sunDirection, gradePanel.look(), gameSeconds,
                                interactive ? 120 : runFrame, run->timeScale, timeFrozen,
                                renderer.debugFilter()});
+    }
+    if (editorSelect) {
+      debugPanel.select(renderer.pick(selectX, selectY));
+      if (!filterPickPending) {
+        renderer.keepDebugTargets(false);
+      }
+      editorSelect = false;
+      if (const auto &pick = debugPanel.selection()) {
+        console.log(std::string("selected ") + meridian::pickKindName(pick->kind) + " at " +
+                    std::to_string(selectX) + "," + std::to_string(selectY) +
+                    (pick->meshName.empty() ? "" : " mesh " + pick->meshName) +
+                    (pick->materialName.empty() ? "" : " material " + pick->materialName));
+      }
     }
     if (filterPickPending) {
       filterPick = renderer.pick(renderer.renderWidth() / 2, renderer.renderHeight() / 2);

@@ -26,6 +26,8 @@ int toGlfwKey(Key key) {
     return GLFW_KEY_G;
   case Key::N:
     return GLFW_KEY_N;
+  case Key::F1:
+    return GLFW_KEY_F1;
   case Key::F2:
     return GLFW_KEY_F2;
   case Key::F3:
@@ -111,6 +113,13 @@ void Window::setTitle(const char *title) { glfwSetWindowTitle(handle_, title); }
 
 bool Window::isKeyDown(Key key) const {
   return glfwGetKey(handle_, toGlfwKey(key)) == GLFW_PRESS;
+}
+
+bool Window::isMouseButtonDown(MouseButton button) const {
+  const int glfwButton = button == MouseButton::Left    ? GLFW_MOUSE_BUTTON_LEFT
+                         : button == MouseButton::Right ? GLFW_MOUSE_BUTTON_RIGHT
+                                                        : GLFW_MOUSE_BUTTON_MIDDLE;
+  return glfwGetMouseButton(handle_, glfwButton) == GLFW_PRESS;
 }
 
 void Window::setCursorCaptured(bool captured) {
