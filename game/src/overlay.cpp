@@ -110,7 +110,7 @@ Look lookFromJson(std::string_view json, const Look &base) {
   e.bloom = flag("effectBloom", b.bloom);
   e.cloudOutline = meridian::jsonNumber(json, "effectCloudOutline").value_or(b.cloudOutline);
   e.cloudFootprint = flag("effectCloudFootprint", b.cloudFootprint);
-  // A registered setting now (sky.cloud-base-light): main.cpp puts the file's
+  // A registered setting now (sky.cloud-base-light): MeridianGame puts the file's
   // value in the settings' user layer; kept here so the file round-trips.
   e.cloudBaseLight = meridian::jsonNumber(json, "effectCloudBaseLight").value_or(b.cloudBaseLight);
   e.cloudCirrusBreakup = meridian::jsonNumber(json, "effectCloudCirrusBreakup").value_or(b.cloudCirrusBreakup);
@@ -145,15 +145,10 @@ GradePanel::GradePanel(const Look &builtIn, const Look &initial,
                        std::filesystem::path path)
     : builtIn_(builtIn), look_(initial), path_(std::move(path)) {}
 
-void GradePanel::setVisible(meridian::Window &window, bool visible) {
-  visible_ = visible;
-  window.setCursorCaptured(!visible);
-}
-
-void GradePanel::handleToggle(meridian::Window &window) {
+void GradePanel::handleToggle(const meridian::Window &window) {
   const bool gDown = window.isKeyDown(meridian::Key::G);
   if (gDown && !gWasDown_ && !ImGui::GetIO().WantTextInput) {
-    setVisible(window, !visible_);
+    setVisible(!visible_);
   }
   gWasDown_ = gDown;
 }
@@ -209,7 +204,7 @@ GradePanel::Changes GradePanel::draw() {
   }
 
   ImGui::SeparatorText("Field of view");
-  bool fovChanged = false; // read every frame by main.cpp
+  bool fovChanged = false; // read every frame (horizontalFovDegrees)
   slider("field of view (deg, horizontal)", look_.fovDegrees, 50.0f, 110.0f, fovChanged);
 
   ImGui::SeparatorText("Bloom");

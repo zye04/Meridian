@@ -14,7 +14,7 @@ constexpr EnumName kSkyReflection[] = {
 } // namespace
 
 // Docs come from renderer.h's comments; ranges from the old flag parser
-// (main.cpp) or setEffects' clamps, whichever is narrower.
+// (app/run_options.cpp) or setEffects' clamps, whichever is narrower.
 void registerRendererSettings(Registry &r) {
   using S = RendererSettings;
 

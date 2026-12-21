@@ -1,0 +1,186 @@
+#include "meridian_game.h"
+
+#include <meridian/app/app.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <stdexcept>
+
+namespace app = meridian::app;
+namespace ctl = meridian::control;
+
+namespace {
+
+// A starting look matched to the Chlorophyll Engine frames
+// (assets/reference/chlorophyll, decisions.md "Starting grade from the tone
+// match"): warmer white and a lower exposure deepen the shaded forest, the
+// offset lifts the blacks as theirs are, the greens keep their hue (the light1
+// leaves already sit near the reference) and the blues band takes the sky's
+// blue out of the shade.
+const meridian::Grade kStartingGrade{
+    .temperatureKelvin = 7000.0f,
+    .exposureEv = -0.8f,
+    .offset = {0.010f, 0.010f, 0.010f},
+    .contrast = 1.4f,
+    .greens = {.hueShiftDegrees = 0.0f, .saturation = 1.2f},
+    .blues = {.hueShiftDegrees = 0.0f, .saturation = 0.6f}};
+
+} // namespace
+
+std::optional<int> MeridianGame::runTool(const app::GameOptions &base) {
+  const auto &options = static_cast<const MeridianOptions &>(base);
+  if (!options.scoreForestPath) {
+    return std::nullopt;
+  }
+  return scoreForest(options.world, *options.scoreForestPath);
+}
+
+meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &options) {
+  World world = buildWorld(app.renderer, static_cast<const MeridianOptions &>(options).world);
+  terrain_ = std::move(world.terrain);
+  valleyFloorKm_ = valleyFloorKm(terrain_);
+  return world.start;
+}
+
+void MeridianGame::startView(app::App &app, const app::GameOptions &base) {
+  const auto &options = static_cast<const MeridianOptions &>(base);
+  startLook(app, options);
+  weather_ = meridian::Weather(1, meridian::weatherPreset(options.weather));
+  if (options.weatherFront) {
+    weather_.setTarget(meridian::weatherPreset("overcast"), *options.weatherFront);
+  }
+}
+
+// The command line and the defaults are the built-in look; the grade file
+// (interactive runs and --grade) overrides it, except for what the command
+// line gives.
+void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
+  Look builtIn = lookWithSun(options.sunDirection.value_or(meridian::Lighting{}.sunDirection),
+                             options.haze.value_or(Haze::Clear));
+  builtIn.grade = kStartingGrade;
+  builtIn.fovDegrees = options.fovDegrees.value_or(builtIn.fovDegrees);
+  builtIn.bloom = options.bloom.value_or(meridian::Bloom{});
+  builtIn.effects = options.effects.value_or(meridian::Effects{});
+
+  const std::filesystem::path path = options.gradePath.value_or(defaultLookPath());
+  std::optional<Look> loaded;
+  if (options.gradePath || app.interactive) {
+    loaded = loadLook(path, builtIn);
+    if (!loaded && options.gradePath) {
+      throw std::runtime_error("cannot read grade file " + path.string());
+    }
+  }
+  Look look = loaded.value_or(builtIn);
+  if (options.sunDirection) {
+    look.sunAzimuthDegrees = builtIn.sunAzimuthDegrees;
+    look.sunElevationDegrees = builtIn.sunElevationDegrees;
+  }
+  look.haze = options.haze.value_or(look.haze);
+  look.fovDegrees = options.fovDegrees.value_or(look.fovDegrees);
+  look.bloom = options.bloom.value_or(look.bloom);
+  look.effects = options.effects.value_or(look.effects);
+
+  lighting_ = {};
+  if (options.sunDirection) { // as given, not through the panel's angles
+    lighting_.sunDirection = *options.sunDirection;
+  } else if (loaded) {
+    lighting_.sunDirection = sunDirection(look.sunAzimuthDegrees, look.sunElevationDegrees);
+  }
+  lighting_.atmosphere = atmosphereFor(look.haze, valleyFloorKm_);
+  app.renderer.setBloom(look.bloom);
+  app.renderer.setGrade(look.grade);
+
+  // The grade file's registered effects (sky.cloud-base-light) are the
+  // settings' user layer: under presets and the command line, and unused
+  // when --effects is given, as the file's effects were.
+  app.settings.clear(ctl::Layer::User);
+  if (loaded && !options.effects) {
+    std::ifstream file(path);
+    std::stringstream text;
+    text << file.rdbuf();
+    if (const auto value = meridian::jsonNumber(text.str(), "effectCloudBaseLight")) {
+      try {
+        app.settings.put(ctl::Layer::User, "sky.cloud-base-light", *value, path.string());
+      } catch (const std::invalid_argument &error) {
+        std::fprintf(stderr, "%s: %s (ignored)\n", path.c_str(), error.what());
+      }
+    }
+  }
+  gradePanel_ = GradePanel(builtIn, look, path);
+}
+
+void MeridianGame::update(app::App &app) {
+  weather_.update(app.clock.seconds);
+  app.renderer.setWeather(weather_);
+}
+
+void MeridianGame::registerCommands(app::App &app) {
+  app.commands.add(
+      {"weather", "PRESET [SECONDS]",
+       "blends to clear, fair, scattered, broken or overcast (default over 20 s)",
+       [this](std::span<const std::string> args) {
+         if (args.empty() || std::find(std::begin(kWeatherNames), std::end(kWeatherNames),
+                                       args[0]) == std::end(kWeatherNames)) {
+           return ctl::Result{false, "weather takes clear, fair, scattered, broken or "
+                                     "overcast, and seconds"};
+         }
+         const float seconds = args.size() > 1 ? std::stof(args[1]) : 20.0f;
+         if (!(seconds > 0.0f)) {
+           return ctl::Result{false, "weather: seconds must be > 0"};
+         }
+         weather_.setTarget(meridian::weatherPreset(args[0]), seconds);
+         return ctl::Result{true, "weather -> " + args[0] + " over " + std::to_string(seconds) +
+                                      " game s"};
+       }});
+}
+
+void MeridianGame::handleKeys(app::App &app) { gradePanel_.handleToggle(app.window); }
+
+void MeridianGame::drawPanels(app::App &app) {
+  const GradePanel::Changes changes = gradePanel_.draw();
+  if (changes.grade) {
+    app.renderer.setGrade(gradePanel_.grade());
+  }
+  if (changes.lighting) {
+    lighting_.sunDirection = sunDirection(gradePanel_.look().sunAzimuthDegrees,
+                                          gradePanel_.look().sunElevationDegrees);
+    lighting_.atmosphere = atmosphereFor(gradePanel_.look().haze, valleyFloorKm_);
+  }
+  if (changes.effects) {
+    app.settingsChanged();
+  }
+  if (changes.bloom) {
+    app.renderer.setBloom(gradePanel_.look().bloom);
+  }
+}
+
+void MeridianGame::printStats(const app::App &app) const {
+  // Wind as reported in meteorology: where it comes from, clockwise from
+  // north (-z).
+  const meridian::WeatherState here = weather_.stateAt(app.camera.position);
+  const meridian::Vec3 toward = here.wind.direction;
+  const float from =
+      std::fmod(std::atan2(-toward.x, toward.z) * 180.0f / 3.14159265f + 360.0f, 360.0f);
+  std::printf("Weather at the camera: coverage %.2f, type %.2f, wind %.1f m/s from "
+              "%.0f deg, gustiness %.2f (game time %.0f s)\n",
+              here.coverage, here.type, here.wind.speed10m, from, here.wind.gustiness,
+              app.clock.seconds);
+}
+
+std::vector<std::string> MeridianGame::writeLook(const std::filesystem::path &directory) const {
+  const std::filesystem::path path = directory / "look.json";
+  std::ofstream(path) << lookToJson(gradePanel_.look());
+  std::vector<std::string> flags{"--sun"};
+  const meridian::Vec3 sun = lighting_.sunDirection;
+  for (const float c : {sun.x, sun.y, sun.z}) {
+    char text[32];
+    std::snprintf(text, sizeof(text), "%.9g", c);
+    flags.emplace_back(text);
+  }
+  flags.emplace_back("--grade");
+  flags.push_back(path.string());
+  return flags;
+}

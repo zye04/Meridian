@@ -8,8 +8,10 @@
 
 #include <unistd.h>
 
-void NrPanel::handleToggle(const meridian::Window &window) {
-  const bool nDown = window.isKeyDown(meridian::Key::N);
+namespace meridian::app {
+
+void NrPanel::handleToggle(const Window &window) {
+  const bool nDown = window.isKeyDown(Key::N);
   if (nDown && !nWasDown_ && !ImGui::GetIO().WantTextInput) {
     setVisible(!visible_);
   }
@@ -137,3 +139,5 @@ void NrPanel::draw() {
   }
   ImGui::End();
 }
+
+} // namespace meridian::app

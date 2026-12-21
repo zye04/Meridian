@@ -237,8 +237,13 @@ add_library(meridian STATIC
     src/control/json_io.cpp
     src/control/inspector.cpp
     src/control/commands.cpp
-    src/editor/editor.cpp
-    src/editor/panels.cpp)
+    src/app/app.cpp
+    src/app/app_commands.cpp
+    src/app/arguments.cpp
+    src/app/nr_panel.cpp
+    src/app/perf_overlay.cpp
+    src/app/report.cpp
+    src/app/run_options.cpp)
 add_dependencies(meridian shaders)
 
 target_include_directories(meridian PUBLIC include)
@@ -258,3 +263,10 @@ target_link_libraries(meridian PRIVATE
 target_include_directories(meridian SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clusterlod)
 set_source_files_properties(src/cluster_lod/clusterlod_impl.cpp PROPERTIES
     COMPILE_OPTIONS "-w;-O2;-fno-sanitize=all")
+
+# The editor's interface, which only the editor program links.
+add_library(meridian_editor STATIC
+    src/editor/editor.cpp
+    src/editor/editor_shell.cpp
+    src/editor/panels.cpp)
+target_link_libraries(meridian_editor PUBLIC meridian)

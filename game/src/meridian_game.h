@@ -1,0 +1,79 @@
+#pragma once
+
+// This game as the engine runs it (app/game.h): the Napf world, its look
+// (sun, haze, grade, effects) and its weather.
+
+#include "overlay.h"
+#include "world.h"
+
+#include <meridian/app/game.h>
+#include <meridian/sky/weather.h>
+
+#include <optional>
+#include <string>
+
+struct MeridianOptions : meridian::app::GameOptions {
+  WorldOptions world;
+  // --score-forest FILE: score the forest rule against canopy truth, exit.
+  std::optional<std::filesystem::path> scoreForestPath;
+  std::optional<meridian::Vec3> sunDirection;
+  // Grade file (see overlay.h) to load in any run; interactive runs also
+  // load the default one.
+  std::optional<std::filesystem::path> gradePath;
+  // Clean: Bruneton's very clean defaults (for A/B). Unset: clear.
+  std::optional<Haze> haze;
+  std::optional<meridian::Bloom> bloom;
+  // Horizontal field of view; unset = the grade file's, else 70.
+  std::optional<float> fovDegrees;
+  std::optional<meridian::Effects> effects;
+  std::string weather = "fair";
+  // Blends from the start weather to overcast over this many game seconds.
+  std::optional<float> weatherFront;
+};
+
+class MeridianGame final : public meridian::app::Game {
+public:
+  std::unique_ptr<meridian::app::GameOptions> makeOptions() const override {
+    return std::make_unique<MeridianOptions>();
+  }
+  bool parseOption(meridian::app::Arguments &args, const meridian::control::Registry &registry,
+                   meridian::app::GameOptions &options,
+                   meridian::app::RunOptions &run) const override;
+  std::string_view optionHelp() const override;
+  std::span<const meridian::app::ViewOption> viewOptions() const override;
+  std::optional<int> runTool(const meridian::app::GameOptions &options) override;
+
+  meridian::Camera load(meridian::app::App &app,
+                        const meridian::app::GameOptions &options) override;
+  void startView(meridian::app::App &app, const meridian::app::GameOptions &options) override;
+  void update(meridian::app::App &app) override;
+  const meridian::Lighting &lighting() const override { return lighting_; }
+  float horizontalFovDegrees() const override { return gradePanel_.look().fovDegrees; }
+  meridian::Effects effects() const override { return gradePanel_.effects(); }
+  const meridian::Heightfield *ground() const override { return &terrain_; }
+
+  void registerCommands(meridian::app::App &app) override;
+  bool hasPanel(std::string_view name) const override { return name == "grade"; }
+  void openPanel(std::string_view) override { gradePanel_.setVisible(true); }
+  bool panelOpen() const override { return gradePanel_.visible(); }
+  void handleKeys(meridian::app::App &app) override;
+  void drawPanels(meridian::app::App &app) override;
+  void printStats(const meridian::app::App &app) const override;
+  std::vector<std::string> writeLook(const std::filesystem::path &directory) const override;
+
+  // The G panel, which the editor docks.
+  GradePanel &gradePanel() { return gradePanel_; }
+
+private:
+  void startLook(meridian::app::App &app, const MeridianOptions &options);
+
+  meridian::Heightfield terrain_;
+  float valleyFloorKm_ = 0.0f;
+  meridian::Lighting lighting_;
+  meridian::Weather weather_{1, meridian::weatherPreset("fair")};
+  GradePanel gradePanel_{{}, {}, {}};
+};
+
+// The weathers --weather and the weather command take.
+inline constexpr std::string_view kWeatherNames[] = {"clear", "fair", "scattered", "broken",
+                                                     "overcast"};

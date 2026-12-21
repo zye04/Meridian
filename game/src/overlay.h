@@ -1,5 +1,7 @@
 #pragma once
 
+#include "haze.h"
+
 #include <meridian/post/grade.h>
 #include <meridian/math/vec3.h>
 #include <meridian/renderer/renderer.h>
@@ -9,8 +11,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-
-enum class Haze { Clean, Summer, SummerHazy, Clear };
 
 // Everything the grading panel edits: the colour grade, the sun (azimuth
 // clockwise from north, which is -z; elevation above the horizon), the
@@ -37,8 +37,7 @@ Look lookFromJson(std::string_view json, const Look &base);
 std::optional<Look> loadLook(const std::filesystem::path &path, const Look &base);
 
 // G opens the panel: every grade field, the sun, the haze and the bloom, with Save,
-// Load, Reset and an A/B toggle against the built-in grade. While open the
-// cursor is free and the game should not move the camera.
+// Load, Reset and an A/B toggle against the built-in grade.
 class GradePanel {
 public:
   // builtIn is what Reset restores (and what A/B shows); initial is the look
@@ -46,9 +45,9 @@ public:
   GradePanel(const Look &builtIn, const Look &initial, std::filesystem::path path);
 
   bool visible() const { return visible_; }
-  void setVisible(meridian::Window &window, bool visible);
+  void setVisible(bool visible) { visible_ = visible; }
   // G toggles, unless a text field is being edited. Once per frame.
-  void handleToggle(meridian::Window &window);
+  void handleToggle(const meridian::Window &window);
 
   struct Changes {
     bool grade = false;    // the grade() to render changed

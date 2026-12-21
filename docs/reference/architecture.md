@@ -25,7 +25,8 @@ the same name in all three:
 | `reference/` | the path tracer used to check the raster lighting (shaders only) |
 | `debug/` | debug views |
 | `control/` | the settings registry and layer stack (`settings.h`), the renderer's entries (`renderer_settings.h`), preset files and listings (`json_io.h`, the only user of glaze), the ImGui inspector (`inspector.h`), the command dispatcher and the settings commands (`commands.h`) |
-| `editor/` | the editor shell: menu bar, toolbar, status bar, a dockspace open in the middle on the 3D view, dockable panels (`editor.h`); the engine's panels: console, stats, debug views and the selection (`panels.h`) |
+| `app/` | the running program around a game: `runApp` and the frame loop, the `Game` a game implements (`game.h`), the `App` it and the editor see and the `Shell` an editor implements (`app.h`), the engine's flags, `--capture-views` and restarts (`run_options.h`), the engine's commands, F3, `N` and the report bundle |
+| `editor/` | the editor, a library of its own (`meridian_editor`) that only editor programs link: the menu bar, toolbar, status bar and dockspace (`editor.h`), the engine's panels (`panels.h`), and `EditorShell` (`editor_shell.h`), which puts them around any game and takes the game's own panels |
 | `renderer/` | the conductor: `renderer.h` (public), `renderer_*.cpp` build the frame pass by pass from all of the above |
 | `common/` | shader code every pass shares (shaders only) |
 
@@ -207,11 +208,21 @@ engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            gi_probes.comp traces the probes, gi_ground.comp
                            relights the ground cache, gi_albedo.comp
                            (scatter, resolve) feeds it the rendered albedo.
-game/src/main.cpp          scene setup, fly camera, CLI options
+game/src/                  meridian_game, the game as a library:
+                           meridian_game.{h,cpp} (MeridianGame, the
+                           app::Game: look, weather, commands),
+                           options.cpp (its flags), world.{h,cpp}
+                           (terrain, ground materials, forest, models),
+                           haze.{h,cpp}, config.{h,cpp} (presets
+                           directory, DLSS); main.cpp is the `game`
+                           program, with no editor code
+game/editor/               the `meridian-editor` program: the engine's
+                           editor around the same game, plus the game's
+                           panels (game_panels.{h,cpp})
 game/src/overlay.{h,cpp}   grading panel (ImGui widgets), grade file
                            with sun, haze and bloom (Look), G toggle
-game/src/report.{h,cpp}    the report bundle (F6, --report-at; cli.md)
-game/src/perf_overlay.{h,cpp}  performance overlay (F3), CSV recording
+engine/src/app/report.{h,cpp}  the report bundle (F6, --report-at; cli.md)
+engine/src/app/perf_overlay.{h,cpp}  performance overlay (F3), CSV recording
                            (F4, --benchmark); frame_stats.h: lows
 tools/cook/                meridian-cook; tree.cpp (--tree: simplify,
                            prune, flatten, leaf diffuse transmission;

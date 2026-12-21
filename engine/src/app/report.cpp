@@ -9,26 +9,23 @@
 #include <map>
 #include <string_view>
 
+namespace meridian::app {
+
 namespace {
 
-// Options that a report replaces (pose, sun, look, run control) or that
-// don't affect the image, with their value counts.
+// Options that a report replaces (pose, run control) or that
+// don't affect the image, with their value counts. The game's are its
+// ViewOptions with fromLook.
 const std::map<std::string_view, int> kDroppedOptions = {
-    {"--camera", 5},          {"--sun", 3},           {"--camera-velocity", 3},
-    {"--camera-angular-velocity", 2}, {"--camera-yaw-rate", 1}, {"--grade", 1},
+    {"--camera", 5},          {"--camera-velocity", 3},
+    {"--camera-angular-velocity", 2}, {"--camera-yaw-rate", 1},
     {"--overlay", 1},         {"--benchmark", 2},     {"--route", 1},
     {"--capture", 1},         {"--capture-sequence", 1}, {"--capture-albedo", 1},
-    {"--frames", 1},          {"--dump-weather-map", 1}, {"--score-forest", 1},
+    {"--frames", 1},          {"--dump-weather-map", 1},
     {"--reference", 1},       {"--reference-mode", 1}, {"--debug-view", 1},
     {"--report-at", 1},       {"--game-time", 1},     {"--freeze-time", 0},
     {"--debug-filter", 2},    {"--editor", 0},        {"--editor-command", 1},
     {"--set-at", 2}};
-
-// Kept options that a --capture-views line may also set (main.cpp
-// kViewOptions), with their value counts: they go on the view line.
-const std::map<std::string_view, int> kViewOptions = {
-    {"--haze", 1},       {"--fov", 1},     {"--bloom", 2},         {"--effects", 1},
-    {"--time-scale", 1}, {"--weather", 1}, {"--weather-front", 1}};
 
 std::string quoted(const std::string &text) {
   if (text.find_first_of(" \t'\"\\$`*?") == std::string::npos && !text.empty()) {
@@ -78,27 +75,32 @@ std::filesystem::path reportsRoot() {
 
 } // namespace
 
-Report::Report(int argc, char **argv) {
-  std::error_code error;
-  executable_ = std::filesystem::absolute(argv[0], error).lexically_normal();
-  for (int i = 1; i < argc; ++i) {
-    const auto dropped = kDroppedOptions.find(argv[i]);
-    if (dropped != kDroppedOptions.end()) {
-      i += dropped->second;
+Report::Report(std::span<const std::string> words, std::span<const ViewOption> gameViewOptions)
+    : executable_(std::filesystem::read_symlink("/proc/self/exe")) {
+  // The kept options that a --capture-views line may set too go on the view
+  // line; the look's are written anew by Game::writeLook.
+  std::map<std::string_view, int> dropped = kDroppedOptions;
+  std::map<std::string_view, int> onViewLine = {{"--time-scale", 1}};
+  for (const ViewOption &option : gameViewOptions) {
+    (option.fromLook ? dropped : onViewLine)[option.name] = option.values;
+  }
+  for (size_t i = 0; i < words.size(); ++i) {
+    if (const auto drop = dropped.find(words[i]); drop != dropped.end()) {
+      i += size_t(drop->second);
       continue;
     }
-    if (const auto view = kViewOptions.find(argv[i]); view != kViewOptions.end()) {
-      for (int k = 0; k <= view->second && i + k < argc; ++k) {
-        viewArgs_.emplace_back(argv[i + k]);
+    if (const auto view = onViewLine.find(words[i]); view != onViewLine.end()) {
+      for (size_t k = 0; k <= size_t(view->second) && i + k < words.size(); ++k) {
+        viewArgs_.push_back(words[i + k]);
       }
-      i += view->second;
+      i += size_t(view->second);
       continue;
     }
-    keptArgs_.emplace_back(argv[i]);
+    keptArgs_.push_back(words[i]);
   }
 }
 
-void Report::begin(meridian::Renderer &renderer) {
+void Report::begin(Renderer &renderer) {
   const std::time_t now = std::time(nullptr);
   char stamp[32];
   std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H-%M-%S", std::localtime(&now));
@@ -108,19 +110,19 @@ void Report::begin(meridian::Renderer &renderer) {
   }
   std::filesystem::create_directories(directory_ / "views");
   restoreView_ = renderer.debugView();
-  renderer.setDebugView(meridian::DebugView::None);
+  renderer.setDebugView(DebugView::None);
   renderer.keepDebugTargets(true);
   renderer.requestCapture(directory_ / "shot.png");
 }
 
-void Report::finish(meridian::Renderer &renderer, const ReportState &state) {
+void Report::finish(Renderer &renderer, const Game &game, const ReportState &state) {
   const uint32_t x = renderer.renderWidth() / 2;
   const uint32_t y = renderer.renderHeight() / 2;
-  const std::optional<meridian::PixelPick> pick = renderer.pick(x, y);
-  for (uint32_t v = 1; v < uint32_t(meridian::DebugView::Count); ++v) {
-    const auto view = meridian::DebugView(v);
+  const std::optional<PixelPick> pick = renderer.pick(x, y);
+  for (uint32_t v = 1; v < uint32_t(DebugView::Count); ++v) {
+    const auto view = DebugView(v);
     renderer.saveDebugView(view, directory_ / "views" /
-                                     (std::string(meridian::debugViewName(view)) + ".png"));
+                                     (std::string(debugViewName(view)) + ".png"));
   }
   renderer.keepDebugTargets(false);
   renderer.setDebugView(restoreView_);
@@ -132,7 +134,7 @@ void Report::finish(meridian::Renderer &renderer, const ReportState &state) {
     auto optional = [](const std::optional<uint32_t> &value) {
       return value ? std::to_string(*value) : std::string("null");
     };
-    json << "  \"kind\": " << jsonString(meridian::pickKindName(pick->kind)) << ",\n";
+    json << "  \"kind\": " << jsonString(pickKindName(pick->kind)) << ",\n";
     json << "  \"instance\": " << pick->instance << ",\n";
     json << "  \"placed\": " << (pick->placed ? "true" : "false") << ",\n";
     json << "  \"mesh\": " << optional(pick->mesh) << ",\n";
@@ -146,7 +148,7 @@ void Report::finish(meridian::Renderer &renderer, const ReportState &state) {
     json << "  \"views\": {\n";
     json << "    \"base-color\": [" << number(pick->baseColor[0]) << ", "
          << number(pick->baseColor[1]) << ", " << number(pick->baseColor[2]) << "],\n";
-    json << "    \"lod\": {\"kind\": " << jsonString(meridian::pickKindName(pick->kind))
+    json << "    \"lod\": {\"kind\": " << jsonString(pickKindName(pick->kind))
          << ", \"level\": " << optional(pick->lodLevel) << "},\n";
     if (pick->lit) {
       json << "    \"stretch\": {\"texels_per_m\": " << number(pick->texelsPerMeter)
@@ -172,23 +174,22 @@ void Report::finish(meridian::Renderer &renderer, const ReportState &state) {
   }
   json << "}\n";
 
-  std::ofstream(directory_ / "look.json") << lookToJson(state.look);
   std::ofstream(directory_ / "legend.txt")
-      << meridian::lodViewLegend() << "\n" << meridian::luminanceViewLegend();
+      << lodViewLegend() << "\n" << luminanceViewLegend();
 
   // A --capture run steps game time by 1/60 s per frame; start it so its
   // last frame lands on this one's game time.
   const double reproSeconds = state.reproFrames / 60.0 * state.timeScale;
-  const meridian::Camera &c = state.camera;
+  const Camera &c = state.camera;
   std::string view;
   for (const std::string &arg : viewArgs_) {
     view += " " + quoted(arg);
   }
   view += " --camera " + number(c.position.x) + " " + number(c.position.y) + " " +
           number(c.position.z) + " " + number(c.yaw) + " " + number(c.pitch);
-  view += " --sun " + number(state.sunDirection.x) + " " + number(state.sunDirection.y) + " " +
-          number(state.sunDirection.z);
-  view += " --grade " + quoted((directory_ / "look.json").string());
+  for (const std::string &arg : game.writeLook(directory_)) {
+    view += " " + quoted(arg);
+  }
   if (state.timeFrozen) {
     view += " --freeze-time --game-time " + number(state.gameSeconds);
   } else if (std::abs(state.gameSeconds - reproSeconds) > 1e-6) {
@@ -212,3 +213,5 @@ void Report::finish(meridian::Renderer &renderer, const ReportState &state) {
   std::fflush(stdout);
   directory_.clear();
 }
+
+} // namespace meridian::app

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Launches the game the way it is currently played. Edit freely: one flag per
+# Launches the game the way it is currently played; with --editor, the editor
+# around the same game. Edit freely: one flag per
 # line; docs/reference/cli.md says what each does. Extra arguments are passed
 # on, e.g. ./play.sh --camera -292.4 1232.8 401.6 2.356 0.2 (inside the forest).
 set -euo pipefail
@@ -19,7 +20,14 @@ effects=(
   exposure-shade=1    # 2026-12-03: brighter forest interior; 0 = as before, try 1.5 or 2
 )
 
-exec flock /tmp/meridian-gpu.lock ./build-release/game/game \
+program=game
+for argument in "$@"; do
+  if [[ $argument == --editor ]]; then
+    program=meridian-editor
+  fi
+done
+
+exec flock /tmp/meridian-gpu.lock "./build-release/game/$program" \
   --terrain assets/terrain/relief-0.5.height \
   --trees \
   --visibility on \

@@ -9,6 +9,8 @@
 #include <span>
 #include <vector>
 
+namespace meridian::app {
+
 // F3 shows the performance overlay: FPS, frame, CPU and GPU ms, per-pass GPU
 // ms, a frame-time graph (last ~5 s) and AVG / 0.1% / 1% / 5% low / MAX FPS
 // over the last 10 s (definition in meridian/frame_stats.h). It is passive:
@@ -25,11 +27,11 @@ public:
   void setVisible(bool visible);
   bool recording() const { return recording_; }
   // F3 toggles the overlay, F4 recording. Once per frame.
-  void handleKeys(meridian::Window &window);
+  void handleKeys(Window &window);
 
   // The previous frame's wall time, taken between loop starts; reads the
   // renderer's last frame (CPU wait, GPU times). Once per frame, every frame.
-  void addFrame(float frameMs, const meridian::Renderer &renderer);
+  void addFrame(float frameMs, const Renderer &renderer);
   // Issues the widgets (after Renderer::beginOverlay). cursorFree lets the
   // Record button take clicks.
   void draw(bool cursorFree);
@@ -44,7 +46,7 @@ public:
 private:
   void refreshStats();
   void recordRow(float frameMs, float cpuMs, float gpuMs,
-                 std::span<const meridian::PassTime> passes);
+                 std::span<const PassTime> passes);
 
   bool visible_ = false;
   bool recording_ = false;
@@ -60,13 +62,15 @@ private:
   size_t rowCount() const { return rows_.size() / (3 + names_.size()); }
 
   // Shown values, refreshed a few times per second from the frames since.
-  meridian::FrameStats stats_;
+  FrameStats stats_;
   float shownFrameMs_ = 0.0f, shownCpuMs_ = 0.0f, shownGpuMs_ = 0.0f;
-  std::vector<meridian::PassTime> shownPasses_;
+  std::vector<PassTime> shownPasses_;
   double sinceRefreshMs_ = 1e9;
   float sumFrameMs_ = 0.0f, sumCpuMs_ = 0.0f, sumGpuMs_ = 0.0f;
   int sumCount_ = 0;
-  std::vector<meridian::PassTime> latestPasses_;
+  std::vector<PassTime> latestPasses_;
   float lastFrameMs_ = 0.0f, lastCpuMs_ = 0.0f, lastGpuMs_ = 0.0f;
   std::vector<float> scratch_;
 };
+
+} // namespace meridian::app

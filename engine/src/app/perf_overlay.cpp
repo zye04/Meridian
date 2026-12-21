@@ -11,6 +11,8 @@
 #include <fstream>
 #include <string>
 
+namespace meridian::app {
+
 namespace {
 
 constexpr double kWindowMs = 10000.0;
@@ -39,13 +41,13 @@ void PerfOverlay::setVisible(bool visible) {
   visible_ = visible;
 }
 
-void PerfOverlay::handleKeys(meridian::Window &window) {
-  const bool f3Down = window.isKeyDown(meridian::Key::F3);
+void PerfOverlay::handleKeys(Window &window) {
+  const bool f3Down = window.isKeyDown(Key::F3);
   if (f3Down && !f3WasDown_) {
     setVisible(!visible_);
   }
   f3WasDown_ = f3Down;
-  const bool f4Down = window.isKeyDown(meridian::Key::F4);
+  const bool f4Down = window.isKeyDown(Key::F4);
   if (f4Down && !f4WasDown_) {
     if (recording_) {
       stopRecording();
@@ -57,8 +59,8 @@ void PerfOverlay::handleKeys(meridian::Window &window) {
 }
 
 void PerfOverlay::recordRow(float frameMs, float cpuMs, float gpuMs,
-                            std::span<const meridian::PassTime> passes) {
-  for (const meridian::PassTime &pass : passes) {
+                            std::span<const PassTime> passes) {
+  for (const PassTime &pass : passes) {
     if (std::none_of(names_.begin(), names_.end(),
                      [&](const char *n) { return std::strcmp(n, pass.name) == 0; })) {
       // A new column: widen the earlier rows with zeros.
@@ -79,7 +81,7 @@ void PerfOverlay::recordRow(float frameMs, float cpuMs, float gpuMs,
   rows_[at] = frameMs;
   rows_[at + 1] = cpuMs;
   rows_[at + 2] = gpuMs;
-  for (const meridian::PassTime &pass : passes) {
+  for (const PassTime &pass : passes) {
     for (size_t i = 0; i < names_.size(); ++i) {
       if (std::strcmp(names_[i], pass.name) == 0) {
         rows_[at + 3 + i] = pass.ms;
@@ -88,7 +90,7 @@ void PerfOverlay::recordRow(float frameMs, float cpuMs, float gpuMs,
   }
 }
 
-void PerfOverlay::addFrame(float frameMs, const meridian::Renderer &renderer) {
+void PerfOverlay::addFrame(float frameMs, const Renderer &renderer) {
   const float cpuMs = std::max(frameMs - renderer.cpuWaitMs(), 0.0f);
   const float gpuMs = renderer.gpuFrameMs();
   const auto passes = renderer.gpuPassTimes();
@@ -121,7 +123,7 @@ void PerfOverlay::addFrame(float frameMs, const meridian::Renderer &renderer) {
 
 void PerfOverlay::refreshStats() {
   scratch_.assign(window_.begin(), window_.end());
-  stats_ = meridian::summarizeFrameTimes(scratch_);
+  stats_ = summarizeFrameTimes(scratch_);
   shownFrameMs_ = sumFrameMs_ / sumCount_;
   shownCpuMs_ = sumCpuMs_ / sumCount_;
   shownGpuMs_ = sumGpuMs_ / sumCount_;
@@ -168,7 +170,7 @@ void PerfOverlay::draw(bool cursorFree) {
   ImGui::Text("AVG %.0f   0.1%% %.0f   1%% %.0f   5%% %.0f   MAX %.0f FPS", stats_.averageFps,
               stats_.low0_1Fps, stats_.low1Fps, stats_.low5Fps, stats_.maxFps);
   ImGui::SeparatorText("GPU passes (ms)");
-  for (const meridian::PassTime &pass : shownPasses_) {
+  for (const PassTime &pass : shownPasses_) {
     ImGui::Text("%-18s %6.2f", pass.name, pass.ms);
   }
   ImGui::Separator();
@@ -225,7 +227,7 @@ bool PerfOverlay::stopRecording(std::filesystem::path path) {
   for (size_t i = 0; i < count; ++i) {
     scratch_.push_back(rows_[i * stride]);
   }
-  const meridian::FrameStats stats = meridian::summarizeFrameTimes(scratch_);
+  const FrameStats stats = summarizeFrameTimes(scratch_);
   std::printf("Recorded %zu frames: AVG %.1f, 0.1%% low %.1f, 1%% low %.1f, 5%% low %.1f, "
               "MAX %.1f FPS -> %s\n",
               count, stats.averageFps, stats.low0_1Fps, stats.low1Fps, stats.low5Fps,
@@ -234,3 +236,5 @@ bool PerfOverlay::stopRecording(std::filesystem::path path) {
   names_.clear();
   return true;
 }
+
+} // namespace meridian::app

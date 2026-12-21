@@ -7,7 +7,7 @@ keeps the build/test/capture essentials. Every game run goes through
 
 ## Controls, overlays, benchmark
 
-Controls: WASD, mouse, Esc; `F1` the editor (below). Fly mode: Space/Ctrl up/down, 30 m/s,
+Controls: WASD, mouse, Esc; in the editor program, `F1` switches between the editor and the game (below). Fly mode: Space/Ctrl up/down, 30 m/s,
 Shift x5. `F` toggles walk mode: eye 1.7 m above the ground, WASD horizontal at 1.4 m/s (Shift 5 m/s), no vertical keys.
 Runs are fullscreen on the primary monitor at its mode's size by default; `--windowed`
 opens a 1280x720 window instead (the compositor may resize it, so its size varies).
@@ -24,7 +24,7 @@ names as in `grade.h` plus `sunAzimuthDegrees`, `sunElevationDegrees`,
 `haze`, `fovDegrees`, `bloomIntensity`, `bloomScatter`, `effect*` keys; missing keys keep the built-in grade and look), which **interactive runs load at
 startup** (explicit `--sun`, `--haze` and `--bloom` still win); capture runs ignore it so gates stay deterministic.
 `--grade FILE` loads a grade file in any run (A/B captures of a tuned
-look). The built-in grade (`kStartingGrade`, main.cpp; decisions.md
+look). The built-in grade (`kStartingGrade`, meridian_game.cpp; decisions.md
 "Starting grade from the tone match") is 7000 K, EV -0.8, offset 0.010,
 contrast 1.4, greens 0 deg x1.2, blues x0.6, highlight chroma 0 (off);
 the previous look is `--haze summer --grade tools/grades/starting-2026-11-28.json`
@@ -77,8 +77,12 @@ cost 21.9 ms against 9.5-11 above it).
 
 ## The editor
 
-`F1` (or `--editor` at launch) switches between the game and the editor:
-a docked engine UI over the 3D view (`engine/include/meridian/editor/`).
+The editor is a program of its own, `build-release/game/meridian-editor`,
+around the same game: `./play.sh --editor` starts it with play.sh's flags,
+and it takes every flag `game` does. `game` holds no editor code and refuses
+`--editor` and `--editor-command`. It opens in the editor, a docked engine UI
+over the 3D view (`engine/include/meridian/editor/`); `F1` switches to the
+game and back.
 The view stays open in the middle; panels dock around it and can be
 dragged, tabbed and closed (Window menu: show them again, Reset layout).
 
@@ -115,12 +119,13 @@ dragged, tabbed and closed (Window menu: show them again, Reset layout).
 - **Restart** (File, the toolbar, `restart`): the game shuts down normally
   (a running F4 recording is written), then starts again from the same
   path, so a rebuilt binary is picked up, with the launch's flags minus
-  `--editor-command` and `--set-at`, plus `--editor` if the editor was
-  open, every live edit and staged change as `--set`, and the camera.
+  `--editor-command` and `--set-at`, plus every live edit and staged
+  change as `--set`, and the camera.
 - F6 report bundles' repro line carries the live edits as `--set`, and
   drops `--editor`, `--editor-command` and `--set-at`.
 - `--editor-command LINE` (repeatable): console lines run when the editor
-  opens. With `--editor` in a capture run, the editor is drawn into the
+  opens. Scripted runs (captures, benchmarks) start in the game; with
+  `--editor` in a capture run, the editor is drawn into the
   capture (a check of the UI; input stays off in scripted runs).
 
 A selection keeps the debug targets for the frame of the click only:
@@ -646,7 +651,7 @@ triangles, makes Debug startup ~2.5 min); over the scatter:
 so without the Megaplants trees the same seed places different content
 and these views differ.
 The game places rocks over the whole Napf at load (`placeScenery` in
-main.cpp; 21281 on steep ground, 124776 scree along rockfall runouts),
+world.cpp; 21281 on steep ground, 124776 scree along rockfall runouts),
 poppies, goldenrod and ferns (~200k together; ferns ~46k under the forest
 with `--trees`), streamed meadow layers around the camera (a short grass mat,
 seed-head tufts in patches, hawkbit drifts (grasses and hawkbit graded

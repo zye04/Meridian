@@ -119,7 +119,7 @@ Cook (the glTF is meters, Y up; one mesh or an unflattened assembly):
 
 `--bark-texture` is only needed when the wood material has no texture of
 its own. Then view it with `--trees` (and `--scatter N`, after adding the
-name to the Megaplants list in `scatterModels`, main.cpp), or, without
+name to the Megaplants list in `scatterModels`, world.cpp), or, without
 touching the game, through a copy of `assets/` in which
 `source/megascans/<an existing tree>` links to the new cook (the game
 reads the assets directory at compile time: `MERIDIAN_ASSET_DIR`).
@@ -194,7 +194,7 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    Sapling 01 02 04; hornbeam Forest 01 02 05 08 10, Field 01 03, Sapling
    01 03 05. `meridian-cook --coverage tree.gltf` prints its crown coverage
    across the cluster LOD cut (>= 0.95 up to the voxel switch).
-3. `--trees` picks every cooked variant up (main.cpp `addUnrealTrees`,
+3. `--trees` picks every cooked variant up (world.cpp `addUnrealTrees`,
    weights in decisions.md); a new species needs a line there. Hornbeam:
    `--folder /Game/EuropeanHornbeam/Geometry/SimpleWind --species
    europeanhornbeam`.
