@@ -665,6 +665,7 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
   };
   const auto blasStart = Clock::now();
+  const std::vector<uint32_t> plantOf = r.buildMovingPlants(prototypes);
   std::vector<PrototypeInfo> infos;
   std::vector<uint32_t> meshList;
   VkDeviceSize builtBytes = 0, blasBytes = 0;
@@ -672,6 +673,7 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
     PrototypeInfo info;
     info.boundsCenter = {bounds[p][0], bounds[p][1], bounds[p][2]};
     info.boundsRadius = bounds[p][3];
+    info.plant = plantOf[p];
     info.firstMesh = static_cast<uint32_t>(meshList.size());
     info.meshCount = static_cast<uint32_t>(prototypes[p].meshes.size());
     for (MeshId id : prototypes[p].meshes) {
@@ -736,7 +738,8 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
                 r.loadPeak.all * kMiB);
     return;
   }
-  r.createTlas(r.placedCount + kMaxInstances);
+  r.createTlas(r.placedCount + kMaxInstances + kMaxPartRecords);
+  r.plantsMoving = false;
   VkDevice dev = r.device.device;
   const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(TlasFillConstants)};
   VkPipelineLayoutCreateInfo layoutInfo{};

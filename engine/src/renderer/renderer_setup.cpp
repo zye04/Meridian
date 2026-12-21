@@ -1629,6 +1629,7 @@ Renderer::~Renderer() {
   for (AccelerationStructure &blas : impl_->prototypeBlas) {
     impl_->destroyAccelerationStructure(blas);
   }
+  impl_->destroyMovingPlants();
   impl_->destroyFarField();
   for (Buffer *buffer :
        {&impl_->vertexPool, &impl_->indexPool, &impl_->meshTable,

@@ -261,7 +261,7 @@ struct PrototypeInfo {
     vec3 boundsCenter;
     float boundsRadius;
     uvec2 blasAddress;
-    float pad;
+    uint plant; // its MovingPlant + 1; 0: it stands still
     float maxDrawDistance;
 };
 
@@ -420,8 +420,9 @@ struct Wind {
     float veer;
     float veerAltitude;
     float gustPhasePeriod;
-    float pad0;
+    float time; // s, wrapping every kWindTimePeriod
 };
+const float kWindTimePeriod = 1024.0;
 
 // Must match WeatherHistorySample in C++.
 struct WeatherHistorySample {
@@ -545,6 +546,52 @@ layout(buffer_reference, std430) readonly buffer TerrainShadowBuffer {
 // The far shadow map: two 16-bit depths per word (far_forest.h).
 layout(buffer_reference, std430) readonly buffer FarShadowTexelBuffer {
     uint words[];
+};
+
+// Plants that move in the wind (moving.glsl). Must match GpuMovingPart,
+// GpuMovingPlant, GpuMovingGeometry and GpuMoving in C++.
+struct MovingPart {
+    vec3 pivot;
+    uint parent;
+    vec3 toLoad;
+    uint axis;
+    float compliance;
+    float frequency;
+    uvec2 blas;
+    uint firstGeometry;
+    uint pad0;
+    uint pad1;
+    uint pad2;
+};
+struct MovingPlant {
+    uint firstPart; // the ground's; the moving ones follow
+    uint partCount; // without the ground
+    uint stem;      // the part that moves at any distance; 0: none
+    uint pad;
+};
+layout(buffer_reference, std430) readonly buffer MovingPartBuffer {
+    MovingPart parts[];
+};
+layout(buffer_reference, std430) readonly buffer MovingPlantBuffer {
+    MovingPlant plants[];
+};
+// Per part and mesh in it (a part BLAS's geometries): the mesh and its first
+// index in MovingBuffer::indices.
+layout(buffer_reference, std430) readonly buffer MovingGeometryBuffer {
+    uvec2 geometries[];
+};
+// Per part record of the TLAS: the placed instance and its part.
+layout(buffer_reference, std430) buffer MovingRecordBuffer {
+    uvec2 records[];
+};
+layout(buffer_reference, std430) readonly buffer MovingBuffer {
+    MovingPartBuffer parts;
+    MovingPlantBuffer plants;
+    MovingGeometryBuffer geometries;
+    IndexBuffer indices;
+    MovingRecordBuffer records;
+    float reach;    // plants this near move part by part (m)
+    float strength; // of the wind speed
 };
 
 // Declared here, defined in voxel_lod.glsl.
@@ -754,6 +801,7 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint farMatte;
     // Effects::groundCanopy (gi_probes.comp).
     uint groundCanopy;
+    MovingBuffer moving; // set while plants move in the TLAS
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the
@@ -899,6 +947,47 @@ uint instanceMesh(SceneBuffer scene, uint id, uint geometry) {
     uint prototype = scene.placedInstances.placed[id - kPlacedBase].prototype;
     return scene.prototypeMeshes.meshes[scene.prototypes.prototypes[prototype].firstMesh +
                                         geometry];
+}
+
+// TLAS custom indices from here on are records of moving parts.
+// Must match kMovingBase in C++.
+const uint kMovingBase = 1u << 23;
+
+// What a ray hit: the instance, its mesh, and the triangle's vertices (with
+// the mesh's vertexOffset). `part` is 0 for a whole object.
+struct HitTriangle {
+    uint instance;
+    uint part;
+    uint mesh;
+    uvec3 vertices;
+};
+
+HitTriangle hitTriangle(SceneBuffer scene, uint customIndex, uint geometry, uint primitive) {
+    HitTriangle hit;
+    if (customIndex >= kMovingBase) {
+        MovingBuffer moving = scene.moving;
+        uvec2 record = moving.records.records[customIndex - kMovingBase];
+        hit.instance = kPlacedBase + record.x;
+        hit.part = record.y;
+        PrototypeInfo prototype =
+            scene.prototypes.prototypes[scene.placedInstances.placed[record.x].prototype];
+        MovingPlant plant = moving.plants.plants[prototype.plant - 1u];
+        uvec2 entry = moving.geometries.geometries
+                          [moving.parts.parts[plant.firstPart + record.y].firstGeometry + geometry];
+        hit.mesh = entry.x;
+        uint first = entry.y + primitive * 3u;
+        hit.vertices = uvec3(moving.indices.indices[first], moving.indices.indices[first + 1u],
+                             moving.indices.indices[first + 2u]);
+    } else {
+        hit.instance = customIndex;
+        hit.part = 0u;
+        hit.mesh = instanceMesh(scene, customIndex, geometry);
+        uint first = scene.meshes.meshes[hit.mesh].firstIndex + primitive * 3u;
+        hit.vertices = uvec3(scene.indices.indices[first], scene.indices.indices[first + 1u],
+                             scene.indices.indices[first + 2u]);
+    }
+    hit.vertices += uint(scene.meshes.meshes[hit.mesh].vertexOffset);
+    return hit;
 }
 
 // Curvature as a display warp: the world stays flat (lighting, shadow rays,

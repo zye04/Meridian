@@ -134,6 +134,11 @@ engine/src/renderer/         renderer internals:
                            trace and albedo feedback dispatches
   renderer_reference.cpp   reference path tracer: accumulation buffers,
                            its pipeline, the per-frame dispatch, noise
+  renderer_wind.cpp        plants moving in the TLAS: one BLAS per rigid part
+                           (geometry/moving_parts.h cuts any plant mesh into
+                           them, cached as <model>.parts), posed every frame
+                           by moving_pose.comp; moving.glsl is the pose, also
+                           of last frame for motion vectors
   renderer_path_tracing.cpp  real-time path tracing (--path-tracing on):
                            one fullscreen pass, path_trace.frag, in place
                            of the culling, shadow, GI and scene passes,

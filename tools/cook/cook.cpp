@@ -751,6 +751,35 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
+  if ((argc == 3 || argc == 4) && std::strcmp(argv[1], "--parts") == 0) {
+    try {
+      const bool each = argc == 4 && std::strcmp(argv[3], "each") == 0;
+      const auto plants = meridian::loadMovingParts(
+          argv[2], each ? meridian::Plants::PerItem : meridian::Plants::Whole);
+      for (size_t i = 0; i < plants.size(); ++i) {
+        const auto &parts = plants[i].parts;
+        std::vector<uint32_t> depth(parts.size(), 0);
+        uint32_t deepest = 0;
+        for (size_t p = 1; p < parts.size(); ++p) {
+          depth[p] = depth[parts[p].parent] + 1;
+          deepest = std::max(deepest, depth[p]);
+        }
+        std::printf("plant %zu: %zu parts, up to %u deep\n", i, parts.size() - 1, deepest);
+        for (size_t p = 1; p < std::min<size_t>(parts.size(), 12); ++p) {
+          std::printf("  part %zu on %u: pivot %.2f %.2f %.2f, %.2f Hz, %.3g degrees at 15 Pa\n",
+                      p, parts[p].parent, parts[p].pivot.x, parts[p].pivot.y, parts[p].pivot.z,
+                      parts[p].frequency, parts[p].compliance * 15.0f * 57.2958f);
+        }
+      }
+      if (plants.empty()) {
+        std::printf("no foliage, so no moving parts\n");
+      }
+    } catch (const std::exception &e) {
+      std::fprintf(stderr, "meridian-cook: %s\n", e.what());
+      return 1;
+    }
+    return 0;
+  }
   if (argc == 3 && std::strcmp(argv[1], "--coverage") == 0) {
     try {
       std::printf("%10s %10s %8s %12s\n", "distance", "coverage", "ratio", "triangles");
@@ -792,7 +821,8 @@ int main(int argc, char **argv) {
                  "[--bark-texture <dir>]\n"
                  "       meridian-cook --stats <file.ktx2|.png>...\n"
                  "       meridian-cook --clusters <model.gltf>...\n"
-                 "       meridian-cook --coverage <tree.gltf>\n");
+                 "       meridian-cook --coverage <tree.gltf>\n"
+                 "       meridian-cook --parts <plant.gltf> [each]\n");
     return 2;
   }
   try {

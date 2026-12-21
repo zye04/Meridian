@@ -242,6 +242,8 @@ struct PathStart {
     vec3 specularAlbedo;
     uint instance;
     uint material;
+    uint part; // RayHit's
+    vec3 objectPosition;
 };
 
 // Exposed radiance (relative, in the furnace modes) along a ray from the
@@ -251,7 +253,8 @@ struct PathStart {
 // per path (0: no cap): single very bright paths are noise no filter removes.
 vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool skyBehind, float cap,
                out PathStart start) {
-    start = PathStart(false, false, vec3(0.0), vec3(0.0), 1.0, vec3(0.5), vec3(0.0), 0u, ~0u);
+    start = PathStart(false, false, vec3(0.0), vec3(0.0), 1.0, vec3(0.5), vec3(0.0), 0u, ~0u, 0u,
+                      vec3(0.0));
     bool sunOn = PATH_MODE == kReferenceRadiance || PATH_MODE == kReferenceSun;
     vec3 radiance = vec3(0.0);
     vec3 firstRadiance = vec3(0.0); // of it, the light the first surface sent
@@ -287,6 +290,8 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             start.diffuseAlbedo = l.diffuse + l.transmitted;
             start.specularAlbedo = mix(dfg.xxx, dfg.yyy, l.f0);
             start.instance = hit.instance;
+            start.part = hit.part;
+            start.objectPosition = hit.objectPosition;
             start.material = hit.terrain ? ~0u : hit.materialIndex;
         }
 

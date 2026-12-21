@@ -409,6 +409,59 @@ fastgltf::Asset parseGltf(const std::filesystem::path &path) {
   return std::move(loaded.get());
 }
 
+// Per primitive: 1 for leaves, needles, blades.
+std::vector<uint8_t> foliageOf(const fastgltf::Asset &asset,
+                               const std::vector<MeshData> &primitives) {
+  std::vector<uint8_t> foliage;
+  for (const fastgltf::Mesh &mesh : asset.meshes) {
+    for (const fastgltf::Primitive &primitive : mesh.primitives) {
+      const fastgltf::Material *m =
+          primitive.materialIndex ? &asset.materials[*primitive.materialIndex] : nullptr;
+      // A mask cut by vertex alpha is a fade on a solid part (a trunk
+      // base), not foliage.
+      const std::vector<Vertex> &vertices = primitives[foliage.size()].vertices;
+      const bool fades = std::any_of(vertices.begin(), vertices.end(),
+                                     [](const Vertex &v) { return v.alpha < 1.0f; });
+      foliage.push_back(m && ((m->diffuseTransmission &&
+                               m->diffuseTransmission->diffuseTransmissionFactor > 0.0f) ||
+                              (m->alphaMode == fastgltf::AlphaMode::Mask && !fades)));
+    }
+  }
+  return foliage;
+}
+
+// One MovingParts per plant: all primitives as one, or each on its own.
+std::vector<MovingParts> movingParts(const std::filesystem::path &path,
+                                     std::span<const MeshData> primitives,
+                                     std::span<const uint8_t> foliage, Plants plants,
+                                     uint32_t maxParts) {
+  std::vector<MovingParts> result;
+  if (plants == Plants::None ||
+      std::none_of(foliage.begin(), foliage.end(), [](uint8_t f) { return f != 0; })) {
+    return result;
+  }
+  const size_t step = plants == Plants::Whole ? primitives.size() : 1;
+  for (size_t first = 0; first < primitives.size(); first += step) {
+    const auto meshes = primitives.subspan(first, step);
+    const auto leaves = foliage.subspan(first, step);
+    const uint64_t key = movingPartsKey(meshes, leaves, maxParts);
+    std::filesystem::path cache = path;
+    cache.replace_extension((step == 1 ? "." + std::to_string(first) : std::string()) + ".parts");
+    if (auto read = readMovingParts(cache, key)) {
+      result.push_back(std::move(*read));
+      continue;
+    }
+    std::printf("Splitting %s into moving parts\n", path.string().c_str());
+    result.push_back(splitMovingParts(meshes, leaves, maxParts));
+    try {
+      writeMovingParts(cache, key, result.back());
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "warning: %s\n", error.what());
+    }
+  }
+  return result;
+}
+
 // The asset's primitives, one per glTF primitive in order, with their
 // cluster hierarchy from the cache next to the glTF (built and written
 // when missing or stale). Needs no device.
@@ -435,19 +488,9 @@ std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
   }
   VoxelInputs voxels;
   {
-    std::vector<uint8_t> foliage;
+    const std::vector<uint8_t> foliage = foliageOf(asset, primitives);
     for (const fastgltf::Mesh &mesh : asset.meshes) {
       for (const fastgltf::Primitive &primitive : mesh.primitives) {
-        const fastgltf::Material *m =
-            primitive.materialIndex ? &asset.materials[*primitive.materialIndex] : nullptr;
-        // A mask cut by vertex alpha is a fade on a solid part (a trunk
-        // base), not foliage.
-        const std::vector<Vertex> &vertices = primitives[foliage.size()].vertices;
-        const bool fades = std::any_of(vertices.begin(), vertices.end(),
-                                       [](const Vertex &v) { return v.alpha < 1.0f; });
-        foliage.push_back(m && ((m->diffuseTransmission &&
-                                 m->diffuseTransmission->diffuseTransmissionFactor > 0.0f) ||
-                                (m->alphaMode == fastgltf::AlphaMode::Mask && !fades)));
         voxels.primitiveMaterial.push_back(
             primitive.materialIndex ? uint32_t(*primitive.materialIndex)
                                     : uint32_t(asset.materials.size()));
@@ -525,7 +568,7 @@ void applyUvTransform(MeshData &mesh, const UvTransform &t) {
   }
 }
 
-Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
+Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants plants) {
   fastgltf::Asset asset = parseGltf(path);
   const std::filesystem::path directory = path.parent_path();
 
@@ -600,6 +643,20 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
     }
   }
 
+  const std::vector<MovingParts> moving =
+      movingParts(path, primitives, foliageOf(asset, primitives), plants, kMaxMovingParts);
+  if (!moving.empty()) {
+    std::vector<MeshId> all;
+    for (const auto &list : meshes) {
+      all.insert(all.end(), list.begin(), list.end());
+    }
+    const size_t step = all.size() / moving.size();
+    for (size_t i = 0; i < moving.size(); ++i) {
+      renderer.setMovingParts(std::span(all).subspan(i * step, step),
+                              std::span(primitives).subspan(i * step, step), moving[i]);
+    }
+  }
+
   Model model;
   const size_t scene = asset.defaultScene.value_or(0);
   fastgltf::iterateSceneNodes(
@@ -613,6 +670,13 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path) {
         }
       });
   return model;
+}
+
+std::vector<MovingParts> loadMovingParts(const std::filesystem::path &path, Plants plants,
+                                         uint32_t maxParts) {
+  const fastgltf::Asset asset = parseGltf(path);
+  const std::vector<MeshData> primitives = clusteredPrimitives(asset, path);
+  return movingParts(path, primitives, foliageOf(asset, primitives), plants, maxParts);
 }
 
 bool buildClusterCache(const std::filesystem::path &path) {

@@ -105,13 +105,14 @@ std::optional<meridian::TerrainLayer> loadTerrainLayer(meridian::Renderer &rende
 
 // Loads a model from assets/, or says what's missing and returns nothing.
 std::optional<meridian::Model> loadModel(meridian::Renderer &renderer,
-                                         const char *relativePath) {
+                                         const char *relativePath,
+                                         meridian::Plants plants = meridian::Plants::None) {
   const auto path = std::filesystem::path(MERIDIAN_ASSET_DIR) / relativePath;
   if (!std::filesystem::exists(path)) {
     std::printf("Missing %s; see tools/fetch-sample-assets.sh\n", relativePath);
     return std::nullopt;
   }
-  return meridian::loadGltf(renderer, path);
+  return meridian::loadGltf(renderer, path, plants);
 }
 
 void addModel(meridian::Renderer &renderer, const meridian::Model &model,
@@ -194,7 +195,8 @@ std::vector<uint32_t> addPrototypes(meridian::Renderer &renderer,
                                     std::vector<meridian::Prototype> &prototypes,
                                     const std::string &path, bool perItem) {
   std::vector<uint32_t> added;
-  const auto model = loadModel(renderer, path.c_str());
+  const auto model = loadModel(renderer, path.c_str(),
+                               perItem ? meridian::Plants::PerItem : meridian::Plants::Whole);
   if (!model) {
     return added;
   }
@@ -359,7 +361,22 @@ void placeScenery(meridian::Renderer &renderer, const WorldOptions &options, boo
       into.emplace_back(id, weight / static_cast<float>(ids.size()));
     }
   };
-  if (trees) {
+  if (trees && !options.plant.empty()) {
+    for (uint32_t id : addPrototypes(renderer, prototypes, options.plant, options.plantVariants)) {
+      forest.emplace_back(id, 1.0f);
+    }
+    if (forest.empty()) {
+      throw std::runtime_error("--plant " + options.plant + ": nothing loaded");
+    }
+    // Each layer needs prototypes of its own; copies share the meshes.
+    for (auto *layer : {&lone, &saplings}) {
+      for (const auto &[id, weight] : forest) {
+        const meridian::Prototype copy = prototypes[id];
+        layer->emplace_back(static_cast<uint32_t>(prototypes.size()), weight);
+        prototypes.push_back(copy);
+      }
+    }
+  } else if (trees) {
     constexpr std::array<float, 3> kShares{0.6f, 0.25f, 0.15f}; // beech, hornbeam, alder
     if (forestPicks == ForestPicks::All) {
       addUnrealTrees("europeanbeech", "EuropeanBeech", "Forest", kShares[0], forest);

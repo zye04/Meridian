@@ -185,6 +185,9 @@ Save writes the value the file was loaded with.
 | `lighting.sky-reflection` | mix, filtered, horizon, filtered-horizon | `mix` | live | `--sky-reflection` | The sharp sky in the ambient reflection: mix blends it with the probes' rough irradiance; filtered keeps it only below roughness 0.4; horizon also occludes reflections a normal map tilts below the surface. |
 | `path-tracing.bounces` | 1 .. 16 | `4` | live |  | Surfaces a path visits before it stops; fewer is faster and darker in deep shade. |
 | `path-tracing.cap` | 0 .. 1000 | `16` | live |  | Most exposed luminance one path's indirect light may add (grey is 0.18): lower is calmer and loses light. 0: no cap. |
+| `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |
+| `wind.reach` | 0 .. 500 | `60` | live |  | Plants this near (m) move branch by branch; beyond it only their stems sway. The cost grows with it. |
+| `wind.strength` | 0 .. 10 | `1` | live |  | Times the weather's wind speed, for plants only. |
 | `path-tracing.samples` | 1 .. 8 | `1` | live |  | Paths per render pixel and frame. The cost grows with it, the noise shrinks. |
 | `renderer.path-tracing` | on, off | `off` | rebuild: recreates the render targets and the upscaler, which resets temporal history | `--path-tracing` | The whole scene path traced instead of rasterized, denoised by DLSS Ray Reconstruction (which it turns on). F9 switches. Needs --ray-tracing on, or this setting on, at launch. |
 | `shadows.cascade-blend` | 0.05 .. 0.75 | `0.15` | live | `--cascade-blend` | Share of each sun cascade's radius over which it cross-fades into the next, coarser one. A narrow band shows as a step from soft to sharp shadows. |
@@ -567,6 +570,8 @@ fix, brown twigs and a transmission tint; others `chlorophyll2`) and
 its original cook, with one warning; a named palette with no
 `<species>-NAME/` directory at all is an error; `none` loads the original cooks
 (main's leaf colours before 2026-11-28).
+`--plant FILE.gltf` (under `assets/`) stands in for every tree, to look at any plant in the
+forest's light and wind; with `--plant-variants` each of the file's draw items is a plant.
 `--forest-picks all|open|domes` (default all; `domes` in `--look clearings`): which Megascans variants
 make the forest. `all`: every forest-grown variant at a 6 m footprint
 (poles among broad crowns); `open`: the broad, round-crowned variants

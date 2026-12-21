@@ -37,16 +37,16 @@ const float kFarShadowDistance = 4000.0;
 // ray query reports each candidate hit; we accept it only where the base
 // color alpha times the vertex alpha (COLOR_0) passes the material's cutoff.
 bool alphaTestCandidate(rayQueryEXT query) {
-    MeshInfo mesh = pc.scene.meshes.meshes[instanceMesh(
-        pc.scene, rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
-        rayQueryGetIntersectionGeometryIndexEXT(query, false))];
-    uint primitive = rayQueryGetIntersectionPrimitiveIndexEXT(query, false);
+    HitTriangle triangle =
+        hitTriangle(pc.scene, rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
+                    rayQueryGetIntersectionGeometryIndexEXT(query, false),
+                    rayQueryGetIntersectionPrimitiveIndexEXT(query, false));
+    MeshInfo mesh = pc.scene.meshes.meshes[triangle.mesh];
     vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, false);
 
-    uint first = mesh.firstIndex + primitive * 3u;
-    Vertex v0 = loadVertex(pc.scene, mesh, pc.scene.indices.indices[first] + mesh.vertexOffset);
-    Vertex v1 = loadVertex(pc.scene, mesh, pc.scene.indices.indices[first + 1u] + mesh.vertexOffset);
-    Vertex v2 = loadVertex(pc.scene, mesh, pc.scene.indices.indices[first + 2u] + mesh.vertexOffset);
+    Vertex v0 = loadVertex(pc.scene, mesh, triangle.vertices.x);
+    Vertex v1 = loadVertex(pc.scene, mesh, triangle.vertices.y);
+    Vertex v2 = loadVertex(pc.scene, mesh, triangle.vertices.z);
     vec3 w = vec3(1.0 - barycentrics.x - barycentrics.y, barycentrics);
     vec2 uv = w.x * vec2(v0.uvX, v0.uvY) + w.y * vec2(v1.uvX, v1.uvY) +
               w.z * vec2(v2.uvX, v2.uvY);

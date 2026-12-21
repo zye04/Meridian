@@ -19,6 +19,8 @@ struct RayHit {
     float height;
     float uvPerMetre; // the triangle's average
     uint instance;    // 24-bit id
+    uint part;        // of a moving plant, or 0
+    vec3 objectPosition;
 };
 
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
@@ -54,18 +56,22 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
         hit.height = 0.0;
         hit.uvPerMetre = 0.0;
         hit.instance = 0u;
+        hit.part = 0u;
+        hit.objectPosition = vec3(0.0);
         return hit;
     }
     if (!object) {
         return hit;
     }
-    uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
-    MeshInfo mesh = pc.scene.meshes.meshes[instanceMesh(
-        pc.scene, id, rayQueryGetIntersectionGeometryIndexEXT(query, true))];
-    uint first = mesh.firstIndex + rayQueryGetIntersectionPrimitiveIndexEXT(query, true) * 3u;
-    Vertex v0 = loadVertex(pc.scene, mesh, pc.scene.indices.indices[first] + mesh.vertexOffset);
-    Vertex v1 = loadVertex(pc.scene, mesh, pc.scene.indices.indices[first + 1u] + mesh.vertexOffset);
-    Vertex v2 = loadVertex(pc.scene, mesh, pc.scene.indices.indices[first + 2u] + mesh.vertexOffset);
+    HitTriangle triangle =
+        hitTriangle(pc.scene, rayQueryGetIntersectionInstanceCustomIndexEXT(query, true),
+                    rayQueryGetIntersectionGeometryIndexEXT(query, true),
+                    rayQueryGetIntersectionPrimitiveIndexEXT(query, true));
+    uint id = triangle.instance;
+    MeshInfo mesh = pc.scene.meshes.meshes[triangle.mesh];
+    Vertex v0 = loadVertex(pc.scene, mesh, triangle.vertices.x);
+    Vertex v1 = loadVertex(pc.scene, mesh, triangle.vertices.y);
+    Vertex v2 = loadVertex(pc.scene, mesh, triangle.vertices.z);
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(query, true);
     vec3 w = vec3(1.0 - b.x - b.y, b);
     mat4x3 toWorld = rayQueryGetIntersectionObjectToWorldEXT(query, true);
@@ -94,6 +100,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
                               linear * (v2.position - v0.position)));
     hit.uvPerMetre = sqrt(uvArea / max(area, 1e-12));
     hit.instance = id;
+    hit.part = triangle.part;
+    hit.objectPosition = objectPosition;
     vec4 tangent = w.x * v0.tangent + w.y * v1.tangent + w.z * v2.tangent;
     hit.tangent = vec4(linear * tangent.xyz, v0.tangent.w);
     hit.materialIndex = mesh.materialIndex;

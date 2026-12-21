@@ -7,6 +7,7 @@
 #include "vulkan_util.h"
 
 #include <unordered_map>
+#include <meridian/geometry/moving_parts.h>
 #include <meridian/lighting/global_illumination.h>
 #include <meridian/placement/placement.h>
 #include <meridian/renderer/renderer.h>
@@ -722,6 +723,10 @@ struct Renderer::Impl {
   // invisible.
   void createVisibility();
   void buildTlas(VkCommandBuffer cmd, FrameData &frame);
+  // The BLAS geometry of one mesh's triangles.
+  VkAccelerationStructureGeometryKHR blasGeometry(const GpuMesh &mesh, VkDeviceAddress indices,
+                                                  VkTransformMatrixKHR &transform,
+                                                  VkDeviceAddress transformAddress);
   void buildPlacedTlas(std::span<const Prototype> prototypes,
                        std::span<const PlacementLayer> layers,
                        const std::vector<std::array<float, 4>> &bounds);
@@ -846,6 +851,39 @@ struct Renderer::Impl {
   VkDescriptorSet debugSet = VK_NULL_HANDLE;
   VkPipelineLayout debugLayout = VK_NULL_HANDLE;
   VkPipeline debugPipeline = VK_NULL_HANDLE;
+  // Per plant: its meshes and moving parts (Renderer::setMovingParts).
+  struct Plant {
+    std::vector<uint32_t> meshes;
+    std::vector<MovingPart> parts;
+    // Its triangles again, sorted by part, then mesh: per pair, a run of
+    // `indices` (without the mesh's vertexOffset).
+    struct Range {
+      uint32_t part, mesh, firstIndex, triangles;
+    };
+    std::vector<Range> ranges;
+    std::vector<uint32_t> indices;
+  };
+  std::vector<Plant> plants;
+  // Whether plants move in the ray tracing structures while path tracing,
+  // how far away part by part, and the wind's strength (RendererSettings).
+  bool plantsMove = true;
+  float plantReach = 60.0f;
+  float plantWind = 1.0f;
+  bool plantsMoving = false; // the TLAS holds moving records
+  // The plants' tables (GpuMoving), their parts' BLASes, one buffer per
+  // plant, and the part records asked for by the last frames.
+  Buffer moving, movingParts, movingPlants, movingGeometries, movingIndices, movingRecords,
+      movingCounter;
+  std::vector<Buffer> partBlasBuffers;
+  std::vector<VkAccelerationStructureKHR> partBlas;
+  VkPipelineLayout movingLayout = VK_NULL_HANDLE;
+  VkPipeline movingSelect = VK_NULL_HANDLE, movingPose = VK_NULL_HANDLE;
+  // Per prototype: its plant + 1, or 0. Builds the parts' BLASes and tables.
+  std::vector<uint32_t> buildMovingPlants(std::span<const Prototype> prototypes);
+  void destroyMovingPlants();
+  // Poses the plants and rebuilds the TLAS over them, or once at rest when
+  // `move` is off.
+  void recordMovingPlants(VkCommandBuffer cmd, FrameData &frame, bool move, Vec3 camera);
   // CPU only, filled by uploadMesh / setMeshName / setMaterialName.
   std::vector<uint8_t> clusterLevels;
   std::vector<uint32_t> clusterMeshes;

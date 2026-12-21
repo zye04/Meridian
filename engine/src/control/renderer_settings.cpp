@@ -88,6 +88,23 @@ void registerRendererSettings(Registry &r) {
       &S::pathCap);
 
   add(r,
+      {.key = "wind.plants", .doc = "Plants move in the wind while path tracing."},
+      &S::plantsMove);
+
+  add(r,
+      {.key = "wind.reach",
+       .doc = "Plants this near (m) move branch by branch; beyond it only their stems sway. "
+              "The cost grows with it.",
+       .range = Range{0.0f, 500.0f}},
+      &S::plantReach);
+
+  add(r,
+      {.key = "wind.strength",
+       .doc = "Times the weather's wind speed, for plants only.",
+       .range = Range{0.0f, 10.0f}},
+      &S::plantWind);
+
+  add(r,
       {.key = "forest.patches",
        .doc = "Bakes forest patches: each cell's trees as 4 m voxel clusters, drawn instead of "
               "the trees where a 4 m voxel projects under the voxel LOD threshold.",

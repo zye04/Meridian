@@ -24,6 +24,7 @@ namespace meridian {
 
 class Window;
 class UpscalerProvider;
+struct MovingParts;
 struct Prototype;
 struct PlacementLayer;
 struct GeoChannels;
@@ -724,6 +725,11 @@ public:
   // saved as a display-sized PNG.
   std::optional<PixelPick> pick(uint32_t x, uint32_t y);
   bool saveDebugView(DebugView view, const std::filesystem::path &path);
+  // The meshes of one plant and how it moves in the wind (loadGltf calls
+  // it). Prototypes made of these meshes sway in the ray tracing structures.
+  // `data`: what the meshes were uploaded from.
+  void setMovingParts(std::span<const MeshId> meshes, std::span<const MeshData> data,
+                      const MovingParts &parts);
   // Names reported by pick (loadGltf sets the glTF names).
   void setMeshName(MeshId mesh, std::string name);
   void setMaterialName(MaterialId material, std::string name);
@@ -765,6 +771,11 @@ struct RendererSettings {
   uint32_t pathBounces = 4;  // surfaces a path visits
   uint32_t pathSamples = 1;  // paths per render pixel and frame
   float pathCap = 16.0f;     // exposed luminance; 0: none
+  // Plants move in the wind (path tracing only): part by part within
+  // plantReach meters, beyond it as a whole.
+  bool plantsMove = true;
+  float plantReach = 60.0f;
+  float plantWind = 1.0f; // times the weather's wind speed
 
   bool operator==(const RendererSettings &) const = default;
 };

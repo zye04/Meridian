@@ -187,6 +187,10 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
     }
   } else if (arg == "--forest-rule") {
     world.forestClearings = args.choice({"real", "clearings"}) == 1;
+  } else if (arg == "--plant") {
+    world.plant = args.text();
+  } else if (arg == "--plant-variants") {
+    world.plantVariants = true;
   } else if (arg == "--tree-palette") {
     world.treePalette = treePalette(args.text());
   } else if (arg == "--grass-trunk") {
@@ -227,7 +231,7 @@ std::string_view MeridianGame::optionHelp() const {
   return "--sun x y z, --grade file.json, --haze clear|clean|summer|summer-hazy, --fov degrees, "
          "--bloom intensity scatter, --effects name=value,..., --look clearings|clearings-shade, "
          "--weather clear|fair|scattered|broken|overcast, --weather-front seconds, "
-         "--terrain file.height, --trees, --tree-palette name|none, "
+         "--terrain file.height, --trees, --tree-palette name|none, --plant file.gltf, --plant-variants, "
          "--forest-picks all|open|domes, --forest-rule real|clearings, --forest-footprint m, "
          "--lone-tree path x z, --scatter n, --placement on|off, --streamed on|off, "
          "--far-sward on|off, --far-field on|off, --rocks on|off, --ground-cover on|off, "

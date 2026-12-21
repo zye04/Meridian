@@ -1,6 +1,7 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference_uvec2 : require
 // The real-time path tracer (renderer.path-tracing): one fullscreen pass in
 // place of the raster scene passes. Every pixel's paths start at the camera;
 // it writes the same attachments and depth as those passes, so the clouds,
@@ -23,6 +24,7 @@
 uint pathSample = 0u;
 #define PATH_FRAME (pc.scene.frameIndex * 8u + pathSample)
 #include "path_tracing.glsl"
+#include "moving.glsl"
 #define DEBUG_ID
 #define DEBUG_ID_CONSTANTS_ONLY
 #include "debug_id.glsl"
@@ -51,6 +53,28 @@ vec3 skyBehind(vec3 direction) {
                      (kPi * radius * radius);
     }
     return luminance * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
+}
+
+// How far the wind moved the surface since last frame (world space).
+vec3 windMotion(PathStart start) {
+    if (start.terrain || start.instance < kPlacedBase || uvec2(pc.scene.moving) == uvec2(0u)) {
+        return vec3(0.0);
+    }
+    uint index = start.instance - kPlacedBase;
+    PlacedInstance placed = pc.scene.placedInstances.placed[index];
+    uint plantId = pc.scene.prototypes.prototypes[placed.prototype].plant;
+    if (plantId == 0u) {
+        return vec3(0.0);
+    }
+    MovingBuffer moving = pc.scene.moving;
+    MovingPlant plant = moving.plants.plants[plantId - 1u];
+    uint part = start.part == 0u ? plant.stem : start.part;
+    PlantWind now = plantWind(moving, pc.scene.wind, placed, index, pc.scene.cameraPosition);
+    PlantWind then = plantWind(moving, pc.scene.previousWind, placed, index,
+                               pc.scene.previousCameraPosition);
+    vec3 moved = applyRigid(partPose(moving, now, plant, part), start.objectPosition) -
+                 applyRigid(partPose(moving, then, plant, part), start.objectPosition);
+    return rotateByQuaternion(placedRotation(placed), moved * placedScale(placed));
 }
 
 void main() {
@@ -87,7 +111,8 @@ void main() {
         gl_FragDepth = 0.0;
     } else {
         vec4 current = pc.scene.currentViewProjection * vec4(start.relative, 1.0);
-        vec3 before = start.relative + (pc.scene.cameraPosition - pc.scene.previousCameraPosition);
+        vec3 before = start.relative + (pc.scene.cameraPosition - pc.scene.previousCameraPosition) -
+                      windMotion(start);
         vec4 previous = pc.scene.previousViewProjection * vec4(before, 1.0);
         outMotion = (previous.xy / previous.w - current.xy / current.w) * 0.5;
         outNormalRoughness = vec4(start.normal, start.perceptualRoughness);

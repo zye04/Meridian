@@ -137,6 +137,8 @@ foreach(source
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
+add_shader(moving_pose.comp moving_select.comp SELECT)
+add_shader(moving_pose.comp moving_pose.comp)
 add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})
 add_shader(mesh.frag mesh_masked.frag ALPHA_MASK ${MARCH_DEFINES})
 add_shader(mesh.frag mesh_masked_depth.frag ALPHA_MASK DEPTH_ONLY)
@@ -208,7 +210,7 @@ add_library(meridian STATIC
     src/voxels/voxelize.cpp
     src/far_forest/forest_patch.cpp
     src/post/grade.cpp
-    src/geometry/model.cpp
+    src/geometry/model.cpp src/geometry/moving_parts.cpp
     src/placement/placement.cpp
     src/lighting/shadow_cascades.cpp
     src/renderer/pipeline_registry.cpp
@@ -217,6 +219,7 @@ add_library(meridian STATIC
     src/renderer/renderer_debug.cpp
     src/renderer/renderer_global_illumination.cpp
     src/renderer/renderer_visibility.cpp
+    src/renderer/renderer_wind.cpp
     src/renderer/renderer_shadows.cpp
     src/renderer/renderer_far_forest.cpp
     src/renderer/renderer_far_shadow.cpp

@@ -26,6 +26,10 @@ struct WorldOptions {
   // tools/unreal/cook_palette.sh); none, the original cooks.
   std::string treePalette = "light1";
   ForestPicks forestPicks = ForestPicks::All;
+  // --plant FILE: this glTF (under assets/) in place of every tree, to look
+  // at any plant; --plant-variants: each of its draw items is a plant.
+  std::string plant;
+  bool plantVariants = false;
   // --forest-rule real|clearings: where the forest grows (forestRule).
   bool forestClearings = false;
   // --forest-footprint: the forest layer's spacing at full density, m; 0 = the

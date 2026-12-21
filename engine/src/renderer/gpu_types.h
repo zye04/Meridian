@@ -351,9 +351,11 @@ struct GpuWind {
   float veer = kWindVeer;
   float veerAltitude = kWindVeerAltitude;
   float gustPhasePeriod = static_cast<float>(kGustPhasePeriod);
-  float pad = 0.0f;
+  float time = 0.0f; // s, wrapping every kWindTimePeriod
 };
 static_assert(sizeof(GpuWind) == 48);
+// Must match kWindTimePeriod in common.glsl.
+constexpr double kWindTimePeriod = 1024.0;
 
 // Must match WeatherHistorySample in common.glsl.
 static_assert(sizeof(WeatherHistorySample) == 16);
@@ -680,6 +682,8 @@ struct SceneData {
   uint32_t farMatte = 0;
   // Effects::groundCanopy.
   uint32_t groundCanopy = 0;
+  // GpuMoving while plants move in the TLAS, else 0.
+  VkDeviceAddress moving = 0;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -720,6 +724,7 @@ static_assert(offsetof(SceneData, skyReflection) == 2984);
 static_assert(offsetof(SceneData, shadeLight) == 2988);
 static_assert(offsetof(SceneData, farMatte) == 2992);
 static_assert(offsetof(SceneData, groundCanopy) == 2996);
+static_assert(offsetof(SceneData, moving) == 3000);
 static_assert(sizeof(SceneData) == 3008);
 
 // Must match MeshInfo in common.glsl.
@@ -811,7 +816,7 @@ struct PrototypeInfo {
   Vec3 boundsCenter;
   float boundsRadius = 0.0f;
   VkDeviceAddress blasAddress = 0;
-  float pad = 0.0f;
+  uint32_t plant = 0; // its GpuMovingPlant + 1; 0: it stands still
   float maxDrawDistance = 0.0f;
 };
 static_assert(sizeof(PrototypeInfo) == 48);
@@ -1016,6 +1021,56 @@ struct TlasFillConstants {
 };
 static_assert(sizeof(TlasFillConstants) == 32);
 static_assert(sizeof(VkAccelerationStructureInstanceKHR) == 64);
+
+// Plants moving in the wind (renderer_wind.cpp). Must match MovingPart,
+// MovingPlant, MovingBuffer and kMovingBase in common.glsl.
+struct GpuMovingPart {
+  Vec3 pivot;
+  uint32_t parent = 0;
+  Vec3 toLoad;
+  uint32_t axis = 0;
+  float compliance = 0.0f;
+  float frequency = 0.0f;
+  VkDeviceAddress blas = 0;
+  uint32_t firstGeometry = 0;
+  uint32_t pad[3] = {};
+};
+static_assert(sizeof(GpuMovingPart) == 64);
+static_assert(offsetof(GpuMovingPart, blas) == 40);
+struct GpuMovingPlant {
+  uint32_t firstPart = 0;
+  uint32_t partCount = 0;
+  uint32_t stem = 0;
+  uint32_t pad = 0;
+};
+struct GpuMoving {
+  VkDeviceAddress parts = 0;
+  VkDeviceAddress plants = 0;
+  VkDeviceAddress geometries = 0;
+  VkDeviceAddress indices = 0;
+  VkDeviceAddress records = 0;
+  float reach = 0.0f;
+  float strength = 1.0f;
+};
+static_assert(sizeof(GpuMoving) == 48);
+constexpr uint32_t kMovingBase = 1u << 23;
+// Part records in the TLAS, at most: plants beyond it stay whole.
+constexpr uint32_t kMaxPartRecords = 1u << 17;
+
+// Must match the push constants in moving_pose.comp.
+struct MovingPoseConstants {
+  VkDeviceAddress moving = 0;
+  VkDeviceAddress placed = 0;
+  VkDeviceAddress prototypes = 0;
+  VkDeviceAddress records = 0;
+  VkDeviceAddress counter = 0;
+  uint32_t count = 0;
+  uint32_t capacity = 0;
+  float camera[4] = {};
+  GpuWind wind;
+};
+static_assert(sizeof(MovingPoseConstants) == 112);
+static_assert(offsetof(MovingPoseConstants, camera) == 48);
 
 // Far field (renderer_far_forest.cpp). Must match FarCell in farfield.glsl.
 // Per placement cell: the canopy's extent over all levels (bottom > top

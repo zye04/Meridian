@@ -552,7 +552,8 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
   build.scratchData.deviceAddress = tlasScratch.address;
 
   VkAccelerationStructureBuildRangeInfoKHR range{};
-  range.primitiveCount = placedCount + static_cast<uint32_t>(instances.size());
+  range.primitiveCount = placedCount + static_cast<uint32_t>(instances.size()) +
+                         (plantsMoving ? kMaxPartRecords : 0u);
   const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
   {
     DriverLeakScope driverLeak;
@@ -686,6 +687,9 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->pathBounces = next.pathBounces;
   impl_->pathSamples = next.pathSamples;
   impl_->pathCap = next.pathCap;
+  impl_->plantsMove = next.plantsMove;
+  impl_->plantReach = next.plantReach;
+  impl_->plantWind = next.plantWind;
   if (next.pathTracing != impl_->pathTracing) {
     setPathTracing(next.pathTracing);
   }
@@ -702,6 +706,9 @@ RendererSettings Renderer::settings() const {
   s.pathBounces = impl_->pathBounces;
   s.pathSamples = impl_->pathSamples;
   s.pathCap = impl_->pathCap;
+  s.plantsMove = impl_->plantsMove;
+  s.plantReach = impl_->plantReach;
+  s.plantWind = impl_->plantWind;
   return s;
 }
 
@@ -791,6 +798,7 @@ void Renderer::setWeather(const Weather &weather) {
   wind.offset[1] = offset.z;
   wind.gustPhase = static_cast<float>(
       std::fmod(weather.time() * kGustPhaseRate, kGustPhasePeriod));
+  wind.time = static_cast<float>(std::fmod(weather.time(), kWindTimePeriod));
 
   GpuClouds &clouds = impl_->clouds;
   const Vec3 cloudOffset = weather.windOffsetModulo(kCloudWindAltitude, kCloudNoisePeriod);
@@ -1246,6 +1254,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.shadeLight = impl_->shadeLight || impl_->effects.shadeLight ? 1u : 0u;
   scene.farMatte = impl_->effects.farMatte ? 1u : 0u;
   scene.groundCanopy = impl_->effects.groundCanopy ? 1u : 0u;
+  scene.moving = pathTracing && impl_->plantsMove ? impl_->moving.address : 0;
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);
@@ -1322,11 +1331,14 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->uploadInstances(cmd, frame);
     if (impl_->rayTracing) {
       if (impl_->tlas.handle == VK_NULL_HANDLE) {
-        impl_->createTlas(impl_->placedCount + kMaxInstances);
+        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords);
       }
       impl_->buildTlas(cmd, frame);
     }
     impl_->instancesDirty = false;
+  }
+  if (const bool move = pathTracing && impl_->plantsMove; move || impl_->plantsMoving) {
+    impl_->recordMovingPlants(cmd, frame, move, camera.position);
   }
   endPass("upload + tlas");
   frame.cascadesRead = 0;

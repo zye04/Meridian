@@ -164,6 +164,33 @@ void Renderer::Impl::destroyAccelerationStructure(AccelerationStructure &as) {
   as = {};
 }
 
+// A mesh's triangles for a BLAS: `indices` holds the address of its first
+// index; its dequantization (vertex_pack.h) goes to `transform`, which the
+// GPU reads at `transformAddress`.
+VkAccelerationStructureGeometryKHR
+Renderer::Impl::blasGeometry(const GpuMesh &mesh, VkDeviceAddress indices,
+                             VkTransformMatrixKHR &transform, VkDeviceAddress transformAddress) {
+  VkAccelerationStructureGeometryKHR geometry{};
+  geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
+  geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
+  // Alpha-masked geometry must reach the shader's alpha test.
+  geometry.flags = mesh.alphaMode == AlphaMode::Mask ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
+  auto &triangles = geometry.geometry.triangles;
+  triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
+  triangles.vertexFormat = VK_FORMAT_R16G16B16A16_SNORM;
+  triangles.vertexData.deviceAddress =
+      vertexPool.address + VkDeviceSize(mesh.vertexOffset) * sizeof(PackedVertex);
+  triangles.vertexStride = sizeof(PackedVertex);
+  transform = {{{mesh.halfExtent.x, 0.0f, 0.0f, mesh.boundsCenter.x},
+                {0.0f, mesh.halfExtent.y, 0.0f, mesh.boundsCenter.y},
+                {0.0f, 0.0f, mesh.halfExtent.z, mesh.boundsCenter.z}}};
+  triangles.transformData.deviceAddress = transformAddress;
+  triangles.maxVertex = mesh.vertexCount - 1;
+  triangles.indexType = VK_INDEX_TYPE_UINT32;
+  triangles.indexData.deviceAddress = indices;
+  return geometry;
+}
+
 AccelerationStructure Renderer::Impl::buildBlas(std::span<const uint32_t> meshIndices,
                                                 VkDeviceSize *builtBytes) {
   std::vector<VkAccelerationStructureGeometryKHR> geometries;
@@ -181,27 +208,10 @@ AccelerationStructure Renderer::Impl::buildBlas(std::span<const uint32_t> meshIn
   auto *transformData = static_cast<VkTransformMatrixKHR *>(transforms.mapped);
   for (uint32_t index : meshIndices) {
     const GpuMesh &mesh = meshes.at(index);
-    VkAccelerationStructureGeometryKHR geometry{};
-    geometry.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR;
-    geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES_KHR;
-    // Alpha-masked geometry must reach the shader's alpha test.
-    geometry.flags = mesh.alphaMode == AlphaMode::Mask ? 0 : VK_GEOMETRY_OPAQUE_BIT_KHR;
-    auto &triangles = geometry.geometry.triangles;
-    triangles.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR;
-    triangles.vertexFormat = VK_FORMAT_R16G16B16A16_SNORM;
-    triangles.vertexData.deviceAddress =
-        vertexPool.address + VkDeviceSize(mesh.vertexOffset) * sizeof(PackedVertex);
-    triangles.vertexStride = sizeof(PackedVertex);
     const size_t g = geometries.size();
-    transformData[g] = {{{mesh.halfExtent.x, 0.0f, 0.0f, mesh.boundsCenter.x},
-                         {0.0f, mesh.halfExtent.y, 0.0f, mesh.boundsCenter.y},
-                         {0.0f, 0.0f, mesh.halfExtent.z, mesh.boundsCenter.z}}};
-    triangles.transformData.deviceAddress = transforms.address + g * sizeof(VkTransformMatrixKHR);
-    triangles.maxVertex = mesh.vertexCount - 1;
-    triangles.indexType = VK_INDEX_TYPE_UINT32;
-    triangles.indexData.deviceAddress =
-        indexPool.address + VkDeviceSize{mesh.firstIndex} * sizeof(uint32_t);
-    geometries.push_back(geometry);
+    geometries.push_back(blasGeometry(
+        mesh, indexPool.address + VkDeviceSize{mesh.firstIndex} * sizeof(uint32_t),
+        transformData[g], transforms.address + g * sizeof(VkTransformMatrixKHR)));
     triangleCounts.push_back(mesh.indexCount / 3);
     ranges.push_back({mesh.indexCount / 3, 0, 0, 0});
   }
