@@ -4,6 +4,7 @@
 // second map is rebuilt a slice of texels per frame and the two swap on
 // completion, so no frame stalls (farShadowStep decides each frame).
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <meridian/far_forest/far_forest.h>
 
@@ -72,7 +73,7 @@ void Renderer::Impl::destroyFarShadow() {
     destroyBuffer(map);
   }
   if (farShadowPipeline != VK_NULL_HANDLE) {
-    vkDestroyPipeline(device.device, farShadowPipeline, nullptr);
+    destroyPipeline(device.device, farShadowPipeline);
     vkDestroyPipelineLayout(device.device, farShadowLayout, nullptr);
     farShadowPipeline = VK_NULL_HANDLE;
     farShadowLayout = VK_NULL_HANDLE;
@@ -104,7 +105,7 @@ void Renderer::Impl::dispatchFarShadow(VkCommandBuffer cmd, uint32_t index, uint
   constants.texel = grid.texel;
   constants.depth = grid.depth;
   constants.width = grid.width;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, farShadowPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, farShadowPipeline);
   for (uint32_t word = first / 2; word < (first + count) / 2; word += kWordsPerDispatch) {
     constants.firstWord = word;
     constants.wordCount = std::min(kWordsPerDispatch, (first + count) / 2 - word);

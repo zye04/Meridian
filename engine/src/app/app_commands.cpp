@@ -166,6 +166,12 @@ void addAppCommands(App &app) {
                 }});
   commands.add({"time", "[SECONDS | freeze | run]", "the game clock (wind, clouds, weather)",
                 [&app](Args args) { return timeCommand(app, args); }});
+  commands.add({"reload-shaders", "",
+                "compiles and swaps in edited shaders (happens on every save by itself)",
+                [&app](Args) {
+                  app.reloadShaders();
+                  return Result{true, "compiling shaders"};
+                }});
   commands.add({"restart", "", "starts again with every live edit and staged change",
                 [&app](Args) {
                   app.requestRestart();

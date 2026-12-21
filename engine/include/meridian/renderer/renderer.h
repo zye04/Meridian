@@ -2,6 +2,7 @@
 
 #include <meridian/core/camera.h>
 #include <meridian/debug/debug_view.h>
+#include <meridian/renderer/shader_reload.h>
 #include <meridian/post/grade.h>
 #include <meridian/math/mat4.h>
 #include <meridian/geometry/mesh.h>
@@ -458,6 +459,15 @@ public:
   // upscaler, clouds, motion), the GI caches, every shadow map, the depth
   // pyramid, the exposure, and the jitter and noise sequence.
   void cut();
+
+  // Live shader reload (app/shader_watcher.h). buildChangedShaders builds new
+  // pipelines from the compiled shaders that changed on disk; any thread may
+  // call it while frames are drawn. applyShaders, between frames, waits for
+  // the GPU and switches to them; what is cached from earlier frames (sky
+  // tables, shadow maps, grade table) is drawn again. New bindings or push
+  // constants need C++ changes, so a rebuild.
+  ShaderReload buildChangedShaders();
+  void applyShaders();
   // Placement cells found visible in a recent frame.
   uint32_t drawnCellCount() const;
   // Far cells drawn as voxels in a recent frame.

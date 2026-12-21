@@ -3,6 +3,7 @@
 // heightfield lets the sun through, so receivers fetch it instead of
 // marching the height pyramid (lighting.glsl terrainShadowVisibility).
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <cmath>
 
@@ -34,7 +35,7 @@ constexpr bool kAlwaysRebuild = false;
 
 void Renderer::Impl::destroyTerrainShadow() {
   if (terrainShadowPipeline != VK_NULL_HANDLE) {
-    vkDestroyPipeline(device.device, terrainShadowPipeline, nullptr);
+    destroyPipeline(device.device, terrainShadowPipeline);
     vkDestroyPipelineLayout(device.device, terrainShadowLayout, nullptr);
     terrainShadowPipeline = VK_NULL_HANDLE;
     terrainShadowLayout = VK_NULL_HANDLE;
@@ -154,7 +155,7 @@ void Renderer::Impl::recordTerrainShadow(VkCommandBuffer cmd) {
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainShadowPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainShadowPipeline);
   const VkDescriptorSet sets[] = {cullSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainShadowLayout, 0, 2, sets, 0,
                           nullptr);

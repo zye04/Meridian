@@ -36,6 +36,7 @@ public:
   float flySpeed() const override { return flySpeed_; }
   void toggleSettings() override;
   void addFrame(float frameMs) override { stats_.addFrame(frameMs); }
+  void log(const std::string &line) override;
   void draw(app::App &app) override;
   void selected(const std::optional<PixelPick> &pick, uint32_t x, uint32_t y) override;
 

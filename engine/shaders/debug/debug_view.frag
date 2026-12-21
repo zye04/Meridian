@@ -20,14 +20,19 @@ layout(buffer_reference, std430) readonly buffer DebugLight {
 
 layout(set = 0, binding = 1) uniform sampler2D diffuseAlbedo;
 layout(set = 0, binding = 2) uniform sampler2D hdr;
+layout(set = 0, binding = 3) uniform sampler2D normalRoughness;
+layout(set = 0, binding = 4) uniform sampler2D motion;
+
+const uint kCascades = 8u; // kShadowCascades in shadow_cascades.h
 
 layout(push_constant) uniform Push {
     ClusterLevels clusterLevels;
     DebugLight debugLight;
     uint view;
-    uint pad;
+    float cascadeBlend;
     uvec2 renderSize;
     uvec2 targetSize;
+    float cascadeRadii[kCascades];
 } pc;
 
 layout(location = 0) out vec4 outColor;
@@ -39,15 +44,28 @@ const uint kViewSun = 4u;
 const uint kViewAmbient = 5u;
 const uint kViewSpecular = 6u;
 const uint kViewLuminance = 7u;
+const uint kViewNormal = 8u;
+const uint kViewRoughness = 9u;
+const uint kViewMotion = 10u;
+const uint kViewDepth = 11u;
+const uint kViewCascades = 12u;
+
+const float kStillMotion = 0.01; // render pixels: below is rounding
+const float kFullMotion = 32.0;  // render pixels
+const float kDepthNear = 0.1;   // metres, white
+const float kDepthDecades = 5.0; // to black
 
 // EV -5..+5 relative to 18% grey (sRGB); must match kEvColors in
 // renderer_debug.cpp.
 const uint kEvColors[11] = uint[](0x2a0050u, 0x3a20b0u, 0x2060e0u, 0x20a8c8u, 0x30a040u, 0x808080u,
                                   0xc8c830u, 0xf0d000u, 0xf08800u, 0xe02010u, 0xffffffu);
 
-vec3 srgbToLinear(uint rgb) {
-    vec3 c = vec3((rgb >> 16u) & 0xFFu, (rgb >> 8u) & 0xFFu, rgb & 0xFFu) / 255.0;
+vec3 srgbToLinear(vec3 c) {
     return mix(c / 12.92, pow((c + 0.055) / 1.055, vec3(2.4)), greaterThan(c, vec3(0.04045)));
+}
+
+vec3 srgbToLinear(uint rgb) {
+    return srgbToLinear(vec3((rgb >> 16u) & 0xFFu, (rgb >> 8u) & 0xFFu, rgb & 0xFFu) / 255.0);
 }
 
 // The light views' tonemap: exposed radiance over 1 + its luminance, so
@@ -72,6 +90,40 @@ uint clusterLevel(uint cluster) {
     return (pc.clusterLevels.levels[cluster >> 2u] >> ((cluster & 3u) * 8u)) & 0xFFu;
 }
 
+vec3 motionColor(vec2 pixels) {
+    float amount = length(pixels);
+    // The square root keeps slow movement visible: 1/3 of a pixel shows at 0.1.
+    return amount < kStillMotion ? vec3(0.0)
+                                 : hsv(atan(pixels.y, pixels.x) / 6.2831853, 0.85,
+                                       sqrt(min(amount / kFullMotion, 1.0)));
+}
+
+vec3 depthColor(float metres) {
+    float grey = 1.0 - log2(max(metres, kDepthNear) / kDepthNear) / (kDepthDecades * log2(10.0));
+    float line = fract(log2(metres)) < 0.02 ? 0.5 : 1.0;
+    return srgbToLinear(vec3(max(grey, 0.0) * line));
+}
+
+vec3 cascadeColor(uint cascade) {
+    const float kHues[kCascades] = float[](0.0, 0.08, 0.16, 0.33, 0.5, 0.62, 0.75, 0.9);
+    return hsv(kHues[cascade], 0.85, 1.0);
+}
+
+// The choice and cross-fade of cascadeVisibility (lighting.glsl), by distance
+// alone: near a map's edge the surface may already read the next one.
+vec3 cascadesColor(float metres) {
+    for (uint i = 0u; i < kCascades; ++i) {
+        float radius = pc.cascadeRadii[i];
+        if (metres >= radius) {
+            continue;
+        }
+        float blend = smoothstep(radius * (1.0 - pc.cascadeBlend), radius, metres);
+        bool next = i + 1u < kCascades && pc.cascadeRadii[i + 1u] > 0.0;
+        return next ? mix(cascadeColor(i), cascadeColor(i + 1u), blend) : cascadeColor(i);
+    }
+    return vec3(0.25);
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy * vec2(pc.renderSize) / vec2(pc.targetSize));
     pixel = min(pixel, ivec2(pc.renderSize) - 1);
@@ -83,6 +135,34 @@ void main() {
         vec3 exposed = texelFetch(hdr, pixel, 0).rgb;
         float ev = log2(max(dot(exposed, vec3(0.2126, 0.7152, 0.0722)), 1e-9) / 0.18);
         outColor = vec4(srgbToLinear(kEvColors[uint(clamp(round(ev), -5.0, 5.0) + 5.0)]), 1.0);
+        return;
+    }
+    if (pc.view == kViewNormal) {
+        vec3 n = texelFetch(normalRoughness, pixel, 0).xyz;
+        outColor = vec4(n == vec3(0.0) ? vec3(0.0) : srgbToLinear(clamp(n * 0.5 + 0.5, 0.0, 1.0)), 1.0);
+        return;
+    }
+    if (pc.view == kViewRoughness) {
+        outColor = vec4(srgbToLinear(vec3(clamp(texelFetch(normalRoughness, pixel, 0).a, 0.0, 1.0))), 1.0);
+        return;
+    }
+    if (pc.view == kViewMotion) {
+        // The target holds where the surface was, minus where it is.
+        outColor = vec4(motionColor(-texelFetch(motion, pixel, 0).xy * vec2(pc.renderSize)), 1.0);
+        return;
+    }
+    if (pc.view == kViewDepth || pc.view == kViewCascades) {
+        uvec4 id = texelFetch(debugId, pixel, 0);
+        float metres = uintBitsToFloat(id.z);
+        bool sky = id.x >> 24u == kDebugSky;
+        vec3 color = vec3(0.0);
+        if (pc.view == kViewDepth) {
+            color = sky ? vec3(0.02, 0.05, 0.2) : depthColor(metres);
+        } else if (!sky) {
+            float facing = abs(texelFetch(normalRoughness, pixel, 0).y); // keeps the shape readable
+            color = cascadesColor(metres) * (0.35 + 0.65 * facing);
+        }
+        outColor = vec4(color, 1.0);
         return;
     }
     if (pc.view >= kViewStretch) {

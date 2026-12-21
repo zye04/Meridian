@@ -2,6 +2,9 @@
 
 #include <meridian/app/run_options.h>
 #include <meridian/control/renderer_settings.h>
+#include <meridian/debug/debug_view.h>
+
+#include "app/shader_watcher.h"
 
 #include <filesystem>
 #include <fstream>
@@ -159,4 +162,24 @@ TEST_CASE_FIXTURE(Fixture, "a restart keeps the launch, the edits and the camera
                                          "0.0000"});
   // What it writes parses again.
   CHECK(parse(args, true).run.camera->position.z == -3.0f);
+}
+
+TEST_CASE("compilerErrors keeps each compiler message once, without the build tool's lines") {
+  const std::string file = std::string(MERIDIAN_SHADER_DIR) + "/lighting/lighting.glsl";
+  const std::string output = "[ 12%] Building shaders/mesh.frag.spv\n" + file +
+                             ":40: error: 'x' : undeclared identifier\n" + file +
+                             ":40: error: '' : compilation terminated\n2 errors generated.\n" +
+                             "gmake: *** [shaders] Error 1\n" + file +
+                             ":40: error: 'x' : undeclared identifier\n";
+  CHECK(compilerErrors(output) ==
+        std::vector<std::string>{"lighting/lighting.glsl:40: error: 'x' : undeclared identifier",
+                                 "lighting/lighting.glsl:40: error: '' : compilation terminated"});
+  CHECK(compilerErrors("[100%] Built target shaders\n").empty());
+}
+
+TEST_CASE("every debug view has a name that parses back to it") {
+  for (uint32_t v = 0; v < uint32_t(DebugView::Count); ++v) {
+    CHECK(parseDebugView(debugViewName(DebugView(v))) == DebugView(v));
+  }
+  CHECK(!parseDebugView("no-such-view"));
 }

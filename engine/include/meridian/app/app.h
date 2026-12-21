@@ -56,6 +56,9 @@ public:
   void requestReport() { reportRequested_ = true; }
   // Shuts down and starts again with every live edit and staged setting.
   virtual void requestRestart() = 0;
+  // Compiles and swaps in every changed shader (interactive runs do it on
+  // each save); the result goes to the log a moment later.
+  virtual void reloadShaders() = 0;
 
 protected:
   App(Window &w, Renderer &r, control::Stack &s, control::Commands &c, Game &g,
@@ -88,6 +91,8 @@ public:
   virtual float flySpeed() const = 0;
   virtual void toggleSettings() = 0;
   virtual void addFrame(float frameMs) = 0;
+  // Shows a line of the app's own (a shader reload), and prints it.
+  virtual void log(const std::string &line) = 0;
   // Between Renderer::beginOverlay and Renderer::draw.
   virtual void draw(App &app) = 0;
   // What App::select picked.

@@ -4,6 +4,7 @@
 #include "nr_panel.h"
 #include "perf_overlay.h"
 #include "report.h"
+#include "shader_watcher.h"
 
 #include <meridian/control/inspector.h>
 #include <meridian/control/json_io.h>
@@ -168,6 +169,7 @@ public:
     restart_ = restartArguments(launch_.words, settings, camera);
     window.close(); // the loop ends, everything shuts down, runApp restarts
   }
+  void reloadShaders() override { shaders_.request(); }
 
 private:
   bool shellActive() const { return shell_ && shell_->active(); }
@@ -177,6 +179,7 @@ private:
 
   void load();
   void applySettings();
+  void swapShaders();
   void startView();
   void scriptMotion(const RunOptions &script, int framesLeft);
   void startFilter(int step);
@@ -235,6 +238,8 @@ private:
   WallClock::time_point titleStart_;
   int titleFrames_ = 0;
   float titleGpuMs_ = 0.0f;
+
+  ShaderWatcher shaders_{[this] { return renderer.buildChangedShaders(); }};
 };
 
 bool Runner::keepRunning() const {
@@ -266,6 +271,24 @@ void Runner::applySettings() {
   launch_.rendererSettings.effects = game.effects();
   settings.resolve();
   renderer.setSettings(launch_.rendererSettings);
+}
+
+void Runner::swapShaders() {
+  const auto result = shaders_.poll();
+  if (!result) {
+    return;
+  }
+  if (result->ready) {
+    renderer.applyShaders();
+  }
+  for (const std::string &line : result->log) {
+    if (shell_) {
+      shell_->log(line);
+    } else {
+      std::printf("%s\n", line.c_str());
+    }
+  }
+  std::fflush(stdout);
 }
 
 void Runner::load() {
@@ -323,6 +346,9 @@ void Runner::load() {
   scriptedPitch_ = camera.pitch;
   scriptMotion(options, options.frames);
 
+  if (interactive) {
+    shaders_.watch();
+  }
   addAppCommands(*this);
   game.registerCommands(*this);
   if (shell_) {
@@ -633,6 +659,7 @@ int Runner::run() {
       applySettings();
       settingsDirty_ = false;
     }
+    swapShaders();
     const auto now = WallClock::now();
     const float frameMs = std::chrono::duration<float, std::milli>(now - lastFrame).count();
     // Clamped so a long stall (loading, dragging the window) doesn't

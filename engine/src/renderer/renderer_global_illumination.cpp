@@ -1,4 +1,5 @@
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <cstddef>
 
@@ -124,8 +125,8 @@ void Renderer::Impl::writeGiAlbedoSet() {
 void Renderer::Impl::destroyGi() {
   VkDevice dev = device.device;
   if (giScreenLayout != VK_NULL_HANDLE) {
-    vkDestroyPipeline(dev, giScreenTracePipeline, nullptr);
-    vkDestroyPipeline(dev, giScreenFilterPipeline, nullptr);
+    destroyPipeline(dev, giScreenTracePipeline);
+    destroyPipeline(dev, giScreenFilterPipeline);
     vkDestroyPipelineLayout(dev, giScreenLayout, nullptr);
     vkDestroyDescriptorPool(dev, giScreenPool, nullptr);
     vkDestroyDescriptorSetLayout(dev, giScreenSetLayout, nullptr);
@@ -134,7 +135,7 @@ void Renderer::Impl::destroyGi() {
   for (VkPipeline *pipeline : {&giProbesPipeline, &giProbesHalfPipeline, &giGroundPipeline,
                                &giAlbedoScatterPipeline, &giAlbedoResolvePipeline}) {
     if (*pipeline != VK_NULL_HANDLE) {
-      vkDestroyPipeline(dev, *pipeline, nullptr);
+      destroyPipeline(dev, *pipeline);
       *pipeline = VK_NULL_HANDLE;
     }
   }
@@ -192,7 +193,7 @@ void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     header.overBudget == 2 ? giProbesHalfPipeline : giProbesPipeline);
   constexpr uint32_t kRowGroups = kGiColumns * kGiColumns * kGiSlices / 8;
   vkCmdDispatch(cmd, kRowGroups, 8 * kGiLevels, 1);
@@ -207,7 +208,7 @@ void Renderer::Impl::drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition,
 // last frame's ground). Two dispatches: the slots that scrolled in are
 // claimed first (pc.drawList 1), then relit.
 void Renderer::Impl::drawGiGround(VkCommandBuffer cmd) {
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giGroundPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giGroundPipeline);
   constexpr uint32_t kGroups = kGiGroundTexels / 8;
   for (const uint32_t claim : {1u, 0u}) {
     vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, offsetof(PushConstants, drawList),
@@ -229,12 +230,12 @@ void Renderer::Impl::drawGiAlbedo(VkCommandBuffer cmd, VkDeviceAddress sceneBuff
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giAlbedoLayout, 0, 3, sets, 0,
                           nullptr);
   vkCmdPushConstants(cmd, giAlbedoLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giAlbedoScatterPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giAlbedoScatterPipeline);
   vkCmdDispatch(cmd, (renderExtent.width + 31) / 32, (renderExtent.height + 31) / 32, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giAlbedoResolvePipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giAlbedoResolvePipeline);
   constexpr uint32_t kGroups = kGiGroundTexels / 8;
   vkCmdDispatch(cmd, kGroups, kGroups, kGiGroundLevels);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
@@ -366,11 +367,11 @@ void Renderer::Impl::drawGiScreen(VkCommandBuffer cmd, VkDeviceAddress sceneBuff
   vkCmdPushConstants(cmd, giScreenLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   const uint32_t groupsX = (static_cast<uint32_t>(push.halfSize[0]) + 7) / 8;
   const uint32_t groupsY = (static_cast<uint32_t>(push.halfSize[1]) + 7) / 8;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giScreenTracePipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giScreenTracePipeline);
   vkCmdDispatch(cmd, groupsX, groupsY, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giScreenFilterPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, giScreenFilterPipeline);
   vkCmdDispatch(cmd, groupsX, groupsY, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,

@@ -2,6 +2,7 @@
 // dispatch per quadtree level, terrain_select.comp) and the terrain draw
 // (terrain.mesh + terrain.frag).
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <algorithm>
 #include <bit>
@@ -187,7 +188,7 @@ void Renderer::Impl::buildTerrainNormals(const Heightfield &field) {
                           VK_PIPELINE_STAGE_2_NONE, 0,
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     const VkDescriptorSet sets[] = {set, materialSet};
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 2, sets, 0,
                             nullptr);
@@ -247,7 +248,7 @@ void Renderer::Impl::buildTerrainNormals(const Heightfield &field) {
                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
   });
 
-  vkDestroyPipeline(dev, pipeline, nullptr);
+  destroyPipeline(dev, pipeline);
   vkDestroyPipelineLayout(dev, layout, nullptr);
   vkDestroyDescriptorPool(dev, pool, nullptr);
   vkDestroyDescriptorSetLayout(dev, setLayout, nullptr);
@@ -345,7 +346,7 @@ void Renderer::Impl::selectTerrain(VkCommandBuffer cmd, const FrameData &frame) 
   constants.counters = terrainCounters.address;
   constants.lists = terrainLists.address;
   constants.drawCounters = drawCounters.address;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainSelectPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainSelectPipeline);
   for (uint32_t level = kTerrainRootLevel + 1; level-- > 0;) {
     constants.level = level;
     vkCmdPushConstants(cmd, terrainSelectLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -369,7 +370,7 @@ void Renderer::Impl::drawTerrain(VkCommandBuffer cmd) {
   if (terrainPyramid.buffer == VK_NULL_HANDLE) {
     return;
   }
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, terrainPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, terrainPipeline);
   vkCmdSetCullMode(cmd, VK_CULL_MODE_BACK_BIT);
   dispatch.cmdDrawMeshTasksIndirectEXT(cmd, terrainCounters.buffer,
                                        offsetof(TerrainCounters, drawTasks), 1,
@@ -393,7 +394,7 @@ void Renderer::Impl::generateGrass(VkCommandBuffer cmd, const FrameData &frame) 
   GrassConstants constants;
   constants.sceneBuffer = frame.sceneBuffer.address;
   constants.patches = grassPatches.address;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, grassPatchesPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, grassPatchesPipeline);
   const VkDescriptorSet sets[] = {cullSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, grassPatchesLayout, 0, 2, sets, 0,
                           nullptr);
@@ -414,7 +415,7 @@ void Renderer::Impl::drawGrass(VkCommandBuffer cmd, const FrameData &frame) {
   GrassConstants constants;
   constants.sceneBuffer = frame.sceneBuffer.address;
   constants.patches = grassPatches.address;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, grassPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, grassPipeline);
   vkCmdSetCullMode(cmd, VK_CULL_MODE_NONE);
   vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(constants), &constants);
   dispatch.cmdDrawMeshTasksIndirectEXT(cmd, grassPatches.buffer,

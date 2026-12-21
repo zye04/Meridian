@@ -1,4 +1,5 @@
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <cstring>
 
@@ -88,7 +89,7 @@ void Renderer::Impl::createVisibilityResolve() {
 
 void Renderer::Impl::destroyVisibilityResolve() {
   VkDevice dev = device.device;
-  vkDestroyPipeline(dev, resolvePipeline, nullptr);
+  destroyPipeline(dev, resolvePipeline);
   vkDestroyPipelineLayout(dev, resolveLayout, nullptr);
   vkDestroyDescriptorPool(dev, visibilityPool, nullptr);
   vkDestroyDescriptorSetLayout(dev, visibilitySetLayout, nullptr);

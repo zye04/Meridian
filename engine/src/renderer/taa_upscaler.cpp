@@ -1,4 +1,5 @@
 #include "taa_upscaler.h"
+#include "pipeline_registry.h"
 
 #include "renderer_impl.h"
 
@@ -98,8 +99,8 @@ TaaUpscaler::~TaaUpscaler() {
   for (Image &image : history_) {
     renderer_.destroyImage(image);
   }
-  vkDestroyPipeline(dev, pipeline_, nullptr);
-  vkDestroyPipeline(dev, sharpenPipeline_, nullptr);
+  destroyPipeline(dev, pipeline_);
+  destroyPipeline(dev, sharpenPipeline_);
   vkDestroyPipelineLayout(dev, layout_, nullptr);
   vkDestroyDescriptorPool(dev, pool_, nullptr);
   vkDestroyDescriptorSetLayout(dev, setLayout_, nullptr);
@@ -157,7 +158,7 @@ void TaaUpscaler::evaluate(const UpscalerFrame &frame) {
   constants.stable = renderer_.effects.stableTaa ? 1u : 0u;
   constants.jitter[0] = frame.jitter[0];
   constants.jitter[1] = frame.jitter[1];
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline_);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout_, 0, 1,
                           &set, 0, nullptr);
   vkCmdPushConstants(cmd, layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -169,7 +170,7 @@ void TaaUpscaler::evaluate(const UpscalerFrame &frame) {
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sharpenPipeline_);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sharpenPipeline_);
   vkCmdDispatch(cmd, (display_.width + 7) / 8, (display_.height + 7) / 8, 1);
   next_ = 1 - next_;
 }

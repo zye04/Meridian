@@ -821,6 +821,10 @@ struct Renderer::Impl {
   void destroyVisibilityResolve();
   // Scene attachment 3 when no diffuse albedo target exists (GI off, no RR).
   Image debugAlbedo;
+  // The same for attachment 5, when neither the GI nor the upscaler made it.
+  Image debugNormal;
+  // The last frame's sun cascades (0: not used), for the cascades view.
+  std::array<float, kShadowCascades> debugCascadeRadii{};
   // Per global cluster index: its DAG level, 4 per uint (debug_view.frag).
   Buffer debugClusterLevels;
   // Two uvec4 per render pixel: the light split (debug_id.glsl

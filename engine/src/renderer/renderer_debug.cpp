@@ -1,4 +1,5 @@
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <basisu_enc.h>
 
@@ -13,7 +14,9 @@ namespace meridian {
 namespace {
 
 constexpr const char *kViewNames[] = {"none",     "base-color", "lod",      "stretch",
-                                       "sun",      "ambient",    "specular", "luminance"};
+                                       "sun",      "ambient",    "specular", "luminance",
+                                       "normal",   "roughness",  "motion",   "depth",
+                                       "cascades"};
 static_assert(std::size(kViewNames) == size_t(DebugView::Count));
 
 constexpr VkImageUsageFlags kDebugTargetUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
@@ -25,11 +28,12 @@ struct DebugViewPush {
   VkDeviceAddress clusterLevels = 0;
   VkDeviceAddress debugLight = 0;
   uint32_t view = 0;
-  uint32_t pad = 0;
+  float cascadeBlend = 0.0f;
   uint32_t renderSize[2] = {};
   uint32_t targetSize[2] = {};
+  float cascadeRadii[kShadowCascades] = {}; // 0: not used
 };
-static_assert(sizeof(DebugViewPush) == 40);
+static_assert(sizeof(DebugViewPush) == 40 + 4 * kShadowCascades);
 
 // The luminance view's colour per EV from -5 to +5 (sRGB); must match
 // kEvColors in debug_view.frag.
@@ -137,6 +141,10 @@ void Renderer::Impl::updateDebugTargets() {
   if (diffuseAlbedo.image == VK_NULL_HANDLE) {
     debugAlbedo = createRenderImage(kAlbedoFormat, kDebugTargetUsage, VK_IMAGE_ASPECT_COLOR_BIT);
   }
+  if (normalRoughness.image == VK_NULL_HANDLE) {
+    debugNormal =
+        createRenderImage(kNormalRoughnessFormat, kDebugTargetUsage, VK_IMAGE_ASPECT_COLOR_BIT);
+  }
   debugLight = createBuffer(VkDeviceSize{renderExtent.width} * renderExtent.height * kDebugLightBytes,
                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
@@ -150,7 +158,7 @@ void Renderer::Impl::updateDebugTargets() {
   check(vmaFlushAllocation(allocator, debugClusterLevels.allocation, 0, VK_WHOLE_SIZE),
         "vmaFlushAllocation");
 
-  constexpr uint32_t kBindings = 3;
+  constexpr uint32_t kBindings = 5;
   VkDescriptorSetLayoutBinding bindings[kBindings]{};
   for (uint32_t b = 0; b < kBindings; ++b) {
     bindings[b].binding = b;
@@ -179,10 +187,14 @@ void Renderer::Impl::updateDebugTargets() {
   check(vkAllocateDescriptorSets(dev, &alloc, &debugSet), "vkAllocateDescriptorSets");
   const VkImageView albedoView =
       diffuseAlbedo.image != VK_NULL_HANDLE ? diffuseAlbedo.view : debugAlbedo.view;
+  const VkImageView normalView =
+      normalRoughness.image != VK_NULL_HANDLE ? normalRoughness.view : debugNormal.view;
   const VkDescriptorImageInfo infos[kBindings] = {
       {nearestSampler, debugId.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
       {nearestSampler, albedoView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-      {nearestSampler, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+      {nearestSampler, hdr.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+      {nearestSampler, normalView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+      {nearestSampler, motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
   VkWriteDescriptorSet writes[kBindings]{};
   for (uint32_t b = 0; b < kBindings; ++b) {
     writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -214,7 +226,7 @@ void Renderer::Impl::updateDebugTargets() {
 void Renderer::Impl::destroyDebugTargets() {
   VkDevice dev = device.device;
   switchScenePipelines(false);
-  vkDestroyPipeline(dev, debugPipeline, nullptr);
+  destroyPipeline(dev, debugPipeline);
   vkDestroyPipelineLayout(dev, debugLayout, nullptr);
   vkDestroyDescriptorPool(dev, debugPool, nullptr);
   vkDestroyDescriptorSetLayout(dev, debugSetLayout, nullptr);
@@ -232,11 +244,12 @@ void Renderer::Impl::destroyDebugTargets() {
   }
   debugLight = {};
   destroyImage(debugAlbedo);
+  destroyImage(debugNormal);
   destroyImage(debugId);
 }
 
 void Renderer::Impl::drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent2D extent) {
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, debugPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, debugPipeline);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, debugLayout, 0, 1, &debugSet,
                           0, nullptr);
   const VkViewport viewport{0.0f, 0.0f, float(extent.width), float(extent.height), 0.0f, 1.0f};
@@ -251,6 +264,8 @@ void Renderer::Impl::drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent
   push.renderSize[1] = renderExtent.height;
   push.targetSize[0] = extent.width;
   push.targetSize[1] = extent.height;
+  push.cascadeBlend = cascadeBlend;
+  std::copy(debugCascadeRadii.begin(), debugCascadeRadii.end(), push.cascadeRadii);
   vkCmdPushConstants(cmd, debugLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
   vkCmdDraw(cmd, 3, 1, 0, 0);
 }

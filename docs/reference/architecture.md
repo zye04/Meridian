@@ -73,6 +73,13 @@ engine/dlss/               meridian_dlss (MERIDIAN_DLSS, default ON):
 engine/src/renderer/         renderer internals:
   gpu_types.h              constants + structs mirroring GLSL layouts
   vulkan_util.*            barriers, shader loading, pipeline builders
+  pipeline_registry.*      every live pipeline with what it was made from:
+                           create*Pipeline registers, bindPipeline binds
+                           the newest build behind a handle and
+                           destroyPipeline frees both (never call the vk
+                           functions directly); buildChangedPipelines
+                           (any thread) and swapChangedPipelines (GPU
+                           idle) are live shader reload
   renderer_impl.h          Renderer::Impl + submitNow()
   renderer_setup.cpp       init/teardown: swapchain, frames, descriptors,
                            pipelines, atmosphere, materials
@@ -222,6 +229,9 @@ game/editor/               the `meridian-editor` program: the engine's
 game/src/overlay.{h,cpp}   grading panel (ImGui widgets), grade file
                            with sun, haze and bloom (Look), G toggle
 engine/src/app/report.{h,cpp}  the report bundle (F6, --report-at; cli.md)
+engine/src/app/shader_watcher.{h,cpp}  live shader reload: polls
+                           engine/shaders, runs the `shaders` target and
+                           builds the pipelines on its own thread
 engine/src/app/perf_overlay.{h,cpp}  performance overlay (F3), CSV recording
                            (F4, --benchmark); frame_stats.h: lows
 tools/cook/                meridian-cook; tree.cpp (--tree: simplify,
@@ -552,8 +562,8 @@ the layouts behind them.
   material), only while a debug view or the report is on: then the scene
   pipelines are the debug set (`createScenePipelines(true)`, the DEBUG_ID
   shader variants, eight attachments; the blended one writes none), and
-  attachment 3 falls back to a debug albedo image when neither GI nor the
-  upscaler made one; off, the pass has seven attachments and main's
+  attachments 3 and 5 fall back to a debug albedo and a debug normal image
+  when neither GI nor the upscaler made one; off, the pass has seven attachments and main's
   shaders. The debug set also has the debug light buffer
   (`SceneData.debugLight`, 32 B per render pixel, cleared before the scene
   pass, `debugLightStride` = render width, null off): mesh, voxel and

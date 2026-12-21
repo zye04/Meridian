@@ -34,6 +34,22 @@ enum class DebugView : uint32_t {
   // The frame's luminance in EV relative to 18% grey after exposure, one
   // colour per EV (luminanceViewLegend).
   Luminance,
+  // World normal the shading used, 0.5 + 0.5 n as sRGB (up is light green);
+  // sky black.
+  Normal,
+  // Perceptual roughness: black 0 (and sky), white 1.
+  Roughness,
+  // Movement since the last frame, in render pixels: hue the direction,
+  // brightness the length (black: still, full: 32 pixels and over).
+  Motion,
+  // Distance from the camera: white 0.1 m, a fifth darker per factor of 10,
+  // black at 10 km, with a line at every doubling; sky blue.
+  Depth,
+  // The sun shadow map a surface reads, by its distance: red, orange, yellow,
+  // green, cyan, blue, violet, pink from the finest (0) to the coarsest (7);
+  // grey where none reaches or the sun shadows are ray traced. The band
+  // where two of them blend shows both colours.
+  Cascades,
   Count,
 };
 

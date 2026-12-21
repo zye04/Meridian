@@ -1,4 +1,5 @@
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <backends/imgui_impl_glfw.h>
 #include <backends/imgui_impl_vulkan.h>
@@ -286,7 +287,7 @@ CullConstants Renderer::Impl::cullConstants(const FrameData &frame, uint32_t pha
 void Renderer::Impl::cullCells(VkCommandBuffer cmd, const FrameData &frame, uint32_t phase,
                                const ShadowCull *shadow) {
   const CullConstants constants = cullConstants(frame, phase, shadow);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cellCullPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cellCullPipeline);
   const VkDescriptorSet sets[] = {cullSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cullLayout, 0, 2, sets, 0,
                           nullptr);
@@ -313,7 +314,7 @@ void Renderer::Impl::cullInstances(VkCommandBuffer cmd, const FrameData &frame,
                                    uint32_t phase, const ShadowCull *shadow) {
   CullConstants constants = cullConstants(frame, phase, shadow);
   const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cullPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cullPipeline);
   const VkDescriptorSet sets[] = {cullSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cullLayout, 0, 2, sets, 0,
                           nullptr);
@@ -345,7 +346,7 @@ void Renderer::Impl::expandVoxelBricks(VkCommandBuffer cmd, const FrameData &fra
   constants.retest = retestBricks.address;
   constants.depth = brickTest ? 1 : 0;
   const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, voxelBricksPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, voxelBricksPipeline);
   vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                      &constants);
   vkCmdDispatchIndirect(cmd, counters.buffer,
@@ -375,7 +376,7 @@ void Renderer::Impl::traverseClusters(VkCommandBuffer cmd, const FrameData &fram
                                       uint32_t phase, const ShadowCull *shadow) {
   CullConstants constants = cullConstants(frame, phase, shadow);
   const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, clusterTraversePipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, clusterTraversePipeline);
   for (uint32_t depth = 0; depth < traversalDepths; ++depth) {
     constants.depth = depth;
     vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -397,7 +398,7 @@ void Renderer::Impl::cullClusters(VkCommandBuffer cmd, const FrameData &frame,
                                   uint32_t phase, const ShadowCull *shadow) {
   CullConstants constants = cullConstants(frame, phase, shadow);
   const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, clusterCullPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, clusterCullPipeline);
   vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
                      sizeof(constants), &constants);
   vkCmdDispatchIndirect(cmd, counters.buffer,
@@ -451,7 +452,7 @@ void Renderer::Impl::buildDepthPyramid(VkCommandBuffer cmd) {
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 0,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidPipeline);
   int32_t sourceWidth = static_cast<int32_t>(renderExtent.width);
   int32_t sourceHeight = static_cast<int32_t>(renderExtent.height);
   for (uint32_t level = 0; level < depthPyramidLevels.size(); ++level) {
@@ -894,6 +895,18 @@ void Renderer::Impl::readCounters(FrameData &frame) {
   frame.countersPending = false;
 }
 
+ShaderReload Renderer::buildChangedShaders() { return buildChangedPipelines(); }
+
+void Renderer::applyShaders() {
+  Impl &r = *impl_;
+  check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");
+  swapChangedPipelines();
+  r.builtAtmosphere.reset();
+  r.gradeDirty = true;
+  r.shadowStale = true;
+  r.terrainShadowValid = false;
+}
+
 void Renderer::cut() {
   Impl &r = *impl_;
   check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");
@@ -1235,6 +1248,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   impl_->placeCloudShadow(camera.position, lighting.sunDirection);
   scene.clouds = impl_->clouds;
   impl_->planSunShadows(scene, frameSlot, camera.position, lighting.sunDirection);
+  for (uint32_t i = 0; i < kShadowCascades; ++i) {
+    const auto &cascade = scene.sunShadows.cascades[i];
+    impl_->debugCascadeRadii[i] =
+        scene.shadowMode == 0 && cascade.valid != 0 ? cascade.radius : 0.0f;
+  }
   std::memcpy(frame.weatherHistory.mapped, impl_->weatherHistory.data(),
               impl_->weather.historyCount * sizeof(WeatherHistorySample));
   check(vmaFlushAllocation(impl_->allocator, frame.weatherHistory.allocation, 0,
@@ -1367,21 +1385,21 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                      sizeof(scenePush), &scenePush);
 
   if (impl_->builtAtmosphere != lighting.atmosphere) {
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                       impl_->transmittanceLutPipeline);
     vkCmdDispatch(cmd, 256 / 8, 64 / 8, 1);
     vkCmdPipelineBarrier2(cmd, &atmosphereDependency);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                       impl_->multiScatteringLutPipeline);
     vkCmdDispatch(cmd, 32, 32, 1);
     vkCmdPipelineBarrier2(cmd, &atmosphereDependency);
     impl_->builtAtmosphere = lighting.atmosphere;
   }
 
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     impl_->skyViewLutPipeline);
   vkCmdDispatch(cmd, (192 + 7) / 8, (108 + 7) / 8, 1);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     impl_->aerialPerspectiveLutPipeline);
   vkCmdDispatch(cmd, 32 / 8, 32 / 8, 32);
   vkCmdPipelineBarrier2(cmd, &atmosphereDependency);
@@ -1399,7 +1417,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                           irradianceSets, 0, nullptr);
   vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0,
                      sizeof(scenePush), &scenePush);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     impl_->skyIrradiancePipeline);
   vkCmdDispatch(cmd, 1, 1, 1);
   vkCmdPipelineBarrier2(cmd, &atmosphereDependency);
@@ -1433,7 +1451,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   if (impl_->normalRoughness.image != VK_NULL_HANDLE) {
     colorTargets.push_back(impl_->normalRoughness.image);
   }
-  for (const Image *extra : {&impl_->debugId, &impl_->debugAlbedo, &impl_->visibilityId}) {
+  for (const Image *extra : {&impl_->debugId, &impl_->debugAlbedo, &impl_->debugNormal,
+                             &impl_->visibilityId}) {
     if (extra->image != VK_NULL_HANDLE) {
       colorTargets.push_back(extra->image);
     }
@@ -1536,7 +1555,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       guideAttachment(impl_->diffuseAlbedo.image != VK_NULL_HANDLE ? impl_->diffuseAlbedo
                                                                    : impl_->debugAlbedo),
       guideAttachment(impl_->specularAlbedo),
-      guideAttachment(impl_->normalRoughness),
+      guideAttachment(impl_->normalRoughness.image != VK_NULL_HANDLE ? impl_->normalRoughness
+                                                                     : impl_->debugNormal),
       sunLightAttachment,
       debugIdAttachment};
   sceneRendering.colorAttachmentCount = impl_->debugPipelines || visibility
@@ -1571,7 +1591,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       listPush.drawList = phase * kDrawBuckets + bucket;
       vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0,
                          sizeof(listPush), &listPush);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                         visibility ? (masked ? impl_->visibilityMaskedPipeline
                                              : impl_->visibilityPipeline)
                         : !masked  ? impl_->meshPipeline
@@ -1595,7 +1615,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       return;
     }
     vkCmdSetCullMode(cmd, VK_CULL_MODE_NONE);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->voxelInstancePipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->voxelInstancePipeline);
     PushConstants listPush = scenePush;
     listPush.drawList = phase * 2;
     vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0, sizeof(listPush),
@@ -1609,7 +1629,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   };
 
   beginScene(sceneRendering);
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->skyPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->skyPipeline);
   vkCmdDraw(cmd, 3, 1, 0, 0);
   endPass("scene sky");
   drawCulled(0, true, true);
@@ -1714,7 +1734,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     vkCmdSetScissor(cmd, 0, 1, &scissor);
     vkCmdPushConstants(cmd, impl_->resolveLayout, kScenePushStages, 0, sizeof(scenePush),
                        &scenePush);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->resolvePipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->resolvePipeline);
     vkCmdDraw(cmd, 3, 1, 0, 0);
     vkCmdEndRendering(cmd);
     endPass("resolve");
@@ -1747,7 +1767,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
   std::sort(impl_->blendedDraws.begin(), impl_->blendedDraws.end(),
             [](const auto &a, const auto &b) { return a.first > b.first; });
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                     impl_->blendedMeshPipeline);
   for (const auto &[distance, index] : impl_->blendedDraws) {
     const GpuMesh &mesh = impl_->meshes[impl_->instances[index].meshIndex];
@@ -1818,7 +1838,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     contactPush.sceneBuffer = scenePush.sceneBuffer;
     contactPush.size[0] = static_cast<int32_t>(renderExtent.width);
     contactPush.size[1] = static_cast<int32_t>(renderExtent.height);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->contactPipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->contactPipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->contactLayout,
                             0, 1, &impl_->contactSet, 0, nullptr);
     vkCmdPushConstants(cmd, impl_->contactLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -1917,7 +1937,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                                         impl_->bloom.intensity};
     auto bloomPass = [&](VkPipeline pipeline, VkDescriptorSet set,
                          VkExtent2D size) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                               impl_->bloomLayout, 0, 1, &set, 0, nullptr);
       vkCmdPushConstants(cmd, impl_->bloomLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
@@ -1970,13 +1990,13 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                      0, sizeof(postConstants), &postConstants);
   // The reference accumulates under the exposure its warm-up settled on.
   if (!impl_->referencing) {
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                       impl_->histogramPipeline);
     // One thread per 2x2 pixels (see histogram.comp).
     vkCmdDispatch(cmd, (extent.width + 31) / 32, (extent.height + 31) / 32, 1);
     vkCmdPipelineBarrier2(cmd, &postDependency);
 
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                       impl_->exposurePipeline);
     vkCmdDispatch(cmd, 1, 1, 1);
     vkCmdPipelineBarrier2(cmd, &postDependency);
@@ -2007,7 +2027,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
       const GradeConstants gradeConstants{impl_->gradeBuffer.address};
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                         impl_->gradeLutPipeline);
       vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                               impl_->gradeLayout, 0, 1, &postSet, 0, nullptr);
@@ -2087,7 +2107,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   if (impl_->debugView != DebugView::None) {
     impl_->drawDebugView(cmd, impl_->debugView, extent);
   } else {
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                       impl_->tonemapPipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                             impl_->postLayout, 0, 1, &postSet, 0, nullptr);

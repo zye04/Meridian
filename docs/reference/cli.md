@@ -111,7 +111,7 @@ dragged, tabbed and closed (Window menu: show them again, Reset layout).
   `camera [X Y Z YAW PITCH]`, `select [X Y]` (render pixels; default the
   centre), `debug-view NAME`, `filter solo|hide instance|material ID |
   clear`, `capture [FILE.png]`, `weather PRESET [SECONDS]`, `time
-  [SECONDS|freeze|run]`, `restart`, `quit`. Double quotes keep spaces in a
+  [SECONDS|freeze|run]`, `reload-shaders`, `restart`, `quit`. Double quotes keep spaces in a
   word; `#` at the start of a word starts a comment. Every line run and its
   result also print to stdout; Up/Down walk the history. The Details
   panel's buttons and the View menu run these commands too, so they show in
@@ -187,10 +187,25 @@ Save writes the value the file was loaded with.
 | `sky.cloud-base-light` | 0 .. 2 | `0` | live | `--effects cloud-base-light` | Light deep inside clouds and at their bases (0 = off). |
 | `voxels.brick-hiz` | on, off | `off` | live | `--effects voxel-brick-hiz` | Voxel bricks tested against the depth pyramid: phase 0 against last frame's, its rejects retested in phase 1 against this frame's. |
 
+## Live shader reload
+
+In an interactive run (game or editor), saving a file under
+`engine/shaders` compiles the shaders that use it (the build's own
+`shaders` target) and swaps the new pipelines in between two frames; the
+old ones keep drawing meanwhile. A small shader takes 0.2-0.3 s; one most
+of the scene uses (`lighting.glsl`) several seconds. The result, or the
+compiler's errors with file and line, goes to the console and stdout; after
+an error everything keeps running as it was. `reload-shaders` does the same
+on request (scripted runs do not watch the files). A shader that only runs
+while the world loads needs a restart (the log says so), and one whose
+bindings or push constants changed needs a rebuild, since the C++ side has
+to match.
+
 ## Debug views and the report
 
 `F5` cycles the debug views (none, base-color, lod, stretch, sun,
-ambient, specular, luminance); `--debug-view <name>` starts with one
+ambient, specular, luminance, normal, roughness, motion, depth,
+cascades); `--debug-view <name>` starts with one
 (captures too). A view replaces the
 tonemapped frame with render-sized data read before the upscaler (no
 DLSS/TAA smear): `base-color` the diffuse albedo the shading used (base
@@ -229,6 +244,19 @@ also in `legend.txt`):
 | EV | <=-5 | -4 | -3 | -2 | -1 | 0 | +1 | +2 | +3 | +4 | >=+5 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
 | sRGB | #2a0050 | #3a20b0 | #2060e0 | #20a8c8 | #30a040 | #808080 | #c8c830 | #f0d000 | #f08800 | #e02010 | #ffffff |
+
+`normal`: the world normal the shading used, 0.5 + 0.5 n shown as sRGB
+(facing up is light green). `roughness`: black 0, white 1. `motion`:
+movement since the last frame in render pixels, hue the direction,
+brightness the square root of the length over 32 pixels, black where
+nothing moved. `depth`: distance from the camera, white at 0.1 m, a fifth
+darker per factor of 10, black at 10 km, a thin line at every doubling; sky
+blue. `cascades`: the sun shadow map a surface reads, by its distance (near
+a map's edge the surface may already read the next): red, orange, yellow,
+green, cyan, blue, violet, pink from the finest to the coarsest, both
+colours where two blend, darker where the surface is steep; grey where none
+reaches and with `--shadows rt`. The sky is black in all but `motion` and
+`depth`.
 
 `F7` freezes the game clock (wind, clouds, weather; `--freeze-time` starts
 frozen); the camera, exposure and TAA keep running. `F8` cycles solo/hide

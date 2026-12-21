@@ -1,5 +1,7 @@
 #include "vulkan_util.h"
 
+#include "pipeline_registry.h"
+
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
@@ -107,7 +109,7 @@ VkShaderModule loadShader(VkDevice device, const std::string &name) {
   return module;
 }
 
-VkPipeline createGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
+VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   VkShaderModule vertModule = loadShader(
       device, desc.meshShader ? desc.meshShader : desc.vertexShader);
   VkShaderModule fragModule =
@@ -276,8 +278,7 @@ VkPipeline createGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   return pipeline;
 }
 
-VkPipeline createComputePipeline(VkDevice device, const char *shader,
-                                 VkPipelineLayout layout) {
+VkPipeline buildComputePipeline(VkDevice device, const char *shader, VkPipelineLayout layout) {
   VkShaderModule module = loadShader(device, shader);
 
   VkComputePipelineCreateInfo info{};

@@ -7,6 +7,7 @@
 // buffers, pack. Debug builds compare sample cells with the CPU replica
 // (splatFarField) and print a hash of the result.
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <meridian/far_forest/far_forest.h>
 #include <meridian/far_forest/forest_patch.h>
@@ -217,7 +218,7 @@ void Renderer::Impl::drawFarField(VkCommandBuffer cmd) {
   if (farFieldInfo.buffer == VK_NULL_HANDLE) {
     return;
   }
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxelPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxelPipeline);
   vkCmdSetCullMode(cmd, VK_CULL_MODE_BACK_BIT);
   dispatch.cmdDrawMeshTasksIndirectEXT(cmd, drawCounters.buffer, offsetof(DrawCounters, farTasks),
                                        1, sizeof(DrawCounters::farTasks));
@@ -458,7 +459,7 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
       memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                     VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                     VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, occupancyPipeline);
+      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, occupancyPipeline);
       vkCmdPushConstants(cmd, splatLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                          &constants);
       const auto occupancyGroups = groups2d((uint64_t{placedCount} + 63) / 64);
@@ -554,7 +555,7 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
                       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                       VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
         if (instanceCount > 0) {
-          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, accumulatePipeline);
+          bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, accumulatePipeline);
           vkCmdPushConstants(cmd, splatLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(accumulate),
                              &accumulate);
           const auto instanceGroups = groups2d(instanceCount);
@@ -563,7 +564,7 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
               cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
         }
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, maskPipeline);
+        bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, maskPipeline);
         vkCmdPushConstants(cmd, splatLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(perBrick),
                            &perBrick);
         const auto brickGroups = groups2d(count); // one workgroup per brick
@@ -594,7 +595,7 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
         Buffer chunk = createBuffer(VkDeviceSize{sliceVoxels} * sizeof(uint32_t), kUsage, 0);
         perBrick.voxels = chunk.address;
         submitNow([&](VkCommandBuffer cmd) {
-          vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, packPipeline);
+          bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, packPipeline);
           vkCmdPushConstants(cmd, splatLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(perBrick),
                              &perBrick);
           const auto brickGroups = groups2d(count);
@@ -681,10 +682,10 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
   }
   destroyBuffer(readback);
   destroyBuffer(cellData);
-  vkDestroyPipeline(dev, occupancyPipeline, nullptr);
-  vkDestroyPipeline(dev, accumulatePipeline, nullptr);
-  vkDestroyPipeline(dev, maskPipeline, nullptr);
-  vkDestroyPipeline(dev, packPipeline, nullptr);
+  destroyPipeline(dev, occupancyPipeline);
+  destroyPipeline(dev, accumulatePipeline);
+  destroyPipeline(dev, maskPipeline);
+  destroyPipeline(dev, packPipeline);
   vkDestroyPipelineLayout(dev, splatLayout, nullptr);
   farCells = uploadStorage(farCellData.data(), farCellData.size() * sizeof(FarCell));
 
@@ -846,7 +847,7 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
     const FarCheckConstants constants{farFieldInfo.address, rayBuffer.address, results.address,
                                       rayCount, 0};
     submitNow([&](VkCommandBuffer cmd) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, checkPipeline);
+      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, checkPipeline);
       vkCmdPushConstants(cmd, checkLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                          &constants);
       vkCmdDispatch(cmd, (rayCount + 63) / 64, 1, 1);
@@ -870,7 +871,7 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
                 "with the CPU "
                 "replica, max difference %.2g\n",
                 rayCount, partial, largest);
-    vkDestroyPipeline(dev, checkPipeline, nullptr);
+    destroyPipeline(dev, checkPipeline);
     vkDestroyPipelineLayout(dev, checkLayout, nullptr);
     destroyBuffer(results);
     destroyBuffer(rayBuffer);

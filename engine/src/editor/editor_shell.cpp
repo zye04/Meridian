@@ -119,6 +119,8 @@ void EditorShell::selected(const std::optional<PixelPick> &pick, uint32_t x, uin
   }
 }
 
+void EditorShell::log(const std::string &line) { console_->log(line); }
+
 void EditorShell::fileMenu(app::App &app) {
   if (ImGui::MenuItem("Save settings preset")) {
     run("save-preset");

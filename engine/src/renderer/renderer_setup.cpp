@@ -1,4 +1,5 @@
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 #include "taa_upscaler.h"
 
 #include <meridian/core/window.h>
@@ -945,7 +946,7 @@ void Renderer::Impl::computeDfgLut() {
                           VK_PIPELINE_STAGE_2_NONE, 0,
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sceneLayout,
                             1, 1, &materialSet, 0, nullptr);
     vkCmdDispatch(cmd, kDfgLutSize / 8, kDfgLutSize / 8, 1);
@@ -957,7 +958,7 @@ void Renderer::Impl::computeDfgLut() {
                               VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
   });
-  vkDestroyPipeline(device.device, pipeline, nullptr);
+  destroyPipeline(device.device, pipeline);
 }
 
 void Renderer::Impl::createScene() {
@@ -1134,11 +1135,11 @@ std::array<VkPipeline *, 11> Renderer::Impl::scenePipelineSlots() {
 
 void Renderer::Impl::destroyScenePipelines() {
   for (VkPipeline *pipeline : scenePipelineSlots()) {
-    vkDestroyPipeline(device.device, *pipeline, nullptr);
+    destroyPipeline(device.device, *pipeline);
     *pipeline = VK_NULL_HANDLE;
   }
   for (VkPipeline &pipeline : otherScenePipelines) {
-    vkDestroyPipeline(device.device, pipeline, nullptr);
+    destroyPipeline(device.device, pipeline);
     pipeline = VK_NULL_HANDLE;
   }
   otherScenePipelinesValid = false;
@@ -1155,7 +1156,7 @@ void Renderer::Impl::switchScenePipelines(bool debug) {
     }
   } else {
     for (VkPipeline &pipeline : otherScenePipelines) { // a stale kept set
-      vkDestroyPipeline(device.device, pipeline, nullptr);
+      destroyPipeline(device.device, pipeline);
     }
     for (size_t i = 0; i < slots.size(); ++i) {
       otherScenePipelines[i] = *slots[i];
@@ -1648,37 +1649,37 @@ Renderer::~Renderer() {
   impl_->destroyReference();
   impl_->destroyGi();
   impl_->destroyTerrainShadow();
-  vkDestroyPipeline(dev, impl_->tonemapPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->gradeLutPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->skyIrradiancePipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->aerialPerspectiveLutPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->skyViewLutPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->multiScatteringLutPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->transmittanceLutPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->exposurePipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->bloomDownPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->bloomUpPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->bloomCompositePipeline, nullptr);
+  destroyPipeline(dev, impl_->tonemapPipeline);
+  destroyPipeline(dev, impl_->gradeLutPipeline);
+  destroyPipeline(dev, impl_->skyIrradiancePipeline);
+  destroyPipeline(dev, impl_->aerialPerspectiveLutPipeline);
+  destroyPipeline(dev, impl_->skyViewLutPipeline);
+  destroyPipeline(dev, impl_->multiScatteringLutPipeline);
+  destroyPipeline(dev, impl_->transmittanceLutPipeline);
+  destroyPipeline(dev, impl_->exposurePipeline);
+  destroyPipeline(dev, impl_->bloomDownPipeline);
+  destroyPipeline(dev, impl_->bloomUpPipeline);
+  destroyPipeline(dev, impl_->bloomCompositePipeline);
   vkDestroyPipelineLayout(dev, impl_->bloomLayout, nullptr);
-  vkDestroyPipeline(dev, impl_->histogramPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->contactPipeline, nullptr);
+  destroyPipeline(dev, impl_->histogramPipeline);
+  destroyPipeline(dev, impl_->contactPipeline);
   vkDestroyPipelineLayout(dev, impl_->contactLayout, nullptr);
-  vkDestroyPipeline(dev, impl_->pyramidPipeline, nullptr);
+  destroyPipeline(dev, impl_->pyramidPipeline);
   vkDestroyPipelineLayout(dev, impl_->pyramidLayout, nullptr);
-  vkDestroyPipeline(dev, impl_->cellCullPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->cullPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->clusterTraversePipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->clusterCullPipeline, nullptr);
-  vkDestroyPipeline(dev, impl_->voxelBricksPipeline, nullptr);
+  destroyPipeline(dev, impl_->cellCullPipeline);
+  destroyPipeline(dev, impl_->cullPipeline);
+  destroyPipeline(dev, impl_->clusterTraversePipeline);
+  destroyPipeline(dev, impl_->clusterCullPipeline);
+  destroyPipeline(dev, impl_->voxelBricksPipeline);
   vkDestroyPipelineLayout(dev, impl_->cullLayout, nullptr);
   vkDestroyPipelineLayout(dev, impl_->postLayout, nullptr);
   vkDestroyPipelineLayout(dev, impl_->gradeLayout, nullptr);
   // Destroyed here whichever set is in use; destroySwapchain mustn't remake them.
   impl_->debugPipelines = false;
   impl_->destroyScenePipelines();
-  vkDestroyPipeline(dev, impl_->terrainSelectPipeline, nullptr);
+  destroyPipeline(dev, impl_->terrainSelectPipeline);
   vkDestroyPipelineLayout(dev, impl_->terrainSelectLayout, nullptr);
-  vkDestroyPipeline(dev, impl_->grassPatchesPipeline, nullptr);
+  destroyPipeline(dev, impl_->grassPatchesPipeline);
   vkDestroyPipelineLayout(dev, impl_->grassPatchesLayout, nullptr);
   vkDestroyPipelineLayout(dev, impl_->sceneLayout, nullptr);
 

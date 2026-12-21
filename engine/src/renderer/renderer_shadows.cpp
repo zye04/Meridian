@@ -3,6 +3,7 @@
 // until the camera leaves a cascade's window, the sun moves or the geometry
 // changes. See docs/history/designs/2026-11-20-raster-sun-shadows-design.md.
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <cmath>
 #include <cstring>
@@ -127,10 +128,10 @@ void Renderer::Impl::createSunShadows() {
 
 void Renderer::Impl::destroySunShadows() {
   VkDevice dev = device.device;
-  vkDestroyPipeline(dev, voxelShadowCasterPipeline, nullptr);
-  vkDestroyPipeline(dev, farShadowCasterPipeline, nullptr);
-  vkDestroyPipeline(dev, shadowMaskedPipeline, nullptr);
-  vkDestroyPipeline(dev, shadowPipeline, nullptr);
+  destroyPipeline(dev, voxelShadowCasterPipeline);
+  destroyPipeline(dev, farShadowCasterPipeline);
+  destroyPipeline(dev, shadowMaskedPipeline);
+  destroyPipeline(dev, shadowPipeline);
   destroyBuffer(shadowDrawLists);
   destroyBuffer(shadowCounters);
   for (auto &slot : shadowScenes) {
@@ -358,7 +359,7 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
         push.sceneBuffer = sceneBuffer.address;
         push.drawList = bucket;
         vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+        bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
                           bucket >= 2 ? shadowMaskedPipeline : shadowPipeline);
         dispatch.cmdDrawMeshTasksIndirectEXT(
             cmd, shadowCounters.buffer,
@@ -371,7 +372,7 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
         push.sceneBuffer = sceneBuffer.address;
         push.drawList = 2;
         vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxelShadowCasterPipeline);
+        bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, voxelShadowCasterPipeline);
         dispatch.cmdDrawMeshTasksIndirectEXT(
             cmd, shadowCounters.buffer,
             offsetof(DrawCounters, voxelTasks) + 2 * sizeof(DrawCounters::voxelTasks[0][0]), 1,
@@ -382,7 +383,7 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
         PushConstants push;
         push.sceneBuffer = sceneBuffer.address;
         vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
-        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, farShadowCasterPipeline);
+        bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, farShadowCasterPipeline);
         dispatch.cmdDrawMeshTasksIndirectEXT(cmd, shadowCounters.buffer,
                                              offsetof(DrawCounters, farTasks), 1,
                                              sizeof(DrawCounters::farTasks));

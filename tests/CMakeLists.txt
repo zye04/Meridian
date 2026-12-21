@@ -14,4 +14,5 @@ target_link_libraries(tests PRIVATE meridian meridian-cook-lib basisu_encoder fa
     glaze::glaze doctest::doctest_with_main)
 # Tests that check a shader's copy of a C++ constant read the sources.
 target_compile_definitions(tests PRIVATE MERIDIAN_SHADER_DIR="${PROJECT_SOURCE_DIR}/engine/shaders")
+target_include_directories(tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/src) # shader_watcher.h
 add_test(NAME tests COMMAND tests)

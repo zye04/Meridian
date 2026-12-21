@@ -1,4 +1,5 @@
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <algorithm>
 #include <cmath>
@@ -49,7 +50,7 @@ void Renderer::Impl::destroyReference() {
   VkDevice dev = device.device;
   destroyBuffer(referenceSum);
   destroyBuffer(referenceSquares);
-  vkDestroyPipeline(dev, referencePipeline, nullptr);
+  destroyPipeline(dev, referencePipeline);
   vkDestroyPipelineLayout(dev, referenceLayout, nullptr);
   vkDestroyDescriptorPool(dev, referencePool, nullptr);
   vkDestroyDescriptorSetLayout(dev, referenceSetLayout, nullptr);
@@ -123,7 +124,7 @@ void Renderer::Impl::dispatchReference(VkCommandBuffer cmd, const Camera &camera
   constants.width = extent.width;
   constants.height = extent.height;
 
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, referencePipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, referencePipeline);
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet, referenceSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, referenceLayout, 0, 3, sets, 0,
                           nullptr);

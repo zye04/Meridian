@@ -78,7 +78,6 @@ target_include_directories(basisu_encoder SYSTEM INTERFACE
     ${basis_universal_SOURCE_DIR}/encoder)
 
 set(SHADER_DIR ${CMAKE_BINARY_DIR}/shaders)
-file(GLOB_RECURSE SHADER_INCLUDES ${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl)
 # Shaders live in one folder per topic (shaders/sky, shaders/terrain, ...).
 # File names are unique across the folders, so a shader includes another by
 # bare name and add_shader finds its source by name.
@@ -106,9 +105,11 @@ function(add_shader source output)
   add_custom_command(
     OUTPUT ${spv}
     COMMAND ${CMAKE_COMMAND} -E make_directory ${SHADER_DIR}
+    # The .d file lists the includes, so an edit recompiles only what uses it.
     COMMAND Vulkan::glslc --target-env=vulkan1.3 -O ${defines} ${SHADER_INCLUDE_FLAGS}
-            ${path} -o ${spv}
-    DEPENDS ${path} ${SHADER_INCLUDES}
+            -MD -MF ${spv}.d -MT ${spv} ${path} -o ${spv}
+    DEPENDS ${path}
+    DEPFILE ${spv}.d
     VERBATIM)
   set_property(GLOBAL APPEND PROPERTY MERIDIAN_SHADERS ${spv})
 endfunction()
@@ -209,6 +210,7 @@ add_library(meridian STATIC
     src/geometry/model.cpp
     src/placement/placement.cpp
     src/lighting/shadow_cascades.cpp
+    src/renderer/pipeline_registry.cpp
     src/renderer/renderer_clouds.cpp
     src/renderer/renderer_reference.cpp
     src/renderer/renderer_debug.cpp
@@ -243,12 +245,18 @@ add_library(meridian STATIC
     src/app/nr_panel.cpp
     src/app/perf_overlay.cpp
     src/app/report.cpp
-    src/app/run_options.cpp)
+    src/app/run_options.cpp
+    src/app/shader_watcher.cpp)
 add_dependencies(meridian shaders)
 
 target_include_directories(meridian PUBLIC include)
 target_compile_features(meridian PUBLIC cxx_std_23)
-target_compile_definitions(meridian PRIVATE MERIDIAN_SHADER_DIR="${SHADER_DIR}")
+target_compile_definitions(meridian PRIVATE
+    MERIDIAN_SHADER_DIR="${SHADER_DIR}"
+    # For live shader reload (app/shader_watcher.cpp).
+    MERIDIAN_SHADER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
+    MERIDIAN_BUILD_DIR="${CMAKE_BINARY_DIR}"
+    MERIDIAN_CMAKE="${CMAKE_COMMAND}")
 target_link_libraries(meridian PUBLIC imgui)
 target_link_libraries(meridian PRIVATE
     glfw

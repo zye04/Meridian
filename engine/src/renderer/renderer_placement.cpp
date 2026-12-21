@@ -8,6 +8,7 @@
 // cells around the camera into a ring after the static instances, per frame
 // (planStreamUpdates, recordStreamUpdate).
 #include "renderer_impl.h"
+#include "pipeline_registry.h"
 
 #include <meridian/placement/placement.h>
 
@@ -388,9 +389,9 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
   }
 
   const auto releaseTemporaries = [&](bool keepHeights) {
-    vkDestroyPipeline(dev, countPipeline, nullptr);
-    vkDestroyPipeline(dev, writePipeline, nullptr);
-    vkDestroyPipeline(dev, scanPipeline, nullptr);
+    destroyPipeline(dev, countPipeline);
+    destroyPipeline(dev, writePipeline);
+    destroyPipeline(dev, scanPipeline);
     vkDestroyPipelineLayout(dev, placementLayout, nullptr);
     vkDestroyPipelineLayout(dev, scanLayout, nullptr);
     for (Buffer *buffer :
@@ -428,7 +429,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
   constants.spacing = field.spacing;
 
   r.submitNow([&](VkCommandBuffer cmd) {
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, countPipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, countPipeline);
     vkCmdPushConstants(cmd, placementLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                        &constants);
     vkCmdDispatch(cmd, grid.columns, grid.rows, 1);
@@ -436,7 +437,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
                   VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
     const ScanConstants scan{counts.address, cellCount * layerCount, 0};
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, scanPipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, scanPipeline);
     vkCmdPushConstants(cmd, scanLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(scan), &scan);
     vkCmdDispatch(cmd, 1, 1, 1);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -496,7 +497,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, writePipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, writePipeline);
     vkCmdPushConstants(cmd, placementLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                        &constants);
     vkCmdDispatch(cmd, grid.columns, grid.rows, 1);
@@ -546,7 +547,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
                           VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                           VK_IMAGE_ASPECT_COLOR_BIT);
     r.submitNow([&](VkCommandBuffer cmd) {
-      vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
       vkCmdPushConstants(cmd, placementLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(bake),
                          &bake);
       vkCmdDispatch(cmd, (columns + 7) / 8, (height + 7) / 8, 1);
@@ -570,7 +571,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
                                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                             VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
     });
-    vkDestroyPipeline(dev, pipeline, nullptr);
+    destroyPipeline(dev, pipeline);
     r.destroyBuffer(texels);
     r.writeTexture(texture, image.view, r.linearSampler);
   };
@@ -748,7 +749,7 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
   const TlasFillConstants fill{r.placedInstances.address, r.prototypeTable.address,
                                r.tlasRecords.address, r.placedCount, 0};
   r.submitNow([&](VkCommandBuffer cmd) {
-    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, fillPipeline);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, fillPipeline);
     vkCmdPushConstants(cmd, fillLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(fill), &fill);
     vkCmdDispatch(cmd, (r.placedCount + 63) / 64, 1, 1);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
@@ -756,7 +757,7 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
                   VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                   VK_ACCESS_2_SHADER_READ_BIT);
   });
-  vkDestroyPipeline(dev, fillPipeline, nullptr);
+  destroyPipeline(dev, fillPipeline);
   vkDestroyPipelineLayout(dev, fillLayout, nullptr);
 
   r.submitNow([&](VkCommandBuffer cmd) {
@@ -787,7 +788,7 @@ void Renderer::Impl::destroyStreamBuffers(Stream &s) {
                          &s.thresholds, &s.coords}) {
     destroyBuffer(*buffer);
   }
-  vkDestroyPipeline(device.device, s.pipeline, nullptr);
+  destroyPipeline(device.device, s.pipeline);
   vkDestroyPipelineLayout(device.device, s.layout, nullptr);
   s.pipeline = VK_NULL_HANDLE;
   s.layout = VK_NULL_HANDLE;
@@ -870,7 +871,7 @@ void Renderer::Impl::recordStreamUpdate(VkCommandBuffer cmd, const FrameData &fr
   constants.minHeight = field.minHeight;
   constants.heightScale = field.heightScale;
   constants.spacing = field.spacing;
-  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.pipeline);
   vkCmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
                      &constants);
   vkCmdDispatch(cmd, updates, s.layerCount, 1);
