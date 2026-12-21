@@ -62,7 +62,7 @@ TEST_CASE("flow spreads on a cone") {
   const Grid sca = meridian::cook::specificCatchmentArea(meridian::cook::fillDepressions(cone));
   const int r = 30;
   const float axis = at(sca, 50 + r, 50);
-  for (const auto [di, dj] : {std::pair{-r, 0}, {0, r}, {0, -r}}) {
+  for (const auto &[di, dj] : {std::pair{-r, 0}, {0, r}, {0, -r}}) {
     CHECK(at(sca, 50 + di, 50 + dj) == doctest::Approx(axis).epsilon(0.1));
   }
   // Diagonal at the same radius, and a direction between axis and diagonal.

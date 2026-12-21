@@ -2472,7 +2472,7 @@ int main(int argc, char **argv) {
         const ImVec2 size = ImGui::GetIO().DisplaySize;
         const ImVec2 c(std::floor(size.x * 0.5f) + 0.5f, std::floor(size.y * 0.5f) + 0.5f);
         ImDrawList *draw = ImGui::GetForegroundDrawList();
-        for (const auto [dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+        for (const auto &[dx, dy] : {std::pair{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
           draw->AddLine(ImVec2(c.x + dx * 4.0f, c.y + dy * 4.0f),
                         ImVec2(c.x + dx * 14.0f, c.y + dy * 14.0f), IM_COL32(255, 0, 255, 255),
                         1.0f);

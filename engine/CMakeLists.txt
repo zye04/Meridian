@@ -226,7 +226,7 @@ add_library(meridian STATIC
 add_dependencies(meridian shaders)
 
 target_include_directories(meridian PUBLIC include)
-target_compile_features(meridian PUBLIC cxx_std_20)
+target_compile_features(meridian PUBLIC cxx_std_23)
 target_compile_definitions(meridian PRIVATE MERIDIAN_SHADER_DIR="${SHADER_DIR}")
 target_link_libraries(meridian PUBLIC imgui)
 target_link_libraries(meridian PRIVATE
