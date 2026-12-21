@@ -132,9 +132,7 @@ void Renderer::Impl::updateDebugTargets() {
   if (!want) {
     return;
   }
-  destroyScenePipelines();
-  createScenePipelines(true);
-  debugPipelines = true;
+  switchScenePipelines(true);
   debugId = createRenderImage(kDebugIdFormat, kDebugTargetUsage, VK_IMAGE_ASPECT_COLOR_BIT);
   if (diffuseAlbedo.image == VK_NULL_HANDLE) {
     debugAlbedo = createRenderImage(kAlbedoFormat, kDebugTargetUsage, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -215,11 +213,7 @@ void Renderer::Impl::updateDebugTargets() {
 
 void Renderer::Impl::destroyDebugTargets() {
   VkDevice dev = device.device;
-  if (debugPipelines) {
-    destroyScenePipelines();
-    createScenePipelines(false);
-    debugPipelines = false;
-  }
+  switchScenePipelines(false);
   vkDestroyPipeline(dev, debugPipeline, nullptr);
   vkDestroyPipelineLayout(dev, debugLayout, nullptr);
   vkDestroyDescriptorPool(dev, debugPool, nullptr);

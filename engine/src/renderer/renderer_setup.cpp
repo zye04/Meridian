@@ -9,7 +9,11 @@
 
 #include <bit>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <iterator>
 #include <stdexcept>
 
 namespace meridian {
@@ -1121,15 +1125,61 @@ void Renderer::Impl::createScenePipelines(bool debugId) {
                                              .colorWriteMaskBits = visibility ? kWithoutId : ~0u});
 }
 
+std::array<VkPipeline *, 11> Renderer::Impl::scenePipelineSlots() {
+  return {&skyPipeline,       &meshPipeline,          &maskedMeshPipeline,
+          &maskedDepthPipeline, &blendedMeshPipeline, &terrainPipeline,
+          &grassPipeline,     &voxelPipeline,         &voxelInstancePipeline,
+          &visibilityPipeline, &visibilityMaskedPipeline};
+}
+
 void Renderer::Impl::destroyScenePipelines() {
-  for (VkPipeline *pipeline :
-       {&skyPipeline, &meshPipeline, &maskedMeshPipeline, &maskedDepthPipeline,
-        &blendedMeshPipeline, &terrainPipeline, &grassPipeline, &voxelPipeline, &voxelInstancePipeline,
-        &visibilityPipeline, &visibilityMaskedPipeline}) {
+  for (VkPipeline *pipeline : scenePipelineSlots()) {
     vkDestroyPipeline(device.device, *pipeline, nullptr);
     *pipeline = VK_NULL_HANDLE;
   }
+  for (VkPipeline &pipeline : otherScenePipelines) {
+    vkDestroyPipeline(device.device, pipeline, nullptr);
+    pipeline = VK_NULL_HANDLE;
+  }
+  otherScenePipelinesValid = false;
 }
+
+void Renderer::Impl::switchScenePipelines(bool debug) {
+  if (debug == debugPipelines) {
+    return;
+  }
+  const std::array<VkPipeline *, 11> slots = scenePipelineSlots();
+  if (otherScenePipelinesValid && otherScenePipelinesDebug == debug) {
+    for (size_t i = 0; i < slots.size(); ++i) {
+      std::swap(*slots[i], otherScenePipelines[i]);
+    }
+  } else {
+    for (VkPipeline &pipeline : otherScenePipelines) { // a stale kept set
+      vkDestroyPipeline(device.device, pipeline, nullptr);
+    }
+    for (size_t i = 0; i < slots.size(); ++i) {
+      otherScenePipelines[i] = *slots[i];
+      *slots[i] = VK_NULL_HANDLE;
+    }
+    createScenePipelines(debug);
+  }
+  otherScenePipelinesDebug = debugPipelines;
+  otherScenePipelinesValid = true;
+  debugPipelines = debug;
+}
+
+namespace {
+
+// $XDG_CACHE_HOME/meridian/pipelines.bin, else ~/.cache/meridian/pipelines.bin.
+std::filesystem::path pipelineCachePath() {
+  if (const char *cache = std::getenv("XDG_CACHE_HOME"); cache && *cache) {
+    return std::filesystem::path(cache) / "meridian" / "pipelines.bin";
+  }
+  const char *home = std::getenv("HOME");
+  return std::filesystem::path(home ? home : ".") / ".cache" / "meridian" / "pipelines.bin";
+}
+
+} // namespace
 
 void Renderer::Impl::createPipelines() {
   VkDevice dev = device.device;
@@ -1468,6 +1518,27 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   check(vmaCreateAllocator(&allocatorInfo, &impl_->allocator),
         "vmaCreateAllocator");
 
+  {
+    // The driver checks the data's header (device, driver version) and
+    // starts empty on a mismatch.
+    std::vector<char> data;
+    if (std::ifstream file(pipelineCachePath(), std::ios::binary); file) {
+      data.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
+    }
+    VkPipelineCacheCreateInfo cacheInfo{};
+    cacheInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+    cacheInfo.initialDataSize = data.size();
+    cacheInfo.pInitialData = data.data();
+    if (vkCreatePipelineCache(impl_->device.device, &cacheInfo, nullptr, &impl_->pipelineCache) !=
+        VK_SUCCESS) {
+      cacheInfo.initialDataSize = 0;
+      check(vkCreatePipelineCache(impl_->device.device, &cacheInfo, nullptr,
+                                  &impl_->pipelineCache),
+            "vkCreatePipelineCache");
+    }
+    setPipelineCache(impl_->pipelineCache);
+  }
+
   impl_->timestampPeriodNs = physical.value().properties.limits.timestampPeriod;
   impl_->createFrames();
   impl_->createDescriptors();
@@ -1526,6 +1597,26 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
 Renderer::~Renderer() {
   VkDevice dev = impl_->device.device;
   vkDeviceWaitIdle(dev);
+
+  // Saved whole, through a temporary file, so a crash mid-write never leaves
+  // a torn cache.
+  if (size_t size = 0;
+      vkGetPipelineCacheData(dev, impl_->pipelineCache, &size, nullptr) == VK_SUCCESS && size) {
+    std::vector<char> data(size);
+    if (vkGetPipelineCacheData(dev, impl_->pipelineCache, &size, data.data()) == VK_SUCCESS) {
+      const std::filesystem::path path = pipelineCachePath();
+      std::error_code error;
+      std::filesystem::create_directories(path.parent_path(), error);
+      const std::filesystem::path temporary = path.string() + ".tmp";
+      if (std::ofstream file(temporary, std::ios::binary);
+          file && file.write(data.data(), static_cast<std::streamsize>(size))) {
+        file.close();
+        std::filesystem::rename(temporary, path, error);
+      }
+    }
+  }
+  setPipelineCache(VK_NULL_HANDLE);
+  vkDestroyPipelineCache(dev, impl_->pipelineCache, nullptr);
 
   ImGui_ImplVulkan_Shutdown();
   ImGui_ImplGlfw_Shutdown();

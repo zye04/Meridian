@@ -75,6 +75,13 @@ struct PipelineDesc {
   uint32_t colorWriteMaskBits = ~0u;
 };
 
+// The pipeline cache createGraphicsPipeline and createComputePipeline pass
+// to the driver (VK_NULL_HANDLE: none). One per process; the renderer loads
+// it from disk at start and saves it at exit, so pipelines compiled once
+// (the debug set a click or a debug view needs, ~5 s from scratch) load
+// from it in later runs.
+void setPipelineCache(VkPipelineCache cache);
+
 VkPipeline createGraphicsPipeline(VkDevice device, const PipelineDesc &desc);
 VkPipeline createComputePipeline(VkDevice device, const char *shader,
                                  VkPipelineLayout layout);

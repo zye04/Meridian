@@ -7,6 +7,13 @@
 
 namespace meridian {
 
+namespace {
+VkPipelineCache gPipelineCache = VK_NULL_HANDLE;
+} // namespace
+
+void setPipelineCache(VkPipelineCache cache) { gPipelineCache = cache; }
+
+
 float halton(uint32_t index, uint32_t base) {
   float result = 0.0f;
   float fraction = 1.0f;
@@ -259,7 +266,7 @@ VkPipeline createGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   pipelineInfo.layout = desc.layout;
 
   VkPipeline pipeline = VK_NULL_HANDLE;
-  VkResult result = vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+  VkResult result = vkCreateGraphicsPipelines(device, gPipelineCache, 1,
                                               &pipelineInfo, nullptr, &pipeline);
   vkDestroyShaderModule(device, vertModule, nullptr);
   if (fragModule) {
@@ -282,7 +289,7 @@ VkPipeline createComputePipeline(VkDevice device, const char *shader,
   info.layout = layout;
 
   VkPipeline pipeline = VK_NULL_HANDLE;
-  VkResult result = vkCreateComputePipelines(device, VK_NULL_HANDLE, 1, &info,
+  VkResult result = vkCreateComputePipelines(device, gPipelineCache, 1, &info,
                                              nullptr, &pipeline);
   vkDestroyShaderModule(device, module, nullptr);
   check(result, "vkCreateComputePipelines");

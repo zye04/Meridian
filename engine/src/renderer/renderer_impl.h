@@ -793,6 +793,15 @@ struct Renderer::Impl {
   bool debugTargetsKept = false;
   // The scene pipelines in use are the debug set (createScenePipelines).
   bool debugPipelines = false;
+  // The other scene pipeline set (debug or normal), kept after a switch so
+  // switching back is a swap, not a ~3-5 s recompile
+  // (switchScenePipelines); destroyScenePipelines drops it too.
+  std::array<VkPipeline, 11> otherScenePipelines{};
+  bool otherScenePipelinesDebug = false;
+  bool otherScenePipelinesValid = false;
+  // Loaded from and saved to pipelineCachePath() (vulkan_util.h
+  // setPipelineCache).
+  VkPipelineCache pipelineCache = VK_NULL_HANDLE;
   Image debugId;
   // setVisibilityBuffer; the id target exists while it is on. The debug set
   // stays forward, so the visibility path is active only outside it.
@@ -835,6 +844,11 @@ struct Renderer::Impl {
   void updateDebugTargets();
   void createScenePipelines(bool debugId);
   void destroyScenePipelines();
+  std::array<VkPipeline *, 11> scenePipelineSlots();
+  // Makes the debug (or normal) scene set current, swapping with the kept
+  // other set when it is that one, else keeping the current set and
+  // creating the other.
+  void switchScenePipelines(bool debug);
   void destroyDebugTargets();
   // Inside a rendering pass onto a swapchain-format target of `extent`.
   void drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent2D extent);
