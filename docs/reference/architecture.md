@@ -22,7 +22,7 @@ the same name in all three:
 | `lighting/` | sun shadow cascades, contact shadows, global illumination, surface lighting |
 | `sky/` | atmosphere, clouds, weather, wind |
 | `post/` | exposure, tone mapping, grade, bloom, anti-aliasing (TAA; DLSS is `engine/dlss/`) |
-| `reference/` | the path tracer used to check the raster lighting (shaders only) |
+| `reference/` | the path tracers: real-time, and the reference that checks lighting (shaders only) |
 | `debug/` | debug views |
 | `control/` | the settings registry and layer stack (`settings.h`), the renderer's entries (`renderer_settings.h`), preset files and listings (`json_io.h`, the only user of glaze), the ImGui inspector (`inspector.h`), the command dispatcher and the settings commands (`commands.h`) |
 | `app/` | the running program around a game: `runApp` and the frame loop, the `Game` a game implements (`game.h`), the `App` it and the editor see and the `Shell` an editor implements (`app.h`), the engine's flags, `--capture-views` and restarts (`run_options.h`), the engine's commands, F3, `N` and the report bundle |
@@ -134,6 +134,10 @@ engine/src/renderer/         renderer internals:
                            trace and albedo feedback dispatches
   renderer_reference.cpp   reference path tracer: accumulation buffers,
                            its pipeline, the per-frame dispatch, noise
+  renderer_path_tracing.cpp  real-time path tracing (--path-tracing on):
+                           one fullscreen pass, path_trace.frag, in place
+                           of the culling, shadow, GI and scene passes,
+                           into the same attachments and depth
   renderer_debug.cpp       debug views and pick: the debug targets and
                            pipeline set (made and freed with
                            updateDebugTargets), debug_view.frag in place
@@ -194,7 +198,10 @@ engine/shaders/            GLSL; *.glsl are includes (see below). Terrain:
                            mesh.frag; the reference tracer reads only the
                            colour, as Lambert); ray_hit.glsl
                            (traceClosest: TLAS + heightfield hit) and
-                           reference.comp, the reference path tracer.
+                           reference.comp, the reference path tracer;
+                           path_trace.frag, the real-time one; both use
+                           path_tracing.glsl (the path, its materials;
+                           texture footprints by ray cone in real time)
                            wind.glsl (windVelocity, windOffset, gust),
                            weather.glsl (weatherAt: history lookup),
                            clouds.glsl (tileable noise, weatherMapAt +
@@ -279,7 +286,7 @@ the sun.
 
 Instance table upload + TLAS build over all instances (only on the first
 frame and after instances change; the TLAS only with
-`Renderer::setRayTracing`, i.e. `--shadows rt` or `--reference`; one TLAS shared by both frames; its
+`Renderer::setRayTracing`, i.e. `--shadows rt`, `--reference`, `--path-tracing` or `--ray-tracing`; one TLAS shared by both frames; its
 records are the placed instances', written once at setPlacement by
 tlas_fill.comp, then the hand-placed ones', copied in before each build) -> terrain
 shadow (terrain_shadow.comp, renderer_terrain_shadow.cpp, only when the sun

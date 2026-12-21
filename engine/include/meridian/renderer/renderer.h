@@ -567,6 +567,8 @@ public:
   // fullscreen resolve. Recreates the targets and scene pipelines when it
   // changes, which resets temporal history: call before the first frame.
   void setVisibilityBuffer(bool on);
+  // See RendererSettings::pathTracing. Recreates the targets.
+  void setPathTracing(bool on);
   // The resolve's pixels on every 16th frame since the targets were made or
   // the last reset, and how many needed their barycentrics clamped by more
   // than 1e-3 (the rasterizer and the resolve disagreeing on a triangle).
@@ -757,6 +759,12 @@ struct RendererSettings {
   Renderer::SkyReflection skyReflection = Renderer::SkyReflection::Mix;
   bool visibilityBuffer = false;
   bool forestPatches = false;
+  // The path tracer in place of the raster scene passes, denoised by Ray
+  // Reconstruction, which it turns on. Needs setRayTracing(true).
+  bool pathTracing = false;
+  uint32_t pathBounces = 4;  // surfaces a path visits
+  uint32_t pathSamples = 1;  // paths per render pixel and frame
+  float pathCap = 16.0f;     // exposed luminance; 0: none
 
   bool operator==(const RendererSettings &) const = default;
 };

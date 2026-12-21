@@ -146,6 +146,8 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
     options.fullscreen = false;
   } else if (arg == "--shadows") {
     options.shadows = args.choice({"raster", "rt"}) == 1 ? ShadowMode::Rt : ShadowMode::Raster;
+  } else if (arg == "--ray-tracing") {
+    options.rayTracing = args.onOff();
   } else if (arg == "--shadow-refresh") {
     options.shadowRefresh = true;
   } else if (arg == "--shadow-scroll") {

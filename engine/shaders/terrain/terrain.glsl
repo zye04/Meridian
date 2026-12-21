@@ -189,6 +189,9 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
     return -1.0;
 }
 #else
+#ifndef TERRAIN_MARCH_STEPS
+#define TERRAIN_MARCH_STEPS 256u
+#endif
 // Distance along the ray to the first hit of the bilinear heightfield (flat
 // world), or -1 when it has none within maxDistance: a march of
 // the max pyramid (Tevs 2008). Each step tests the cell around the ray at
@@ -234,7 +237,7 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
     vec2 exitSide = vec2(0.0);
     vec2 tileExit = vec2(-1.0);
     float sTileExit = -1.0;
-    for (uint i = 0u; i < 256u && s < tEnd; ++i) {
+    for (uint i = 0u; i < TERRAIN_MARCH_STEPS && s < tEnd; ++i) {
         if (s >= sTileExit) {
             vec2 tile = floor((g0 + s * dg + sign(dg) * nudge + 0.5) / size);
             bvec2 odd = equal(mod(tile, 2.0), vec2(1.0));
@@ -313,7 +316,12 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
         nudge = kNudge * vec2(lessThanEqual(axisExit, vec2(sNext)));
         level = min(level + 1u, t.pyramidLevels);
     }
+#ifdef TERRAIN_MARCH_HIT_AT_END
+    // Out of steps: the ray skims the ground. Open sky there would show.
+    return s < tEnd ? s : -1.0;
+#else
     return -1.0;
+#endif
 }
 #endif
 

@@ -183,9 +183,24 @@ Save writes the value the file was loaded with.
 | `forest.patches` | on, off | `off` | load: baked by setPlacement while the scene loads | `--forest-patches` | Bakes forest patches: each cell's trees as 4 m voxel clusters, drawn instead of the trees where a 4 m voxel projects under the voxel LOD threshold. |
 | `geometry.visibility-buffer` | on, off | `off` | rebuild: recreates the render targets and scene pipelines, which resets temporal history | `--visibility` | Cluster lists draw depth and a visibility id, shaded once per pixel by a fullscreen resolve. |
 | `lighting.sky-reflection` | mix, filtered, horizon, filtered-horizon | `mix` | live | `--sky-reflection` | The sharp sky in the ambient reflection: mix blends it with the probes' rough irradiance; filtered keeps it only below roughness 0.4; horizon also occludes reflections a normal map tilts below the surface. |
+| `path-tracing.bounces` | 1 .. 16 | `4` | live |  | Surfaces a path visits before it stops; fewer is faster and darker in deep shade. |
+| `path-tracing.cap` | 0 .. 1000 | `16` | live |  | Most exposed luminance one path's indirect light may add (grey is 0.18): lower is calmer and loses light. 0: no cap. |
+| `path-tracing.samples` | 1 .. 8 | `1` | live |  | Paths per render pixel and frame. The cost grows with it, the noise shrinks. |
+| `renderer.path-tracing` | on, off | `off` | rebuild: recreates the render targets and the upscaler, which resets temporal history | `--path-tracing` | The whole scene path traced instead of rasterized, denoised by DLSS Ray Reconstruction (which it turns on). F9 switches. Needs --ray-tracing on, or this setting on, at launch. |
 | `shadows.cascade-blend` | 0.05 .. 0.75 | `0.15` | live | `--cascade-blend` | Share of each sun cascade's radius over which it cross-fades into the next, coarser one. A narrow band shows as a step from soft to sharp shadows. |
 | `sky.cloud-base-light` | 0 .. 2 | `0` | live | `--effects cloud-base-light` | Light deep inside clouds and at their bases (0 = off). |
 | `voxels.brick-hiz` | on, off | `off` | live | `--effects voxel-brick-hiz` | Voxel bricks tested against the depth pyramid: phase 0 against last frame's, its rejects retested in phase 1 against this frame's. |
+
+## Path tracing
+
+`--path-tracing on` (or `F9`, after a launch with `--ray-tracing on`, which
+builds the ~2 GB of ray tracing structures) draws the whole scene by path
+tracing: camera rays, sun, sky, leaves and ground light each other with no
+shadow maps, probes or ambient tricks. DLSS Ray Reconstruction, which it
+turns on, denoises and upscales; `--dlss-mode` picks the render size as for
+raster. The `path-tracing.*` settings change live. A prototype: the trees do
+not move in the wind, blended surfaces are not drawn, and distant trees are
+their full meshes.
 
 ## Live shader reload
 

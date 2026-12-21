@@ -23,7 +23,7 @@ void EditorShell::attach(app::App &app) {
       "Mouse wheel while flying: fly speed",
       "Left click in the view: select what a pixel shows (Details)",
       "F2 settings, G look/grade, F3 performance, F5 next debug view, F6 report",
-      "F7 freeze time, F8 solo/hide the centre pick, Esc quit",
+      "F7 freeze time, F8 solo/hide the centre pick, F9 path tracing, Esc quit",
       "Console: help lists commands; Up/Down walk the history",
   });
   editor_.setFileMenu([this, &app] { fileMenu(app); });

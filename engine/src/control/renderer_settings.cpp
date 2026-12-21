@@ -59,6 +59,35 @@ void registerRendererSettings(Registry &r) {
       &S::visibilityBuffer);
 
   add(r,
+      {.key = "renderer.path-tracing",
+       .doc = "The whole scene path traced instead of rasterized, denoised by DLSS Ray "
+              "Reconstruction (which it turns on). F9 switches. Needs --ray-tracing on, or this "
+              "setting on, at launch.",
+       .phase = Phase::Rebuild,
+       .why = "recreates the render targets and the upscaler, which resets temporal history",
+       .legacyFlag = "--path-tracing"},
+      &S::pathTracing);
+
+  add(r,
+      {.key = "path-tracing.bounces",
+       .doc = "Surfaces a path visits before it stops; fewer is faster and darker in deep shade.",
+       .range = Range{1, 16}},
+      &S::pathBounces);
+
+  add(r,
+      {.key = "path-tracing.samples",
+       .doc = "Paths per render pixel and frame. The cost grows with it, the noise shrinks.",
+       .range = Range{1, 8}},
+      &S::pathSamples);
+
+  add(r,
+      {.key = "path-tracing.cap",
+       .doc = "Most exposed luminance one path's indirect light may add (grey is 0.18): lower is "
+              "calmer and loses light. 0: no cap.",
+       .range = Range{0.0f, 1000.0f}},
+      &S::pathCap);
+
+  add(r,
       {.key = "forest.patches",
        .doc = "Bakes forest patches: each cell's trees as 4 m voxel clusters, drawn instead of "
               "the trees where a 4 m voxel projects under the voxel LOD threshold.",

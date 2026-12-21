@@ -87,6 +87,8 @@ struct RunOptions {
   bool shadowScroll = false;
   // Raster cascades; rt (one TLAS ray per pixel) is an A/B.
   ShadowMode shadows = ShadowMode::Raster;
+  // Builds what rays trace, so path tracing can be switched on later.
+  bool rayTracing = false;
   // Largest simplification error on screen in pixels (0: full detail).
   float lodError = 1.0f;
   // DLSS where supported, else native TAA (decisions.md).

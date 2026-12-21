@@ -133,6 +133,7 @@ foreach(source
     cloud_noise.comp weather_map.comp
     clouds_march.comp clouds_resolve.comp clouds_composite.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
+    path_trace.vert path_trace.frag
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
@@ -212,7 +213,7 @@ add_library(meridian STATIC
     src/lighting/shadow_cascades.cpp
     src/renderer/pipeline_registry.cpp
     src/renderer/renderer_clouds.cpp
-    src/renderer/renderer_reference.cpp
+    src/renderer/renderer_reference.cpp src/renderer/renderer_path_tracing.cpp
     src/renderer/renderer_debug.cpp
     src/renderer/renderer_global_illumination.cpp
     src/renderer/renderer_visibility.cpp

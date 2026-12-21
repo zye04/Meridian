@@ -295,7 +295,9 @@ void Runner::load() {
   window.setCursorCaptured(interactive);
   renderer.setOcclusionCulling(options.occlusion);
   renderer.setShadowMode(options.shadows);
-  renderer.setRayTracing(options.shadows == ShadowMode::Rt || options.referenceSamples > 0);
+  settings.resolve();
+  renderer.setRayTracing(options.shadows == ShadowMode::Rt || options.referenceSamples > 0 ||
+                         options.rayTracing || launch_.rendererSettings.pathTracing);
   renderer.setShadowRefresh(options.shadowRefresh);
   renderer.setShadowScroll(options.shadowScroll);
   renderer.setCascadeLadder(options.cascadeLadder);
@@ -499,6 +501,10 @@ void Runner::handleInput(float deltaSeconds) {
   }
   if (hotkey(Key::F8)) {
     startFilter((filterStep_ + 1) % int(std::size(kFilterSteps)));
+  }
+  if (hotkey(Key::F9)) {
+    commands.run(renderer.settings().pathTracing ? "set renderer.path-tracing=off"
+                                                 : "set renderer.path-tracing=on");
   }
   if (flying) {
     updateFlyCamera(camera, window, deltaSeconds, walking ? game.ground() : nullptr,

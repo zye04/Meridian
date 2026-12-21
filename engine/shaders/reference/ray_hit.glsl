@@ -1,6 +1,6 @@
 // The closest surface along a ray: the placed and hand-placed objects in
 // the TLAS (alpha-tested like the shadow rays) or the heightfield, with the
-// attributes surface.glsl needs. For the reference path tracer.
+// attributes surface.glsl needs. For the path tracers.
 #ifndef RAY_HIT_GLSL
 #define RAY_HIT_GLSL
 
@@ -17,6 +17,8 @@ struct RayHit {
     uint materialIndex;
     vec3 tint;
     float height;
+    float uvPerMetre; // the triangle's average
+    uint instance;    // 24-bit id
 };
 
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
@@ -50,6 +52,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
         hit.materialIndex = 0u;
         hit.tint = vec3(1.0);
         hit.height = 0.0;
+        hit.uvPerMetre = 0.0;
+        hit.instance = 0u;
         return hit;
     }
     if (!object) {
@@ -83,6 +87,13 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
         hit.normal = -hit.normal;
     }
     hit.uv = w.x * vec2(v0.uvX, v0.uvY) + w.y * vec2(v1.uvX, v1.uvY) + w.z * vec2(v2.uvX, v2.uvY);
+    vec2 uvEdge1 = vec2(v1.uvX, v1.uvY) - vec2(v0.uvX, v0.uvY);
+    vec2 uvEdge2 = vec2(v2.uvX, v2.uvY) - vec2(v0.uvX, v0.uvY);
+    float uvArea = abs(uvEdge1.x * uvEdge2.y - uvEdge1.y * uvEdge2.x);
+    float area = length(cross(linear * (v1.position - v0.position),
+                              linear * (v2.position - v0.position)));
+    hit.uvPerMetre = sqrt(uvArea / max(area, 1e-12));
+    hit.instance = id;
     vec4 tangent = w.x * v0.tangent + w.y * v1.tangent + w.z * v2.tangent;
     hit.tangent = vec4(linear * tangent.xyz, v0.tangent.w);
     hit.materialIndex = mesh.materialIndex;

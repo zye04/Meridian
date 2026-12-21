@@ -150,6 +150,16 @@ struct Renderer::Impl {
   ShadowMode shadowMode = ShadowMode::Raster;
   bool rayTracing = false;
   bool loadPrinted = false;
+  // The real-time path tracer (renderer_path_tracing.cpp).
+  bool pathTracing = false;
+  bool pathTracingRefused = false; // asked for without setRayTracing
+  uint32_t pathBounces = 4;
+  uint32_t pathSamples = 1;
+  float pathCap = 16.0f;
+  AaSettings rasterAa; // to return to: path tracing turns Ray Reconstruction on
+  VkPipeline pathPipeline = VK_NULL_HANDLE; // made when first switched on
+  void drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering,
+                      const PushConstants &scenePush);
   // Reference path tracer (renderer_reference.cpp): accumulation per pixel
   // (rgb sum + count, luminance sum of squares), display-sized.
   bool referencing = false;

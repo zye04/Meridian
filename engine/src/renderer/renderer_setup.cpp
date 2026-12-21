@@ -1647,6 +1647,7 @@ Renderer::~Renderer() {
   impl_->destroySunShadows();
   impl_->destroyClouds();
   impl_->destroyReference();
+  destroyPipeline(impl_->device.device, impl_->pathPipeline);
   impl_->destroyGi();
   impl_->destroyTerrainShadow();
   destroyPipeline(dev, impl_->tonemapPipeline);
