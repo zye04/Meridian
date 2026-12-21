@@ -1,6 +1,6 @@
 # Settings registry and command layer: one engine, two front-ends
 
-Status: proposed (draft, 2026-12-21)
+Status: step 0 implemented (2026-12-21); steps 1-3 proposed
 Revised 2026-12-21 after a review by Gemini Neon. The changes are listed
 under "Revisions" at the end.
 
@@ -656,3 +656,35 @@ helper process).
   Glaze's reflection also gives a doctest that fails when a settings field
   has no registry entry, and JSON Schemas for agents (to be confirmed
   against the pinned version).
+
+2026-12-21, step 0 implemented:
+
+- **What landed:**
+  - the registry, layer stack, glaze JSON io and inspector in
+    `engine/control/`;
+  - `RendererSettings` with `Renderer::setSettings`/`settings()`;
+  - the six settings, `presets/baseline.json` (empty: today's defaults);
+  - `--set`, `--settings`, `--list-settings`, and the F2 inspector with
+    `--overlay settings`;
+  - the doctests, including the glaze drift check.
+- **Gates:**
+  - captures with the old flags, with `--set` and with a preset file all
+    match the C++20 build exactly (0.0000/255) at the start and sky views;
+  - live and rebuild edits made mid-run (`--set-at`), including the
+    visibility buffer switched on and off, run clean in Debug under
+    validation and sanitizers.
+- **Added beyond the plan**: `--set-at FRAME KEY=VALUE`, a live edit after
+  a frame, so capture runs can test what the inspector does until
+  `--script` (step 1) replaces it.
+- **Not yet, and why:**
+  - **Construction-time settings**: the visibility buffer still rebuilds
+    its targets once after the renderer is made, as it did before. This
+    costs one rebuild at startup and changes nothing on screen.
+  - **`requires`**: none of the six settings needs it yet.
+  - **The user-file layer**: it waits for the grade file's move in step 2.
+  - **A game-owned setting**: there is none among the six yet.
+- **The three bit-identical claims are measured against a noise floor.**
+  Default launches of the same binary differed by up to 0.54/255 from one
+  launch to the next at these views, so a 0.13 that showed up once in a
+  default run is that noise, not a change. The flag runs, the `--set` runs
+  and the preset runs matched exactly.

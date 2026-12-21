@@ -298,6 +298,8 @@ struct Effects {
   // 0 against last frame's, its rejects retested in phase 1 against this
   // frame's, so no brick this frame shows is lost.
   bool voxelBrickHiz = false;
+
+  bool operator==(const Effects &) const = default;
 };
 
 // GPU time of one named frame pass.
@@ -338,6 +340,7 @@ struct DrawItem {
 };
 
 class Weather;
+struct RendererSettings;
 
 class Renderer {
 public:
@@ -656,6 +659,17 @@ public:
   void setBloom(const Bloom &bloom);
   void setEffects(const Effects &effects);
 
+  // The settings registry's view of the renderer (control/settings.h,
+  // control/renderer_settings.h): applies the fields that differ from the
+  // ones in effect, through the setters below and above. Rebuild-phase
+  // fields (the visibility buffer) wait for the GPU, so call it between
+  // frames. Load-phase fields (forest patches) only matter before
+  // setPlacement.
+  void setSettings(const RendererSettings &settings);
+  // The values in effect (setEffects clamps some fields, so they can differ
+  // from the ones asked for).
+  RendererSettings settings() const;
+
   // Recreates the render-sized images and the upscaler and resets the
   // temporal history. DLSS falls back to TAA when the provider doesn't
   // support the settings; it picks its own render size, TAA renders at
@@ -718,6 +732,23 @@ private:
   friend class TaaUpscaler;
   struct Impl;
   std::unique_ptr<Impl> impl_;
+};
+
+// What the settings registry edits on the renderer: every value here is a
+// registered setting (control/renderer_settings.cpp), and the drift test
+// (tests/settings_test.cpp) fails when a field has no registry entry. The
+// migration moves the remaining setters' values in here one by one
+// (docs/history/designs/2026-12-21-settings-and-commands-design.md).
+struct RendererSettings {
+  // Registered field by field; the fields not registered yet still come
+  // from --effects, the grade file and the G panel.
+  Effects effects;
+  float cascadeBlend = 0.15f;
+  Renderer::SkyReflection skyReflection = Renderer::SkyReflection::Mix;
+  bool visibilityBuffer = false;
+  bool forestPatches = false;
+
+  bool operator==(const RendererSettings &) const = default;
 };
 
 } // namespace meridian

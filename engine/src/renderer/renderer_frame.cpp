@@ -655,6 +655,35 @@ void Renderer::setEffects(const Effects &effects) {
   impl_->effects.aerialDistanceScale = std::clamp(effects.aerialDistanceScale, 0.0f, 4.0f);
 }
 
+void Renderer::setSettings(const RendererSettings &next) {
+  if (next.effects != impl_->effects) { // a plain copy and clamp: cheap even every frame
+    setEffects(next.effects);
+  }
+  if (next.cascadeBlend != impl_->cascadeBlend) {
+    setCascadeBlend(next.cascadeBlend);
+  }
+  if (static_cast<uint32_t>(next.skyReflection) != impl_->skyReflection) {
+    setSkyReflection(next.skyReflection);
+  }
+  if (next.forestPatches != impl_->forestPatches) {
+    setForestPatches(next.forestPatches);
+  }
+  // Rebuild phase last: one GPU wait for the whole call.
+  if (next.visibilityBuffer != impl_->visibilityBuffer) {
+    setVisibilityBuffer(next.visibilityBuffer);
+  }
+}
+
+RendererSettings Renderer::settings() const {
+  RendererSettings s;
+  s.effects = impl_->effects;
+  s.cascadeBlend = impl_->cascadeBlend;
+  s.skyReflection = static_cast<SkyReflection>(impl_->skyReflection);
+  s.visibilityBuffer = impl_->visibilityBuffer;
+  s.forestPatches = impl_->forestPatches;
+  return s;
+}
+
 void Renderer::setOcclusionCulling(bool enabled) {
   impl_->occlusionCulling = enabled;
 }

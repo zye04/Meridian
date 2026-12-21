@@ -37,8 +37,16 @@ FetchContent_Declare(imgui
     GIT_TAG v1.93.0
     GIT_SHALLOW TRUE
     SYSTEM)
+# glaze: JSON for the settings registry (presets, --list-settings --json).
+# Header-only, C++23; included only by src/control/json_io.cpp and the
+# settings test, so it never reaches a public header.
+FetchContent_Declare(glaze
+    GIT_REPOSITORY https://github.com/stephenberry/glaze.git
+    GIT_TAG v9.1.0
+    GIT_SHALLOW TRUE
+    SYSTEM)
 FetchContent_MakeAvailable(vk-bootstrap VulkanMemoryAllocator basis_universal
-                           fastgltf mikktspace meshoptimizer imgui)
+                           fastgltf mikktspace meshoptimizer imgui glaze)
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -222,7 +230,11 @@ add_library(meridian STATIC
     src/geometry/texture.cpp
     src/sky/weather.cpp
     src/core/vulkan_memory_allocator.cpp
-    src/core/window.cpp)
+    src/core/window.cpp
+    src/control/settings.cpp
+    src/control/renderer_settings.cpp
+    src/control/json_io.cpp
+    src/control/inspector.cpp)
 add_dependencies(meridian shaders)
 
 target_include_directories(meridian PUBLIC include)
@@ -237,7 +249,8 @@ target_link_libraries(meridian PRIVATE
     basisu_encoder
     fastgltf
     mikktspace
-    meshoptimizer)
+    meshoptimizer
+    glaze::glaze)
 target_include_directories(meridian SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clusterlod)
 set_source_files_properties(src/cluster_lod/clusterlod_impl.cpp PROPERTIES
     COMPILE_OPTIONS "-w;-O2;-fno-sanitize=all")

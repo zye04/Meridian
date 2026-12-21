@@ -33,7 +33,7 @@ greens -10 deg x1.5) for A/B. A grade file's `highlightChroma` (0..1, default 0 
 "highlight chroma") brings display chroma back toward the graded colour's
 own saturation where AgX's shoulder takes it, from display OKLab L 0.55 to
 0.85, hue kept (the clear sky; decisions.md "Highlight chroma through
-AgX's shoulder"); `--overlay grade|perf|nr` opens a panel at startup (it is in captures;
+AgX's shoulder"); `--overlay grade|perf|nr|settings` opens a panel at startup (it is in captures;
 repeat the flag for several).
 `N` toggles the neural rendering panel (cursor free, like `G`): the settings of
 DLSS5VKLayer's helper (enabled, passes, working scale, style, intensity, tone,
@@ -74,6 +74,56 @@ patch (`--terrain assets/terrain/relief-0.5.height`, poses moved by
 there; its forest-interior end key is lifted to ground + 1.7 m (in
 parity.route it is 9.5 m underground, and the frames below the terrain
 cost 21.9 ms against 9.5-11 above it).
+
+## Settings: the registry, presets, the inspector
+
+Settings migrated to the registry (`engine/include/meridian/control/`;
+docs/history/designs/2026-12-21-settings-and-commands-design.md) are set
+the same way from every side. Each value comes from layers, last one
+wins: the code's default, `presets/baseline.json` (the project's
+baseline, checked in; empty for now), `--settings FILE` presets
+(repeatable, later wins), the command line (`--set KEY=VALUE`, and the old
+flags and `--effects` keys that are now aliases for registry entries, in
+the order given), then live edits.
+
+- `--set KEY=VALUE` (repeatable; also a `--capture-views` view option for
+  live settings): bools take on/off/true/false/1/0, enums their names.
+  Out-of-range values and unknown keys are an error naming the key.
+- `--settings FILE.json`: a preset, `{"settings": {"key": value, ...}}`
+  (bools true/false, numbers, enum names as strings, vec3 as `[x, y, z]`).
+- `--list-settings [text|json|markdown]`: every setting with its values,
+  default, phase, old flag, and where its current value came from (the
+  layer and the flag or file), then exits. `json` is for agents; the table
+  below is `markdown`.
+- `F2` (or `--overlay settings`) opens the inspector: one widget per
+  setting by domain, search, the layer each value came from, `reset` for a
+  live edit, `[stall]` on rebuild-phase settings (changing one waits for
+  the GPU) and `[restart]` on staged load-phase changes, which "Restart
+  with these settings" applies by starting the game again with the launch's
+  flags, every live edit and staged change as `--set`, and the current
+  `--camera`. Each committed edit prints as the `set KEY=VALUE` line that
+  repeats it (a slider when released).
+- `--set-at FRAME KEY=VALUE` (repeatable): a live edit after that frame, as
+  the inspector makes one; for capture runs that check live and rebuild
+  changes. Load-phase keys are refused (they need a restart).
+
+Phases: **live** takes effect on the next frame; **rebuild** waits for the
+GPU and recreates targets or pipelines (temporal history resets);
+**load** only at launch. A `--capture-views` line may not change a
+rebuild- or load-phase setting from the launch's.
+
+The registered `--effects` keys (`cloud-base-light`, `voxel-brick-hiz`)
+are settings now: a later `--effects` without them no longer resets them,
+and the grade file and the G panel no longer hold `cloud-base-light`.
+
+| Key | Values | Default | Phase | Old flag | What it does |
+|---|---|---|---|---|---|
+| `forest.patches` | on, off | `off` | load: baked by setPlacement while the scene loads | `--forest-patches` | Bakes forest patches: each cell's trees as 4 m voxel clusters, drawn instead of the trees where a 4 m voxel projects under the voxel LOD threshold. |
+| `geometry.visibility-buffer` | on, off | `off` | rebuild: recreates the render targets and scene pipelines, which resets temporal history | `--visibility` | Cluster lists draw depth and a visibility id, shaded once per pixel by a fullscreen resolve. |
+| `lighting.sky-reflection` | mix, filtered, horizon, filtered-horizon | `mix` | live | `--sky-reflection` | The sharp sky in the ambient reflection: mix blends it with the probes' rough irradiance; filtered keeps it only below roughness 0.4; horizon also occludes reflections a normal map tilts below the surface. |
+| `shadows.cascade-blend` | 0.05 .. 0.75 | `0.15` | live | `--cascade-blend` | Share of each sun cascade's radius over which it cross-fades into the next, coarser one. A narrow band shows as a step from soft to sharp shadows. |
+| `sky.cloud-base-light` | 0 .. 2 | `0` | live | `--effects cloud-base-light` | Light deep inside clouds and at their bases (0 = off). |
+| `voxels.brick-hiz` | on, off | `off` | live | `--effects voxel-brick-hiz` | Voxel bricks tested against the depth pyramid: phase 0 against last frame's, its rejects retested in phase 1 against this frame's. |
 
 ## Debug views and the report
 

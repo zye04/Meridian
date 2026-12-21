@@ -18,6 +18,9 @@
 #include <meridian/geometry/texture.h>
 #include <meridian/sky/weather.h>
 #include <meridian/core/window.h>
+#include <meridian/control/inspector.h>
+#include <meridian/control/json_io.h>
+#include <meridian/control/renderer_settings.h>
 #ifdef MERIDIAN_HAS_DLSS
 #include <meridian/dlss.h>
 #endif
@@ -34,6 +37,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <unistd.h>
 #include <utility>
 #include <vector>
 
@@ -873,7 +877,31 @@ meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
 // "pom=0,micro=0,contact=0": comma-separated name=value over the defaults.
 // Names: pom, pom-depth, pom-shadow, terrain-detail, sward, canopy, micro, micro-strength, contact,
 // contact-length, bloom, shade-light, grass (on/off are 0/1).
-meridian::Effects parseEffects(const std::string &text) {
+namespace ctl = meridian::control;
+
+// The settings registry (control/settings.h): every setting the migration
+// has reached, so the old flags and --effects keys can find their entries.
+ctl::Registry &settingsRegistry() {
+  static ctl::Registry registry = [] {
+    ctl::Registry r;
+    ctl::registerRendererSettings(r);
+    return r;
+  }();
+  return registry;
+}
+
+// One registered setting given on the command line: --set KEY=VALUE, or an
+// old flag or --effects key that is now an alias for a registry entry.
+struct CliSetting {
+  std::string key;
+  std::string text;
+  std::string origin; // the flag, for error messages and the inspector
+};
+
+// --effects name=value,...: the effects not in the registry yet. Keys that
+// are registered settings (e.g. cloud-base-light) go to `registered`
+// instead, in order, and reach the renderer through the settings stack.
+meridian::Effects parseEffects(const std::string &text, std::vector<CliSetting> &registered) {
   meridian::Effects e;
   size_t begin = 0;
   while (begin < text.size()) {
@@ -886,6 +914,10 @@ meridian::Effects parseEffects(const std::string &text) {
       throw std::runtime_error("--effects takes name=value,... (got " + item + ")");
     }
     const std::string name = item.substr(0, eq);
+    if (const ctl::Setting *setting = settingsRegistry().findLegacyEffect(name)) {
+      registered.push_back({std::string(setting->spec.key), item.substr(eq + 1), "--effects " + name});
+      continue;
+    }
     const float value = std::stof(item.substr(eq + 1));
     if (!std::isfinite(value)) {
       throw std::runtime_error("--effects: " + name + " needs a finite value");
@@ -903,7 +935,6 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "bloom") e.bloom = value != 0.0f;
     else if (name == "cloud-outline") e.cloudOutline = value;
     else if (name == "cloud-footprint") e.cloudFootprint = value != 0.0f;
-    else if (name == "cloud-base-light") e.cloudBaseLight = value;
     else if (name == "cloud-cirrus") e.cloudCirrusBreakup = value;
     else if (name == "cloud-flat-base") e.cloudFlatBase = value;
     else if (name == "cloud-sun-march") e.cloudSunMarch = value != 0.0f;
@@ -921,7 +952,6 @@ meridian::Effects parseEffects(const std::string &text) {
     else if (name == "ground-canopy") e.groundCanopy = value != 0.0f;
     else if (name == "exposure-shade") e.exposureShade = value;
     else if (name == "grass") e.grass = value != 0.0f;
-    else if (name == "voxel-brick-hiz") e.voxelBrickHiz = value != 0.0f;
     else throw std::runtime_error("--effects: unknown effect " + name);
   }
   return e;
@@ -956,6 +986,7 @@ struct Options {
   bool overlayGrade = false;
   bool overlayPerf = false;
   bool overlayNr = false;
+  bool overlaySettings = false;
   // Timed run with real frame times and no input; the CSV goes to benchmarkPath.
   float benchmarkSeconds = 0.0f;
   std::filesystem::path benchmarkPath;
@@ -998,26 +1029,22 @@ struct Options {
   uint32_t giFreshBudget = 0;
   // Trees past the mid switch as prototype voxels; off keeps their clusters (A/B).
   meridian::VoxelLod voxelLod = meridian::VoxelLod::On;
-  bool visibilityBuffer = false;
   // Instances nearer than this keep their triangles in the main view.
   float voxelNear = 0.0f;
   meridian::VoxelCoverage voxelCoverage = meridian::VoxelCoverage::AreaPixelPhase;
   meridian::Renderer::FoliageSpecularAa foliageSpecularAa = meridian::Renderer::FoliageSpecularAa::On;
   meridian::Renderer::LeafLight leafLight = meridian::Renderer::LeafLight::GiWeighted;
   meridian::Renderer::CrownFill crownFill = meridian::Renderer::CrownFill::On;
-  meridian::Renderer::SkyReflection skyReflection = meridian::Renderer::SkyReflection::Mix;
   float foliageRoughnessFloor = 0.0f;
   bool shadeLight = false;
   bool grass = false;
   float voxelSelfShadow = 0.0f;
-  float cascadeBlend = 0.15f;
   bool cascadeLadder = false;
   float voxelFine = 0.0f;
   meridian::Renderer::VoxelLeafAmbient voxelLeafAmbient = meridian::Renderer::VoxelLeafAmbient::Cooked;
   bool occlusion = true;
   bool shadowRefresh = false;
   bool shadowScroll = false;
-  bool forestPatches = false;
   // Raster cascades; rt (one TLAS ray per pixel) is an A/B.
   meridian::ShadowMode shadows = meridian::ShadowMode::Raster;
   std::optional<meridian::Bloom> bloom;
@@ -1068,6 +1095,18 @@ struct Options {
   // DIR/<name>.png (loadCaptureViews).
   std::optional<std::filesystem::path> captureViewsPath;
   std::filesystem::path captureViewsDir;
+  // Registered settings from the command line, in order (later wins): --set
+  // KEY=VALUE, and the old flags and --effects keys that are aliases for
+  // registry entries (--cascade-blend, --sky-reflection, --visibility,
+  // --forest-patches; cloud-base-light, voxel-brick-hiz).
+  std::vector<CliSetting> settings;
+  // --settings FILE (repeatable, later wins): preset files (control/json_io.h).
+  std::vector<std::filesystem::path> settingsFiles;
+  // --list-settings [text|json|markdown]: print every setting and exit.
+  std::optional<std::string> listSettings;
+  // --set-at FRAME KEY=VALUE: a live edit after that frame, as the
+  // inspector makes one (tests of live and rebuild changes in capture runs).
+  std::vector<std::pair<int, CliSetting>> setAt;
 };
 
 // F8's cycle after off; --debug-filter's names.
@@ -1124,9 +1163,43 @@ Options parseOptions(int argc, char **argv) {
     }
     return std::string(argv[i]);
   };
+  const auto splitSetting = [](const std::string &text, const std::string &flag) {
+    const size_t eq = text.find('=');
+    if (eq == std::string::npos || eq == 0) {
+      throw std::runtime_error(flag + " takes KEY=VALUE (got " + text + ")");
+    }
+    return CliSetting{text.substr(0, eq), text.substr(eq + 1), flag};
+  };
   for (int i = 1; i < argc; ++i) {
     const std::string arg = argv[i];
-    if (arg == "--camera") {
+    // Old flags that are now aliases for registered settings.
+    if (const ctl::Setting *setting = settingsRegistry().findLegacyFlag(arg)) {
+      if (i + 1 >= argc) {
+        throw std::runtime_error("missing value for " + arg);
+      }
+      options.settings.push_back({std::string(setting->spec.key), argv[++i], arg});
+      continue;
+    }
+    if (arg == "--set" && i + 1 < argc) {
+      options.settings.push_back(splitSetting(argv[++i], "--set"));
+    } else if (arg == "--settings" && i + 1 < argc) {
+      options.settingsFiles.emplace_back(argv[++i]);
+    } else if (arg == "--list-settings") {
+      options.listSettings = "text";
+      if (i + 1 < argc && !std::string_view(argv[i + 1]).starts_with("--")) {
+        options.listSettings = argv[++i];
+        if (*options.listSettings != "text" && *options.listSettings != "json" &&
+            *options.listSettings != "markdown") {
+          throw std::runtime_error("--list-settings takes text, json or markdown");
+        }
+      }
+    } else if (arg == "--set-at" && i + 2 < argc) {
+      const int frame = std::stoi(argv[++i]);
+      if (frame < 1) {
+        throw std::runtime_error("--set-at takes a frame >= 1 and KEY=VALUE");
+      }
+      options.setAt.emplace_back(frame, splitSetting(argv[++i], "--set-at"));
+    } else if (arg == "--camera") {
       meridian::Camera camera;
       camera.position = {number(i), number(i), number(i)};
       camera.yaw = number(i);
@@ -1144,11 +1217,13 @@ Options parseOptions(int argc, char **argv) {
       options.gradePath = argv[++i];
     } else if (arg == "--overlay" && i + 1 < argc) {
       const std::string_view panel = argv[++i];
-      if (panel != "grade" && panel != "perf" && panel != "nr") {
-        throw std::runtime_error("--overlay takes grade, perf or nr");
+      if (panel != "grade" && panel != "perf" && panel != "nr" && panel != "settings") {
+        throw std::runtime_error("--overlay takes grade, perf, nr or settings");
       }
-      (panel == "grade" ? options.overlayGrade : panel == "perf" ? options.overlayPerf
-                                                                 : options.overlayNr) = true;
+      (panel == "grade"      ? options.overlayGrade
+       : panel == "perf"     ? options.overlayPerf
+       : panel == "settings" ? options.overlaySettings
+                             : options.overlayNr) = true;
     } else if (arg == "--benchmark" && i + 2 < argc) {
       options.benchmarkSeconds = std::stof(argv[++i]);
       if (!(options.benchmarkSeconds > 0.0f)) {
@@ -1198,7 +1273,7 @@ Options parseOptions(int argc, char **argv) {
     } else if (arg == "--bloom") {
       options.bloom = meridian::Bloom{number(i), number(i)};
     } else if (arg == "--effects" && i + 1 < argc) {
-      options.effects = parseEffects(argv[++i]);
+      options.effects = parseEffects(argv[++i], options.settings);
     } else if (arg == "--shadows") {
       const std::string mode = argv[++i];
       if (mode == "raster") {
@@ -1216,12 +1291,6 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--shadow-scroll takes off or on");
       }
       options.shadowScroll = mode == "on";
-    } else if (arg == "--forest-patches" && i + 1 < argc) {
-      const std::string mode = argv[++i];
-      if (mode != "on" && mode != "off") {
-        throw std::runtime_error("--forest-patches takes off or on");
-      }
-      options.forestPatches = mode == "on";
     } else if (arg == "--no-occlusion") {
       options.occlusion = false;
     } else if (arg == "--lod-error") {
@@ -1434,12 +1503,6 @@ Options parseOptions(int argc, char **argv) {
       options.gi = mode == "off"      ? meridian::GiMode::Off
                    : mode == "probes" ? meridian::GiMode::Probes
                                       : meridian::GiMode::Hybrid;
-    } else if (arg == "--visibility" && i + 1 < argc) {
-      const std::string mode = argv[++i];
-      if (mode != "on" && mode != "off") {
-        throw std::runtime_error("--visibility takes off or on");
-      }
-      options.visibilityBuffer = mode == "on";
     } else if (arg == "--voxel-lod" && i + 1 < argc) {
       const std::string mode = argv[++i];
       if (mode != "on" && mode != "off" && mode != "near") {
@@ -1497,14 +1560,6 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--crown-fill takes off or on");
       }
       options.crownFill = static_cast<meridian::Renderer::CrownFill>(it - std::begin(names));
-    } else if (arg == "--sky-reflection" && i + 1 < argc) {
-      const std::string mode = argv[++i];
-      const char *names[] = {"mix", "filtered", "horizon", "filtered-horizon"};
-      const auto it = std::find(std::begin(names), std::end(names), mode);
-      if (it == std::end(names)) {
-        throw std::runtime_error("--sky-reflection takes mix, filtered, horizon or filtered-horizon");
-      }
-      options.skyReflection = static_cast<meridian::Renderer::SkyReflection>(it - std::begin(names));
     } else if (arg == "--foliage-roughness-floor" && i + 1 < argc) {
       options.foliageRoughnessFloor = std::stof(argv[++i]);
       if (!(options.foliageRoughnessFloor >= 0.0f && options.foliageRoughnessFloor <= 1.0f)) {
@@ -1542,11 +1597,6 @@ Options parseOptions(int argc, char **argv) {
         throw std::runtime_error("--cascade-ladder takes on or off");
       }
       options.cascadeLadder = mode == "on";
-    } else if (arg == "--cascade-blend" && i + 1 < argc) {
-      options.cascadeBlend = std::stof(argv[++i]);
-      if (!(options.cascadeBlend >= 0.05f && options.cascadeBlend <= 0.75f)) {
-        throw std::runtime_error("--cascade-blend takes a fraction in 0.05..0.75");
-      }
     } else if (arg == "--leaf-light" && i + 1 < argc) {
       const std::string mode = argv[++i];
       const char *names[] = {"off", "on", "gi-weighted"};
@@ -1683,7 +1733,7 @@ constexpr std::string_view kViewOptions[] = {
     "--camera",     "--sun",           "--grade",      "--haze",         "--fov",
     "--bloom",      "--effects",       "--game-time",  "--freeze-time",  "--time-scale",
     "--weather",    "--weather-front", "--debug-view", "--debug-filter", "--frames",
-    "--sky-reflection", "--foliage-roughness-floor", "--foliage-specular-aa",
+    "--sky-reflection", "--foliage-roughness-floor", "--foliage-specular-aa", "--set",
     "--voxel-self-shadow", "--camera-velocity",
     "--camera-angular-velocity", "--camera-yaw-rate"};
 
@@ -1828,6 +1878,49 @@ int scoreForest(const Options &options) {
   return 0;
 }
 
+// The inspector's "Restart with these settings": starts this binary again
+// with the launch's arguments, then every live edit and staged load-phase
+// change as --set (later flags win), then the current camera.
+[[noreturn]] void restartWithSettings(int argc, char **argv, const ctl::Stack &settings,
+                                      const meridian::Camera &camera) {
+  const ctl::Registry &registry = settings.registry();
+  std::vector<std::string> args(argv, argv + argc);
+  const auto set = [&](const std::string &key, const ctl::Value &value) {
+    args.push_back("--set");
+    args.push_back(key + "=" + registry.format(*registry.find(key), value));
+  };
+  for (const auto &[key, entry] : settings.entries(ctl::Layer::Live)) {
+    set(key, entry.value);
+  }
+  for (const auto &[key, value] : settings.staged()) {
+    set(key, value);
+  }
+  char pose[160];
+  std::snprintf(pose, sizeof(pose), "%.3f %.3f %.3f %.4f %.4f", camera.position.x,
+                camera.position.y, camera.position.z, camera.yaw, camera.pitch);
+  args.push_back("--camera");
+  for (std::istringstream words(pose); words;) {
+    std::string word;
+    if (words >> word) {
+      args.push_back(word);
+    }
+  }
+  std::printf("Restarting:");
+  for (const std::string &arg : args) {
+    std::printf(" %s", arg.c_str());
+  }
+  std::printf("\n");
+  std::fflush(stdout);
+  std::vector<char *> pointers;
+  for (std::string &arg : args) {
+    pointers.push_back(arg.data());
+  }
+  pointers.push_back(nullptr);
+  execv("/proc/self/exe", pointers.data());
+  std::perror("restart: execv");
+  std::exit(1);
+}
+
 int main(int argc, char **argv) {
   Options options = parseOptions(argc, argv);
   // The olive sward-only tint stands in for missing blades; with generated
@@ -1838,6 +1931,62 @@ int main(int argc, char **argv) {
   }
   if (options.scoreForestPath) {
     return scoreForest(options);
+  }
+
+  // The settings stack (control/settings.h): the code's defaults, then the
+  // project baseline, presets (--settings), the command line (--set and the
+  // old flags that are aliases) and live edits (the F2 inspector, --set-at),
+  // the last one holding a key winning. It writes into rendererSettings,
+  // which reaches the renderer through applySettings below.
+  ctl::Registry &registry = settingsRegistry();
+  meridian::RendererSettings rendererSettings;
+  registry.bind(rendererSettings);
+  ctl::Stack settings(registry);
+  // The source tree's presets/, lexically beside assets/ (as --look finds
+  // tools/grades).
+  ctl::readPreset(settings, ctl::Layer::Baseline,
+                  std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() / "presets" /
+                      "baseline.json");
+  for (const std::filesystem::path &file : options.settingsFiles) {
+    ctl::readPreset(settings, ctl::Layer::Preset, file);
+  }
+  // A run's (or a --capture-views view's) command-line settings.
+  const auto putCommandLine = [&](const Options &o) {
+    settings.clear(ctl::Layer::CommandLine);
+    for (const CliSetting &entry : o.settings) {
+      try {
+        settings.putText(ctl::Layer::CommandLine, entry.key, entry.text, entry.origin);
+      } catch (const std::invalid_argument &error) {
+        throw std::runtime_error(entry.origin + ": " + error.what());
+      }
+    }
+  };
+  putCommandLine(options);
+  for (const auto &[frame, entry] : options.setAt) {
+    const ctl::Setting *setting = registry.find(entry.key);
+    if (!setting) {
+      throw std::runtime_error("--set-at: unknown setting " + entry.key +
+                               " (--list-settings lists them)");
+    }
+    if (setting->spec.phase == ctl::Phase::Load) {
+      throw std::runtime_error("--set-at: " + entry.key + " is a load-phase setting and can't "
+                               "change while running; give it at launch (--set)");
+    }
+    try { // refuse a bad value before the long load
+      registry.parse(*setting, entry.text);
+    } catch (const std::invalid_argument &error) {
+      throw std::runtime_error(std::string("--set-at: ") + error.what());
+    }
+  }
+  settings.resolve();
+  if (options.listSettings) {
+    const std::string &format = *options.listSettings;
+    std::fputs((format == "json"       ? ctl::listJson(settings)
+                : format == "markdown" ? ctl::listMarkdown(settings)
+                                       : ctl::listText(settings))
+                   .c_str(),
+               stdout);
+    return 0;
   }
   const std::vector<CaptureView> views =
       options.captureViewsPath ? loadCaptureViews(options, argc, argv) : std::vector<CaptureView>{};
@@ -1893,18 +2042,26 @@ int main(int argc, char **argv) {
     renderer.enableAlbedoCapture();
   }
   renderer.setVoxelLod(options.voxelLod);
-  renderer.setVisibilityBuffer(options.visibilityBuffer);
   renderer.setVoxelNear(options.voxelNear);
   renderer.setVoxelCoverage(options.voxelCoverage);
   renderer.setFoliageSpecularAa(options.foliageSpecularAa);
   renderer.setCrownFill(options.crownFill);
-  renderer.setSkyReflection(options.skyReflection);
   renderer.setFoliageRoughnessFloor(options.foliageRoughnessFloor);
   renderer.setVoxelSelfShadow(options.voxelSelfShadow);
-  renderer.setCascadeBlend(options.cascadeBlend);
   renderer.setVoxelFine(options.voxelFine);
   renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
   renderer.setShadeLight(options.shadeLight);
+  // The effects not in the registry yet (--effects, the grade file, the G
+  // panel); the registered fields are written over them by the stack.
+  meridian::Effects effectsBase;
+  const auto applySettings = [&] {
+    rendererSettings.effects = effectsBase;
+    settings.resolve();
+    renderer.setSettings(rendererSettings);
+  };
+  applySettings();
+  // The values a view may not change (rebuild and load phases).
+  const meridian::RendererSettings launchSettings = rendererSettings;
   // Generated blades: the scanned grass's own tint near (a blade's green),
   // the sward's (gGrassTint) by 60 m, darker by kFarBladeShade there: sparse
   // far blades are lit like an open surface, while the sward they meet is a
@@ -2066,7 +2223,6 @@ int main(int argc, char **argv) {
     std::printf("Lone tree at %.2f %.2f %.2f\n", x, y, z);
   }
   if (options.placement) {
-    renderer.setForestPatches(options.forestPatches);
     placeScenery(renderer, options.trees, options.farField, options.streamed, geoChannels,
                  options.treePalette, options.forestPicks, options.forestClearings, options.rocks,
                  options.groundCover);
@@ -2091,7 +2247,8 @@ int main(int argc, char **argv) {
       lighting.sunDirection = *o.sunDirection;
     }
     renderer.setBloom(o.bloom.value_or(meridian::Bloom{}));
-    renderer.setEffects(o.effects.value_or(meridian::Effects{}));
+    effectsBase = o.effects.value_or(meridian::Effects{});
+    applySettings();
     renderer.setGrade(kStartingGrade);
     // CLI and defaults are the built-in look; the grade file (interactive
     // runs and --grade) overrides it except for an explicit --sun, --haze or
@@ -2128,7 +2285,8 @@ int main(int argc, char **argv) {
         if (o.effects) {
           look.effects = *o.effects;
         } else {
-          renderer.setEffects(look.effects);
+          effectsBase = look.effects;
+          applySettings();
         }
         renderer.setGrade(look.grade);
       } else if (o.gradePath) {
@@ -2147,7 +2305,14 @@ int main(int argc, char **argv) {
     nrPanel.setVisible(true);
     window.setCursorCaptured(false);
   }
-  bool panelOpen = gradePanel.visible() || nrPanel.visible(); // either panel: cursor free, camera still
+  // F2: the settings inspector (control/inspector.h), built from the registry.
+  ctl::Inspector inspector;
+  bool inspectorOpen = options.overlaySettings;
+  bool f2WasDown = false;
+  // A live edit waiting for the next frame boundary (a rebuild-phase one
+  // waits for the GPU, which must not happen inside an ImGui frame).
+  bool settingsDirty = false;
+  bool panelOpen = gradePanel.visible() || nrPanel.visible() || inspectorOpen; // any panel: cursor free, camera still
   perf.setVisible(options.overlayPerf);
   meridian::Camera camera = start;
   camera.position = ground(0.0f, 0.0f) + meridian::Vec3{0.0f, 1.7f, 0.0f};
@@ -2224,6 +2389,17 @@ int main(int argc, char **argv) {
     const CaptureView &view = views[viewIndex];
     run = &view.options;
     renderer.cut();
+    putCommandLine(*run);
+    settings.resolve();
+    for (const ctl::Setting &setting : registry.all()) {
+      if (setting.spec.phase != ctl::Phase::Live) {
+        meridian::RendererSettings launch = launchSettings;
+        if (setting.get(&launch) != registry.get(setting)) {
+          throw std::runtime_error("view " + view.name + ": " + std::string(setting.spec.key) +
+                                   " needs a reload: give it to the launch, not to a view");
+        }
+      }
+    }
     gradePanel = setLook(*run);
     camera = run->camera.value_or(startCamera);
     scriptedEnd = camera.position;
@@ -2234,7 +2410,6 @@ int main(int argc, char **argv) {
     gameSeconds = run->gameTime;
     timeFrozen = run->freezeTime;
     renderer.setDebugView(run->debugView);
-    renderer.setSkyReflection(run->skyReflection);
     renderer.setFoliageRoughnessFloor(run->foliageRoughnessFloor);
     renderer.setFoliageSpecularAa(run->foliageSpecularAa);
     renderer.setVoxelSelfShadow(run->voxelSelfShadow);
@@ -2350,6 +2525,17 @@ int main(int argc, char **argv) {
       startView();
       viewPending = false;
     }
+    for (const auto &[frame, entry] : options.setAt) {
+      if (frame == totalFrames) {
+        settings.putText(ctl::Layer::Live, entry.key, entry.text, "--set-at");
+        settingsDirty = true;
+        std::printf("set %s=%s (after frame %d)\n", entry.key.c_str(), entry.text.c_str(), frame);
+      }
+    }
+    if (settingsDirty) {
+      applySettings();
+      settingsDirty = false;
+    }
     auto now = Clock::now();
     const float frameMs = std::chrono::duration<float, std::milli>(now - lastFrame).count();
     // Clamped so a long stall (loading, dragging the window) doesn't
@@ -2379,7 +2565,13 @@ int main(int argc, char **argv) {
     if (interactive) {
       gradePanel.handleToggle(window);
       nrPanel.handleToggle(window);
-      if (const bool open = gradePanel.visible() || nrPanel.visible(); open != panelOpen) {
+      const bool f2Down = window.isKeyDown(meridian::Key::F2);
+      if (f2Down && !f2WasDown) {
+        inspectorOpen = !inspectorOpen;
+      }
+      f2WasDown = f2Down;
+      if (const bool open = gradePanel.visible() || nrPanel.visible() || inspectorOpen;
+          open != panelOpen) {
         panelOpen = open;
         window.setCursorCaptured(!open);
       }
@@ -2489,7 +2681,8 @@ int main(int argc, char **argv) {
           lighting.atmosphere = atmosphereFor(gradePanel.look().haze, floorKm);
         }
         if (changes.effects) {
-          renderer.setEffects(gradePanel.effects());
+          effectsBase = gradePanel.effects();
+          applySettings();
         }
         if (changes.bloom) {
           renderer.setBloom(gradePanel.look().bloom);
@@ -2497,6 +2690,19 @@ int main(int argc, char **argv) {
       }
       if (nrPanel.visible()) {
         nrPanel.draw();
+      }
+      if (inspectorOpen) {
+        const ctl::InspectorResult edit = inspector.draw(settings, &inspectorOpen);
+        settingsDirty = settingsDirty || edit.changed;
+        for (const std::string &command : edit.commands) {
+          std::printf("%s\n", command.c_str());
+        }
+        if (!edit.commands.empty()) {
+          std::fflush(stdout);
+        }
+        if (edit.restart) {
+          restartWithSettings(argc, argv, settings, camera);
+        }
       }
       if (perf.visible()) {
         perf.draw(panelOpen);
