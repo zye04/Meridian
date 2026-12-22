@@ -623,10 +623,10 @@ real` and places the real forest. `--score-forest FILE` (a canopy truth,
 `tools/canopy-truth.py`; needs the `.geo`) scores the chosen rule on the terrain, prints
 `Forest score: kappa K, precision P, recall R, F1 F ...` and exits.
 `--look clearings` is the look lane's candidate (2026-12-02) in one flag:
-`--forest-rule clearings --grade tools/grades/clearings-2026-12-02.json --haze clean
+`--forest-rule clearings --haze clean
 --effects cloud-shadow=0.6,cloud-footprint=1 --sward-tint 2.4 1.9 0.8 --voxel-crown-light on --forest-picks domes
 --shade-light on --voxel-leaf-ambient crown` (the last three since the evening of 2026-12-02; the grade
-path from the source tree; the forest is the closed dome crowns, decisions.md "Clearings forest:
+is the game's own since 2026-12-22; the forest is the closed dome crowns, decisions.md "Clearings forest:
 dome picks"). Not set by the preset but following from its flags: the clearings rule
 (also as plain `--forest-rule clearings`) makes the hawkbit (yellow flower) patches larger and
 more frequent (mask 1/30 m, threshold 0.35) and orange-yellow (tint 1.3 1.0 0.35 instead of

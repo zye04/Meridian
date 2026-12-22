@@ -228,6 +228,7 @@ __global__ void kStep(Grid c, State s, State r, float dt) {
 struct Below {
   int n, rows;        // cells across, and levels kept
   float dx, dz;       // their size; the lowest starts at the floor
+  float x, y;         // where the box starts in them (m)
   const float *a, *b; // u v w h q, each rows x n x n; w on the cells' floors
 };
 constexpr float kFollow = 40; // m above the floor
@@ -238,7 +239,7 @@ __global__ void kBelow(Grid c, State s, Below o, float t, const float *rise) {
   const float up = (k + .5f) * c.dz, follow = .5f * fmaxf(0.f, 1 - up / kFollow);
   for (int q = 0; q < kFields; ++q) {
     if (q == 2 && k == 0) continue;
-    const float X = (i + (q == 0 ? 0 : .5f)) * c.dx / o.dx - (q == 0 ? 0 : .5f), Y = (j + (q == 1 ? 0 : .5f)) * c.dx / o.dx - (q == 1 ? 0 : .5f);
+    const float X = (o.x + (i + (q == 0 ? 0 : .5f)) * c.dx) / o.dx - (q == 0 ? 0 : .5f), Y = (o.y + (j + (q == 1 ? 0 : .5f)) * c.dx) / o.dx - (q == 1 ? 0 : .5f);
     const float Z = fminf(fmaxf((q == 2 ? k * c.dz : up) / o.dz - (q == 2 ? 0 : .5f), 0.f), o.rows - 1.001f);
     const int A = floorf(X), B = floorf(Y), C = int(Z);
     float v = 0;
@@ -249,7 +250,7 @@ __global__ void kBelow(Grid c, State s, Below o, float t, const float *rise) {
     s.f[q][x] += follow * (v - s.f[q][x]);
   }
   if (k) return;
-  const float X = (i + .5f) * c.dx / o.dx - .5f, Y = (j + .5f) * c.dx / o.dx - .5f;
+  const float X = (o.x + (i + .5f) * c.dx) / o.dx - .5f, Y = (o.y + (j + .5f) * c.dx) / o.dx - .5f;
   const int A = floorf(X), B = floorf(Y);
   float v = 0;
   for (int e = 0; e < 4; ++e) {
@@ -592,7 +593,9 @@ int main(int count, char **args) {
   };
   if (below) {
     clouds::need(fread(&under.n, 4, 1, below) == 1 && fread(&under.dx, 4, 2, below) == 2, "BELOW ends early");
-    clouds::need(std::fabs(under.n * under.dx - N * c.dx) < 1, "BELOW must be as wide as the box");
+    clouds::need(under.n * under.dx > N * c.dx - 1, "BELOW must be as wide as the box");
+    under.x = X - N / 2 * c.dx;
+    under.y = Y - N / 2 * c.dx;
     under.rows = kRows;
     sheet.resize(size_t(under.n) * under.n * kRows * kFields);
     held[0] = gpu<float>(sheet.size());

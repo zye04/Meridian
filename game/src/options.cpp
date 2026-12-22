@@ -96,12 +96,14 @@ meridian::Vec3 tint(app::Arguments &args) {
 // A named look: sets these flags where it stands, so later ones win.
 void applyNamedLook(bool shadePick, MeridianOptions &options, app::RunOptions &run) {
   options.world.forestClearings = true;
-  // The source tree's tools/, lexically beside assets/ (which a worktree
-  // links to another checkout, so "assets/.." would leave this one).
-  options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() / "tools" /
-                      "grades" /
-                      (shadePick ? "clearings-shade-c12-2026-12-02.json"
-                                 : "clearings-2026-12-02.json");
+  // clearings wears the game's own grade (kStartingGrade). clearings-shade keeps
+  // the file it was judged with, from the source tree's tools/, lexically beside
+  // assets/ (which a worktree links to another checkout, so "assets/.." would
+  // leave this one).
+  if (shadePick) {
+    options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() / "tools" /
+                        "grades" / "clearings-shade-c12-2026-12-02.json";
+  }
   options.haze = Haze::Clean;
   meridian::Effects effects;
   if (shadePick) {
