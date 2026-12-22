@@ -839,12 +839,17 @@ void Renderer::setWeather(const Weather &weather) {
   impl_->cameraCloudLayer[0] = std::lerp(kStratusBottom, kCumulusBottom, type);
   impl_->cameraCloudLayer[1] = std::lerp(kStratusTop, kCumulusTop, type);
 
-  if (clouds.volumeLevels > 0) {
-    const Vec3 start = weather.windOffsetModulo(kCloudWindAltitude, double{impl_->cloudVolumeSize});
-    clouds.volumeOffset[0] = start.x;
-    clouds.volumeOffset[1] = start.z;
-    impl_->placeClouds(weather.time());
-    clouds.groundCoverage = impl_->cloudVolumeShade;
+  if (clouds.grownLayers > 0) {
+    float open = 1.0f;
+    for (uint32_t i = 0; i < clouds.grownLayers; ++i) {
+      GpuCloudLayer &layer = clouds.layers[i];
+      const Vec3 start = weather.windOffsetModulo(kCloudWindAltitude, double{impl_->grown[i].size});
+      layer.offset[0] = start.x;
+      layer.offset[1] = start.z;
+      impl_->placeClouds(i, weather.time());
+      open *= 1.0f - impl_->grown[i].shade;
+    }
+    clouds.groundCoverage = 1.0f - open;
     impl_->cameraCloudLayer[0] = clouds.stratusBottom;
     impl_->cameraCloudLayer[1] = clouds.cumulusTop;
   }

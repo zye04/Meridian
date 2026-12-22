@@ -457,7 +457,8 @@ public:
   // Clouds grown ahead of time (cloud_volume.h) in place of the noise ones,
   // over the terrain's mean height (setTerrain first): a file, or a folder of
   // the moments of a series, played in the order of their names and over again.
-  void setGrownClouds(const std::filesystem::path &path);
+  // Up to two layers, the lower first; none: the noise clouds.
+  void setGrownClouds(std::span<const std::filesystem::path> paths);
 
   // deltaSeconds: time since the previous frame, which paces exposure
   // adaptation. Pass a fixed step for repeatable output.

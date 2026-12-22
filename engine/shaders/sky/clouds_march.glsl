@@ -63,7 +63,7 @@ const int kLightSteps = 6;
 const float kLightStep = 20.0;
 // The longer sun march (Effects::cloudSunMarch; the view march and the sky
 // capture set it): the march leaves the layer at the tallest top the
-// weather cells allow (cloudLayer), not the layer constants' top, and takes
+// weather cells allow (grownLayer), not the layer constants' top, and takes
 // kLightStepsLong steps (5.1 km) before it hands over to the shadow map.
 // Under a cloud the short march never left the layer and always ended in
 // the map, whose front depth jumps at the edge of every lobe above (29 m
@@ -143,6 +143,10 @@ vec2 cloudLayerSpan(vec3 direction) {
     Clouds c = pc.scene.clouds;
     float bottom = min(c.stratusBottom, c.cumulusBottom);
     float top = max(c.stratusTop, c.cumulusTop);
+    if (cloudsAreGrown()) {
+        bottom = c.layers[grownLayer].bottom;
+        top = c.layers[grownLayer].top;
+    }
     float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
     float h = pc.scene.cameraPosition.y;
     vec2 inner = shellIntersect(radius, h, direction.y, bottom);
@@ -182,7 +186,8 @@ float cloudSkylight = 1.0;
 CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, int maxSteps, vec3 ambient) {
     CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
     Clouds c = pc.scene.clouds;
-    CloudVolumeBuffer volume = c.volume;
+    CloudLayer layer = c.layers[grownLayer];
+    CloudVolumeBuffer volume = layer.volume;
     float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
     float h = pc.scene.cameraPosition.y;
     vec3 sun = pc.scene.sunDirection;
@@ -191,7 +196,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     vec3 groundSun = transmittanceToSun(bottomKm + kPlanetRadiusOffset, sun.y) * max(sun.y, 0.0);
     vec3 sky = cloudSkylight * ambient / kPi;
     vec3 ground = pc.scene.atmosphere.groundAlbedo * (groundSun * (1.0 - c.groundCoverage) + ambient) / kPi;
-    float lastLevel = float(c.volumeLevels) - 1.0;
+    float lastLevel = float(layer.levels) - 1.0;
     // Not the step's jitter: the two would go together.
     float pickLevel = fract(jitter * 7.0 + 0.37);
     float nearCell = volume.lightCellUp * 0.25;
@@ -224,6 +229,10 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             vec3 sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
             if (raySphereIntersectNearest(up * sampleRadius, sun, bottomKm) >= 0.0) {
                 sunLight = vec3(0.0);
+            }
+            if (grownLayer == 0 && c.grownLayers > 1u) {
+                // Under the higher layer: what it lets through, spread light too.
+                sunLight /= 1.0 + 0.1 * cloudLayerSunDepth(1, world);
             }
             // Three finer steps toward the sun, then the grid.
             float reach = 0.0;

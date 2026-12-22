@@ -30,7 +30,7 @@ struct MeridianOptions : meridian::app::GameOptions {
   // Blends from the start weather to overcast over this many game seconds.
   std::optional<float> weatherFront;
   // Clouds grown ahead of time (Renderer::setGrownClouds): the game's sky.
-  std::optional<std::filesystem::path> clouds;
+  std::vector<std::filesystem::path> clouds;
   std::string wind; // parseWind; empty: the weather's own
   std::vector<meridian::WindSource> windSources;
 };

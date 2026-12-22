@@ -536,6 +536,19 @@ layout(buffer_reference, std430) readonly buffer CloudVolumeBuffer {
     uint index[];
 };
 
+// Grown clouds of one height: the moment before now and the one after, where their
+// block starts (world xz, m; moves with the wind), how far (0-1) from one to the
+// other (below 0: still), and the world heights that hold cloud (m).
+struct CloudLayer {
+    CloudVolumeBuffer volume;
+    CloudVolumeBuffer next;
+    vec2 offset;
+    float phase;
+    uint levels;
+    float bottom;
+    float top;
+};
+
 struct Clouds {
     float cumulusBottom;
     float cumulusTop;
@@ -567,14 +580,11 @@ struct Clouds {
     vec2 shadowCamera;
     float groundCoverage;
     float shadowStrength;
-    // The grown clouds, if volumeLevels > 0, and where their block starts
-    // (world xz, m; moves with the wind).
-    CloudVolumeBuffer volume;
-    uint volumeLevels;
-    // How far (0-1) from this moment of the clouds to the next; below 0: still.
-    float volumePhase;
-    vec2 volumeOffset;
-    CloudVolumeBuffer volumeNext;
+    // The grown clouds: how many layers (0 = none), the lowest first.
+    uint grownLayers;
+    uint grownPad;
+    CloudLayer layers[2];
+    vec2 grownPad2;
 };
 
 #include "terrain_detail.glsl"

@@ -46,11 +46,18 @@ void main() {
     vec3 direction = octahedralDirection((vec2(texel) + 0.5) / vec2(size));
 
     vec4 result = vec4(0.0, 0.0, 0.0, 1.0);
-    vec2 span = cloudLayerSpan(direction);
-    span.y = min(span.y, kMaxDistance);
-    if (span.y > span.x) {
-        // Fixed per texel, so the capture doesn't flicker.
-        float jitter = fract(52.9829189 * fract(dot(vec2(texel), vec2(0.06711056, 0.00583715))));
+    // Fixed per texel, so the capture doesn't flicker.
+    float jitter = fract(52.9829189 * fract(dot(vec2(texel), vec2(0.06711056, 0.00583715))));
+    int layers = int(max(pc.scene.clouds.grownLayers, 1u));
+    // Nearest first.
+    bool highFirst = layers > 1 && pc.scene.cameraPosition.y > pc.scene.clouds.layers[1].bottom;
+    for (int i = 0; i < layers; ++i) {
+        grownLayer = highFirst ? layers - 1 - i : i;
+        vec2 span = cloudLayerSpan(direction);
+        span.y = min(span.y, kMaxDistance);
+        if (span.y <= span.x) {
+            continue;
+        }
         CloudMarch march = marchClouds(direction, span.x, span.y, jitter, kCaptureMinStep,
                                        kCaptureStepGrowth, kCaptureMaxSteps,
                                        pc.scene.skyIrradiance.clearIrradiance);
@@ -61,8 +68,9 @@ void main() {
             float haze = transmittanceBetween(camera, camera + direction * (march.distance * 0.001),
                                               direction);
             vec3 sky = skyLuminance(camera, direction);
-            result = vec4(sky * (1.0 - haze) * (1.0 - march.transmittance) + haze * march.luminance,
-                          march.transmittance);
+            result.rgb += result.a * (sky * (1.0 - haze) * (1.0 - march.transmittance) +
+                                      haze * march.luminance);
+            result.a *= march.transmittance;
         }
     }
     imageStore(skyCapture, texel, result);

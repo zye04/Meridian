@@ -172,7 +172,7 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
     options.weather = args.text();
     meridian::weatherPreset(options.weather); // throws on an unknown name, before anything loads
   } else if (arg == "--cloud-volume") {
-    options.clouds = args.text();
+    options.clouds.push_back(args.text());
   } else if (arg == "--wind") {
     options.wind = args.text();
     meridian::parseWind(options.wind, {});

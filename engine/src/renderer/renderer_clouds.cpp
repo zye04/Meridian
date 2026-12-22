@@ -474,7 +474,7 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute,
                 kStorage | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-  const uint32_t r = clouds.volumeLevels > 0 || cameraInCloudLayer(cameraPosition) ? 1 : 0;
+  const uint32_t r = clouds.grownLayers > 0 || cameraInCloudLayer(cameraPosition) ? 1 : 0;
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet,
                                   cloudMarchSets[r * 2 + frameNumber % 2]};
   CloudConstants push;

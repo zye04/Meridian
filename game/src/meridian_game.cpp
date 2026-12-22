@@ -39,8 +39,8 @@ std::optional<int> MeridianGame::runTool(const app::GameOptions &base) {
 meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &options) {
   const auto &own = static_cast<const MeridianOptions &>(options);
   World world = buildWorld(app.renderer, own.world);
-  if (own.clouds) {
-    app.renderer.setGrownClouds(*own.clouds);
+  if (!own.clouds.empty()) {
+    app.renderer.setGrownClouds(own.clouds);
   }
   terrain_ = std::move(world.terrain);
   valleyFloorKm_ = valleyFloorKm(terrain_);

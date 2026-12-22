@@ -177,15 +177,27 @@ Clouds near and overhead are still soft. Tried on one cloud, path traced:
 - Thin following and added small eddies at the floor: no change.
 What makes them soft is not found.
 
+## Other skies, and two at once (2026-12-23, early)
+Recipes in tools/clouds/README.md; each about ten minutes long.
+- Stratocumulus at 6.25 m: a broken deck, a sea of cloud from above.
+- Altocumulus, 12.8 km wide at 12.5 m, 4 km up: rounded cells. A weak lid lets it
+  dry out within an hour and a half.
+- Cirrus and cirrocumulus, 25.6 km wide at 25 m, by `refine` built with -DICE.
+  Unstable moist air gives cells; calm air with wet pockets over drier, slower
+  air gives hooked streaks.
+- `--cloud-volume` twice: a low and a high layer, each with its own light. The
+  picture takes them nearest first; the higher dims the sun for the lower by
+  1 / (1 + 0.1 depth), spread light included, and shades the ground.
+
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
 - From 5000 m the 6.4 km block repeats in visible rows.
 - A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even
   shares a tenth of a thick cloud stayed opaque to the end and then vanished).
-- One kind of sky is in the engine. Stratocumulus (DYCOMS) and storms with
-  anvils grow in the solver; storms were only seen at 150 to 300 m cells.
-  Altocumulus and cirrus have no atmosphere set up. The weather doesn't choose
-  among skies, and with grown clouds it no longer sets the cover.
+- Storms with anvils grow in the solver, seen only at 150 to 300 m cells. The
+  weather doesn't choose among skies, and with grown clouds it no longer sets the
+  cover.
+- Low clouds under a high layer are lit by a clear sky's light, not that layer's.
 - The light grid takes tens of frames to settle when the sun jumps. At DLSS
   Quality (1440p out) the clouds pass is 4.4 ms and the light 6 to 12 ms on
   top until it settles, then nothing. Native is not measured.

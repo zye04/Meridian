@@ -491,7 +491,7 @@ irradiance with clouds and clear (x sun), the open-ground illuminance (lux) that
 type, wind speed and the direction it comes from, gustiness, game time).
 `--cloud-volume PATH` replaces the noise clouds with ones grown ahead of time by
 `tools/clouds`: a `.clouds` file is one moment of them, a folder of those a
-series, played by game time and over again.
+series, played by game time and over again. Twice: two layers, the lower first.
 `--clouds off` skips the cloud march, composite, cloud shadows and sky
 capture (A/B). Ambient light (diffuse irradiance, the specular sky
 fallback) includes the clouds through the sky capture, taken at the

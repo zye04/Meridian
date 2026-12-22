@@ -100,6 +100,9 @@ float cloudGap(CloudVolumeBuffer volume, CloudPlace place, vec3 direction, int l
     return min(t.x, min(t.y, t.z));
 }
 
+// Which layer of clouds everything here is about.
+int grownLayer = 0;
+
 // The clouds between two moments of their series: each point looks back along
 // the wind into the one before and ahead into the one after.
 struct CloudSpot {
@@ -108,7 +111,7 @@ struct CloudSpot {
 };
 
 bool cloudsMove() {
-    return pc.scene.clouds.volumePhase >= 0.0;
+    return pc.scene.clouds.layers[grownLayer].phase >= 0.0;
 }
 
 vec3 cloudWind(CloudVolumeBuffer volume, vec3 p) {
@@ -125,8 +128,8 @@ CloudSpot cloudSpot(CloudVolumeBuffer volume, vec3 p, int level) {
         spot.after = spot.before;
         return spot;
     }
-    CloudVolumeBuffer next = pc.scene.clouds.volumeNext;
-    float phase = pc.scene.clouds.volumePhase;
+    CloudVolumeBuffer next = pc.scene.clouds.layers[grownLayer].next;
+    float phase = pc.scene.clouds.layers[grownLayer].phase;
     vec3 move = mix(cloudWind(volume, p), cloudWind(next, p), phase) * volume.interval;
     spot.before = cloudPlace(volume, p - move * phase, level);
     spot.after = cloudPlace(next, p + move * (1.0 - phase), level);
@@ -143,9 +146,9 @@ float cloudSpotExtinction(CloudVolumeBuffer volume, CloudSpot spot) {
     if (!cloudsMove()) {
         return before;
     }
-    CloudVolumeBuffer next = pc.scene.clouds.volumeNext;
+    CloudVolumeBuffer next = pc.scene.clouds.layers[grownLayer].next;
     float after = spot.after.entry >= kCloudBrickClear ? 0.0 : cloudBrickExtinction(next, spot.after);
-    float phase = pc.scene.clouds.volumePhase;
+    float phase = pc.scene.clouds.layers[grownLayer].phase;
     if (volume.interval <= 0.0) {
         // The series' end dissolves into its start. A tenth of a thick cloud is
         // still opaque: by even shares the old ones stood whole to the end, then
@@ -167,7 +170,7 @@ float cloudSpotGap(CloudVolumeBuffer volume, CloudSpot spot, vec3 direction, int
     if (!cloudsMove()) {
         return gap;
     }
-    CloudVolumeBuffer next = pc.scene.clouds.volumeNext;
+    CloudVolumeBuffer next = pc.scene.clouds.layers[grownLayer].next;
     gap = min(gap, cloudGap(next, spot.after, direction, level));
     float shift = kCloudWindSpread * volume.windPeak * volume.interval;
     return gap >= 1e8 ? gap : max(gap - shift, 0.5 * volume.levels[level].cellUp);
@@ -284,12 +287,26 @@ float cloudAir(CloudVolumeBuffer volume, vec3 p) {
 
 // A world point in the block's frame.
 vec3 cloudVolumePoint(vec3 world) {
-    Clouds c = pc.scene.clouds;
-    return vec3(world.x - c.volumeOffset.x, world.y - c.volume.ground, world.z - c.volumeOffset.y);
+    CloudLayer l = pc.scene.clouds.layers[grownLayer];
+    return vec3(world.x - l.offset.x, world.y - l.volume.ground, world.z - l.offset.y);
 }
 
 bool cloudsAreGrown() {
-    return pc.scene.clouds.volumeLevels > 0u;
+    return pc.scene.clouds.grownLayers > 0u;
+}
+
+// Optical depth from a world point to the sun through a layer, from below it too.
+float cloudLayerSunDepth(int layer, vec3 world) {
+    int was = grownLayer;
+    grownLayer = layer;
+    CloudVolumeBuffer volume = pc.scene.clouds.layers[layer].volume;
+    vec3 p = cloudVolumePoint(world);
+    vec3 sun = pc.scene.sunDirection;
+    // Where the ray to the sun enters the layer's grid.
+    p += sun * (max(volume.bottom - p.y, 0.0) / max(sun.y, 0.02));
+    float depth = p.y > volume.top ? 0.0 : cloudSunDepth(volume, p);
+    grownLayer = was;
+    return depth;
 }
 
 #endif

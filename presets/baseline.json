@@ -1,3 +1,5 @@
 {
-  "settings": {}
+  "settings": {
+    "exposure.highlights": 0.6
+  }
 }

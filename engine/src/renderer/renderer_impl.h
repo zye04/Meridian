@@ -636,32 +636,36 @@ struct Renderer::Impl {
     // Fills the staging buffer; the moment is drawable once uploaded.
     std::future<void> loading;
   };
-  std::array<CloudMoment, 3> cloudMoments;
-  std::vector<std::filesystem::path> cloudSeries;
-  std::vector<float> cloudSeriesTimes; // when each comes (s), from 0
-  float cloudSeriesLength = 0.0f;
-  GpuCloudVolume cloudVolumeHead;
-  VkExtent3D cloudAtlas{};
-  VkDeviceSize cloudBufferBytes = 0;
-  // Sun depth, then light from the sun and the sky: as gathered, then
-  // filtered; the clouds as they are now, and the blocks that hold any.
-  std::array<Image, 7> cloudLight{};
-  float cloudVolumeSize = 0.0f;
-  float cloudVolumeShade = 0.0f;
-  VkExtent3D cloudLightExtent{};
+  // One height's clouds; see GpuCloudLayer.
+  struct GrownLayer {
+    std::array<CloudMoment, 3> moments;
+    std::vector<std::filesystem::path> series;
+    std::vector<float> times; // when each comes (s), from 0
+    float length = 0.0f;
+    GpuCloudVolume head;
+    VkExtent3D atlas{};
+    VkDeviceSize bufferBytes = 0;
+    // Sun depth, then light from the sun and the sky: as gathered, then
+    // filtered; the clouds as they are now, and the blocks that hold any.
+    std::array<Image, 7> light{};
+    VkExtent3D lightExtent{};
+    VkDescriptorSet lightSet = VK_NULL_HANDLE;
+    float size = 0.0f;
+    float shade = 0.0f;
+    uint32_t firstTexture = 0;
+    uint32_t lightPass = 0;
+    // Passes behind the grid's mean, and the sun it was lit by.
+    uint32_t lightCount = 0;
+    bool lightStarted = false;
+    Vec3 lightSun{};
+  };
+  std::array<GrownLayer, kMaxCloudLayers> grown;
   VkDescriptorSetLayout cloudLightSetLayout = VK_NULL_HANDLE;
   VkDescriptorPool cloudLightPool = VK_NULL_HANDLE;
-  VkDescriptorSet cloudLightSet = VK_NULL_HANDLE;
   VkPipelineLayout cloudLightLayout = VK_NULL_HANDLE;
   VkPipeline cloudLightPipeline = VK_NULL_HANDLE;
   VkPipeline cloudLightFilterPipeline = VK_NULL_HANDLE;
   VkPipeline cloudLightAirPipeline = VK_NULL_HANDLE;
-  uint32_t cloudVolumeFirstTexture = 0;
-  uint32_t cloudLightPass = 0;
-  // Passes behind the grid's mean, and the sun it was lit by.
-  uint32_t cloudLightCount = 0;
-  bool cloudLightStarted = false;
-  Vec3 cloudLightSun{};
   // The resolution last frame's history was resolved at (none yet: 2).
   uint32_t cloudHistoryResolution = 2;
   // Bottom and top (m) of the cloud layer at the camera, from setWeather.
@@ -717,9 +721,13 @@ struct Renderer::Impl {
   void dispatchReference(VkCommandBuffer cmd, const Camera &camera, VkDeviceAddress scene);
   void destroyClouds();
   void destroyCloudVolume();
-  void readCloudMoment(CloudMoment &moment, int index) const;
-  CloudMoment &cloudMoment(int index, int now);
-  void placeClouds(double seconds);
+  // The layer's series, textures and light; returns the heights it holds cloud at.
+  void createCloudLayer(uint32_t layer, const std::filesystem::path &path);
+  void createCloudLightPipelines();
+  static void readCloudMoment(const GrownLayer &layer, CloudMoment &moment, int index);
+  CloudMoment &cloudMoment(GrownLayer &layer, int index, int now);
+  void placeClouds(uint32_t layer, double seconds);
+  void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection, uint32_t layer);
   // The light inside the grown clouds, a pass or more per frame.
   void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);
   void createGi();

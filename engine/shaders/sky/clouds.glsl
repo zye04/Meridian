@@ -261,7 +261,7 @@ vec2 cloudProfile(float type, float h) {
 float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     heightFraction = 0.0;
     if (cloudsAreGrown()) { // over the noise clouds' extinction: may pass 1
-        CloudVolumeBuffer volume = pc.scene.clouds.volume;
+        CloudVolumeBuffer volume = pc.scene.clouds.layers[grownLayer].volume;
         return cloudAir(volume, cloudVolumePoint(world)) / kCloudExtinction;
     }
     vec4 weather = weatherMapAt(world);
@@ -378,7 +378,7 @@ float cloudShadowMap(vec3 world, out float weight) {
 }
 
 // Beyond the shadow map: the mean transmittance under the coarse weather,
-// through the local layer (cloudLayer of the local state). One crossing of
+// through the local layer (grownLayer of the local state). One crossing of
 // coverage R passes 1 - k R, read where the sun ray crosses the middle of
 // the layer (the weather map inside its window, its analytic fallback
 // beyond); sky with coverage R is cloudy over only part of its area (the
@@ -395,17 +395,12 @@ const vec2 kCloudShadowFallbackFit = vec2(0.72, 2.6); // a, p
 // Mean path through the layer between independent clouds (m), stratus to
 // cumulus, fitted at the default weather cell: billowed cumulus cells are
 // smaller and closer than stratus sheets. Scaled with the cell
-// (Effects::cloudCells); the layer's thickness scales in cloudLayer.
+// (Effects::cloudCells); the layer's thickness scales in grownLayer.
 const vec2 kCloudShadowCrossingLength = vec2(4900.0, 1550.0);
 
 float cloudShadowFallback(vec3 world, bool marched) {
     if (cloudsAreGrown()) {
-        CloudVolumeBuffer volume = pc.scene.clouds.volume;
-        vec3 p = cloudVolumePoint(world);
-        vec3 sun = pc.scene.sunDirection;
-        // From below: where the ray to the sun enters the clouds' grid.
-        p += sun * (max(volume.bottom - p.y, 0.0) / max(sun.y, 0.02));
-        return p.y > volume.top ? 1.0 : exp(-cloudSunDepth(volume, p));
+        return exp(-cloudLayerSunDepth(0, world));
     }
     WeatherSample here = weatherAt(pc.scene, vec3(world.x, 0.0, world.z));
     vec2 layer = cloudLayer(here.type, here.coverage);
@@ -443,7 +438,9 @@ float cloudShadow(vec3 world, bool marched) {
     }
     float weight;
     float shadow = cloudShadowMap(world, weight);
-    return weight >= 1.0 ? shadow : mix(cloudShadowFallback(world, marched), shadow, weight);
+    shadow = weight >= 1.0 ? shadow : mix(cloudShadowFallback(world, marched), shadow, weight);
+    // The map holds the lowest layer.
+    return pc.scene.clouds.grownLayers > 1u ? shadow * exp(-cloudLayerSunDepth(1, world)) : shadow;
 }
 
 // What surfaces receive: scaled by the cloud shadow strength (Effects). At
