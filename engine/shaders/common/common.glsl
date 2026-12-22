@@ -547,6 +547,10 @@ struct CloudLayer {
     uint levels;
     float bottom;
     float top;
+    // The block's width, and how many corners of tiles 64 of it hold (0: the
+    // block simply repeats).
+    float tileBlock;
+    uint tiles;
 };
 
 struct Clouds {
@@ -582,9 +586,10 @@ struct Clouds {
     float shadowStrength;
     // The grown clouds: how many layers (0 = none), the lowest first.
     uint grownLayers;
-    uint grownPad;
+    uint eddyNoise; // cloud_noise.comp: turbulence finer than their grid
     CloudLayer layers[2];
-    vec2 grownPad2;
+    float eddies; // times its strength
+    float grownPad;
 };
 
 #include "terrain_detail.glsl"

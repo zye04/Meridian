@@ -47,9 +47,15 @@ struct CloudWind {
   float floor = 0.0f;
   // Speed (m/s) a move of 127 stands for.
   float peak = 0.0f;
-  // x, up, z and a spare byte per cell.
+  // x, up, z and a byte for windTurbulence per cell; the file leaves that 0.
   std::vector<int8_t> moves;
 };
+
+// Marks in each cell's fourth byte (0 .. 127) how far eddies the size of a cell
+// have had time to stir the air: T / (T + cell / u), where u (m/s) is what the
+// wind differs by from the cells beside it and T the few minutes air spends in
+// a cloud. Near 1 in cumulus, near 0 in cirrus.
+void markWindTurbulence(CloudWind &wind);
 
 struct CloudVolume {
   // The largest extinction (1/m); what a sample's byte has over kCloudZero is

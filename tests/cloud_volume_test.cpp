@@ -93,3 +93,15 @@ TEST_CASE("a damaged cloud file is refused") {
   bad[index + 5 * 4] = 7;
   CHECK_THROWS_AS(parseCloudVolume(bad), std::runtime_error);
 }
+
+TEST_CASE("wind that differs from cell to cell marks turbulent air, even wind calm") {
+  CloudWind wind{4, 2, 25.0f, 25.0f, 0.0f, 12.7f, std::vector<int8_t>(4 * 4 * 2 * 4, 0)};
+  for (size_t i = 0; i < 16; ++i) { // the lower layer: all alike; the upper: +-2 m/s in turn
+    wind.moves[4 * i] = 50;
+    wind.moves[4 * (16 + i)] = (i + i / 4) % 2 == 0 ? 20 : -20;
+  }
+  markWindTurbulence(wind);
+  CHECK(wind.moves[3] == 0);
+  CHECK(wind.moves[4 * 16 + 3] > 110);
+  CHECK(wind.moves[4 * 16] == 20);
+}

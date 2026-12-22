@@ -43,6 +43,10 @@ CloudPlace cloudPlace(CloudVolumeBuffer volume, vec3 p, int level) {
 // soft cloud with the grid.
 bool cloudSmooth = false;
 
+// How much less water cloud holds here than its grid says (in units of the
+// samples): where one tile meets the next, clouds shrink rather than fade.
+float cloudThin = 0.0;
+
 // Extinction (1/m) in a brick that holds cloud.
 float cloudBrickExtinction(CloudVolumeBuffer volume, CloudPlace place) {
     uvec3 slots = uvec3(volume.atlasX, volume.atlasY, volume.atlasZ);
@@ -75,7 +79,7 @@ float cloudBrickExtinction(CloudVolumeBuffer volume, CloudPlace place) {
     } else {
         code = textureLod(textures3D[volume.atlas], (origin + local) / size, 0.0).r;
     }
-    code = max(code - kCloudZero, 0.0) / (1.0 - kCloudZero);
+    code = max(code - kCloudZero - cloudThin, 0.0) / (1.0 - kCloudZero);
     return code * code * volume.peak;
 }
 
@@ -103,6 +107,122 @@ float cloudGap(CloudVolumeBuffer volume, CloudPlace place, vec3 direction, int l
 // Which layer of clouds everything here is about.
 int grownLayer = 0;
 
+// The block repeats every few kilometers, which shows from afar as rows of the
+// same clouds. So the plane is cut into triangles, and around each of their
+// corners the block lies at a place of its own (after Heitz and Neyret 2018).
+struct CloudTiles {
+    int count;
+    vec2 shift[3]; // m, add to a point in the block's frame
+    float share[3]; // of 1
+    float alone; // m, less than the way to where another one starts
+};
+
+// Where two corners are about as near (barycentric), both have a say.
+const float kCloudTileSeam = 0.12;
+
+// The seams wander, or they would cut clouds along planes: waves of three sizes,
+// up to kCloudSeamWander of a block in all.
+const float kCloudSeamWander = 0.045;
+
+vec2 cloudSeamWave(vec3 p) {
+    vec3 q = p * (6.2832 / pc.scene.clouds.layers[grownLayer].tileBlock);
+    vec2 w = 0.024 * sin(vec2(q.z * 6.0 + q.y * 4.0, q.x * 7.0 - q.y * 5.0));
+    w += 0.013 * sin(vec2(q.x * 15.0 + q.z * 9.0 + q.y * 11.0, q.z * 16.0 - q.x * 8.0 + q.y * 13.0));
+    return w + 0.008 * sin(vec2(q.z * 37.0 - q.x * 21.0 + q.y * 31.0, q.x * 39.0 + q.z * 19.0 - q.y * 29.0));
+}
+
+vec2 cloudTileShift(vec2 corner) {
+    CloudLayer l = pc.scene.clouds.layers[grownLayer];
+    uvec2 c = uvec2(ivec2(corner) + int(l.tiles)) % l.tiles; // repeats with the wind's offset
+    uint h = c.x * 0x8da6b343u ^ c.y * 0xd8163841u;
+    h ^= h >> 15u;
+    h *= 0x2c1b3c6du;
+    h ^= h >> 12u;
+    return vec2(h & 0xffffu, h >> 16u) / 65536.0 * l.tileBlock;
+}
+
+CloudTiles cloudTiles(vec3 p) {
+    CloudLayer l = pc.scene.clouds.layers[grownLayer];
+    CloudTiles tiles;
+    tiles.count = 1;
+    tiles.shift[0] = vec2(0.0);
+    tiles.share[0] = 1.0;
+    tiles.alone = 1e9;
+    if (l.tiles == 0u) {
+        return tiles;
+    }
+    float side = 64.0 * l.tileBlock / float(l.tiles); // the offset's period, 64 blocks
+    vec2 at = (p.xz + l.tileBlock * cloudSeamWave(p)) / side;
+    vec2 cell = floor(at);
+    vec2 f = at - cell;
+    bool low = f.x > f.y;
+    vec2 corners[3] = vec2[3](cell, cell + (low ? vec2(1.0, 0.0) : vec2(0.0, 1.0)), cell + 1.0);
+    vec3 w = vec3(1.0 - max(f.x, f.y), abs(f.x - f.y), min(f.x, f.y));
+    float most = max(w.x, max(w.y, w.z));
+    float sum = 0.0;
+    tiles.count = 0;
+    float alone = most - kCloudTileSeam;
+    for (int i = 0; i < 3; ++i) {
+        float behind = most - w[i];
+        if (behind < kCloudTileSeam) {
+            tiles.shift[tiles.count] = cloudTileShift(corners[i]);
+            tiles.share[tiles.count] = 1.0 - behind / kCloudTileSeam;
+            sum += tiles.share[tiles.count];
+            ++tiles.count;
+        } else {
+            alone = min(alone, behind - kCloudTileSeam);
+        }
+    }
+    for (int i = 0; i < tiles.count; ++i) {
+        tiles.share[i] /= sum;
+    }
+    // Differences of these weights change by at most sqrt(5) / side a meter, but
+    // for the wander, which moves both ends.
+    tiles.alone = max(alone * side / 2.2361 - 2.0 * kCloudSeamWander * l.tileBlock, 0.0);
+    return tiles;
+}
+
+// cloudThin for a tile with this share: none alone, little at even shares.
+float cloudTileThin(float share) {
+    return 0.75 * pow(1.0 - share, 2.4);
+}
+
+// The tile with most say at p.
+vec2 cloudMainShift(vec3 p) {
+    CloudTiles tiles = cloudTiles(p);
+    int most = 0;
+    for (int i = 1; i < tiles.count; ++i) {
+        most = tiles.share[i] > tiles.share[most] ? i : most;
+    }
+    return tiles.shift[most];
+}
+
+// Times the eddies finer than the grid (cloud_noise.comp); set by the view march
+// where they would show. A solver loses swirls smaller than six cells or so, which
+// left clouds overhead smooth over a hundred pixels. These carry the air on
+// from there: three sizes, and up close three finer.
+float cloudEddies = 0.0;
+const float kCloudEddyTile = 26.0; // cells across a tile: eddies of 6.5, 3.2 and 1.6
+const float kCloudEddyReach = 0.3;
+const float kCloudFineEddies = 6.7; // times finer
+float cloudFineEddies = 0.0; // 0-1
+
+// A place as the finer eddies leave it. They ride with the air: `p` is where it
+// is at the moment asked; `stirred`: how turbulent the air is (markWindTurbulence).
+CloudPlace cloudEddyPlace(CloudVolumeBuffer volume, vec3 p, int level, float stirred) {
+    CloudPlace place = cloudPlace(volume, p, level);
+    if (cloudEddies <= 0.0 || (place.entry >= kCloudBrickClear && (place.entry & 0xffffu) != 1u)) {
+        return place;
+    }
+    float tile = kCloudEddyTile * volume.levels[0].cell;
+    vec3 carried = textureLod(textures3D[pc.scene.clouds.eddyNoise], p / tile, 0.0).xyz;
+    if (cloudFineEddies > 0.0) {
+        carried += cloudFineEddies * 0.29 * // kCloudFineEddies^-0.65
+                   textureLod(textures3D[pc.scene.clouds.eddyNoise], p.zxy * (kCloudFineEddies / tile), 0.0).xyz;
+    }
+    return cloudPlace(volume, p + stirred * cloudEddies * kCloudEddyReach * tile * carried, level);
+}
+
 // The clouds between two moments of their series: each point looks back along
 // the wind into the one before and ahead into the one after.
 struct CloudSpot {
@@ -114,25 +234,27 @@ bool cloudsMove() {
     return pc.scene.clouds.layers[grownLayer].phase >= 0.0;
 }
 
-vec3 cloudWind(CloudVolumeBuffer volume, vec3 p) {
+// xyz: m/s; w: markWindTurbulence.
+vec4 cloudWind(CloudVolumeBuffer volume, vec3 p) {
     float up = float(volume.windUp); // the sampler repeats; up mustn't
     vec3 uvw = vec3(p.xz / (float(volume.windAcross) * volume.windCell),
                     clamp((p.y - volume.windFloor) / volume.windCellUp, 0.5, up - 0.5) / up);
-    return textureLod(textures3D[volume.wind], uvw, 0.0).xyz * volume.windPeak;
+    return textureLod(textures3D[volume.wind], uvw, 0.0) * vec4(vec3(volume.windPeak), 1.0);
 }
 
 CloudSpot cloudSpot(CloudVolumeBuffer volume, vec3 p, int level) {
     CloudSpot spot;
     if (!cloudsMove()) {
-        spot.before = cloudPlace(volume, p, level);
+        spot.before = cloudEddyPlace(volume, p, level, 1.0);
         spot.after = spot.before;
         return spot;
     }
     CloudVolumeBuffer next = pc.scene.clouds.layers[grownLayer].next;
     float phase = pc.scene.clouds.layers[grownLayer].phase;
-    vec3 move = mix(cloudWind(volume, p), cloudWind(next, p), phase) * volume.interval;
-    spot.before = cloudPlace(volume, p - move * phase, level);
-    spot.after = cloudPlace(next, p + move * (1.0 - phase), level);
+    vec4 wind = mix(cloudWind(volume, p), cloudWind(next, p), phase);
+    vec3 move = wind.xyz * volume.interval;
+    spot.before = cloudEddyPlace(volume, p - move * phase, level, wind.w);
+    spot.after = cloudEddyPlace(next, p + move * (1.0 - phase), level, wind.w);
     return spot;
 }
 
@@ -167,13 +289,15 @@ const float kCloudWindSpread = 0.35;
 
 float cloudSpotGap(CloudVolumeBuffer volume, CloudSpot spot, vec3 direction, int level) {
     float gap = cloudGap(volume, spot.before, direction, level);
+    float least = 0.5 * volume.levels[level].cellUp;
+    float stray = cloudEddies * kCloudEddyReach * kCloudEddyTile * volume.levels[0].cell;
     if (!cloudsMove()) {
-        return gap;
+        return gap >= 1e8 || stray == 0.0 ? gap : max(gap - stray, least);
     }
     CloudVolumeBuffer next = pc.scene.clouds.layers[grownLayer].next;
     gap = min(gap, cloudGap(next, spot.after, direction, level));
-    float shift = kCloudWindSpread * volume.windPeak * volume.interval;
-    return gap >= 1e8 ? gap : max(gap - shift, 0.5 * volume.levels[level].cellUp);
+    float shift = kCloudWindSpread * volume.windPeak * volume.interval + stray;
+    return gap >= 1e8 ? gap : max(gap - shift, least);
 }
 
 float cloudVolumeExtinction(CloudVolumeBuffer volume, vec3 p, int level) {
@@ -304,7 +428,15 @@ float cloudLayerSunDepth(int layer, vec3 world) {
     vec3 sun = pc.scene.sunDirection;
     // Where the ray to the sun enters the layer's grid.
     p += sun * (max(volume.bottom - p.y, 0.0) / max(sun.y, 0.02));
-    float depth = p.y > volume.top ? 0.0 : cloudSunDepth(volume, p);
+    float depth = 0.0;
+    if (p.y <= volume.top) {
+        // The clouds on the way are those of the tile it passes halfway up.
+        vec3 middle = p + sun * (max(0.5 * (volume.bottom + volume.top) - p.y, 0.0) / max(sun.y, 0.02));
+        CloudTiles tiles = cloudTiles(middle);
+        for (int i = 0; i < tiles.count; ++i) {
+            depth += tiles.share[i] * cloudSunDepth(volume, p + vec3(tiles.shift[i].x, 0.0, tiles.shift[i].y));
+        }
+    }
     grownLayer = was;
     return depth;
 }

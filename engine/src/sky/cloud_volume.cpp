@@ -59,6 +59,32 @@ float CloudVolume::top() const {
          levels.front().cellUp;
 }
 
+void markWindTurbulence(CloudWind &wind) {
+  constexpr float kStirred = 240.0f; // s
+  const size_t across = wind.across;
+  const auto difference = [&](size_t a, size_t b) {
+    float sum = 0.0f;
+    for (size_t c = 0; c < 3; ++c) {
+      const float d = static_cast<float>(wind.moves[4 * a + c]) - static_cast<float>(wind.moves[4 * b + c]);
+      sum += d * d;
+    }
+    return sum;
+  };
+  for (size_t k = 0; k < wind.up; ++k) {
+    for (size_t j = 0; j < across; ++j) {
+      for (size_t i = 0; i < across; ++i) {
+        const auto at = [&](size_t x, size_t z) { return (k * across + z % across) * across + x % across; };
+        const size_t here = at(i, j);
+        const float sum = difference(here, at(i + 1, j)) + difference(here, at(i + across - 1, j)) +
+                          difference(here, at(i, j + 1)) + difference(here, at(i, j + across - 1));
+        const float u = std::sqrt(sum / 12.0f) * wind.peak / 127.0f; // four neighbors, three axes
+        wind.moves[4 * here + 3] =
+            static_cast<int8_t>(std::lround(127.0f * kStirred * u / (kStirred * u + wind.cell)));
+      }
+    }
+  }
+}
+
 float CloudVolume::extinction(float x, float y, float z, uint32_t l) const {
   const CloudVolumeLevel &level = levels.at(l);
   constexpr auto kCells = static_cast<float>(kCloudBrickCells);

@@ -129,7 +129,7 @@ TEST_CASE("held hue keeps a bright orange orange and leaves greys alone") {
   const Vec3 held = meridian::cameraDisplay(orange, 0.65f, 0.6f);
   CHECK(held.y / held.x < clipped.y / clipped.x - 0.1f);
   CHECK(held.y / held.x > orange.y / orange.x);
-  CHECK(held.x == doctest::Approx(clipped.x));
+  CHECK(held.x == doctest::Approx(clipped.x).epsilon(0.02));
   CHECK(near(meridian::cameraDisplay({1.5f, 1.5f, 1.5f}, 0.65f, 0.6f),
              meridian::cameraDisplay({1.5f, 1.5f, 1.5f}, 0.65f), 1e-5f));
   meridian::Grade grade;

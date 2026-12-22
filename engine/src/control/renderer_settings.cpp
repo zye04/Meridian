@@ -150,10 +150,26 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0.1f, 600.0f}},
       &S::cloudSettings, &CloudSettings::loopFade);
   add(r,
+      {.key = "sky.cloud-shuffle",
+       .doc = "Grown clouds lie shifted from place to place, so that they don't repeat in rows."},
+      &S::cloudSettings, &CloudSettings::shuffle);
+  add(r,
+      {.key = "sky.cloud-eddies",
+       .doc = "Turbulence in grown clouds finer than the grid they grew on, seen up close: times "
+              "what eddies there would do.",
+       .range = Range{0.0f, 4.0f}},
+      &S::cloudSettings, &CloudSettings::eddies);
+  add(r,
       {.key = "sky.cloud-steps",
        .doc = "Most steps along a view ray through grown clouds. Too few cut far clouds off.",
        .range = Range{64, 2048}},
       &S::cloudSettings, &CloudSettings::steps);
+  add(r,
+      {.key = "sky.cloud-ray-steps",
+       .doc = "Samples a pixel of the shadows grown clouds cast through the haze, and so of the "
+              "beams between them. 0: none.",
+       .range = Range{0, 256}},
+      &S::cloudSettings, &CloudSettings::raySteps);
   add(r,
       {.key = "sky.cloud-light-frames",
        .doc = "Frames one pass of the light inside moving clouds takes. More is cheaper and lags.",

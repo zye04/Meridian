@@ -844,13 +844,17 @@ void Renderer::setWeather(const Weather &weather) {
     float open = 1.0f;
     for (uint32_t i = 0; i < clouds.grownLayers; ++i) {
       GpuCloudLayer &layer = clouds.layers[i];
-      const Vec3 start = weather.windOffsetModulo(kCloudWindAltitude, double{impl_->grown[i].size});
+      const Vec3 start = weather.windOffsetModulo(
+          kCloudWindAltitude, double{impl_->grown[i].size} * kCloudTilePeriod);
+      layer.tileBlock = impl_->grown[i].size;
+      layer.tiles = impl_->cloudSettings.shuffle ? kCloudTiles : 0;
       layer.offset[0] = start.x;
       layer.offset[1] = start.z;
       impl_->placeClouds(i, weather.time());
       open *= 1.0f - impl_->grown[i].shade;
     }
     clouds.groundCoverage = 1.0f - open;
+    clouds.eddies = impl_->cloudSettings.eddies;
     impl_->cameraCloudLayer[0] = clouds.stratusBottom;
     impl_->cameraCloudLayer[1] = clouds.cumulusTop;
   }

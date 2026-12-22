@@ -213,17 +213,41 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         vec3 up = normalize(vec3(rel.x, radius + h + rel.y, rel.z));
         vec3 local = vec3(direction.x, dot(direction, up), direction.z);
         vec3 world = cloudPoint(rel, radius);
-        vec3 p = cloudVolumePoint(world);
-        CloudSpot spot = cloudSpot(volume, p, level);
-        if (cloudSpotClear(spot)) {
+        vec3 at = cloudVolumePoint(world);
+        CloudTiles tiles = cloudTiles(at);
+        cloudSmooth = level == 0 && t * cloudTexelAngle < volume.levels[0].cell;
+        // Fading as the smallest of them near a pixel's size.
+        cloudEddies = c.eddies * clamp(2.0 - t * cloudTexelAngle / volume.levels[0].cell, 0.0, 1.0);
+        cloudFineEddies = clamp(2.0 - kCloudFineEddies * t * cloudTexelAngle / volume.levels[0].cell, 0.0, 1.0);
+        float gap = max(tiles.alone, 2.0 * volume.levels[level].cellUp);
+        bool clear = true;
+        float sigma = 0.0;
+        float most = -1.0;
+        vec3 p = at; // in the tile that has most cloud here: its light counts
+        for (int k = 0; k < tiles.count; ++k) {
+            vec3 q = at + vec3(tiles.shift[k].x, 0.0, tiles.shift[k].y);
+            CloudSpot spot = cloudSpot(volume, q, level);
+            if (cloudSpotClear(spot)) {
+                gap = min(gap, cloudSpotGap(volume, spot, local, level));
+                continue;
+            }
+            clear = false;
+            cloudThin = cloudTileThin(tiles.share[k]);
+            float own = cloudSpotExtinction(volume, spot);
+            cloudThin = 0.0;
+            sigma += own;
+            if (own > most) {
+                most = own;
+                p = q;
+            }
+        }
+        cloudSmooth = false;
+        if (clear) {
             // The planet's curve bends the ray in the block's frame: no
             // jump so long that it could miss a brick.
-            t = sampleT + clamp(cloudSpotGap(volume, spot, local, level), 0.1, 4000.0);
+            t = sampleT + clamp(gap, 0.5 * volume.levels[0].cellUp, 4000.0);
             continue;
         }
-        cloudSmooth = level == 0 && t * cloudTexelAngle < volume.levels[0].cell;
-        float sigma = cloudSpotExtinction(volume, spot);
-        cloudSmooth = false;
         if (sigma > 1e-6) {
             float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
             vec3 sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
@@ -261,6 +285,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         }
         t += dt;
     }
+    cloudEddies = 0.0;
     if (weightSum > 0.0) {
         result.distance = depthSum / weightSum;
     }

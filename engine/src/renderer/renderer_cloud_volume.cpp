@@ -53,7 +53,8 @@ float meanHeight(const Heightfield &field) {
 
 // Into the moment's staging buffer; on a thread of its own.
 void Renderer::Impl::readCloudMoment(const GrownLayer &layer, CloudMoment &moment, int index) {
-  const CloudVolume volume = loadCloudVolume(layer.series[static_cast<size_t>(index)]);
+  CloudVolume volume = loadCloudVolume(layer.series[static_cast<size_t>(index)]);
+  markWindTurbulence(volume.wind);
   auto *bytes = static_cast<uint8_t *>(moment.staging.mapped);
   GpuCloudVolume head = layer.head;
   const auto slot = static_cast<uint32_t>(&moment - layer.moments.data());

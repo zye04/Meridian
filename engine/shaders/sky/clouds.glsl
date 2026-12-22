@@ -262,7 +262,9 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     heightFraction = 0.0;
     if (cloudsAreGrown()) { // over the noise clouds' extinction: may pass 1
         CloudVolumeBuffer volume = pc.scene.clouds.layers[grownLayer].volume;
-        return cloudAir(volume, cloudVolumePoint(world)) / kCloudExtinction;
+        vec3 p = cloudVolumePoint(world);
+        p.xz += cloudMainShift(p);
+        return cloudAir(volume, p) / kCloudExtinction;
     }
     vec4 weather = weatherMapAt(world);
     float coverage = weather.r;

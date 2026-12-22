@@ -1,0 +1,103 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "clouds_temporal.glsl"
+#include "atmosphere.glsl"
+layout(set = 1, binding = 1) uniform sampler3D textures3D[];
+#include "cloud_volume.glsl"
+
+// The shadows grown clouds cast through the haze, and so the beams between
+// them. Everything before lit the haze as if the sky were clear; this takes
+// away the sunlight that clouds keep from it along each view ray, less what
+// they pass on from all sides. A few samples a pixel, moved each frame, which
+// the upscaler averages.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 2, binding = 5, rgba16f) uniform readonly image2D resolvedColor;
+layout(set = 2, binding = 6, r32f) uniform readonly image2D resolvedDepth;
+layout(set = 2, binding = 7, rgba16f) uniform image2D hdr;
+
+const float kReach = 80.0; // km
+
+void main() {
+    ivec2 size = imageSize(hdr);
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size))) {
+        return;
+    }
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    vec3 direction = cloudRay(uv);
+    AtmosphereParameters atmosphere = pc.scene.atmosphere;
+    vec3 camera = atmospherePosition(pc.scene.cameraPosition);
+    vec3 sun = pc.scene.sunDirection;
+    Clouds clouds = pc.scene.clouds;
+
+    float end = kReach;
+    float ground = raySphereIntersectNearest(camera, direction, atmosphere.bottomRadius);
+    end = ground >= 0.0 ? min(end, ground) : end;
+    float depth = texelFetch(sceneDepth, pixel, 0).r;
+    if (depth > 0.0) {
+        vec2 ndc = (uv * 2.0 - 1.0) / pc.scene.projectionScale;
+        end = min(end, 0.001 * pc.scene.nearPlane / depth * sqrt(1.0 + dot(ndc, ndc)));
+    }
+    // Haze behind a cloud counts for what the cloud lets through.
+    ivec2 texel = ivec2(uv * vec2(imageSize(resolvedColor)));
+    float behind = clamp(imageLoad(resolvedColor, texel).a, 0.0, 1.0);
+    float cloudAt = imageLoad(resolvedDepth, texel).r;
+    cloudAt = 0.001 * (cloudAt < 0.0 ? -1.0 - cloudAt : cloudAt);
+
+    float cosTheta = dot(sun, direction);
+    float mie = henyeyGreensteinPhase(atmosphere.miePhaseG, -cosTheta);
+    float rayleigh = rayleighPhase(cosTheta);
+    const float kUniform = 1.0 / (4.0 * kPi);
+    // As much haze as the scene's surfaces were given.
+    float thickness = depth > 0.0 ? atmosphere.aerialDistanceScale : 1.0;
+
+    float jitter = fract(interleavedGradientNoise(vec2(pixel), 0u) +
+                         float(pc.scene.frameIndex % 1024u) * 0.6180339887);
+    float steps = float(pc.steps);
+    vec4 through = vec4(1.0);
+    vec4 lost = vec4(0.0);
+    float before = 0.0;
+    for (float i = 0.0; i < steps; i += 1.0) {
+        // Shorter near the camera, where there is more to see.
+        float next = end * (i + 1.0) * (i + 1.0) / (steps * steps);
+        float dt = next - before;
+        float t = before + jitter * dt;
+        before = next;
+        vec3 p = camera + direction * t;
+        float height = length(p);
+        Medium medium = sampleMedium(p);
+        vec4 passed = exp(-medium.extinction * dt * thickness);
+        vec4 part = through * (1.0 - passed) / max(medium.extinction, vec4(1e-9));
+        through *= passed;
+        if (cloudAt > 0.0 && t > cloudAt) {
+            part *= behind;
+        }
+        float sunCos = dot(sun, p / height);
+        vec3 world = vec3(pc.scene.cameraPosition.x + direction.x * t * 1000.0,
+                          (height - atmosphere.bottomRadius) * 1000.0,
+                          pc.scene.cameraPosition.z + direction.z * t * 1000.0);
+        float shade = 0.0;
+        for (int l = 0; l < int(clouds.grownLayers); ++l) {
+            shade += cloudLayerSunDepth(l, world);
+        }
+        if (raySphereIntersectNearest(p, sun, atmosphere.bottomRadius) < 0.0) {
+            // Straight from the sun, and all that comes through (clouds_march.glsl
+            // dims one layer under another alike).
+            float direct = exp(-shade);
+            float spread = 1.0 / (1.0 + 0.1 * shade) - direct;
+            lost += part * transmittanceSpectrum(height, sunCos) *
+                    (medium.scatteringMie * max(mie * (1.0 - direct) - kUniform * spread, 0.0) +
+                     medium.scatteringRayleigh * max(rayleigh * (1.0 - direct) - kUniform * spread, 0.0));
+        }
+    }
+    vec3 change = -spectrumToRgb(lost) * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
+    vec4 color = imageLoad(hdr, pixel);
+    imageStore(hdr, pixel, vec4(clamp(color.rgb + change, vec3(0.0), vec3(kMaxExposedLuminance)),
+                                color.a));
+}

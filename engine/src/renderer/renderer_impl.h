@@ -588,6 +588,7 @@ struct Renderer::Impl {
   // write through and the bindless descriptors.
   Image cloudBaseNoise;
   Image cloudDetailNoise;
+  Image cloudEddyNoise;
   Image cloudCurlNoise;
   Image weatherMap;
   // The cloud shadow map (RGBA16F, GENERAL): the march's output and its
@@ -625,6 +626,7 @@ struct Renderer::Impl {
   VkPipeline cloudResolvePipeline = VK_NULL_HANDLE;
   VkPipeline cloudCompositePipeline = VK_NULL_HANDLE;
   VkPipeline starsPipeline = VK_NULL_HANDLE;
+  VkPipeline cloudRaysPipeline = VK_NULL_HANDLE;
   VkPipeline skyCapturePipeline = VK_NULL_HANDLE;
   bool cloudsEnabled = true;
   // Clouds grown ahead of time (renderer_cloud_volume.cpp): a series of moments,

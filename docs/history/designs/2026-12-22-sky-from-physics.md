@@ -200,13 +200,33 @@ Recipes in tools/clouds/README.md; each about ten minutes long.
   ground blew out the sky: `exposure.glare` bounds the brightest twentieth.
 - Channels rolling off one by one turned orange clouds yellow: `Grade::hueHold`.
 
+## Beams and rows
+- `cloud_rays.comp` takes from the haze the sunlight clouds keep from it (one
+  fetch of the light grid a sample, any height), before the upscaler, which
+  averages its noise. Light that comes through a cloud counts, spread evenly.
+- The block of sky repeated every 6.4 km, in rows to the horizon. The plane is now
+  cut into triangles with the block shifted at random around each corner. In the
+  seams clouds shrink (water taken off the signed field) rather than fade, and
+  the seams wander, or they cut clouds along planes. The light inside a cloud
+  cut by a seam is still the whole cloud's.
+
+## The softness up close: eddies the grid can't hold
+A solver loses swirls smaller than six cells or so: 40 m at 6 m cells, a hundred
+pixels in a cloud overhead. That was the smooth, "liquid" look near by; the blend
+between moments (within 5 %), the grid's own size and the feeding were not.
+`cloudEddyPlace` carries the air on through six smaller sizes, by distances that
+give the surface its measured fractal dimension, 2.35. How much, place by place,
+comes from the grown wind: how far eddies one cell wide have turned in the few
+minutes air spends in a cloud (`markWindTurbulence`): median 0.8 in cumulus, 0.4
+in altocumulus and storms, 0.1 in cirrus, whose falling ice stays silky. The
+clouds pass went from about 60 to 100 ms and more at native 1440p: for the
+performance pass.
+
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
-- From 5000 m the 6.4 km block repeats in visible rows.
 - A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even
   shares a tenth of a thick cloud stayed opaque to the end and then vanished).
-- Storms (38.4 km at 75 m) hold up from afar only; near ones are smooth, and the
-  one storm repeats. A finer one doesn't fit the GPU.
+- Storms are grown at 75 m; the finest that fits the GPU, still smooth up close.
 - The weather doesn't choose among skies, and with grown clouds it no longer sets the
   cover.
 - Low clouds under a high layer are lit by a clear sky's light, not that layer's.
@@ -215,9 +235,8 @@ Measured or seen, not solved. How to solve them is not decided.
   top until it settles, then nothing. Native is not measured.
 - The view from inside the layer (the band above) has not been looked at with
   the grown clouds.
-- The rest of the sky: dusk is too bright (exposure), there is no moon, stars
-  or airglow, the haze is not shaded by clouds.
-- Clouds nearly overhead are soft, with smooth tongues; cause not found (above).
+- The moon and the stars stand still: nothing moves them with the clock yet, and
+  the stars are not the real ones.
 
 ## Checking against the reference
 Capture the engine with `--freeze-time --game-time 0` (the block then starts

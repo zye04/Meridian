@@ -444,6 +444,7 @@ static_assert(kCloudNoisePeriod % kWeatherCell == 0 && kCloudNoisePeriod % kBase
 // Volume sizes in texels (cloud_noise.comp).
 constexpr uint32_t kBaseNoiseSize = 128;
 constexpr uint32_t kDetailNoiseSize = 64;
+constexpr uint32_t kEddyNoiseSize = 64;
 constexpr uint32_t kCurlNoiseSize = 128;
 // The weather noise's time coordinate: one lattice unit per this many game
 // seconds (cells form and dissolve), periodic every kWeatherTimePeriod units.
@@ -503,6 +504,10 @@ struct CloudLightConstants {
 // Grown clouds of one height, over the others or under. Must match CloudLayer in
 // common.glsl.
 constexpr uint32_t kMaxCloudLayers = 2;
+// cloudTiles in cloud_volume.glsl: the wind's offset repeats after this many
+// blocks, over which this many corners of tiles lie.
+constexpr uint32_t kCloudTilePeriod = 64;
+constexpr uint32_t kCloudTiles = 71;
 struct GpuCloudLayer {
   // GpuCloudVolume of the moment before now and of the one after.
   VkDeviceAddress volume = 0;
@@ -515,8 +520,12 @@ struct GpuCloudLayer {
   // World heights that hold cloud (m).
   float bottom = 0.0f;
   float top = 0.0f;
+  // The block's width, and how many corners of tiles kCloudTilePeriod of it
+  // hold (0: it simply repeats).
+  float tileBlock = 0.0f;
+  uint32_t tiles = 0;
 };
-static_assert(sizeof(GpuCloudLayer) == 40);
+static_assert(sizeof(GpuCloudLayer) == 48);
 
 // Must match Clouds in common.glsl (see clouds.glsl).
 struct GpuClouds {
@@ -559,11 +568,12 @@ struct GpuClouds {
   float shadowStrength = 1.0f;
   // The grown clouds: how many layers (0 = none), the lowest first.
   uint32_t grownLayers = 0;
-  uint32_t grownPad = 0;
+  uint32_t eddyNoise = 0;
   GpuCloudLayer layers[kMaxCloudLayers];
-  float grownPad2[2] = {};
+  float eddies = 0.0f; // CloudSettings::eddies
+  float grownPad = 0.0f;
 };
-static_assert(sizeof(GpuClouds) == 256);
+static_assert(sizeof(GpuClouds) == 272);
 static_assert(offsetof(GpuClouds, layers) == 168);
 static_assert(offsetof(GpuClouds, windDisplacement) == 88);
 static_assert(offsetof(GpuClouds, shadowRight) == 96);
@@ -796,41 +806,41 @@ static_assert(offsetof(SceneData, wind) == 1960);
 static_assert(offsetof(SceneData, previousWind) == 2008);
 static_assert(offsetof(SceneData, weather) == 2056);
 static_assert(offsetof(SceneData, clouds) == 2096);
-static_assert(offsetof(SceneData, farField) == 2352);
-static_assert(offsetof(SceneData, gi) == 2376);
-static_assert(offsetof(SceneData, farShadowTexels) == 2384);
-static_assert(offsetof(SceneData, farShadowMode) == 2456);
-static_assert(offsetof(SceneData, shadowView) == 2464);
-static_assert(offsetof(SceneData, sunShadows) == 2480);
-static_assert(offsetof(SceneData, voxelPools) == 2912);
-static_assert(offsetof(SceneData, terrainShadowTexels) == 2944);
+static_assert(offsetof(SceneData, farField) == 2368);
+static_assert(offsetof(SceneData, gi) == 2392);
+static_assert(offsetof(SceneData, farShadowTexels) == 2400);
+static_assert(offsetof(SceneData, farShadowMode) == 2472);
+static_assert(offsetof(SceneData, shadowView) == 2480);
+static_assert(offsetof(SceneData, sunShadows) == 2496);
+static_assert(offsetof(SceneData, voxelPools) == 2928);
+static_assert(offsetof(SceneData, terrainShadowTexels) == 2960);
 // vec2 in GLSL (8-aligned), float[2] here: these hold only while the
 // 8-byte address before them keeps them on 8-byte boundaries.
-static_assert(offsetof(SceneData, terrainShadowOrigin) == 2952);
-static_assert(offsetof(SceneData, terrainShadowAlong) == 2960);
-static_assert(offsetof(SceneData, terrainShadowAcross) == 2968);
-static_assert(offsetof(SceneData, debugLight) == 3000);
-static_assert(offsetof(SceneData, voxelNear) == 3008);
-static_assert(offsetof(SceneData, voxelCoverage) == 3012);
-static_assert(offsetof(SceneData, foliageSpecularAa) == 3016);
-static_assert(offsetof(SceneData, leafLight) == 3020);
-static_assert(offsetof(SceneData, pad6) == 3024);
-static_assert(offsetof(SceneData, crownFill) == 3028);
-static_assert(offsetof(SceneData, terrainShadowFarTexels) == 3040);
-static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 3048);
-static_assert(offsetof(SceneData, terrainShadowFarTexel) == 3056);
-static_assert(offsetof(SceneData, terrainShadowFarSize) == 3060);
-static_assert(offsetof(SceneData, nearField) == 3064);
-static_assert(offsetof(SceneData, shadowCasterRadius) == 3068);
-static_assert(offsetof(SceneData, voxelFine) == 3072);
-static_assert(offsetof(SceneData, voxelLeafAmbient) == 3076);
-static_assert(offsetof(SceneData, skyReflection) == 3080);
-static_assert(offsetof(SceneData, shadeLight) == 3084);
-static_assert(offsetof(SceneData, farMatte) == 3088);
-static_assert(offsetof(SceneData, groundCanopy) == 3092);
-static_assert(offsetof(SceneData, moving) == 3096);
-static_assert(offsetof(SceneData, night) == 3104);
-static_assert(sizeof(SceneData) == 3216);
+static_assert(offsetof(SceneData, terrainShadowOrigin) == 2968);
+static_assert(offsetof(SceneData, terrainShadowAlong) == 2976);
+static_assert(offsetof(SceneData, terrainShadowAcross) == 2984);
+static_assert(offsetof(SceneData, debugLight) == 3016);
+static_assert(offsetof(SceneData, voxelNear) == 3024);
+static_assert(offsetof(SceneData, voxelCoverage) == 3028);
+static_assert(offsetof(SceneData, foliageSpecularAa) == 3032);
+static_assert(offsetof(SceneData, leafLight) == 3036);
+static_assert(offsetof(SceneData, pad6) == 3040);
+static_assert(offsetof(SceneData, crownFill) == 3044);
+static_assert(offsetof(SceneData, terrainShadowFarTexels) == 3056);
+static_assert(offsetof(SceneData, terrainShadowFarOrigin) == 3064);
+static_assert(offsetof(SceneData, terrainShadowFarTexel) == 3072);
+static_assert(offsetof(SceneData, terrainShadowFarSize) == 3076);
+static_assert(offsetof(SceneData, nearField) == 3080);
+static_assert(offsetof(SceneData, shadowCasterRadius) == 3084);
+static_assert(offsetof(SceneData, voxelFine) == 3088);
+static_assert(offsetof(SceneData, voxelLeafAmbient) == 3092);
+static_assert(offsetof(SceneData, skyReflection) == 3096);
+static_assert(offsetof(SceneData, shadeLight) == 3100);
+static_assert(offsetof(SceneData, farMatte) == 3104);
+static_assert(offsetof(SceneData, groundCanopy) == 3108);
+static_assert(offsetof(SceneData, moving) == 3112);
+static_assert(offsetof(SceneData, night) == 3120);
+static_assert(sizeof(SceneData) == 3232);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {

@@ -65,6 +65,9 @@ The other skies, each about ten minutes long:
     ./refine a0.bin a1.bin 512 128 25 25 2800 6400 6400 2700
     Z0IN=2800 START=300 STATE=0 ./refine a1.bin sky 1024 96 12.5 12.5 3500 6400 6400 900.5 5
 
+    # The same in patches with blue between them: before the second line,
+    python3 patches.py a0.bin 3600 4300 7e-4 .5 4000
+
     # Cirrus (streaks) and cirrocumulus (cells; START=1500), 25.6 km wide, of ice:
     nvcc -DICE ... refine.cu -lcufft -lgomp -o refine-ice
     python3 cirrus.py ci.bin streaks

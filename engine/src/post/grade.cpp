@@ -289,9 +289,13 @@ Vec3 cameraDisplay(Vec3 rec709, float straight, float hueHold) {
   };
   const Vec3 light = componentwise(rec709, [](float x) { return std::max(x, 0.0f); });
   const Vec3 each = componentwise(light, curve);
-  const float peak = std::max({light.x, light.y, light.z, 1e-6f});
+  // Near the brightest channel, but smooth where two are alike: the crease of a
+  // plain maximum drew contour lines in white clouds through the LUT.
+  const Vec3 cube = componentwise(light, [](float x) { return x * x * x; });
+  const float peak = std::max(dot(cube, light) / std::max(cube.x + cube.y + cube.z, 1e-18f), 1e-6f);
   const float hold = hueHold * std::exp(-std::max(peak - 1.0f, 0.0f) / kHueHoldBleach);
-  return each * (1.0f - hold) + light * (curve(peak) / peak * hold);
+  const Vec3 held = componentwise(light * (curve(peak) / peak), [](float x) { return std::min(x, 1.0f); });
+  return each * (1.0f - hold) + held * hold;
 }
 
 float shaperEncode(float x) {

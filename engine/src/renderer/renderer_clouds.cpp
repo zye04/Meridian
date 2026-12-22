@@ -59,6 +59,10 @@ void Renderer::Impl::createClouds() {
   cloudDetailNoise =
       createImage(kNoiseFormat, {kDetailNoiseSize, kDetailNoiseSize, kDetailNoiseSize},
                   kNoiseUsage, VK_IMAGE_ASPECT_COLOR_BIT, detailLevels);
+  cloudEddyNoise = createImage(VK_FORMAT_R8G8B8A8_SNORM,
+                               {kEddyNoiseSize, kEddyNoiseSize, kEddyNoiseSize},
+                               VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                               VK_IMAGE_ASPECT_COLOR_BIT);
   cloudCurlNoise = createImage(VK_FORMAT_R16G16B16A16_SFLOAT, {kCurlNoiseSize, kCurlNoiseSize, 1},
                                VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
                                VK_IMAGE_ASPECT_COLOR_BIT);
@@ -90,7 +94,7 @@ void Renderer::Impl::createClouds() {
 
   // Must match cloud_noise.comp, weather_map.comp, cloud_shadow.comp and
   // cloud_shadow_blur.comp.
-  constexpr uint32_t kCloudBindings = 6;
+  constexpr uint32_t kCloudBindings = 7;
   VkDescriptorSetLayoutBinding bindings[kCloudBindings]{};
   for (uint32_t b = 0; b < kCloudBindings; ++b) {
     bindings[b] = {b, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
@@ -122,7 +126,8 @@ void Renderer::Impl::createClouds() {
       {VK_NULL_HANDLE, cloudCurlNoise.view, VK_IMAGE_LAYOUT_GENERAL},
       {VK_NULL_HANDLE, weatherMap.view, VK_IMAGE_LAYOUT_GENERAL},
       {VK_NULL_HANDLE, cloudShadowRaw.view, VK_IMAGE_LAYOUT_GENERAL},
-      {VK_NULL_HANDLE, cloudShadowMap.view, VK_IMAGE_LAYOUT_GENERAL}};
+      {VK_NULL_HANDLE, cloudShadowMap.view, VK_IMAGE_LAYOUT_GENERAL},
+      {VK_NULL_HANDLE, cloudEddyNoise.view, VK_IMAGE_LAYOUT_GENERAL}};
   VkWriteDescriptorSet writes[kCloudBindings]{};
   for (uint32_t b = 0; b < kCloudBindings; ++b) {
     writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -151,7 +156,7 @@ void Renderer::Impl::createClouds() {
   VkPipeline noisePipeline = createComputePipeline(dev, "cloud_noise.comp", cloudLayout);
 
   submitNow([&](VkCommandBuffer cmd) {
-    for (const Image *image : {&cloudBaseNoise, &cloudDetailNoise, &cloudCurlNoise, &weatherMap,
+    for (const Image *image : {&cloudBaseNoise, &cloudDetailNoise, &cloudEddyNoise, &cloudCurlNoise, &weatherMap,
                                &cloudShadowRaw, &cloudShadowMap, &skyCapture}) {
       transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
                             VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0,
@@ -205,20 +210,23 @@ void Renderer::Impl::createClouds() {
   cloudResolvePipeline = createComputePipeline(dev, "clouds_resolve.comp", cloudMarchLayout);
   cloudCompositePipeline = createComputePipeline(dev, "clouds_composite.comp", cloudMarchLayout);
   starsPipeline = createComputePipeline(dev, "stars.comp", cloudMarchLayout);
+  cloudRaysPipeline = createComputePipeline(dev, "cloud_rays.comp", cloudMarchLayout);
   skyCapturePipeline = createComputePipeline(dev, "sky_capture.comp", cloudMarchLayout);
   createCloudTargets();
 
-  if (textures.size() + 6 > kMaxTextures) {
+  if (textures.size() + 7 > kMaxTextures) {
     throw std::runtime_error("texture table is full");
   }
   const auto first = static_cast<uint32_t>(textures.size());
-  textures.resize(textures.size() + 6);
+  textures.resize(textures.size() + 7);
   clouds.weatherMap = first;
   clouds.baseNoise = first + 1;
   clouds.detailNoise = first + 2;
   clouds.curlNoise = first + 3;
   clouds.shadowMap = first + 4;
   clouds.skyCapture = first + 5;
+  clouds.eddyNoise = first + 6;
+  writeTexture(clouds.eddyNoise, cloudEddyNoise.view, textureSampler, VK_IMAGE_LAYOUT_GENERAL);
   writeTexture(clouds.weatherMap, weatherMap.view, linearSampler, VK_IMAGE_LAYOUT_GENERAL);
   writeTexture(clouds.baseNoise, cloudBaseNoise.view, textureSampler, VK_IMAGE_LAYOUT_GENERAL);
   writeTexture(clouds.detailNoise, cloudDetailNoise.view, textureSampler, VK_IMAGE_LAYOUT_GENERAL);
@@ -232,6 +240,7 @@ void Renderer::Impl::destroyClouds() {
   destroyPipeline(dev, skyCapturePipeline);
   destroyPipeline(dev, cloudCompositePipeline);
   destroyPipeline(dev, starsPipeline);
+  destroyPipeline(dev, cloudRaysPipeline);
   destroyPipeline(dev, cloudResolvePipeline);
   destroyPipeline(dev, cloudMarchPipeline);
   vkDestroyPipelineLayout(dev, cloudMarchLayout, nullptr);
@@ -245,7 +254,7 @@ void Renderer::Impl::destroyClouds() {
   for (VkImageView view : cloudNoiseLevel0) {
     vkDestroyImageView(dev, view, nullptr);
   }
-  for (Image *image : {&cloudBaseNoise, &cloudDetailNoise, &cloudCurlNoise, &weatherMap,
+  for (Image *image : {&cloudBaseNoise, &cloudDetailNoise, &cloudEddyNoise, &cloudCurlNoise, &weatherMap,
                        &cloudShadowRaw, &cloudShadowMap, &skyCapture}) {
     destroyImage(*image);
   }
@@ -512,6 +521,13 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   }
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudCompositePipeline);
   vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
+  if (clouds.grownLayers > 0 && cloudSettings.raySteps > 0) {
+    memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute, kStorage);
+    push.steps = static_cast<uint32_t>(cloudSettings.raySteps);
+    vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudRaysPipeline);
+    vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
+  }
 }
 
 // After the upscaler, while the sun is down.
