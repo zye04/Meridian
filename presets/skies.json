@@ -12,8 +12,8 @@
     {"sky": "alto", "cover": 0.98}
   ],
   "high": [
-    {"sky": "cirrus", "cover": 0.5},
-    {"sky": "cirrocumulus", "cover": 0.9}
+    {"sky": "cirrus", "cover": 0.57},
+    {"sky": "cirrocumulus", "cover": 0.84}
   ],
   "storm": [
     {"sky": "storm", "cover": 0.47}

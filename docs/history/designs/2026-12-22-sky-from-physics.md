@@ -367,6 +367,9 @@ researched techniques; its report: `~/.cache/meridian-clouds/work-2026-12-22/res
 - A brick's index entry holds its place in the atlas as it is read, without divisions, and
   which eighths of the brick hold any cloud: in the others a sample is none without the eight
   fetches a cubic filter takes, or their like. The same picture, 0.2 to 0.35 ms.
+- Cirrus and cirrocumulus are grown anew at 12.5 m, not 25, in blocks of 12.8 km: fine fibres where
+  there were soft streaks. In six of seven views 0.3 to 0.7 ms faster, straight up 1.4 slower;
+  0.6 GB more memory at the most (14.0). Skies of one height must share a grid, hence both.
 - Each region of the picture has an exposure of its own beside the whole's
   (`local_light.comp`, `exposure.local-*`): a bilateral grid keeps bright cloud and the dark hill
   before it apart. White in the sky over the dark hillside went from 9.4 to 0.0 %, with
@@ -396,7 +399,6 @@ Tried and dropped:
 Measured or seen, not solved, not solved. How to solve them is not decided.
 - A storm's rain ends in faint upright edges where its tile does, seen against the light
   under an anvil (at the finest march too), and is a little darker at normal steps than at fine ones.
-- Cirrus and cirrocumulus are grown at 25 m, cumulus at 6: no fine fibres in them.
 - Clouds far off are a little soft: read from the light's grid, and by turns.
 - A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even
   shares a tenth of a thick cloud stayed opaque to the end and then vanished).

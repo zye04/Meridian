@@ -86,11 +86,12 @@ The other skies, each about ten minutes long:
     # The same in patches with blue between them: before the second line,
     python3 patches.py a0.bin 3600 4300 7e-4 .5 4000
 
-    # Cirrus (streaks) and cirrocumulus (cells; START=1500), 25.6 km wide, of ice:
+    # Cirrus (streaks) and cirrocumulus (cells; START=1500, 2100.5 s), 12.8 km wide, of ice:
     nvcc -DICE ... refine.cu -lcufft -lgomp -o refine-ice
-    python3 cirrus.py ci.bin streaks
+    python3 cirrus.py ci.bin streaks 4 50
     PS=100000 RIM=0 ROOT=8000 STATE=0 START=900 \
-        ./refine-ice ci.bin sky 1024 128 25 25 6600 12800 12800 1500.5 10
+        ./refine-ice ci.bin sky 1024 208 12.5 12.5 7200 6400 6400 1500.5 10
+    # At 25 m (cirrus.py without the 4 50; 1024 128 25 25 6600 12800 12800) they are soft.
 
     # Thunderstorms, 38.4 km wide at 75 m, for a sky seen from afar:
     NB=1 DAMP=.5 ./simulate storm 256 144 150 125 1500 st150.bin
