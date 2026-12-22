@@ -10,8 +10,8 @@
 layout(local_size_x = 1, local_size_y = 1, local_size_z = 64) in;
 layout(set = 0, binding = 5, rgba32f) uniform writeonly image2D multiScatteringOut;
 
-shared vec3 multiScatteringAs1Shared[64];
-shared vec3 luminanceShared[64];
+shared vec4 multiScatteringAs1Shared[64];
+shared vec4 luminanceShared[64];
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
@@ -56,10 +56,10 @@ void main() {
 
     if (sampleIndex == 0u) {
         const float kIsotropicPhase = 1.0 / kSphereSolidAngle;
-        vec3 multiScatteringAs1 = multiScatteringAs1Shared[0] * kIsotropicPhase;
-        vec3 secondOrder = luminanceShared[0] * kIsotropicPhase;
+        vec4 multiScatteringAs1 = multiScatteringAs1Shared[0] * kIsotropicPhase;
+        vec4 secondOrder = luminanceShared[0] * kIsotropicPhase;
         // Geometric series over all scattering orders: 1 / (1 - r).
-        vec3 luminance = secondOrder / (1.0 - multiScatteringAs1);
-        imageStore(multiScatteringOut, pixel, vec4(luminance, 1.0));
+        vec4 luminance = secondOrder / (1.0 - multiScatteringAs1);
+        imageStore(multiScatteringOut, pixel, luminance);
     }
 }

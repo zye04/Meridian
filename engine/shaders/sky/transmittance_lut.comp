@@ -24,5 +24,5 @@ void main() {
     vec3 direction = vec3(sqrt(1.0 - viewZenithCos * viewZenithCos), viewZenithCos, 0.0);
     ScatteringResult result = integrateScatteredLuminance(
         position, direction, direction, 40.0, false, false, false, false, 9e6);
-    imageStore(transmittanceOut, pixel, vec4(exp(-result.opticalDepth), 1.0));
+    imageStore(transmittanceOut, pixel, exp(-result.opticalDepth));
 }

@@ -10,6 +10,7 @@
 // Camera rays skim kilometres of 0.5 m cells; shadow rays rarely do.
 #define TERRAIN_MARCH_STEPS 1024u
 #define TERRAIN_MARCH_HIT_AT_END
+#define TERRAIN_MARCH_CURVED
 #define SURFACE_FRAGMENT
 #include "common.glsl"
 #include "atmosphere.glsl"
@@ -110,10 +111,15 @@ void main() {
         outNormalRoughness = vec4(0.0);
         gl_FragDepth = 0.0;
     } else {
-        vec4 current = pc.scene.currentViewProjection * vec4(start.relative, 1.0);
+        // Terrain is hit on the round planet, objects on the flat map (they
+        // stand close enough).
+        vec4 current = pc.scene.currentViewProjection *
+                       (start.terrain ? displayedPosition(pc.scene, start.relative)
+                                      : vec4(start.relative, 1.0));
         vec3 before = start.relative + (pc.scene.cameraPosition - pc.scene.previousCameraPosition) -
                       windMotion(start);
-        vec4 previous = pc.scene.previousViewProjection * vec4(before, 1.0);
+        vec4 previous = pc.scene.previousViewProjection *
+                        (start.terrain ? displayedPosition(pc.scene, before) : vec4(before, 1.0));
         outMotion = (previous.xy / previous.w - current.xy / current.w) * 0.5;
         outNormalRoughness = vec4(start.normal, start.perceptualRoughness);
         gl_FragDepth = current.z / current.w;

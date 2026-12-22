@@ -46,7 +46,9 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
         hit.hit = true;
         hit.terrain = true;
         hit.t = terrainT;
+        // On the flat map, where the surface is looked up.
         hit.position = origin + direction * terrainT;
+        hit.position.y += terrainRayLift(pc.scene, direction, terrainT);
         hit.geometricNormal = vec3(0.0, 1.0, 0.0);
         hit.normal = hit.geometricNormal;
         hit.uv = vec2(0.0);

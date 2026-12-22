@@ -1,6 +1,9 @@
 #include <doctest/doctest.h>
+#include <meridian/renderer/renderer.h>
+#include <meridian/sky/spectrum.h>
 #include <meridian/sky/weather.h>
 
+#include <array>
 #include <cmath>
 #include <vector>
 
@@ -157,5 +160,21 @@ TEST_CASE("Beer shadow optical depth matches brute force on a uniform column") {
     CAPTURE(opticalDepth);
     CAPTURE(modelled);
     CHECK(std::abs(modelled - opticalDepth) <= 0.05 * total);
+  }
+}
+
+TEST_CASE("the atmosphere's four wavelengths follow its colors") {
+  // Air scatters as the wavelength to the power -4.
+  const std::array<float, 4> air = meridian::toSpectrum(meridian::Atmosphere{}.rayleighScattering);
+  for (size_t i = 0; i < air.size(); ++i) {
+    const float expected = 0.0331f * std::pow(440.0f / meridian::kSpectrumWavelengths[i], 4.0f);
+    CHECK(air[i] == doctest::Approx(expected).epsilon(0.02));
+  }
+  // Grey stays grey, and none stays none.
+  for (const float haze : meridian::toSpectrum({0.004f, 0.004f, 0.004f})) {
+    CHECK(haze == doctest::Approx(0.004f));
+  }
+  for (const float none : meridian::toSpectrum({0.0f, 0.0f, 0.0f})) {
+    CHECK(none == 0.0f);
   }
 }

@@ -166,6 +166,22 @@ float terrainCellMax(SceneBuffer scene, uint level, uvec2 c) {
     return t.minHeight + t.heightScale * float(v >> 16);
 }
 
+// The path tracers' rays are straight over a round planet, as the raster
+// path shows it (displayedPosition); the heightfield is stored flat. Over the
+// flat map such a ray bends up by terrainRayLift(t) = k t^2: it clears the
+// ground past the horizon instead of skimming it for hundreds of kilometres.
+float terrainRayBend(SceneBuffer scene, vec3 direction) {
+#ifdef TERRAIN_MARCH_CURVED
+    return dot(direction.xz, direction.xz) / (2000.0 * scene.atmosphere.bottomRadius);
+#else
+    return 0.0;
+#endif
+}
+
+float terrainRayLift(SceneBuffer scene, vec3 direction, float t) {
+    return terrainRayBend(scene, direction) * t * t;
+}
+
 #ifdef TERRAIN_MARCH_BRUTE_FORCE
 // Reference for A/B checks: bilinear height every 1 m for 2 km, then every
 // 8 m (the hit distance is the first sample below the surface).
@@ -178,6 +194,7 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
     float s = 0.0;
     while (s < maxDistance) {
         vec3 p = origin + s * direction;
+        p.y += terrainRayLift(scene, direction, s);
         if (p.y > top && direction.y >= 0.0) {
             return -1.0;
         }
@@ -211,9 +228,24 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
     }
     float tEnd = maxDistance;
     float top = terrainCellMax(scene, t.pyramidLevels, uvec2(0u));
-    if (direction.y > 0.0) {
+    float bend = terrainRayBend(scene, direction);
+    if (bend > 1e-12) {
+        // Where the ray leaves the terrain's height for good: the larger root
+        // of bend s^2 + direction.y s + origin.y - top.
+        float disc = direction.y * direction.y - 4.0 * bend * (origin.y - top);
+        if (disc < 0.0) {
+            return -1.0;
+        }
+        float root = sqrt(disc);
+        float leaves = direction.y > 0.0 ? 2.0 * (top - origin.y) / (direction.y + root)
+                                         : (root - direction.y) / (2.0 * bend);
+        tEnd = min(tEnd, leaves);
+    } else if (direction.y > 0.0) {
         tEnd = min(tEnd, (top - origin.y) / direction.y);
     }
+    // The ray's lowest point.
+    float sLowest = bend > 1e-12 ? -direction.y / (2.0 * bend)
+                                 : (direction.y > 0.0 ? -1.0 : 1e30);
     vec2 size = vec2(float(t.width), float(t.height));
     vec2 g0 = (origin.xz - terrainSampleOrigin(t)) / t.spacing;
     vec2 dg = direction.xz / t.spacing;
@@ -224,7 +256,13 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
     // A ray that starts on a boundary (odd-metre coordinates lie on the 2 m
     // samples, GI probe columns among them) takes the cell it moves into:
     // the one behind would exit at once, which reads as an edge cell.
+    // It grows with the distance, past the rounding of the ray's position in
+    // cells: from ~15 km on a fixed one lands in the cell just left, again
+    // and again, until the steps run out.
     const float kNudge = 0.01;
+    const float kNudgeRounding = 1.0 / float(1 << 21);
+    float reach = max(abs(dg.x), abs(dg.y));
+    float start = max(abs(g0.x), abs(g0.y));
     vec2 nudge = kNudge * vec2(equal(g0, floor(g0)));
 
     float s = 0.0;
@@ -278,9 +316,11 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
             float k1 = s10 - s00;
             float k2 = s01 - s00;
             float k3 = s00 - s10 - s01 + s11;
-            float c0 = s00 + k1 * f.x + k2 * f.y + k3 * f.x * f.y - (origin.y + s * direction.y);
-            float b = k1 * dl.x + k2 * dl.y + k3 * (f.x * dl.y + f.y * dl.x) - direction.y;
-            float a = k3 * dl.x * dl.y;
+            float c0 = s00 + k1 * f.x + k2 * f.y + k3 * f.x * f.y -
+                       (origin.y + s * (direction.y + s * bend));
+            float b = k1 * dl.x + k2 * dl.y + k3 * (f.x * dl.y + f.y * dl.x) -
+                      (direction.y + 2.0 * bend * s);
+            float a = k3 * dl.x * dl.y - bend;
             float u = sNext - s;
             float peak = max(c0, c0 + u * (b + u * a));
             float vertex = a < 0.0 ? -b / (2.0 * a) : -1.0;
@@ -294,7 +334,7 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
                     return s;
                 }
                 float root = u;
-                if (abs(a) < 1e-9) {
+                if (abs(a) < 1e-12) {
                     root = -c0 / b;
                 } else {
                     float disc = max(b * b - 4.0 * a * c0, 0.0);
@@ -306,14 +346,17 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
                 return s + clamp(root, 0.0, u);
             }
         } else {
-            float rayLow = origin.y + (direction.y > 0.0 ? s : sNext) * direction.y;
+            float low = clamp(sLowest, s, sNext);
+            float rayLow = origin.y + low * (direction.y + low * bend);
             if (rayLow <= terrainCellMax(scene, level, uvec2(cell))) {
                 --level;
                 continue;
             }
         }
-        s = sNext;
-        nudge = kNudge * vec2(lessThanEqual(axisExit, vec2(sNext)));
+        // Always at least to the next float.
+        s = max(sNext, uintBitsToFloat(floatBitsToUint(s) + 1u));
+        nudge = max(kNudge, kNudgeRounding * (start + s * reach)) *
+                vec2(lessThanEqual(axisExit, vec2(sNext)));
         level = min(level + 1u, t.pyramidLevels);
     }
 #ifdef TERRAIN_MARCH_HIT_AT_END

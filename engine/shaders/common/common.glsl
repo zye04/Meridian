@@ -304,27 +304,26 @@ mat4 placedTransform(PlacedInstance instance) {
 // Must match AtmosphereParameters in C++. Distances in km, coefficients
 // per km.
 struct AtmosphereParameters {
-    vec3 rayleighScattering;
-    float bottomRadius;
-    vec3 mieScattering;
-    float topRadius;
-    vec3 mieExtinction;
-    float rayleighDensityExpScale;
-    vec3 absorptionExtinction;
-    float mieDensityExpScale;
+    // 1/km at the four wavelengths of atmosphere.glsl.
+    vec4 rayleighScattering;
+    vec4 mieScattering;
+    vec4 mieExtinction;
+    vec4 absorptionExtinction;
     vec3 groundAlbedo;
     float miePhaseG;
-    // Ozone: a tent profile of two linear layers.
-    float absorptionLayerWidth;
-    float absorption0Linear;
-    float absorption0Constant;
-    float absorption1Linear;
-    float absorption1Constant;
+    float bottomRadius;
+    float topRadius;
+    float rayleighDensityExpScale;
+    float mieDensityExpScale;
     float mieLayerLow;
     float mieLayerHigh;
     float mieBackground;
     float mieBackgroundExpScale;
+    // Ozone: densest at a height (km), falling linearly to zero on both sides.
+    float ozonePeak;
+    float ozoneHalfWidth;
     float aerialDistanceScale;
+    float pad;
 };
 
 // Must match GpuTerrainLayer in C++.

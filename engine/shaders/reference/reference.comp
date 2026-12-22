@@ -9,6 +9,7 @@
 // Camera rays skim kilometres of 0.5 m cells; shadow rays rarely do.
 #define TERRAIN_MARCH_STEPS 1024u
 #define TERRAIN_MARCH_HIT_AT_END
+#define TERRAIN_MARCH_CURVED
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #define SHADING_PIXEL shadingPixel
 #include "common.glsl"

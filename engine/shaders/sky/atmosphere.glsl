@@ -4,6 +4,9 @@
 // github.com/sebh/UnrealEngineSkyAtmosphere (MIT, Copyright 2020 Epic Games).
 // Changes from the reference: Y is up instead of Z, and all lookup tables are
 // computed with a sun illuminance of 1 and scaled by the real sun at use.
+// It works at four wavelengths instead of three (sky/spectrum.h has why): the
+// transmittance and multiple-scattering tables hold those, the sky-view and
+// aerial perspective tables color.
 //
 // Distances are in kilometers. The planet center is at the origin of
 // "atmosphere space"; world positions convert with atmospherePosition().
@@ -21,6 +24,19 @@ const float kMultiScatteringLutSize = 32.0;
 const vec2 kSkyViewLutSize = vec2(192.0, 108.0);
 const float kAerialPerspectiveSlices = 32.0;
 const float kAerialPerspectiveKmPerSlice = 4.0;
+
+// Linear Rec.709, relative to the sun above the air, from light at 440, 510,
+// 570 and 630 nm; the rows sum to 1.
+vec3 spectrumToRgb(vec4 s) {
+    return max(vec3(dot(s, vec4(0.07866, -0.44771, 0.56907, 0.79998)),
+                    dot(s, vec4(-0.09975, 0.56798, 0.58266, -0.05089)),
+                    dot(s, vec4(0.88021, 0.28175, -0.15476, -0.00720))), vec3(0.0));
+}
+
+// A surface color at the four wavelengths.
+vec4 rgbToSpectrum(vec3 c) {
+    return vec4(c.b, mix(c.b, c.g, 0.64), mix(c.g, c.r, 0.15), mix(c.g, c.r, 0.62));
+}
 
 layout(set = 0, binding = 0) uniform sampler2D transmittanceLut;
 layout(set = 0, binding = 1) uniform sampler2D multiScatteringLut;
@@ -64,10 +80,10 @@ float fromSubUvsToUnit(float u, float resolution) {
 }
 
 struct Medium {
-    vec3 scattering;
-    vec3 extinction;
-    vec3 scatteringMie;
-    vec3 scatteringRayleigh;
+    vec4 scattering;
+    vec4 extinction;
+    vec4 scatteringMie;
+    vec4 scatteringRayleigh;
 };
 
 Medium sampleMedium(vec3 position) {
@@ -79,11 +95,8 @@ Medium sampleMedium(vec3 position) {
             (1.0 - smoothstep(atmosphere.mieLayerLow, atmosphere.mieLayerHigh, height)) +
         atmosphere.mieBackground * exp(atmosphere.mieBackgroundExpScale * height);
     float densityRayleigh = exp(atmosphere.rayleighDensityExpScale * height);
-    float densityOzone = clamp(
-        height < atmosphere.absorptionLayerWidth
-            ? atmosphere.absorption0Linear * height + atmosphere.absorption0Constant
-            : atmosphere.absorption1Linear * height + atmosphere.absorption1Constant,
-        0.0, 1.0);
+    float densityOzone =
+        max(0.0, 1.0 - abs(height - atmosphere.ozonePeak) / atmosphere.ozoneHalfWidth);
 
     Medium m;
     m.scatteringMie = densityMie * atmosphere.mieScattering;
@@ -135,11 +148,15 @@ void transmittanceLutParameters(vec2 uv, out float viewHeight,
     viewZenithCos = clamp(viewZenithCos, -1.0, 1.0);
 }
 
-vec3 transmittanceToSun(float height, float sunZenithCos) {
-    return textureLod(transmittanceLut, transmittanceLutUv(height, sunZenithCos), 0.0).rgb;
+vec4 transmittanceSpectrum(float height, float sunZenithCos) {
+    return textureLod(transmittanceLut, transmittanceLutUv(height, sunZenithCos), 0.0);
 }
 
-vec3 multipleScattering(vec3 position, float sunZenithCos) {
+vec3 transmittanceToSun(float height, float sunZenithCos) {
+    return spectrumToRgb(transmittanceSpectrum(height, sunZenithCos));
+}
+
+vec4 multipleScattering(vec3 position, float sunZenithCos) {
     AtmosphereParameters atmosphere = pc.scene.atmosphere;
     vec2 uv = clamp(vec2(sunZenithCos * 0.5 + 0.5,
                          (length(position) - atmosphere.bottomRadius) /
@@ -147,7 +164,7 @@ vec3 multipleScattering(vec3 position, float sunZenithCos) {
                     0.0, 1.0);
     uv = vec2(fromUnitToSubUvs(uv.x, kMultiScatteringLutSize),
               fromUnitToSubUvs(uv.y, kMultiScatteringLutSize));
-    return textureLod(multiScatteringLut, uv, 0.0).rgb;
+    return textureLod(multiScatteringLut, uv, 0.0);
 }
 
 // The sky-view LUT is indexed by view zenith (non-linear, packing detail
@@ -228,10 +245,10 @@ bool moveToTopAtmosphere(inout vec3 position, vec3 direction) {
 }
 
 struct ScatteringResult {
-    vec3 luminance;
-    vec3 opticalDepth;
-    vec3 transmittance;
-    vec3 multiScatteringAs1;
+    vec4 luminance;
+    vec4 opticalDepth;
+    vec4 transmittance;
+    vec4 multiScatteringAs1;
 };
 
 // Ray marches single scattering (plus the multiple-scattering LUT term)
@@ -244,10 +261,10 @@ ScatteringResult integrateScatteredLuminance(
     bool groundBounce, float tMaxLimit) {
     AtmosphereParameters atmosphere = pc.scene.atmosphere;
     ScatteringResult result;
-    result.luminance = vec3(0.0);
-    result.opticalDepth = vec3(0.0);
-    result.transmittance = vec3(1.0);
-    result.multiScatteringAs1 = vec3(0.0);
+    result.luminance = vec4(0.0);
+    result.opticalDepth = vec4(0.0);
+    result.transmittance = vec4(1.0);
+    result.multiScatteringAs1 = vec4(0.0);
 
     float tBottom = raySphereIntersectNearest(position, direction, atmosphere.bottomRadius);
     float tTop = raySphereIntersectNearest(position, direction, atmosphere.topRadius);
@@ -275,7 +292,7 @@ ScatteringResult integrateScatteredLuminance(
     float rayleighPhaseValue = rayleighPhase(cosTheta);
     const float uniformPhase = 1.0 / (4.0 * kPi);
 
-    vec3 throughput = vec3(1.0);
+    vec4 throughput = vec4(1.0);
     float t = 0.0;
     float dt = tMax / sampleCount;
     const float kSampleSegmentT = 0.3;
@@ -295,16 +312,16 @@ ScatteringResult integrateScatteredLuminance(
         vec3 p = position + t * direction;
 
         Medium medium = sampleMedium(p);
-        vec3 sampleOpticalDepth = medium.extinction * dt;
-        vec3 sampleTransmittance = exp(-sampleOpticalDepth);
+        vec4 sampleOpticalDepth = medium.extinction * dt;
+        vec4 sampleTransmittance = exp(-sampleOpticalDepth);
         result.opticalDepth += sampleOpticalDepth;
 
         float height = length(p);
         vec3 up = p / height;
         float sunZenithCos = dot(sunDirection, up);
-        vec3 sunTransmittance = transmittanceToSun(height, sunZenithCos);
+        vec4 sunTransmittance = transmittanceSpectrum(height, sunZenithCos);
 
-        vec3 phaseTimesScattering = mieRayleighPhase
+        vec4 phaseTimesScattering = mieRayleighPhase
             ? medium.scatteringMie * miePhase + medium.scatteringRayleigh * rayleighPhaseValue
             : medium.scattering * uniformPhase;
 
@@ -312,20 +329,20 @@ ScatteringResult integrateScatteredLuminance(
             p - kPlanetRadiusOffset * up, sunDirection, atmosphere.bottomRadius);
         float earthShadow = tEarth >= 0.0 ? 0.0 : 1.0;
 
-        vec3 multiScattered = useMultiScattering
+        vec4 multiScattered = useMultiScattering
                                   ? multipleScattering(p, sunZenithCos)
-                                  : vec3(0.0);
+                                  : vec4(0.0);
 
-        vec3 S = earthShadow * sunTransmittance * phaseTimesScattering +
+        vec4 S = earthShadow * sunTransmittance * phaseTimesScattering +
                  multiScattered * medium.scattering;
 
         // Analytic integration over the step (Hillaire 2015, Frostbite).
-        vec3 safeExtinction = max(medium.extinction, vec3(1e-9));
-        vec3 multiScatteringIntegral =
+        vec4 safeExtinction = max(medium.extinction, vec4(1e-9));
+        vec4 multiScatteringIntegral =
             (medium.scattering - medium.scattering * sampleTransmittance) / safeExtinction;
         result.multiScatteringAs1 += throughput * multiScatteringIntegral;
 
-        vec3 Sint = (S - S * sampleTransmittance) / safeExtinction;
+        vec4 Sint = (S - S * sampleTransmittance) / safeExtinction;
         result.luminance += throughput * Sint;
         throughput *= sampleTransmittance;
     }
@@ -336,8 +353,8 @@ ScatteringResult integrateScatteredLuminance(
         vec3 up = p / height;
         float sunZenithCos = dot(sunDirection, up);
         float NdotL = clamp(dot(up, sunDirection), 0.0, 1.0);
-        result.luminance += transmittanceToSun(height, sunZenithCos) * throughput *
-                            NdotL * atmosphere.groundAlbedo / kPi;
+        result.luminance += transmittanceSpectrum(height, sunZenithCos) * throughput *
+                            NdotL * rgbToSpectrum(atmosphere.groundAlbedo) / kPi;
     }
 
     result.transmittance = throughput;

@@ -201,6 +201,8 @@ struct TerrainMaterial {
 // A planet's atmosphere, in kilometers and per-kilometer coefficients.
 // Defaults are Earth's (Bruneton 2017 / Hillaire 2020). Change them for other
 // worlds: radius, air density (Rayleigh), haze (Mie), ozone, ground color.
+// Red, green and blue stand for 680, 550 and 440 nm (sky/spectrum.h); of the
+// ozone only green counts, its color is the gas's own.
 struct Atmosphere {
   float bottomRadius = 6360.0f;
   float topRadius = 6460.0f;

@@ -53,6 +53,6 @@ void main() {
         position, direction, pc.scene.sunDirection, sampleCount, false, true, true,
         false, tMax);
     // Stored as luminance and mean transmittance.
-    float transmittance = dot(result.transmittance, vec3(1.0 / 3.0));
-    imageStore(aerialPerspectiveOut, voxel, vec4(result.luminance, transmittance));
+    float transmittance = dot(spectrumToRgb(result.transmittance), vec3(1.0 / 3.0));
+    imageStore(aerialPerspectiveOut, voxel, vec4(spectrumToRgb(result.luminance), transmittance));
 }

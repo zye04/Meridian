@@ -8,12 +8,14 @@
 #include <meridian/renderer/renderer.h>
 #include <meridian/lighting/shadow_cascades.h>
 #include <meridian/sky/weather.h>
+#include <meridian/sky/spectrum.h>
 
 #include <vk_mem_alloc.h>
 #include <vulkan/vulkan.h>
 
 #include <algorithm>
 #include <cstddef>
+#include <array>
 #include <cstdint>
 #include <iterator>
 #include <optional>
@@ -148,21 +150,17 @@ struct GpuMesh {
 
 // Must match AtmosphereParameters in common.glsl (std430).
 struct GpuAtmosphere {
-  Vec3 rayleighScattering;
-  float bottomRadius = 0.0f;
-  Vec3 mieScattering;
-  float topRadius = 0.0f;
-  Vec3 mieExtinction;
-  float rayleighDensityExpScale = 0.0f;
-  Vec3 absorptionExtinction;
-  float mieDensityExpScale = 0.0f;
+  // 1/km at kSpectrumWavelengths.
+  std::array<float, 4> rayleighScattering{};
+  std::array<float, 4> mieScattering{};
+  std::array<float, 4> mieExtinction{};
+  std::array<float, 4> absorptionExtinction{};
   Vec3 groundAlbedo;
   float miePhaseG = 0.0f;
-  float absorptionLayerWidth = 0.0f;
-  float absorption0Linear = 0.0f;
-  float absorption0Constant = 0.0f;
-  float absorption1Linear = 0.0f;
-  float absorption1Constant = 0.0f;
+  float bottomRadius = 0.0f;
+  float topRadius = 0.0f;
+  float rayleighDensityExpScale = 0.0f;
+  float mieDensityExpScale = 0.0f;
   // The aerosol layer's smoothstep edges (km; low > 1e8 when there is no top),
   // and the free-troposphere density (fraction of the layer's) with its
   // exp scale.
@@ -170,9 +168,12 @@ struct GpuAtmosphere {
   float mieLayerHigh = 2e9f;
   float mieBackground = 0.0f;
   float mieBackgroundExpScale = 0.0f;
+  // Earth's ozone: densest at 25 km, none 15 km above and below.
+  float ozonePeak = 25.0f;
+  float ozoneHalfWidth = 15.0f;
   // Effects::aerialDistanceScale (lighting.glsl applyAerialPerspective).
   float aerialDistanceScale = 1.0f;
-  float pad[2] = {};
+  float pad = 0.0f;
 };
 static_assert(sizeof(GpuAtmosphere) == 128);
 
@@ -180,10 +181,10 @@ inline GpuAtmosphere toGpu(const Atmosphere &a) {
   GpuAtmosphere g;
   g.bottomRadius = a.bottomRadius;
   g.topRadius = a.topRadius;
-  g.rayleighScattering = a.rayleighScattering;
+  g.rayleighScattering = toSpectrum(a.rayleighScattering);
   g.rayleighDensityExpScale = -1.0f / a.rayleighScaleHeight;
-  g.mieScattering = a.mieScattering;
-  g.mieExtinction = a.mieExtinction;
+  g.mieScattering = toSpectrum(a.mieScattering);
+  g.mieExtinction = toSpectrum(a.mieExtinction);
   g.mieDensityExpScale = -1.0f / a.mieScaleHeight;
   g.miePhaseG = a.miePhaseG;
   if (a.mieLayerTop > 0.0f) {
@@ -193,15 +194,10 @@ inline GpuAtmosphere toGpu(const Atmosphere &a) {
   }
   g.mieBackground = a.mieBackground;
   g.mieBackgroundExpScale = -1.0f / a.mieBackgroundScaleHeight;
-  g.absorptionExtinction = a.ozoneAbsorption;
+  for (size_t i = 0; i < kOzoneSpectrum.size(); ++i) {
+    g.absorptionExtinction[i] = kOzoneSpectrum[i] * a.ozoneAbsorption.y / kOzoneGreen;
+  }
   g.groundAlbedo = a.groundAlbedo;
-  // Earth's ozone: density rises linearly to a peak at 25 km, then falls
-  // linearly to zero at 40 km.
-  g.absorptionLayerWidth = 25.0f;
-  g.absorption0Linear = 1.0f / 15.0f;
-  g.absorption0Constant = -2.0f / 3.0f;
-  g.absorption1Linear = -1.0f / 15.0f;
-  g.absorption1Constant = 8.0f / 3.0f;
   return g;
 }
 

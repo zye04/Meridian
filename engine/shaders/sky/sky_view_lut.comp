@@ -35,9 +35,9 @@ void main() {
 
     vec3 luminance = vec3(0.0);
     if (moveToTopAtmosphere(position, direction)) {
-        luminance = integrateScatteredLuminance(position, direction, sunDirection,
-                                                30.0, true, true, true, false, 9e6)
-                        .luminance;
+        luminance = spectrumToRgb(integrateScatteredLuminance(position, direction, sunDirection,
+                                                              30.0, true, true, true, false, 9e6)
+                                      .luminance);
     }
     imageStore(skyViewOut, pixel, vec4(luminance, 1.0));
 }
