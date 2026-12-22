@@ -1,6 +1,6 @@
 // Moist air with ice and precipitation over a thinning atmosphere (anelastic). After Khairoutdinov & Randall 2003:
 // prognostic velocity, frozen moist static energy / cp, non-precipitating water, precipitating water; the rest is diagnosed.
-// args: case N K dx dz seconds out [restart]; cases: bomex arm dycoms storm
+// args: case N K dx dz seconds out [restart]; cases: bomex arm dycoms alto storm
 #include <cufft.h>
 #include <algorithm>
 #include <array>
@@ -64,11 +64,14 @@ template<class T>T*gpu(size_t n){T*p;CK(cudaMalloc(&p,n*sizeof(T)));return p;}
 int main(int ac,char**av){std::string cs=av[1];G c{};int N=c.N=atoi(av[2]),K=c.K=atoi(av[3]);c.dx=atof(av[4]);c.dz=atof(av[5]);float secs=atof(av[6]);size_t n=size_t(N)*N*K;float top=K*c.dz;
  c.zs=top*.85f;c.Nd=1.5e8f;std::vector<float> th(K),qt(K),uG(K),vG(K),sub(K),cool(K),dry(K),P(K),rho(K),rf(K+1),mb(K),mh(K),mq(K);float ps=101500,noise=.1f,nz=1600;bool bub=false;
  for(int k=0;k<K;++k){float z=(k+.5f)*c.dz;
+  static const float AQ=getenv("MOIST")?atof(getenv("MOIST")):5.2f;
   if(cs=="bomex"){th[k]=at({{0,298.7},{520,298.7},{1480,302.4},{2000,308.2},{3000,311.85}},z);qt[k]=1e-3f*at({{0,17},{520,16.3},{1480,10.7},{2000,4.2},{3000,3}},z);uG[k]=at({{0,-8.75},{700,-8.75},{3000,-4.61}},z);sub[k]=at({{0,0},{1500,-.0065},{2100,0}},z);cool[k]=at({{0,-2},{1500,-2},{3000,0}},z)/86400;dry[k]=at({{0,-1.2e-8},{300,-1.2e-8},{500,0}},z);c.sh=8e-3f;c.lh=5.2e-5f;c.ust=.28f;c.Uf=-6;}
   else if(cs=="arm"){ // Brown et al. 2002, midday fluxes: continental cumulus
    th[k]=at({{0,299},{50,301.5},{350,302.5},{650,303.53},{700,303.7},{1300,307.13},{2500,314},{5500,343.2}},z);qt[k]=1e-3f*at({{0,15.2},{50,15.17},{350,14.98},{650,14.8},{700,14.7},{1300,13.5},{2500,3},{5500,3}},z);uG[k]=5+z*.0008f;c.sh=.12f;c.lh=1.6e-4f;c.ust=.4f;c.Uf=6;c.Nd=5e8f;ps=97000;}
   else if(cs=="dycoms"){ // Stevens et al. 2005, RF01: stratocumulus under an inversion
    th[k]=z<840?289:297.5f+cbrtf(z-840);qt[k]=z<840?9e-3f:1.5e-3f;uG[k]=7;vG[k]=-5.5f;sub[k]=-3.75e-6f*z;c.sh=15/(1.22f*cp);c.lh=115/(1.22f*Lc);c.ust=.25f;c.Uf=7;c.Vf=-5.5f;c.F0=70;c.F1=22;ps=101780;nz=800;}
+  else if(cs=="alto"){ // altocumulus: a thin moist layer 4 km up, turned over by the cooling of its own top, in light shear
+   th[k]=at({{0,296},{3500,309},{3650,310},{4250,310},{4300,316},{6500,327}},z);qt[k]=1e-3f*at({{0,8},{3000,3.2},{3600,4.0},{3650,AQ},{4250,AQ},{4300,2.8},{6500,.8}},z);uG[k]=6+.004f*std::max(0.f,z-3000);c.F0=60;c.F1=15;c.Uf=10;c.ust=.1f;c.Nd=1e8f;ps=101000;nz=4250;noise=.15f;}
   else{ // Weisman & Klemp 1982: thunderstorm air, moderate shear
    th[k]=z<12000?300+43*powf(z/12000,1.25f):343*expf(g/(cp*213)*(z-12000));uG[k]=18*tanhf(z/3000);c.Uf=11;c.ust=.2f;c.Nd=5e8f;ps=100000;nz=1500;noise=.2f;bub=true;}}
  float pi=powf(ps/1e5f,Rd/cp),pz=0;for(int k=0;k<K;++k){float z=(k+.5f)*c.dz;pi-=g*(z-pz)/(cp*th[k]*(1+.61f*qt[k]));pz=z;P[k]=1e5f*powf(pi,cp/Rd);float T=th[k]*pi;if(bub){float rh=z<12000?1-.75f*powf(z/12000,1.25f):.25f;qt[k]=std::min(.0145f,rh*qs1(T,P[k],17.27f,35.86f));}rho[k]=P[k]/(Rd*T*(1+.61f*qt[k]));th[k]=T+g*z/cp;}

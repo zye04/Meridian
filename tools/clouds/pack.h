@@ -25,7 +25,7 @@ namespace clouds {
 
 constexpr int kBrick = 8, kSamples = 11, kLevels = 5, kBrickBytes = kSamples * kSamples * kSamples;
 constexpr int kZero = 64;
-constexpr float kClear = 3e-4f; // 1/m: 3 % of the light over 100 m
+constexpr float kClear = 3e-4f; // 1/m: 3 % of the light over 100 m; less is left out
 
 // The mean wind (m/s) of blocks of cells: x, up, z of each, x fastest, up slowest.
 struct Wind {
@@ -49,7 +49,8 @@ inline uint8_t code(float e, float peak) {
 // `seconds`: when this moment comes in its series.
 // e: extinction (below zero: what clear air lacks), x fastest, then z, then up; `floor` the height of its lowest cell (m).
 inline void pack(const std::string &path, const float *e, int n, int k, float cell, float cellUp, float floor,
-                 const Wind &wind, float seconds = 0) {
+                 const Wind &wind, float seconds = 0,
+                 float clear = kClear) {
   const int whole = kBrick << (kLevels - 1);
   need(n % whole == 0, "the width must be a multiple of 128 cells");
   // Bricks count from the ground: `under` empty cells below, and full bricks above.
@@ -62,7 +63,7 @@ inline void pack(const std::string &path, const float *e, int n, int k, float ce
 #pragma omp parallel for reduction(max : peak)
   for (int z = 0; z < k; ++z)
     for (size_t a = 0; a < layer; ++a) peak = std::max(peak, e[z * layer + a]);
-  peak = std::max(peak, 1e-3f);
+  peak = std::max(peak, 4 * clear);
 #pragma omp parallel for reduction(+ : shade)
   for (int j = 0; j < n; ++j)
     for (int i = 0; i < n; ++i) {
@@ -106,7 +107,7 @@ inline void pack(const std::string &path, const float *e, int n, int k, float ce
                 *o = clouds::code(v, peak);
                 top = std::max(top, *o++);
               }
-          if (top <= clouds::code(kClear, peak)) continue;
+          if (top <= clouds::code(clear, peak)) continue;
           full[(size_t(b) * bx + y) * bx + x] = 1;
           parts[b].insert(parts[b].end(), s, s + kBrickBytes);
         }

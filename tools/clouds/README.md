@@ -8,7 +8,7 @@ the why and the measurements.
 
 `simulate CASE N K DX DZ SECONDS OUT [RESTART]` grows the clouds of one kind of
 air: `bomex` (trade cumulus), `arm` (cumulus over land), `dycoms`
-(stratocumulus), `storm` (thunderstorms; `NB` sets how many). N is a power of
+(stratocumulus), `alto` (altocumulus; `MOIST` g/kg), `storm` (thunderstorms; `NB` sets how many). N is a power of
 two, K a multiple of 20 to 50. RESTART continues a run, on a finer grid too:
 grow coarse, then refine. OUT holds N, K, dx, dz, the extinction (1/m), then
 the state.
@@ -50,3 +50,23 @@ the ground, so a coarse run feeds it the air that rises from below:
         ./refine a12.bin coarse 512 208 12.5 12.5 0 3200 3200 610
     START=240 STATE=0 RIM=0 BELOW=below.bin \
         ./refine a12.bin sky 1024 304 6.25 6.25 812.5 3200 3200 360.5 5
+
+The other skies, each about ten minutes long:
+
+    # Stratocumulus: a layer kept turning over by its top's cooling.
+    ./simulate dycoms 256 60 25 20 7200 sc25.bin
+    ./simulate dycoms 512 96 12.5 12.5 1500 sc12.bin sc25.bin
+    PS=101780 ND=1.5e8 GLOW=70 GLOWBELOW=22 SINKING=3.75e-6 WARMTH=.01223 VAPOUR=3.77e-5 \
+        START=300 STATE=0 RIM=0 ./refine sc12.bin sky 1024 192 6.25 6.25 0 3200 3200 900.5 5
+
+    # Altocumulus, 12.8 km wide: simulate only lays out the air (it would freeze part).
+    export ROOT=3750 PS=101000 ND=1e8 GLOW=60 GLOWBELOW=15 RIM=0
+    MOIST=5.0 ./simulate alto 512 240 25 25 5 a0.bin
+    ./refine a0.bin a1.bin 512 128 25 25 2800 6400 6400 2700
+    Z0IN=2800 START=300 STATE=0 ./refine a1.bin sky 1024 96 12.5 12.5 3500 6400 6400 900.5 5
+
+    # Cirrus (streaks) and cirrocumulus (cells; START=1500), 25.6 km wide, of ice:
+    nvcc -DICE ... refine.cu -lcufft -lgomp -o refine-ice
+    python3 cirrus.py ci.bin streaks
+    PS=100000 RIM=0 ROOT=8000 STATE=0 START=900 \
+        ./refine-ice ci.bin sky 1024 128 25 25 6600 12800 12800 1500.5 10

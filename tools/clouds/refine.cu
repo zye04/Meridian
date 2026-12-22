@@ -15,6 +15,7 @@
 // A box whose floor hangs over the ground needs the air below it. Run IN on
 // coarse first, down to the ground, with SLICES=FILE FLOOR=Z0 (and WARMTH K m/s,
 // VAPOUR m/s: the ground's fluxes); then the fine box with BELOW=FILE.
+// ROOT: the height (m) their air rises from, for layers far above the ground.
 // GLOW, GLOWBELOW: heat (W/m2) the clouds' top gives off to the sky and their base
 // takes from below; SINKING: the air's divergence (1/s). Layer clouds need them.
 // DAMP: how much of an upwind scheme's damping the motion gets; 0.5 keeps the
@@ -45,7 +46,19 @@
 #define HD __host__ __device__
 
 constexpr float kG = 9.81f, kCp = 1004, kL = 2.5e6f, kRd = 287, kRv = 461.5f;
+#ifdef ICE
+// Built with -DICE: high cloud of ice alone. Crystals are few and slow: they take
+// minutes to grow or vanish and fall out of the air they formed in, so wind that
+// changes with height draws them into streaks. q is vapour, the sixth field ice.
+constexpr int kFields = 6; // u v w h q ice
+constexpr float kLs = 2.834e6f;
+constexpr float kStart = 1.25f;   // times ice saturation at which crystals start
+constexpr float kGrow = 400;      // s for crystals to take up what is too much
+constexpr float kVanish = 900;    // s to give it back to dry air
+constexpr float kCrystal = 30e-6f; // m, effective radius
+#else
 constexpr int kFields = 5; // u v w h q
+#endif
 
 struct Grid {
   int N, K;
@@ -73,6 +86,13 @@ HD inline void diagnose(float h, float q, float z, float p, float &T, float &clo
   }
   cloud = fmaxf(0.f, q - saturation(T, p));
 }
+
+#ifdef ICE
+HD inline float iceSaturation(float T, float p) {
+  const float e = 610.78f * expf(21.875f * (T - 273.16f) / (T - 7.66f));
+  return .622f * e / fmaxf(p - .378f * e, e);
+}
+#endif
 
 __device__ inline size_t at(const Grid &c, int i, int j, int k) {
   return (size_t(k) * c.N + (j & (c.N - 1))) * c.N + (i & (c.N - 1));
@@ -104,12 +124,13 @@ __device__ inline float glide(F &&q, int o, float v, float damping) {
   return middle - (v >= 0 ? damping : -damping) * kink;
 }
 template <class F>
-__device__ inline float carried(const Grid &c, F &&q, float ue, float uw, float vn, float vs, float wt, float wb) {
+__device__ inline float carried(const Grid &c, F &&q, float ue, float uw, float vn, float vs, float wt, float wb,
+                                bool always = false) {
   auto X = [&](int o) { return q(o, 0, 0); };
   auto Y = [&](int o) { return q(0, o, 0); };
   auto Z = [&](int o) { return q(0, 0, o); };
   const float a = c.damping;
-  if (a >= 1)
+  if (a >= 1 || always)
     return -(ue * edge(X, 1, ue) - uw * edge(X, 0, uw) + vn * edge(Y, 1, vn) - vs * edge(Y, 0, vs)) / c.dx -
            (wt * edge(Z, 1, wt) - wb * edge(Z, 0, wb)) / c.dz;
   return -(ue * glide(X, 1, ue, a) - uw * glide(X, 0, uw, a) + vn * glide(Y, 1, vn, a) - vs * glide(Y, 0, vs, a)) / c.dx -
@@ -200,9 +221,15 @@ __device__ inline float hold(const Grid &c, int i, int j, int k) {
   return .2f * a * a + .05f * b * b + .05f * d * d;
 }
 __global__ void kLift(Grid c, State s, float *lift) {
-  EACH float T, q;
+  EACH
+#ifdef ICE
+  const float ice = fmaxf(s.f[5][x], 0.f), T = s.f[3][x] - kG * (c.z0 + (k + .5f) * c.dz) / kCp + kLs / kCp * ice;
+  const float tv = T * (1 + .61f * s.f[4][x] - ice);
+#else
+  float T, q;
   diagnose(s.f[3][x], s.f[4][x], c.z0 + (k + .5f) * c.dz, c.P[k], T, q);
-  float tv = T * (1 + .61f * (s.f[4][x] - q) - q);
+  const float tv = T * (1 + .61f * (s.f[4][x] - q) - q);
+#endif
   lift[x] = kG * (tv - c.meanTv[k]) / c.meanTv[k];
 }
 // Cooling (K/s) by the heat a cloud layer's top gives off to the sky, and the
@@ -241,6 +268,28 @@ __global__ void kSlopes(Grid c, State s, State r, const float *lift, const float
     v[4] += c.vapour / c.dz;
   }
   if (cooling) v[3] += cooling[x];
+#ifdef ICE
+  {
+    const float ice = fmaxf(s.f[5][x], 0.f), T = s.f[3][x] - kG * (c.z0 + (k + .5f) * c.dz) / kCp + kLs / kCp * ice;
+    const float full = iceSaturation(T, c.P[k]), over = s.f[4][x] - full;
+    float turn = 0; // vapour to ice (1/s)
+    if (over > 0) turn = s.f[4][x] > kStart * full ? over / 60 : over / kGrow * fminf(1.f, ice / 2e-6f);
+    else turn = fmaxf(over / kVanish, -ice / 60) * fminf(1.f, ice / 1e-6f);
+    v[4] -= turn;
+    // Carried along while falling: down at their own speed (Heymsfield and Donner 1990).
+    auto one = [&](int a, int b, int e) {
+      int l = k + e;
+      l = l < 0 ? 0 : l >= c.K ? c.K - 1 : l;
+      return s.f[5][at(c, i + a, j + b, l)];
+    };
+    auto sink = [&](int l) { // through the floor of level l
+      const float here = l < c.K ? fmaxf(s.f[5][at(c, i, j, l)], 0.f) : 0;
+      const float r = c.rhoFloor[l] / c.rho[k], w = l < c.K ? s.f[2][at(c, i, j, l)] : 0;
+      return (w - fminf(8.66f * powf(c.rho[k] * here + 1e-12f, .24f), 1.5f)) * r;
+    };
+    v[5] = carried(c, one, s.f[0][at(c, i + 1, j, k)], s.f[0][x], s.f[1][at(c, i, j + 1, k)], s.f[1][x], sink(k + 1), sink(k), true) + turn;
+  }
+#endif
   if (c.sinking > 0 && k && k + 1 < c.K) { // the wide, slow sinking of fair weather
     const float down = c.sinking * (c.z0 + (k + .5f) * c.dz) / c.dz;
     v[3] += down * (c.mean[3][k + 1] - c.mean[3][k]);
@@ -251,6 +300,9 @@ __global__ void kSlopes(Grid c, State s, State r, const float *lift, const float
 }
 __global__ void kStep(Grid c, State s, State r, float dt) {
   EACH for (int q = 0; q < kFields; ++q) s.f[q][x] += dt * r.f[q][x];
+#ifdef ICE
+  s.f[5][x] = fmaxf(s.f[5][x], 0.f);
+#endif
 }
 // The air under a box whose floor hangs above the ground, from a coarser run that
 // reaches down to it (SLICES): rows of cells from the floor up, at two times. It
@@ -347,7 +399,13 @@ __global__ void kFastest(Grid c, State s, float *o) {
 // extinction follows the water; `radius` is the core's at each height.
 // Air without cloud gets what it lacks, below zero: see pack.h.
 __global__ void kExtinction(Grid c, State s, const float *radius, float *o) {
-  EACH float T, q;
+  EACH
+#ifdef ICE
+  // Under a trace, what is short of it: see pack.h.
+  o[x] = 1.5f * c.rho[k] * (fmaxf(s.f[5][x], 0.f) - 1e-7f) / (917 * kCrystal);
+  return;
+#endif
+  float T, q;
   diagnose(s.f[3][x], s.f[4][x], c.z0 + (k + .5f) * c.dz, c.P[k], T, q);
   if (q <= 0) {
     const float full = saturation(T, c.P[k]);
@@ -437,6 +495,9 @@ int main(int count, char **args) {
   std::vector<std::vector<float>> mean0(kFields, std::vector<float>(k0)), mean(kFields, std::vector<float>(K));
   CHECK(fseek(in, 16 + m0 * 4, SEEK_SET));
   uint32_t noise = uint32_t(option("SEED", 1)) * 2654435761u + 1;
+#ifdef ICE
+  CHECK(cudaMemset(s.f[5], 0, n * 4));
+#endif
   for (int q : {2, 0, 1, 3, 4}) {
     CHECK(fread(coarse.data(), 4, m0, in) != m0);
 #pragma omp parallel for
@@ -493,9 +554,10 @@ int main(int count, char **args) {
     float lnp = logf(ps), z = 0;
     const float step = 5;
     int k = 0;
-    // Air that rises unmixed from the lower half of the layer under the clouds.
+    // Air that rises unmixed into the clouds, from 400 m of the layer under them.
+    const float root = option("ROOT", 100);
     float h = 0, q = 0;
-    for (int a = 0; a < 40; ++a) h += meanAt(3, 100 + 10 * a) / 40, q += meanAt(4, 100 + 10 * a) / 40;
+    for (int a = 0; a < 40; ++a) h += meanAt(3, root + 10 * a) / 40, q += meanAt(4, root + 10 * a) / 40;
     while (k < K) {
       const float next = c.z0 + (k + .5f) * c.dz, dz = std::min(step, next - z);
       float T, w;
@@ -581,7 +643,7 @@ int main(int count, char **args) {
     CHECK(cudaMemcpy(wind.v.data(), lift, wind.v.size() * 4, cudaMemcpyDeviceToHost));
     kExtinction<<<all, block>>>(c, s, size16, lift);
     CHECK(cudaMemcpy(fine.data(), lift, n * 4, cudaMemcpyDeviceToHost));
-    clouds::pack(name, fine.data(), N, K, c.dx, c.dz, c.z0, wind, when);
+    clouds::pack(name, fine.data(), N, K, c.dx, c.dz, c.z0, wind, when, kFields > 5 ? 1e-5f : clouds::kClear); // ice is thin, and deep
     fflush(stdout);
   };
   // Slices for a finer box's floor, or from a coarser run for this one's.
