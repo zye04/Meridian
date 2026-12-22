@@ -470,7 +470,8 @@ and doubled the error toward the sun).
 
 ### Smaller cloud files, for later
 Nine series, 120 GB. A brick stores 11^3 samples for its 8^3 cells, the rest being its neighbours':
-rebuilt at load, the files would be 2.6 times smaller and lose nothing. Compression on top unmeasured.
+rebuilt at load, the files would be 2.6 times smaller and lose nothing. A disk that compresses with
+zstd:3 already keeps them in some 56 GB (samples of 128 KiB): what is left to gain there is unmeasured.
 
 ### Night, for a session of its own
 Seen on the way, not solved: clouds around a full moon are brownish; land under one is nearly black;
