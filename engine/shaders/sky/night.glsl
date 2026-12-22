@@ -95,6 +95,9 @@ vec3 starLight(vec3 direction, float pixel) {
     // 10^(0.74 + 0.49 m) stars are brighter than magnitude m.
     const float kFaintest = 7.5;
     float share = pow(10.0, 0.74 + 0.49 * kFaintest) / (6.0 * kCells * kCells);
+    // Cells toward a cube's corners cover less sky.
+    vec2 middle = (cell + 0.5) / kCells * 2.0 - 1.0;
+    share *= 1.91 * pow(1.0 + dot(middle, middle), -1.5);
     if (nightHash(id, 1u) < share) {
         float magnitude = max(kFaintest + log(max(nightHash(id, 2u), 1e-7)) / log(10.0) / 0.49, -1.4);
         vec2 at = (cell + 0.2 + 0.6 * vec2(nightHash(id, 3u), nightHash(id, 4u))) / kCells * 2.0 - 1.0;

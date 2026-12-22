@@ -397,13 +397,10 @@ const vec2 kCloudShadowFallbackFit = vec2(0.72, 2.6); // a, p
 // Mean path through the layer between independent clouds (m), stratus to
 // cumulus, fitted at the default weather cell: billowed cumulus cells are
 // smaller and closer than stratus sheets. Scaled with the cell
-// (Effects::cloudCells); the layer's thickness scales in grownLayer.
+// (Effects::cloudCells); the layer's thickness scales in cloudLayer.
 const vec2 kCloudShadowCrossingLength = vec2(4900.0, 1550.0);
 
 float cloudShadowFallback(vec3 world, bool marched) {
-    if (cloudsAreGrown()) {
-        return exp(-cloudLayerSunDepth(0, world));
-    }
     WeatherSample here = weatherAt(pc.scene, vec3(world.x, 0.0, world.z));
     vec2 layer = cloudLayer(here.type, here.coverage);
     if (world.y >= layer.y) {
@@ -438,11 +435,16 @@ float cloudShadow(vec3 world, bool marched) {
     if (pc.scene.clouds.shadowSize <= 0.0) {
         return 1.0;
     }
+    if (cloudsAreGrown()) { // their light grid has it, at any height
+        float depth = 0.0;
+        for (int l = 0; l < int(pc.scene.clouds.grownLayers); ++l) {
+            depth += cloudLayerSunDepth(l, world);
+        }
+        return exp(-depth);
+    }
     float weight;
     float shadow = cloudShadowMap(world, weight);
-    shadow = weight >= 1.0 ? shadow : mix(cloudShadowFallback(world, marched), shadow, weight);
-    // The map holds the lowest layer.
-    return pc.scene.clouds.grownLayers > 1u ? shadow * exp(-cloudLayerSunDepth(1, world)) : shadow;
+    return weight >= 1.0 ? shadow : mix(cloudShadowFallback(world, marched), shadow, weight);
 }
 
 // What surfaces receive: scaled by the cloud shadow strength (Effects). At

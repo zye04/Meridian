@@ -11,10 +11,12 @@
 // -1 - d marks texels where scene geometry cut the march; history from
 // there is rejected where the march now runs past it (disocclusion), so
 // clear air from behind a silhouette doesn't linger over newly revealed
-// clouds.
+// clouds. Where the march takes turns (pc.block), its texels are pixels that far
+// apart: the others keep their history, held to those around.
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
+layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 2, binding = 1, rgba16f) uniform readonly image2D cloudColor;
 layout(set = 2, binding = 2, r32f) uniform readonly image2D cloudDepth;
 layout(set = 2, binding = 3) uniform sampler2D historyColor;
@@ -80,8 +82,32 @@ void main() {
     if (any(greaterThanEqual(id, size))) {
         return;
     }
-    vec4 current = imageLoad(cloudColor, id);
-    float stored = imageLoad(cloudDepth, id).r;
+    int block = int(pc.block);
+    ivec2 lowSize = (size + block - 1) / block;
+    ivec2 turn = cloudTurn(pc.scene.frameIndex);
+    ivec2 low = id / block;
+    ivec2 marched = min(low * block + turn, size - 1);
+    bool fresh = marched == id;
+    // The nearest texel that looked past the same kind of thing, sky or surface.
+    ivec2 like = low;
+    if (!fresh) {
+        bool sky = texelFetch(sceneDepth, id, 0).r == 0.0;
+        float nearest = 1e9;
+        for (int y = -1; y <= 1; ++y) {
+            for (int x = -1; x <= 1; ++x) {
+                ivec2 p = clamp(low + ivec2(x, y), ivec2(0), lowSize - 1);
+                ivec2 at = min(p * block + turn, size - 1);
+                vec2 off = vec2(at - id);
+                float away = dot(off, off) + ((texelFetch(sceneDepth, at, 0).r == 0.0) == sky ? 0.0 : 1e6);
+                if (away < nearest) {
+                    nearest = away;
+                    like = p;
+                }
+            }
+        }
+    }
+    vec4 current = imageLoad(cloudColor, like);
+    float stored = imageLoad(cloudDepth, like).r;
     bool cut = stored < 0.0;
     float depth = cloudDistance(stored);
 
@@ -98,14 +124,15 @@ void main() {
     float nearbyDepth = 0.0;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
-            ivec2 p = clamp(id + ivec2(x, y), ivec2(0), size - 1);
+            ivec2 p = clamp(low + ivec2(x, y), ivec2(0), lowSize - 1);
             float d = imageLoad(cloudDepth, p).r;
             if ((d < 0.0) == cut) {
                 vec4 c = imageLoad(cloudColor, p);
                 mean += c;
                 meanSquared += c * c;
                 count += 1.0;
-                float w = float((2 - abs(x)) * (2 - abs(y)));
+                vec2 off = max(2.0 - abs(vec2(p * block + turn - id)) / float(block), 0.0);
+                float w = off.x * off.y + 1e-4;
                 tent += c * w;
                 tentWeight += w;
                 nearbyDepth = max(nearbyDepth, cloudDistance(d));
@@ -155,6 +182,8 @@ void main() {
     vec2 currentWeight = pc.inLayer != 0u ? kCurrentWeightInLayer : kCurrentWeight;
     float motion = length((previousUv - uv) * vec2(size));
     float w = mix(currentWeight.x, currentWeight.y, min(motion / kMovingTexels, 1.0));
+    // Seen less often, each look counts for more: for the frames missed in half.
+    w = fresh ? 1.0 - pow(1.0 - w, 0.5 + 0.5 * float(block * block)) : 0.0;
     vec4 resolved = mix(history, current, w);
     float currentOpacity = (1.0 - current.a) * w;
     float historyOpacity = (1.0 - history.a) * (1.0 - w);

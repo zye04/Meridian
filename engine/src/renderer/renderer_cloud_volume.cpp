@@ -30,6 +30,9 @@ constexpr uint32_t kLightGroup = 4;
 // Must match kCloudAirBlock in cloud_volume.glsl.
 constexpr uint32_t kAirBlock = 8;
 constexpr uint32_t kLightBindings = 7;
+// Of the way light goes in the thickest cloud of a series, as much as a cell of its
+// light may span.
+constexpr float kThinLightCell = 0.4f;
 
 // World height (m); a sample here and there is plenty.
 float meanHeight(const Heightfield &field) {
@@ -129,7 +132,7 @@ void Renderer::Impl::placeClouds(uint32_t which, double seconds) {
                            layer.times.begin()) - 1;
     const float from = layer.times[static_cast<size_t>(now)];
     const float to = now + 1 < count ? layer.times[static_cast<size_t>(now) + 1] : layer.length;
-    phase = std::clamp((at - from) / (to - from), 0.0f, 1.0f);
+    phase = std::clamp((at - from) / std::max(to - from, 1e-3f), 0.0f, 1.0f);
   }
   const auto drawable = [&](int index) -> CloudMoment & {
     CloudMoment &moment = cloudMoment(layer, index, now);
@@ -160,6 +163,7 @@ void Renderer::Impl::placeClouds(uint32_t which, double seconds) {
                               VK_ACCESS_2_TRANSFER_WRITE_BIT, kReaders,
                               VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
       }
+      memoryBarrier(cmd, kReaders, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
       const VkBufferCopy head{0, 0, layer.bufferBytes};
       vkCmdCopyBuffer(cmd, moment.staging.buffer, moment.buffer.buffer, 1, &head);
       memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kReaders,
@@ -265,7 +269,13 @@ void Renderer::Impl::createCloudLayer(uint32_t which, const std::filesystem::pat
   uint32_t levels = 0;
   for (const std::filesystem::path &file : files) {
     const CloudVolume volume = loadCloudVolumeIndex(file);
-    const uint32_t light = std::min<uint32_t>(1, static_cast<uint32_t>(volume.levels.size()) - 1);
+    // The light in a cloud changes over about 70 m; in thin ice, over the
+    // hundreds light goes between two crystals.
+    const float cell = std::max(cloudSettings.lightCell, kThinLightCell / volume.peak);
+    uint32_t light = std::min<uint32_t>(1, static_cast<uint32_t>(volume.levels.size()) - 1);
+    while (light + 1 < volume.levels.size() && volume.levels[light].cell < cell) {
+      ++light;
+    }
     const CloudVolumeLevel &level = volume.levels[light];
     if (times.empty()) {
       gpu.lightLevel = light;
@@ -516,6 +526,15 @@ void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
     dispatch(cloudLightAirPipeline, push,
              {blocks(layer.lightExtent.width), blocks(layer.lightExtent.height),
               blocks(layer.lightExtent.depth)});
+  }
+  {
+    CloudLightConstants push;
+    push.sceneBuffer = frame.sceneBuffer.address;
+    push.layer = which;
+    push.pass = layer.lightPass;
+    push.share = starting ? 1 : frames;
+    push.sunOnly = 1;
+    dispatch(cloudLightPipeline, push, layer.lightExtent);
   }
   for (uint32_t i = 0; i < (starting ? kFirstLightPasses : 1u); ++i) {
     CloudLightConstants push;

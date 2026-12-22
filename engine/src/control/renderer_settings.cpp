@@ -160,6 +160,11 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0.0f, 4.0f}},
       &S::cloudSettings, &CloudSettings::eddies);
   add(r,
+      {.key = "sky.cloud-block",
+       .doc = "One pixel of every block x block is marched a frame, each in its turn: 1, 2 or 4.",
+       .range = Range{1, 4}},
+      &S::cloudSettings, &CloudSettings::block);
+  add(r,
       {.key = "sky.cloud-steps",
        .doc = "Most steps along a view ray through grown clouds. Too few cut far clouds off.",
        .range = Range{64, 2048}},
@@ -170,6 +175,11 @@ void registerRendererSettings(Registry &r) {
               "beams between them. 0: none.",
        .range = Range{0, 256}},
       &S::cloudSettings, &CloudSettings::raySteps);
+  add(r,
+      {.key = "sky.cloud-light-cell",
+       .doc = "The light in grown clouds is kept in cells at least this wide (m). Read when they load.",
+       .range = Range{1.0f, 200.0f}},
+      &S::cloudSettings, &CloudSettings::lightCell);
   add(r,
       {.key = "sky.cloud-light-frames",
        .doc = "Frames one pass of the light inside moving clouds takes. More is cheaper and lags.",

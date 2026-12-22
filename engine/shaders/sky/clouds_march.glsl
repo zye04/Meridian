@@ -162,6 +162,11 @@ vec2 cloudLayerSpan(vec3 direction) {
         tStart = max(outer.x, 0.0);
         tEnd = inner.x > 0.0 ? inner.x : outer.y;
     }
+    if (cloudsAreGrown() && h >= bottom && outer.y > 0.0) {
+        // A ray that dips under the layer over the horizon comes back into it;
+        // the march jumps the clear air between.
+        tEnd = outer.y;
+    }
     vec2 ground = shellIntersect(radius, h, direction.y, 0.0);
     if (ground.x > 0.0) {
         tEnd = min(tEnd, ground.x);
@@ -199,27 +204,46 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     float lastLevel = float(layer.levels) - 1.0;
     // Not the step's jitter: the two would go together.
     float pickLevel = fract(jitter * 7.0 + 0.37);
-    float nearCell = volume.lightCellUp * 0.25;
+    // The first steps toward the sun, each twice the last, to where the light
+    // grid sees well enough.
+    float nearCell = volume.levels[0].cellUp * 0.5;
+    int nearSteps = clamp(int(ceil(log2(1.75 * volume.lightCellUp / nearCell + 1.0))), 2, 5);
+    // Where cloud is so thin that a stretch hardly dims light, steps that long do.
+    float thin = 0.2 / volume.peak;
+    if (thin > volume.levels[0].cellUp) {
+        nearSteps = 0;
+    }
 
     float depthSum = 0.0;
     float weightSum = 0.0;
     float t = tStart;
+    CloudTiles tiles;
+    float sameTiles = -1.0; // how far along the ray one tile is all there is
+    float otherTiles = 0.0; // and to where another than these may start
     for (int i = 0; i < maxSteps && t < tEnd; ++i) {
         float wide = log2(max(t * cloudTexelAngle / volume.levels[0].cell, 1.0));
         int level = int(min(floor(wide + pickLevel), lastLevel));
-        float dt = min(0.5 * volume.levels[level].cellUp * (1.0 + float(i) / 32.0), tEnd - t);
+        float dt = min(max(0.5 * volume.levels[level].cellUp * (1.0 + float(i) / 32.0),
+                           min(thin, volume.levels[level].cellUp)), tEnd - t);
         float sampleT = t + jitter * dt;
         vec3 rel = direction * sampleT;
         vec3 up = normalize(vec3(rel.x, radius + h + rel.y, rel.z));
         vec3 local = vec3(direction.x, dot(direction, up), direction.z);
         vec3 world = cloudPoint(rel, radius);
         vec3 at = cloudVolumePoint(world);
-        CloudTiles tiles = cloudTiles(at);
+        if (sampleT > sameTiles) {
+            tiles = cloudTiles(at);
+            otherTiles = sampleT + tiles.alone;
+            sameTiles = tiles.count == 1 ? otherTiles : -1.0;
+        }
         cloudSmooth = level == 0 && t * cloudTexelAngle < volume.levels[0].cell;
         // Fading as the smallest of them near a pixel's size.
         cloudEddies = c.eddies * clamp(2.0 - t * cloudTexelAngle / volume.levels[0].cell, 0.0, 1.0);
         cloudFineEddies = clamp(2.0 - kCloudFineEddies * t * cloudTexelAngle / volume.levels[0].cell, 0.0, 1.0);
-        float gap = max(tiles.alone, 2.0 * volume.levels[level].cellUp);
+        // Deep in a cloud they no longer show, the finest first.
+        cloudFineEddies *= smoothstep(0.05, 0.3, result.transmittance);
+        cloudEddies *= smoothstep(0.0, 0.1, result.transmittance);
+        float gap = max(otherTiles - sampleT, 2.0 * volume.levels[level].cellUp);
         bool clear = true;
         float sigma = 0.0;
         float most = -1.0;
@@ -248,7 +272,11 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             t = sampleT + clamp(gap, 0.5 * volume.levels[0].cellUp, 4000.0);
             continue;
         }
-        if (sigma > 1e-6) {
+        if (sigma <= 1e-6) {
+            t += 2.0 * dt; // in a brick, but dry
+            continue;
+        }
+        {
             float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
             vec3 sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
             if (raySphereIntersectNearest(up * sampleRadius, sun, bottomKm) >= 0.0) {
@@ -262,11 +290,20 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             float reach = 0.0;
             float ds = nearCell;
             float toSun = 0.0;
-            for (int j = 0; j < 3; ++j) {
+            cloudHoldWind = true;
+            bool lit = sunLight.r > 0.0;
+            int steps = !lit ? 0 : result.transmittance > 0.1 ? nearSteps : min(nearSteps, 1);
+            for (int j = 0; j < steps; ++j) {
+                if (j == 1) {
+                    cloudFineEddies = 0.0;
+                } else if (j == 2) {
+                    cloudEddies = 0.0;
+                }
                 toSun += cloudVolumeExtinction(volume, p + sun * (reach + 0.5 * ds), level) * ds;
                 reach += ds;
                 ds *= 2.0;
             }
+            cloudHoldWind = false;
             toSun += cloudSunDepth(volume, p + sun * reach);
             vec2 scattered = cloudScattered(volume, p, direction);
             vec3 source = sunLight * (cloudSunlight(phases, toSun) + scattered.x) +

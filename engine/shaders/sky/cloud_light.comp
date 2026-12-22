@@ -13,6 +13,7 @@ layout(push_constant) uniform CloudLightConstants {
     // This pass serves one in `share` of the cells (1 = all), taking turns.
     uint share;
     uint layer; // of the grown clouds
+    uint sunOnly; // cloud_light.comp: 1 the depth to the sun, 0 the light
 } pc;
 
 #include "material.glsl"
@@ -141,12 +142,18 @@ void main() {
     if ((uint(id.x) + 3u * uint(id.y) + 5u * uint(id.z)) % pc.share != pc.pass % pc.share) {
         return;
     }
-    float depth = airWalk(volume, corner + 0.5 * cell, sun, 0.5, 1e9, kSunSteps, travelled);
-    imageStore(sunDepth, id, vec4(min(depth, 1000.0)));
+    if (pc.sunOnly != 0u) { // before the light, whose rays read it all over
+        float depth = airWalk(volume, corner + 0.5 * cell, sun, 0.5, 1e9, kSunSteps, travelled);
+        imageStore(sunDepth, id, vec4(min(depth, 1000.0)));
+        return;
+    }
 
     CloudSpot here = cloudSpot(volume, corner + 0.5 * cell, level);
     if (cloudSpotClear(here) &&
         min(here.before.entry & 0xffffu, here.after.entry & 0xffffu) > kNearCloud) {
+        // What the cloud left when it was here.
+        imageStore(sunRaw, id, vec4(0.0));
+        imageStore(skyRaw, id, vec4(0.0));
         return;
     }
     uvec4 start = uvec4(id, 0xffffffffu);

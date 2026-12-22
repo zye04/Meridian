@@ -288,6 +288,12 @@ __global__ void kSlopes(Grid c, State s, State r, const float *lift, const float
       return (w - fminf(8.66f * powf(c.rho[k] * here + 1e-12f, .24f), 1.5f)) * r;
     };
     v[5] = carried(c, one, s.f[0][at(c, i + 1, j, k)], s.f[0][x], s.f[1][at(c, i, j + 1, k)], s.f[1][x], sink(k + 1), sink(k), true) + turn;
+    // h counts ice as latent heat given back: what falls takes its share along.
+    auto fallen = [&](int l) {
+      const float here = l < c.K ? fmaxf(s.f[5][at(c, i, j, l)], 0.f) : 0;
+      return c.rhoFloor[l] * here * fminf(8.66f * powf(c.rho[k] * here + 1e-12f, .24f), 1.5f);
+    };
+    v[3] -= kLs / kCp * (fallen(k + 1) - fallen(k)) / (c.rho[k] * c.dz);
   }
 #endif
   if (c.sinking > 0 && k && k + 1 < c.K) { // the wide, slow sinking of fair weather

@@ -69,5 +69,5 @@ void main() {
                                                                tMax)
                                        .luminance);
     }
-    store(voxel, luminance, spectrumToRgb(result.transmittance));
+    store(voxel, luminance, min(spectrumToRgb(result.transmittance), vec3(1.0)));
 }

@@ -44,7 +44,15 @@ void haze(vec3 direction, float d, out vec3 luminance, out vec3 transmittance) {
         cloudCameraKm(), direction, pc.scene.sunDirection,
         clamp(distanceKm * kHazeSamplesPerKm, 6.0, 48.0), false, true, true, false, distanceKm);
     luminance = spectrumToRgb(air.luminance);
-    transmittance = spectrumToRgb(air.transmittance);
+    transmittance = min(spectrumToRgb(air.transmittance), vec3(1.0));
+    if (pc.scene.night.other.g > 0.0) {
+        luminance += pc.scene.night.other *
+                     spectrumToRgb(integrateScatteredLuminance(cloudCameraKm(), direction,
+                                                               pc.scene.night.otherDirection,
+                                                               clamp(distanceKm * kHazeSamplesPerKm, 6.0, 48.0),
+                                                               false, true, true, false, distanceKm)
+                                       .luminance);
+    }
 }
 
 void main() {
@@ -56,10 +64,14 @@ void main() {
     cloudSunMarch = pc.sunMarch != 0u;
     cloudForwardDiffuse = pc.forwardDiffuse;
     ivec2 size = imageSize(cloudColor);
-    ivec2 id = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(id, size))) {
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    int block = int(pc.block);
+    if (any(greaterThanEqual(texel * block, size))) {
         return;
     }
+    ivec2 id = min(texel * block + cloudTurn(pc.scene.frameIndex), size - 1);
+    // How often this pixel has been marched.
+    uint turn = pc.scene.frameIndex / (pc.block * pc.block);
     // A sub-texel offset per frame (R2 sequence) over the texel's central
     // half, which the resolve accumulates: point samples at fixed texel
     // centers stair-stepped cloud edges and broke thin cirrus streaks into
@@ -68,10 +80,10 @@ void main() {
     // With Effects::cloudFootprint the offsets cover the whole texel: over
     // the central half the texels were 2-px samples 4 px apart, and sharp
     // rims stair-stepped along the texel rows.
-    vec2 r2 = fract(0.5 + float(pc.scene.frameIndex % 64u) * vec2(0.7548776662, 0.5698402910));
+    vec2 r2 = fract(0.5 + float(turn % 64u) * vec2(0.7548776662, 0.5698402910));
     vec2 offset = pc.footprint != 0u ? r2 : 0.25 + 0.5 * r2;
     vec2 uv = (vec2(id) + offset) / vec2(size);
-    if (pc.footprint != 0u) {
+    if (pc.footprint != 0u || cloudsAreGrown()) {
         cloudTexelAngle = 2.0 / (pc.scene.projectionScale.x * float(size.x));
     }
 
@@ -103,7 +115,7 @@ void main() {
     // neighbourhoods. The same under Ray Reconstruction: the clouds' own resolve
     // integrates it, and RR sees only the result.
     float jitter = fract(interleavedGradientNoise(vec2(id), 0u) +
-                         float(pc.scene.frameIndex % 1024u) * 0.6180339887);
+                         float(turn % 1024u) * 0.6180339887);
     Clouds clouds = pc.scene.clouds;
     int layers = int(max(clouds.grownLayers, 1u));
     // Nearest first: from over the lower layer, looking up meets only the higher.
@@ -145,6 +157,6 @@ void main() {
     }
     cloudDistance = opacitySum > 0.0 ? cloudDistance / opacitySum : 0.0;
     vec3 exposed = luminance * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
-    imageStore(cloudColor, id, vec4(min(exposed, vec3(kMaxExposedLuminance)), transmittance));
-    imageStore(cloudDepth, id, vec4(cut ? -1.0 - cloudDistance : cloudDistance));
+    imageStore(cloudColor, texel, vec4(min(exposed, vec3(kMaxExposedLuminance)), transmittance));
+    imageStore(cloudDepth, texel, vec4(cut ? -1.0 - cloudDistance : cloudDistance));
 }

@@ -509,6 +509,7 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   push.cirrusVeil = effects.cloudCirrusVeil;
   push.steps = static_cast<uint32_t>(cloudSettings.steps);
   push.skylight = cloudSettings.skylight;
+  push.block = clouds.grownLayers > 0 ? std::bit_floor(static_cast<uint32_t>(cloudSettings.block)) : 1;
   cloudHistoryResolution = r;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);
@@ -516,7 +517,8 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   const VkExtent2D size = cloudTargetExtent(renderExtent, r);
   for (VkPipeline pipeline : {cloudMarchPipeline, cloudResolvePipeline}) {
     bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    vkCmdDispatch(cmd, (size.width + 7) / 8, (size.height + 7) / 8, 1);
+    const uint32_t group = pipeline == cloudMarchPipeline ? 8 * push.block : 8;
+    vkCmdDispatch(cmd, (size.width + group - 1) / group, (size.height + group - 1) / group, 1);
     memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute, kStorage);
   }
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudCompositePipeline);

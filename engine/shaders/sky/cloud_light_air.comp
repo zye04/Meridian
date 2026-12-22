@@ -10,6 +10,7 @@ layout(push_constant) uniform CloudLightConstants {
     float weight;
     uint share;
     uint layer; // of the grown clouds
+    uint sunOnly; // cloud_light.comp: 1 the depth to the sun, 0 the light
 } pc;
 
 #include "material.glsl"

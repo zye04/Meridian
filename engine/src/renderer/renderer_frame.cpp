@@ -1502,7 +1502,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   impl_->drawWeatherMap(cmd, frame);
   if (impl_->cloudsEnabled) {
     impl_->drawCloudLight(cmd, frame, light.direction);
-    impl_->drawCloudShadow(cmd, frame);
+    endPass("cloud light");
+    if (impl_->clouds.grownLayers == 0) { // the grown ones' light grid has it
+      impl_->drawCloudShadow(cmd, frame);
+    }
     impl_->drawSkyCapture(cmd, frame);
   }
   const VkDescriptorSet irradianceSets[] = {impl_->atmosphereSet, impl_->materialSet};

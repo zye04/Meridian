@@ -123,6 +123,7 @@ const float kCloudTileSeam = 0.12;
 // The seams wander, or they would cut clouds along planes: waves of three sizes,
 // up to kCloudSeamWander of a block in all.
 const float kCloudSeamWander = 0.045;
+const float kCloudSeamSlope = 6.5; // most a distance grows by it
 
 vec2 cloudSeamWave(vec3 p) {
     vec3 q = p * (6.2832 / pc.scene.clouds.layers[grownLayer].tileBlock);
@@ -133,7 +134,8 @@ vec2 cloudSeamWave(vec3 p) {
 
 vec2 cloudTileShift(vec2 corner) {
     CloudLayer l = pc.scene.clouds.layers[grownLayer];
-    uvec2 c = uvec2(ivec2(corner) + int(l.tiles)) % l.tiles; // repeats with the wind's offset
+    // Repeats with the wind's offset; far west or south of it too.
+    uvec2 c = uvec2(ivec2(corner - float(l.tiles) * floor(corner / float(l.tiles)))) % l.tiles;
     uint h = c.x * 0x8da6b343u ^ c.y * 0xd8163841u;
     h ^= h >> 15u;
     h *= 0x2c1b3c6du;
@@ -178,7 +180,8 @@ CloudTiles cloudTiles(vec3 p) {
     }
     // Differences of these weights change by at most sqrt(5) / side a meter, but
     // for the wander, which moves both ends.
-    tiles.alone = max(alone * side / 2.2361 - 2.0 * kCloudSeamWander * l.tileBlock, 0.0);
+    float even = alone * side / 2.2361;
+    tiles.alone = max(even - 2.0 * kCloudSeamWander * l.tileBlock, even / kCloudSeamSlope);
     return tiles;
 }
 
@@ -204,6 +207,7 @@ vec2 cloudMainShift(vec3 p) {
 float cloudEddies = 0.0;
 const float kCloudEddyTile = 26.0; // cells across a tile: eddies of 6.5, 3.2 and 1.6
 const float kCloudEddyReach = 0.3;
+const float kCloudEddyMost = 0.8; // the noise is hardly ever longer
 const float kCloudFineEddies = 6.7; // times finer
 float cloudFineEddies = 0.0; // 0-1
 
@@ -211,7 +215,8 @@ float cloudFineEddies = 0.0; // 0-1
 // is at the moment asked; `stirred`: how turbulent the air is (markWindTurbulence).
 CloudPlace cloudEddyPlace(CloudVolumeBuffer volume, vec3 p, int level, float stirred) {
     CloudPlace place = cloudPlace(volume, p, level);
-    if (cloudEddies <= 0.0 || (place.entry >= kCloudBrickClear && (place.entry & 0xffffu) != 1u)) {
+    stirred = max(stirred - 0.1, 0.0) / 0.9; // too little to see
+    if (stirred * cloudEddies <= 0.0 || (place.entry >= kCloudBrickClear && (place.entry & 0xffffu) > 2u)) {
         return place;
     }
     float tile = kCloudEddyTile * volume.levels[0].cell;
@@ -228,6 +233,9 @@ CloudPlace cloudEddyPlace(CloudVolumeBuffer volume, vec3 p, int level, float sti
 struct CloudSpot {
     CloudPlace before;
     CloudPlace after;
+    // Clear so far around that no wind brings cloud here: the places are the
+    // point's own, not looked back and ahead for.
+    bool far;
 };
 
 bool cloudsMove() {
@@ -242,8 +250,14 @@ vec4 cloudWind(CloudVolumeBuffer volume, vec3 p) {
     return textureLod(textures3D[volume.wind], uvw, 0.0) * vec4(vec3(volume.windPeak), 1.0);
 }
 
+// The wind at the last spot; with cloudHoldWind, at those that follow too: the
+// first steps toward the sun stay within the wind grid's cell.
+vec4 cloudLastWind = vec4(0.0);
+bool cloudHoldWind = false;
+
 CloudSpot cloudSpot(CloudVolumeBuffer volume, vec3 p, int level) {
     CloudSpot spot;
+    spot.far = false;
     if (!cloudsMove()) {
         spot.before = cloudEddyPlace(volume, p, level, 1.0);
         spot.after = spot.before;
@@ -251,7 +265,23 @@ CloudSpot cloudSpot(CloudVolumeBuffer volume, vec3 p, int level) {
     }
     CloudVolumeBuffer next = pc.scene.clouds.layers[grownLayer].next;
     float phase = pc.scene.clouds.layers[grownLayer].phase;
-    vec4 wind = mix(cloudWind(volume, p), cloudWind(next, p), phase);
+    if (!cloudHoldWind) {
+        spot.before = cloudPlace(volume, p, level);
+        if (spot.before.entry > kCloudBrickClear + 1u) {
+            spot.after = cloudPlace(next, p, level);
+            CloudLevel l = volume.levels[level];
+            float moved = volume.windPeak * volume.interval + kCloudEddyReach * kCloudEddyTile * volume.levels[0].cell;
+            // Bricks from here to the nearest that holds any, less this one and it.
+            float room = (float(min(spot.before.entry & 0xffffu, spot.after.entry & 0xffffu)) - 1.0) *
+                         kCloudBrickCells * min(l.cell, l.cellUp);
+            if (spot.after.entry >= kCloudBrickClear && room > moved) {
+                spot.far = true;
+                return spot;
+            }
+        }
+        cloudLastWind = mix(cloudWind(volume, p), cloudWind(next, p), phase);
+    }
+    vec4 wind = cloudLastWind;
     vec3 move = wind.xyz * volume.interval;
     spot.before = cloudEddyPlace(volume, p - move * phase, level, wind.w);
     spot.after = cloudEddyPlace(next, p + move * (1.0 - phase), level, wind.w);
@@ -289,14 +319,16 @@ const float kCloudWindSpread = 0.35;
 
 float cloudSpotGap(CloudVolumeBuffer volume, CloudSpot spot, vec3 direction, int level) {
     float gap = cloudGap(volume, spot.before, direction, level);
-    float least = 0.5 * volume.levels[level].cellUp;
-    float stray = cloudEddies * kCloudEddyReach * kCloudEddyTile * volume.levels[0].cell;
+    // Next to cloud, but none here: what little wind or eddies carry between two
+    // samples a stride apart shows up in the next frame's.
+    float least = 2.0 * volume.levels[level].cellUp;
+    float stray = kCloudEddyMost * cloudEddies * kCloudEddyReach * kCloudEddyTile * volume.levels[0].cell;
     if (!cloudsMove()) {
         return gap >= 1e8 || stray == 0.0 ? gap : max(gap - stray, least);
     }
     CloudVolumeBuffer next = pc.scene.clouds.layers[grownLayer].next;
     gap = min(gap, cloudGap(next, spot.after, direction, level));
-    float shift = kCloudWindSpread * volume.windPeak * volume.interval + stray;
+    float shift = (spot.far ? 1.0 : kCloudWindSpread) * volume.windPeak * volume.interval + stray;
     return gap >= 1e8 ? gap : max(gap - shift, least);
 }
 
@@ -425,7 +457,8 @@ float cloudLayerSunDepth(int layer, vec3 world) {
     grownLayer = layer;
     CloudVolumeBuffer volume = pc.scene.clouds.layers[layer].volume;
     vec3 p = cloudVolumePoint(world);
-    vec3 sun = pc.scene.sunDirection;
+    // From under the horizon it lights the layer about level.
+    vec3 sun = normalize(vec3(pc.scene.sunDirection.x, max(pc.scene.sunDirection.y, 0.02), pc.scene.sunDirection.z));
     // Where the ray to the sun enters the layer's grid.
     p += sun * (max(volume.bottom - p.y, 0.0) / max(sun.y, 0.02));
     float depth = 0.0;

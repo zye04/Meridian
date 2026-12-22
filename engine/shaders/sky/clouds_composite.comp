@@ -105,7 +105,12 @@ void main() {
     // pixel, continuous across texel borders like the Catmull-Rom.
     vec4 wide = vec4(0.0);
     float wideWeight = 0.0;
-    for (int y = 0; y < 4; ++y) {
+    bool own = lowSize == size && pc.outline == 0.0;
+    if (own) { // a texel for each pixel, and nothing to sharpen
+        accumulate(pixel, 1.0, sceneDistance);
+        disagreed = disagreed && weightSum <= 0.0;
+    }
+    for (int y = 0; y < 4 && !own; ++y) {
         for (int x = 0; x < 4; ++x) {
             ivec2 texel = clamp(base + ivec2(x - 1, y - 1), ivec2(0), lowSize - 1);
             accumulate(texel, wx[x] * wy[y], sceneDistance);
@@ -119,7 +124,7 @@ void main() {
             }
         }
     }
-    bool ringClamp = !disagreed;
+    bool ringClamp = !disagreed && !own;
     if (disagreed) {
         cloudSum = vec4(0.0);
         weightSum = 0.0;

@@ -295,11 +295,17 @@ struct CloudSettings {
   // Turbulence finer than the grid they grew on, seen up close: times what
   // eddies there would do (0: none).
   float eddies = 1.0f;
+  // One pixel of every block x block is marched a frame, each in its turn (1, 2
+  // or 4); the others keep what they had, moved with the clouds.
+  int block = 2;
   int steps = 768; // most along one view ray
-  int raySteps = 24; // along one, for their shadows through the haze; 0: none
+  int raySteps = 8; // along one, for their shadows through the haze; 0: none
   // While the clouds change: frames a pass of their light over the whole grid
   // takes, and passes it remembers. Fewer follow faster, with more noise.
-  int lightFrames = 2;
+  int lightFrames = 4;
+  // Their light is kept in a grid with cells at least this wide (m). Read when
+  // the series loads.
+  float lightCell = 20.0f;
   int lightMemory = 32;
 
   bool operator==(const CloudSettings &) const = default;

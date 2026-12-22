@@ -50,6 +50,10 @@ void main() {
     float cloudAt = imageLoad(resolvedDepth, texel).r;
     cloudAt = 0.001 * (cloudAt < 0.0 ? -1.0 - cloudAt : cloudAt);
 
+    if (cloudAt > 0.0 && behind < 1e-3) {
+        end = min(end, cloudAt);
+    }
+
     float cosTheta = dot(sun, direction);
     float mie = henyeyGreensteinPhase(atmosphere.miePhaseG, -cosTheta);
     float rayleigh = rayleighPhase(cosTheta);

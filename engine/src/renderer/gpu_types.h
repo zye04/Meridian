@@ -499,6 +499,8 @@ struct CloudLightConstants {
   float weight = 1.0f;
   uint32_t share = 1;
   uint32_t layer = 0;
+  uint32_t sunOnly = 0;
+  uint32_t pad = 0;
 };
 
 // Grown clouds of one height, over the others or under. Must match CloudLayer in
@@ -1642,6 +1644,8 @@ struct CloudConstants {
   uint32_t steps = 0;
   // CloudSettings::skylight (the view march and the sky capture).
   float skylight = 1.0f;
+  // CloudSettings::block (the view march and the resolve).
+  uint32_t block = 1;
   float pad = 0.0f;
 };
 static_assert(sizeof(CloudConstants) == 64);

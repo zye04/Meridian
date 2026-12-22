@@ -231,7 +231,8 @@ void skyViewLutParameters(vec2 uv, float viewHeight, out float viewZenithCos,
 // other's.
 vec3 skyLuminanceOf(vec3 light, float half_, vec3 up, float viewHeight, vec3 direction,
                     bool intersectsGround) {
-    vec3 side = normalize(cross(up, direction));
+    // Straight up, any side will do.
+    vec3 side = normalize(cross(up, direction) + vec3(1e-7, 0.0, 0.0));
     vec3 forward = normalize(cross(side, up));
     vec2 lightOnPlane = normalize(vec2(dot(light, forward), dot(light, side)) + 1e-6);
     vec2 uv = skyViewLutUv(intersectsGround, dot(direction, up), lightOnPlane.x,

@@ -203,11 +203,13 @@ Save writes the value the file was loaded with.
 | `renderer.path-tracing` | on, off | `off` | rebuild: recreates the render targets and the upscaler, which resets temporal history | `--path-tracing` | The whole scene path traced instead of rasterized, denoised by DLSS Ray Reconstruction (which it turns on). F9 switches. Needs --ray-tracing on, or this setting on, at launch. |
 | `shadows.cascade-blend` | 0.05 .. 0.75 | `0.15` | live | `--cascade-blend` | Share of each sun cascade's radius over which it cross-fades into the next, coarser one. A narrow band shows as a step from soft to sharp shadows. |
 | `sky.cloud-base-light` | 0 .. 2 | `0` | live | `--effects cloud-base-light` | Light deep inside clouds and at their bases (0 = off). |
+| `sky.cloud-block` | 1 .. 4 | `2` | live |  | One pixel of every block x block is marched a frame, each in its turn: 1, 2 or 4. |
 | `sky.cloud-eddies` | 0 .. 4 | `1` | live |  | Turbulence in grown clouds finer than the grid they grew on, seen up close: times what eddies there would do. |
-| `sky.cloud-light-frames` | 1 .. 64 | `2` | live |  | Frames one pass of the light inside moving clouds takes. More is cheaper and lags. |
+| `sky.cloud-light-cell` | 1 .. 200 | `20` | live |  | The light in grown clouds is kept in cells at least this wide (m). Read when they load. |
+| `sky.cloud-light-frames` | 1 .. 64 | `4` | live |  | Frames one pass of the light inside moving clouds takes. More is cheaper and lags. |
 | `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
 | `sky.cloud-loop-fade` | 0.1 .. 600 | `20` | load: read when the clouds load |  | Seconds the end of a cloud series takes to dissolve into its start. |
-| `sky.cloud-ray-steps` | 0 .. 256 | `24` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |
+| `sky.cloud-ray-steps` | 0 .. 256 | `8` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |
 | `sky.cloud-shuffle` | on, off | `on` | live |  | Grown clouds lie shifted from place to place, so that they don't repeat in rows. |
 | `sky.cloud-skylight` | 0 .. 8 | `1` | live |  | Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns their shade toward the sky's color. |
 | `sky.cloud-steps` | 64 .. 2048 | `768` | live |  | Most steps along a view ray through grown clouds. Too few cut far clouds off. |
