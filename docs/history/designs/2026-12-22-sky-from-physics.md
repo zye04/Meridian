@@ -163,13 +163,22 @@ turns the blue back from violet:
 | camera curve alone | 20 | 47 | 22 | 31 |
 | the game's grade now | 1 | 37 | 26 | 32 |
 
+## Not the grid, not the droplets, not the feeding (2026-12-22, small hours)
+Clouds near and overhead are still soft. Tried on one cloud, path traced:
+- 3 m instead of 6 m: no more contrast at any size (4-8 px: 0.005 both). So no
+  finer grid for near clouds.
+- Droplets that shrink instead of vanish as dry air mixes in, all the way: as
+  foggy.
+- Feeding through the floor: right. Fed and grown from the ground agree on edge
+  width within 1 m at every height, in a box 3.2 km wide. In one 1.6 km wide
+  they don't, because its sides starve the cloud: don't judge clouds in it.
+- Thin following and added small eddies at the floor: no change.
+What makes them soft is not found.
+
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
-- Closer than about 1 km the 6.25 m cells show. 3 m for a whole sky doesn't fit
-  the GPU in one piece.
 - From 5000 m the 6.4 km block repeats in visible rows.
-- The series is 65 s and then turns into its start over 5 s. Not yet watched
-  live, only in stills.
+- A series ends by dissolving into its start (`sky.cloud-loop-fade`).
 - One kind of sky is in the engine. Stratocumulus (DYCOMS) and storms with
   anvils grow in the solver; storms were only seen at 150 to 300 m cells.
   Altocumulus and cirrus have no atmosphere set up. The weather doesn't choose
@@ -181,8 +190,7 @@ Measured or seen, not solved. How to solve them is not decided.
   the grown clouds.
 - The rest of the sky: dusk is too bright (exposure), there is no moon, stars
   or airglow, the haze is not shaded by clouds.
-- Clouds nearly overhead still show smooth tongues: 6 m runs out there.
-- Moving clouds flicker faintly every second frame, as their light takes two.
+- Clouds nearly overhead are soft, with smooth tongues; cause not found (above).
 
 ## Checking against the reference
 Capture the engine with `--freeze-time --game-time 0` (the block then starts

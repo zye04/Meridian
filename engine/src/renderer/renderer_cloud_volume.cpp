@@ -61,8 +61,10 @@ void Renderer::Impl::readCloudMoment(CloudMoment &moment, int index) const {
   head.peak = volume.peak;
   head.windPeak = volume.wind.peak;
   const auto next = static_cast<size_t>(index) + 1;
-  head.interval = (next < cloudSeriesTimes.size() ? cloudSeriesTimes[next] : cloudSeriesLength) -
-                  cloudSeriesTimes[static_cast<size_t>(index)];
+  // The last dissolves into the first in place: no wind leads from one to the other.
+  head.interval = next < cloudSeriesTimes.size()
+                      ? cloudSeriesTimes[next] - cloudSeriesTimes[static_cast<size_t>(index)]
+                      : 0.0f;
   std::copy(volume.levels.begin(), volume.levels.end(), head.levels);
   std::memcpy(bytes, &head, sizeof(head));
   std::memcpy(bytes + sizeof(head), volume.index.data(), volume.index.size() * sizeof(uint32_t));
@@ -274,8 +276,7 @@ void Renderer::setGrownClouds(const std::filesystem::path &path) {
   r.cloudBufferBytes = (sizeof(gpu) + entries * sizeof(uint32_t) + 15) / 16 * 16;
   r.cloudSeries = files;
   r.cloudSeriesTimes = times;
-  // The last moment turns into the first over the time the others take.
-  r.cloudSeriesLength = files.size() > 1 ? times.back() + times.back() / static_cast<float>(files.size() - 1) : 0.0f;
+  r.cloudSeriesLength = files.size() > 1 ? times.back() + r.cloudSettings.loopFade : 0.0f;
   const VkDeviceSize texels = VkDeviceSize{r.cloudAtlas.width} * r.cloudAtlas.height * r.cloudAtlas.depth;
   const VkExtent3D wind{std::max(gpu.windAcross, 1u), std::max(gpu.windAcross, 1u),
                         std::max(gpu.windUp, 1u)};

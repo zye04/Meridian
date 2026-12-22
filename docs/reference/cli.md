@@ -204,6 +204,7 @@ Save writes the value the file was loaded with.
 | `sky.cloud-base-light` | 0 .. 2 | `0` | live | `--effects cloud-base-light` | Light deep inside clouds and at their bases (0 = off). |
 | `sky.cloud-light-frames` | 1 .. 64 | `2` | live |  | Frames one pass of the light inside moving clouds takes. More is cheaper and lags. |
 | `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
+| `sky.cloud-loop-fade` | 0.1 .. 600 | `20` | load: read when the clouds load |  | Seconds the end of a cloud series takes to dissolve into its start. |
 | `sky.cloud-skylight` | 0 .. 8 | `1` | live |  | Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns their shade toward the sky's color. |
 | `sky.cloud-steps` | 64 .. 2048 | `768` | live |  | Most steps along a view ray through grown clouds. Too few cut far clouds off. |
 | `voxels.brick-hiz` | on, off | `off` | live | `--effects voxel-brick-hiz` | Voxel bricks tested against the depth pyramid: phase 0 against last frame's, its rejects retested in phase 1 against this frame's. |

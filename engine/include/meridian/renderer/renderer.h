@@ -280,6 +280,9 @@ struct CloudSettings {
   // Times the sky's own light in them. 1 is what the atmosphere gives; more
   // turns shade and thin cloud toward the sky's color.
   float skylight = 1.0f;
+  // Seconds the last moment of a series takes to dissolve into its first. Read
+  // when the series loads.
+  float loopFade = 20.0f;
   int steps = 768; // most along one view ray
   // While the clouds change: frames a pass of their light over the whole grid
   // takes, and passes it remembers. Fewer follow faster, with more noise.

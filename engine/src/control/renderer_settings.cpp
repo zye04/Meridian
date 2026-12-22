@@ -139,6 +139,13 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0.0f, 8.0f}},
       &S::cloudSettings, &CloudSettings::skylight);
   add(r,
+      {.key = "sky.cloud-loop-fade",
+       .doc = "Seconds the end of a cloud series takes to dissolve into its start.",
+       .phase = Phase::Load,
+       .why = "read when the clouds load",
+       .range = Range{0.1f, 600.0f}},
+      &S::cloudSettings, &CloudSettings::loopFade);
+  add(r,
       {.key = "sky.cloud-steps",
        .doc = "Most steps along a view ray through grown clouds. Too few cut far clouds off.",
        .range = Range{64, 2048}},
