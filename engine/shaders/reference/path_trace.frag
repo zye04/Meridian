@@ -83,6 +83,9 @@ void main() {
     vec3 origin = pc.scene.cameraPosition;
     uvec2 pixel = uvec2(gl_FragCoord.xy);
     float pixelAngle = 2.0 * pc.scene.inverseResolution.y / abs(pc.scene.projectionScale.y);
+#ifdef PATH_FIRST
+    groundFinest = 0.25 * pixelAngle; // half a pixel shows, as noise along the ridges
+#endif
 
     PathStart start;
     vec3 color = vec3(0.0);

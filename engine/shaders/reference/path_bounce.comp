@@ -60,6 +60,9 @@ vec3 quickLight(RayHit hit, uvec2 pixel) {
     return light;
 }
 
+// Of a ray's spread: the finest ground it needs to know.
+const float kGroundFinest = 0.1;
+
 void main() {
     uvec2 pixel = gl_GlobalInvocationID.xy;
     ivec2 size = imageSize(hdr);
@@ -76,6 +79,7 @@ void main() {
     vec4 through = vec4(unpackHalf2x16(ray.through.x), unpackHalf2x16(ray.through.y));
     vec2 spreadHaze = unpackHalf2x16(ray.spreadHaze);
 
+    groundFinest = kGroundFinest * spreadHaze.x;
     RayHit hit = traceClosest(origin, direction, kRayLength, kWholeMask);
     vec3 light;
     if (!hit.hit) {

@@ -51,6 +51,8 @@ void main() {
     vec3 found[kSurfaces];
     uint count = 0u;
     for (uint bounce = 0u; bounce < kSurfaces; ++bounce) {
+        // A cell of the cache is far wider than this.
+        groundFinest = bounce > 0u ? 0.1 * kDiffuseSpread : 0.002;
         RayHit hit = traceClosest(origin, direction, kRayLength, bounce > 0u ? kWholeMask : kSeenMask);
         vec3 light = vec3(0.0);
         bool last = !hit.hit;

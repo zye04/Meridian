@@ -373,7 +373,18 @@ researched techniques; its report: `~/.cache/meridian-clouds/work-2026-12-22/res
   the picture's mean and the forest as they were. Starting nearer to grey (1.3 stops)
   turned the clouds of ordinary views grey.
 
+The table's "after" is a build whose turns left holes; as committed (58ff861a): native 44 / 36 / 36,
+Quality 85 / 64 / 63. It had been faster for doing less.
+
+- Rays look at the ground no finer than a quarter of a pixel, bounced ones no finer than
+  their spread needs (`terrainRayFinest`): from above the first surface takes 3.5 ms, not 4.1; two
+  of four views pay 0.2 to 0.3 for the longer shader. The picture is the same to within noise,
+  still and moving; at half a pixel it isn't. Now native 45 / 36 / 36, Quality 87 / 66 / 65.
+
 Tried and dropped:
+- One search for the ground for 8 x 8 pixels before each has its own: 0.3 ms from above, nothing
+  once those stop at a pixel's size.
+- Blocks of clouds in fours that have their turns together: no faster, worse in motion.
 - The march on the card's compute queue, from the last frame's depth, so that only the clouds'
   resolve waits for it. Beside the upscaler both took as long as one after the other: at
   native 42 fps against 45 without. 2 ms better in the forest, 1 ms worse turning, and wrong

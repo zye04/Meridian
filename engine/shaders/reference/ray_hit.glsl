@@ -26,6 +26,9 @@ struct RayHit {
 // `mask`: kSeenMask for what the camera sees, kWholeMask for bounced light.
 const uint kSeenMask = kShadowCasterMask | kFarFieldCasterMask;
 
+// The finest ground that matters to the ray, as a share of the way there; 0: all.
+float groundFinest = 0.0;
+
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     RayHit hit;
     hit.hit = false;
@@ -45,7 +48,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     bool object = rayQueryGetIntersectionTypeEXT(query, true) !=
                   gl_RayQueryCommittedIntersectionNoneEXT;
     float objectT = object ? rayQueryGetIntersectionTEXT(query, true) : tMax;
-    float terrainT = terrainRayDistance(pc.scene, origin, direction, objectT);
+    float terrainT = terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
     if (terrainT >= 0.0 && terrainT < objectT) {
         hit.hit = true;
         hit.terrain = true;
@@ -53,6 +56,9 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         // On the flat map, where the surface is looked up.
         hit.position = origin + direction * terrainT;
         hit.position.y += terrainRayLift(pc.scene, direction, terrainT);
+        if (terrainTakenFlat) { // under the ground, it would lie in its own shadow
+            hit.position.y = terrainTakenHeight;
+        }
         hit.geometricNormal = vec3(0.0, 1.0, 0.0);
         hit.normal = hit.geometricNormal;
         hit.uv = vec2(0.0);

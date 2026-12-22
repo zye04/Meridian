@@ -166,6 +166,14 @@ float terrainCellMax(SceneBuffer scene, uint level, uvec2 c) {
     return t.minHeight + t.heightScale * float(v >> 16);
 }
 
+// The middle between the lowest and the highest there.
+float terrainCellMiddle(SceneBuffer scene, uint level, uvec2 c) {
+    Terrain t = scene.terrain;
+    uint levelWidth = (t.width + (1u << level) - 1u) >> level;
+    uint v = t.pyramid.minMax[scene.terrain.pyramidOffsets[level] + c.y * levelWidth + c.x];
+    return t.minHeight + t.heightScale * 0.5 * (float(v >> 16) + float(v & 0xffffu));
+}
+
 // The path tracers' rays are straight over a round planet, as the raster
 // path shows it (displayedPosition); the heightfield is stored flat. Over the
 // flat map such a ray bends up by terrainRayLift(t) = k t^2: it clears the
@@ -205,6 +213,13 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
     }
     return -1.0;
 }
+bool terrainTakenFlat = false;
+float terrainTakenHeight = 0.0;
+
+float terrainRayFinest(SceneBuffer scene, vec3 origin, vec3 direction, float finest,
+                       float maxDistance) {
+    return terrainRayDistance(scene, origin, direction, maxDistance);
+}
 #else
 #ifndef TERRAIN_MARCH_STEPS
 #define TERRAIN_MARCH_STEPS 256u
@@ -221,7 +236,16 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
 // edge samples) the mirrored field is the crop with clamped indices, in
 // local coordinates that reverse on odd tiles; steps stop at tile edges so
 // a cell never straddles one.
-float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float maxDistance) {
+// `finest`: cells no wider than this share of the way to them are not looked into but
+// taken as flat, at the middle of their heights: finer than a pixel sees (0: down to
+// the samples).
+// The last hit was such a cell's, and how high the ground is there.
+bool terrainTakenFlat = false;
+float terrainTakenHeight = 0.0;
+
+float terrainRayFinest(SceneBuffer scene, vec3 origin, vec3 direction, float finest,
+                       float maxDistance) {
+    terrainTakenFlat = false;
     Terrain t = scene.terrain;
     if (t.width == 0u) {
         return -1.0;
@@ -348,9 +372,26 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
         } else {
             float low = clamp(sLowest, s, sNext);
             float rayLow = origin.y + low * (direction.y + low * bend);
-            if (rayLow <= terrainCellMax(scene, level, uvec2(cell))) {
-                --level;
-                continue;
+            if (cellSize * t.spacing > finest * s) {
+                if (rayLow <= terrainCellMax(scene, level, uvec2(cell))) {
+                    --level;
+                    continue;
+                }
+            } else {
+                float middle = terrainCellMiddle(scene, level, uvec2(cell));
+                if (rayLow <= middle) {
+                    float above = origin.y + s * (direction.y + s * bend) - middle;
+                    float fall = above + middle - rayLow;
+                    float met = above <= 0.0 || fall <= 0.0 ? s : s + (low - s) * min(above / fall, 1.0);
+                    vec2 there = lBase + met * dl;
+                    vec2 corner = floor(there);
+                    vec2 f = there - corner;
+                    vec4 q = textureGather(textures[t.heightTexture], (corner + 1.0) / size);
+                    terrainTakenHeight = t.minHeight + t.heightScale * 65535.0 *
+                                                           mix(mix(q.w, q.z, f.x), mix(q.x, q.y, f.x), f.y);
+                    terrainTakenFlat = true;
+                    return met;
+                }
             }
         }
         // Always at least to the next float.
@@ -365,6 +406,10 @@ float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float m
 #else
     return -1.0;
 #endif
+}
+
+float terrainRayDistance(SceneBuffer scene, vec3 origin, vec3 direction, float maxDistance) {
+    return terrainRayFinest(scene, origin, direction, 0.0, maxDistance);
 }
 #endif
 
