@@ -437,6 +437,46 @@ and 1.44; where it is worst, about as before. 65 MB more at Quality.
 - No surface ever shows them: no ground here reaches so high, and what their picture holds behind
   one may be old.
 
+## Realism: ice, dusk, haze, exposure, the hour (2026-12-22, late)
+Judged by the light before exposure and grade, against measured values; then by fourteen moments of a
+day, each toward the sun and away from it.
+- **High clouds are tufts** (cirrus uncinus, after photos the user chose): heads apart from each other,
+  short tails, eddies of 3.5 km at 1 m/s. Streaks all one way looked like motion blur from below, the
+  cirrocumulus too: it is out of `presets/skies.json`. Strong eddies of 900 m smeared all to haze. A
+  sky of one moment gets the fine eddies in full and looks chalky: preview with several.
+- **Ice** scatters as rough crystals do (mean cosine 0.75, measured 0.73 to 0.76; droplets 0.86), from
+  6 to 7.5 km up: 16 times the droplets' light at 90 degrees, a third near the sun.
+- **Dusk:** each cell of the light grid keeps how much of the sky's light began in the sun's half
+  (`cloudGlow`); the halves have their own colours. A first try took the direction light arrives from:
+  wrong in thick cloud, where it has turned many times. Only gathered with the sun under 30 degrees.
+- **Haze:** the look had an optical depth of 0.005, for matching another game's pictures; Europe's
+  means are 0.06 to 0.16. Now 0.06 (`--haze fair`). At 0.10 low clouds lose their sunset.
+- **Exposure:** the brightest twentieth could always reach white, at dusk too: `exposure.glare-fade`
+  lowers that by 0.2 EV for each halving under a daylit cloud. EV100 just after sunset 8.7, now 9.7
+  (photographers' tables 9 to 11); by day nothing changes.
+- **Night sight** (`exposure.night-sight`): under 0.15 cd/m2 colours fade toward blue.
+- After a jump in time the path tracer kept a sample of the old sky for 300 frames: its memory stays
+  empty for 12 frames now.
+- **The hour** (`heavens.h`): sun, moon and stars from latitude, date and the moon's age.
+
+- Light remembered by the path tracer fades with the daylight each frame, and is stored relative to it:
+  land glowed at every nightfall, and dim light was a handful of whole numbers, speckled.
+
+What it costs, pinned benchmark (mean, 1 % low, 0.5 % low): native 49 / 36 / 36, now 47 / 34 / 34;
+Quality 93 / 66 / 66 (95 / 69 / 67 measured again that evening), now 90 / 62 / 61; with a day of 48
+minutes running 89 / 60 / 57. The denser high clouds +0.5 ms and the sky's two halves +0.4 before savings:
+the halves only with the sun under 30 degrees, steps through ice 40 % longer (80 % saved 0.2 ms more
+and doubled the error toward the sun).
+
+### Smaller cloud files, for later
+Nine series, 120 GB. A brick stores 11^3 samples for its 8^3 cells, the rest being its neighbours':
+rebuilt at load, the files would be 2.6 times smaller and lose nothing. Compression on top unmeasured.
+
+### Night, for a session of its own
+Seen on the way, not solved: clouds around a full moon are brownish; land under one is nearly black;
+no light but moon, stars and airglow; the stars are spread by chance, not the real ones; the Milky Way
+is a band of noise; `exposure.dusk-most` (4 EV) sets how dark a night looks, and was never judged.
+
 ## Open
 Measured or seen, not solved, not solved. How to solve them is not decided.
 - A storm's rain ends in faint upright edges where its tile does, seen against the light
@@ -453,8 +493,7 @@ Measured or seen, not solved, not solved. How to solve them is not decided.
   warm from one side and cold from above: they look flat.
 - Up close (under 500 m or so) the insides of cumulus are smooth: the eddies
   roughen edges more than shading.
-- The moon and the stars stand still: nothing moves them with the clock yet, and
-  the stars are not the real ones.
+- The stars are not the real ones.
 
 ## Checking against the reference
 Capture the engine with `--freeze-time --game-time 0` (the block then starts

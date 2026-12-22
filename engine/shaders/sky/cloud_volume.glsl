@@ -436,6 +436,26 @@ vec2 dropletPhases(float cosine) {
                                                 dropletSpike(kDropletSpikeSpread, cosine));
 }
 
+// Ice: rough crystals, whose mean cosine is measured at 0.73 to 0.76, without a halo.
+// Half of what they turn goes into a spike too, narrower as they are larger; the rest
+// far wider than from droplets, so that ice is brighter seen from the side.
+const float kIceSpike = 0.998;
+const float kIceWide = 0.5; // Henyey-Greenstein g, with the droplets' weight
+const float kIceMean = 0.752;
+
+// How much of a cloud is ice at a height (m): none below some -18 degrees, all from
+// -28, in the middle latitudes' summer.
+float cloudIce(float height) {
+    return smoothstep(6000.0, 7500.0, height);
+}
+
+// dropletPhases for ice.
+vec2 icePhases(float cosine) {
+    float wide = kDropletWide.z * dropletSpike(kIceWide, cosine);
+    return wide + (1.0 - kDropletWide.z) * vec2(dropletSpike(kIceSpike, cosine),
+                                                dropletSpike(kDropletSpikeSpread, cosine));
+}
+
 // What a droplet sends back along a view ray from a sun of illuminance 1
 // behind `depth` of cloud. Light turned only by the spike still comes from
 // the sun, all but: it counts as a second, slower fading sun.
@@ -462,10 +482,29 @@ float cloudSunDepth(CloudVolumeBuffer volume, vec3 p) {
 // grid holds the mean of the arriving light and of light times direction.
 vec2 cloudScattered(CloudVolumeBuffer volume, vec3 p, vec3 direction) {
     vec3 uvw = cloudLightUv(volume, p);
-    vec4 basis = vec4(1.0, 3.0 * kDropletMean * direction);
+    float mean = mix(kDropletMean, kIceMean, cloudIce(p.y));
+    vec4 basis = vec4(1.0, 3.0 * mean * direction);
     float sun = dot(textureLod(textures3D[nonuniformEXT(volume.sunScattered)], uvw, 0.0), basis);
     float sky = dot(textureLod(textures3D[nonuniformEXT(volume.skyScattered)], uvw, 0.0), basis);
     return vec2(max(sun, 0.0), clamp(sky, 0.0, 1.0));
+}
+
+// How much of the sky's share `sky` (cloudScattered) began in the half of it that the
+// sun is in, or sank behind.
+float cloudGlow(CloudVolumeBuffer volume, vec3 p, vec3 direction, float sky) {
+    float mean = mix(kDropletMean, kIceMean, cloudIce(p.y));
+    vec4 glow = textureLod(textures3D[nonuniformEXT(volume.sunDepth + 5u)], cloudLightUv(volume, p), 0.0);
+    return clamp(dot(glow, vec4(1.0, 3.0 * mean * direction)), 0.0, sky);
+}
+
+// By day both halves light a cloud alike: they are told apart from this height of the
+// sun down (its sine), and the share isn't gathered above it.
+const float kGlowFrom = 0.5;
+
+// Toward that half's middle, level.
+vec3 cloudGlowSide(vec3 sun) {
+    float level = length(sun.xz);
+    return level > 1e-3 ? vec3(sun.x, 0.0, sun.z) / level : vec3(1.0, 0.0, 0.0);
 }
 
 // Extinction (1/m) now, as coarse as the light grid: one fetch, where many ask.

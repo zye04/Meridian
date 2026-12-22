@@ -29,6 +29,15 @@ layout(buffer_reference, std430) buffer SkyIrradianceBuffer {
     // What a light meter held toward the sun in the open reads (lux), no
     // cloud shadow: what the exposure of daylight views is set by.
     float daylight;
+    // The clear sky's mean luminance (rgb) over the half of it the sun is in, or sank
+    // behind, and over the other.
+    vec4 skyGlow;
+    vec4 skyDark;
+    // The open's light (rgb, relative to the main light's) this frame, and as a share of
+    // the last one's: what is remembered of light fades with it (radiance_cache_resolve).
+    // w: its brightness, this frame and the last.
+    vec4 openLight;
+    vec4 fading;
 };
 
 // The histogram covers log2 luminance from 2^-10 (deep night) to 2^20

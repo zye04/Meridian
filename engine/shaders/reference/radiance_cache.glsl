@@ -12,7 +12,9 @@
 // Must match gpu_types.h.
 const uint kRadianceCells = 1u << 21u;
 const uint kRadianceProbes = 8u; // slots after its own a cell may lie in
-const float kRadianceScale = 65536.0; // of the sums' whole numbers
+// Of the sums' whole numbers, which count in the open's light at the time
+// (SkyIrradianceBuffer.openLight.w): at dusk there'd be a handful of them otherwise.
+const float kRadianceScale = 65536.0;
 const float kRadianceLeast = 0.25; // m, the finest cells
 // Fewer samples than this say too little.
 const uint kRadianceTrusted = 4u;

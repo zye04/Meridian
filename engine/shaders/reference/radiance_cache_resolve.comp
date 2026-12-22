@@ -18,11 +18,15 @@ void main() {
     }
     RadianceSums sums = pc.scene.radiance.sums;
     RadianceCell cell = pc.scene.radiance.cells.cells[slot];
+    // At dusk light halves in less time than a mean remembers: land glowed in the dark.
+    cell.radiance *= pc.scene.skyIrradiance.fading.rgb;
     uint count = sums.sums[slot].w;
     uint samples = cell.state & 0xffffu;
     uint idle = cell.state >> 16u;
     if (count > 0u) {
-        vec3 now = vec3(sums.sums[slot].xyz) / (kRadianceScale * float(count));
+        // Summed over the last frame, in its light.
+        vec3 now = vec3(sums.sums[slot].xyz) / (kRadianceScale * float(count)) *
+                   pc.scene.skyIrradiance.fading.w * pc.scene.skyIrradiance.fading.rgb;
         samples = min(samples + count, max(kMemory, count));
         cell.radiance = mix(cell.radiance, now, float(count) / float(samples));
         idle = 0u;

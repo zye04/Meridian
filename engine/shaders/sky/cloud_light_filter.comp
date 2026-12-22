@@ -14,12 +14,16 @@ layout(push_constant) uniform CloudLightConstants {
     uint pass;
     float weight;
     uint share;
+    uint sky;
+    uint sunOnly; // here: 1 leaves the glow out (kGlowFrom)
 } pc;
 
 layout(set = 0, binding = 1, rgba16f) uniform readonly image3D sunRaw;
 layout(set = 0, binding = 2, rgba16f) uniform readonly image3D skyRaw;
 layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D sunScattered;
 layout(set = 0, binding = 4, rgba16f) uniform writeonly image3D skyScattered;
+layout(set = 0, binding = 10, rgba16f) uniform readonly image3D glowRaw;
+layout(set = 0, binding = 11, rgba8_snorm) uniform writeonly image3D glowScattered;
 
 // Cells on either side, and the squared width (cells) of the bell.
 // Narrow: wider (1.4) wiped out shading the reference path tracer has.
@@ -37,6 +41,7 @@ void main() {
     }
     vec4 sun = vec4(0.0);
     vec4 sky = vec4(0.0);
+    vec4 glow = vec4(0.0);
     float total = 0.0;
     for (int z = -kReach; z <= kReach; ++z) {
         if (id.z + z < 0 || id.z + z >= size.z) {
@@ -51,6 +56,9 @@ void main() {
                 float weight = a.x + b.x > 0.0 ? exp(-float(x * x + y * y + z * z) / (2.0 * kWidth)) : 0.0;
                 sun += a * weight;
                 sky += b * weight;
+                if (pc.sunOnly == 0u) {
+                    glow += imageLoad(glowRaw, at) * weight;
+                }
                 total += weight;
             }
         }
@@ -60,4 +68,7 @@ void main() {
     }
     imageStore(sunScattered, id, sun / total);
     imageStore(skyScattered, id, sky / total);
+    if (pc.sunOnly == 0u) {
+        imageStore(glowScattered, id, glow / total);
+    }
 }

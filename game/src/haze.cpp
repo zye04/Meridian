@@ -80,6 +80,8 @@ meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
     return summerLayerHaze(valleyFloorKm, kClearLayerAod);
   case Haze::SummerHazy:
     return summerHaze(0.2f, 1.5f);
+  case Haze::Fair: // a clear day: Europe's means over the years are 0.06 to 0.16
+    return summerHaze(0.06f, 1.5f);
   case Haze::Clean:
     break;
   }

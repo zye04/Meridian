@@ -3,6 +3,7 @@
 // This game as the engine runs it (app/game.h): the Napf world, its look
 // (sun, haze, grade, effects) and its weather.
 
+#include "day_clock.h"
 #include "overlay.h"
 #include "world.h"
 
@@ -19,6 +20,8 @@ struct MeridianOptions : meridian::app::GameOptions {
   std::optional<meridian::Vec3> sunDirection;
   // Unset: nearly full, across the sky from the sun.
   std::optional<meridian::Vec3> moonDirection;
+  // --hour, --day-length, --sky-place: on, it moves both, and the stars.
+  DayClock day;
   // Grade file (see overlay.h) to load in any run; interactive runs also
   // load the default one.
   std::optional<std::filesystem::path> gradePath;
@@ -80,6 +83,9 @@ private:
   meridian::Lighting lighting_;
   std::optional<meridian::Vec3> moon_; // MeridianOptions::moonDirection
   void placeMoon();
+  DayClock day_;
+  double daySeconds_ = 0.0; // the game clock's when day_ was last moved on
+  void placeHeavens();
   meridian::Weather weather_{1, meridian::weatherPreset("fair")};
   std::vector<meridian::WindSource> windSources_;
   GradePanel gradePanel_{{}, {}, {}};

@@ -2111,6 +2111,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.duskFrom = meter.duskFrom;
   postConstants.duskFade = meter.duskFade;
   postConstants.duskMost = meter.duskMost;
+  postConstants.glareFade = meter.glareFade;
+  postConstants.nightSight = meter.nightSight;
   postConstants.glare = meter.glare;
   postConstants.localFrom = meter.localFrom;
   postConstants.localHighlights = meter.localHighlights;

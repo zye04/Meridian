@@ -17,7 +17,7 @@ using meridian::Vec3;
 namespace {
 
 constexpr float kDegrees = std::numbers::pi_v<float> / 180.0f;
-constexpr const char *kHazeNames[] = {"clean", "summer", "summer-hazy", "clear"};
+constexpr const char *kHazeNames[] = {"clean", "summer", "summer-hazy", "clear", "fair"};
 
 } // namespace
 
@@ -153,7 +153,7 @@ void GradePanel::handleToggle(const meridian::Window &window) {
   gWasDown_ = gDown;
 }
 
-GradePanel::Changes GradePanel::draw() {
+GradePanel::Changes GradePanel::draw(DayClock &day) {
   Changes changes;
   auto slider = [&](const char *label, float &value, float min, float max, bool &flag) {
     flag |= ImGui::SliderFloat(label, &value, min, max, "%.3f");
@@ -194,11 +194,25 @@ GradePanel::Changes GradePanel::draw() {
   band("browns", g.browns);
 
   ImGui::SeparatorText("Sun and haze");
-  slider("sun azimuth (deg from north)", look_.sunAzimuthDegrees, -180.0f, 180.0f,
-         changes.lighting);
-  slider("sun elevation (deg)", look_.sunElevationDegrees, -10.0f, 90.0f, changes.lighting);
+  if (ImGui::Checkbox("the hour moves the sun, the moon and the stars", &day.on)) {
+    changes.lighting = !day.on; // back to the look's own sun
+  }
+  if (day.on) {
+    float hour = static_cast<float>(std::fmod(day.hour, 24.0));
+    if (ImGui::SliderFloat("hour", &hour, 0.0f, 24.0f, "%.2f")) {
+      day.hour = std::floor(day.hour / 24.0) * 24.0 + hour;
+    }
+    ImGui::SliderFloat("minutes a day takes (0: still)", &day.minutes, 0.0f, 120.0f, "%.0f");
+    ImGui::SliderFloat("day of the year", &day.place.dayOfYear, 1.0f, 365.0f, "%.0f");
+    ImGui::SliderFloat("moon's age (days; 15: full)", &day.place.moonAge, 0.0f, 29.5f, "%.1f");
+    ImGui::SliderFloat("latitude", &day.place.latitude, -80.0f, 80.0f, "%.0f");
+  } else {
+    slider("sun azimuth (deg from north)", look_.sunAzimuthDegrees, -180.0f, 180.0f,
+           changes.lighting);
+    slider("sun elevation (deg)", look_.sunElevationDegrees, -10.0f, 90.0f, changes.lighting);
+  }
   int haze = static_cast<int>(look_.haze);
-  if (ImGui::Combo("haze", &haze, "clean\0summer\0summer-hazy\0clear\0")) {
+  if (ImGui::Combo("haze", &haze, "clean\0summer\0summer-hazy\0clear\0fair\0")) {
     look_.haze = static_cast<Haze>(haze);
     changes.lighting = true;
   }

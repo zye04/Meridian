@@ -17,7 +17,9 @@ for mode in "$@"; do
     quality) dlss=quality ;;
     *) echo "benchmark.sh: native or quality, not $mode" >&2; exit 1 ;;
   esac
+  # One sun for all of them, or the hour would decide.
   ./play.sh --path-tracing on --dlss-mode "$dlss" --weather fair --weather-front 20 \
+    --sun 0.198 0.643 -0.740 \
     --benchmark 60 "$out/$mode.csv" --route "$route" > "$out/$mode.log" 2>&1 ||
     { tail -n 3 "$out/$mode.log" >&2; exit 1; }
   echo "== $mode, $(git log -1 --format=%h)"

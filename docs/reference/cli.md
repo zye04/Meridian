@@ -195,10 +195,12 @@ Save writes the value the file was loaded with.
 | `exposure.dusk-fade` | 0 .. 1 | `0.3` | live |  | EV darker for each halving of the light under exposure.dusk-from. |
 | `exposure.dusk-from` | 1 .. 120000 | `20000` | live |  | Daylight (lux) under which the picture darkens toward night. |
 | `exposure.dusk-most` | 0 .. 10 | `4` | live |  | Most EV that takes away. |
+| `exposure.night-sight` | 0 .. 1 | `0.6` | live |  | How far the picture loses colours and favours blue in the dark, as eyes do. 0: a camera's. |
 | `exposure.local-from` | 0 .. 10 | `1.6` | live |  | Stops a region may be brighter or darker than grey before it is exposed on its own. |
 | `exposure.local-highlights` | 0 .. 1 | `0.3` | live |  | Share of what is over that a bright region keeps: less brings back clouds over dark land. 1: all of it. |
 | `exposure.local-shadows` | 0 .. 1 | `0.8` | live |  | The same for a dark one: less lifts shade. |
 | `exposure.glare` | 0.1 .. 100 | `1` | live |  | The brightest twentieth stays under this whatever the daylight meter says: a low sun lights the sky far more than the ground. |
+| `exposure.glare-fade` | 0 .. 1 | `0.2` | live |  | EV darker for each halving of that brightest twentieth under a daylit cloud: a sunset isn't as bright as noon. |
 | `exposure.highest` | -10 .. 24 | `18` | live |  | EV100 the exposure never goes over. |
 | `exposure.highlights` | 0.1 .. 100 | `2` | live |  | The brightest twentieth of the picture stays under this (white is about 3). |
 | `exposure.lowest` | -10 .. 20 | `-7` | live |  | EV100 the exposure never goes under. |
@@ -471,7 +473,14 @@ of view" slider (50..110) saves, loads and resets with the Look. Captures
 taken before this change used ~101 degrees horizontal (fixed fovY 1.2 rad), so
 old views and gate images are not comparable.
 
-`--haze clear|clean|summer|summer-hazy` picks the aerosol (default clear:
+`--hour H` puts the sun, the moon and the stars where they stand at that hour (the sun's own: at 12 it
+is highest); `--day-length MINUTES` moves them on, a day in that many minutes of game time (0, the
+default: they stand still); `--sky-place LATITUDE DAY-OF-YEAR MOON-AGE` says where and when (47 172 12:
+midsummer, a moon nearly full; its age in days since it was new). Of `--sun` and `--hour` the last one
+counts. In the game: `hour [HOUR] [MINUTES]` in the console, and the G panel's sliders.
+
+`--haze clear|clean|fair|summer|summer-hazy` picks the aerosol (`--look clearings`: fair, a clear day by
+Europe's means over the years, AOD 0.06 with a scale height of 1.5 km. Otherwise clear:
 summer's boundary layer with a third of its aerosol, AOD 0.01 in the layer
 plus 0.01 above (startup: `Haze layer: ... AOD 0.01 + 0.01 above`): clear air after a front, as the
 reference aerials show; summer: a clean summer day's boundary layer, AOD

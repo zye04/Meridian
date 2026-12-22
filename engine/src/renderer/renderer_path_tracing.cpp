@@ -119,7 +119,13 @@ void Renderer::Impl::resolveRadianceCache(VkCommandBuffer cmd, const PushConstan
       VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
   constexpr VkAccessFlags2 kUse =
       VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+  // The first frames after a jump still read the old sky's light here and there; one
+  // sample of noon would glow in the night for as long as it is remembered.
+  constexpr uint64_t kSettling = 12; // frames
   if (radianceStale) {
+    radianceSettled = frameNumber + kSettling;
+  }
+  if (radianceStale || frameNumber < radianceSettled) {
     memoryBarrier(cmd, kUsers, kUse, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     for (const Buffer &buffer : radianceCache) {
       vkCmdFillBuffer(cmd, buffer.buffer, 0, VK_WHOLE_SIZE, 0);

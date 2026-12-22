@@ -1549,8 +1549,12 @@ struct SkyIrradiance {
   float openIlluminance = 0.0f;
   float clearIrradiance[3];
   float daylight = 0.0f;
+  float skyGlow[4];
+  float skyDark[4];
+  float openLight[4];
+  float fading[4];
 };
-static_assert(sizeof(SkyIrradiance) == 32);
+static_assert(sizeof(SkyIrradiance) == 96);
 
 // Must match ExposureBuffer in exposure.glsl.
 struct ExposureState {
@@ -1597,11 +1601,13 @@ struct PostConstants {
   float localFrom = 0;
   float localHighlights = 1;
   float localShadows = 1;
+  float glareFade = 0;
+  float nightSight = 0;
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);
 static_assert(offsetof(PostConstants, localFrom) == 92);
-static_assert(sizeof(PostConstants) == 104);
+static_assert(sizeof(PostConstants) == 112);
 
 // The grid of brightness across the picture (local_light.comp); its depth is
 // kLocalLightBins in post.glsl.

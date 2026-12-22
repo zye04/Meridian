@@ -1,5 +1,6 @@
 #pragma once
 
+#include "day_clock.h"
 #include "haze.h"
 
 #include <meridian/post/grade.h>
@@ -56,7 +57,7 @@ public:
     bool effects = false;  // effects() changed
   };
   // Issues the widgets (after Renderer::beginOverlay).
-  Changes draw();
+  Changes draw(DayClock &day);
 
   const Look &look() const { return look_; }
   // The effects to render: the edited ones, or the defaults with A/B on.

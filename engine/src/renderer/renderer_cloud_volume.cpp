@@ -43,7 +43,7 @@ constexpr uint32_t kAirStages = 5;
 constexpr uint32_t kLightGroup = 4;
 // Must match kCloudAirBlock in cloud_volume.glsl.
 constexpr uint32_t kAirBlock = 8;
-constexpr uint32_t kLightBindings = 10;
+constexpr uint32_t kLightBindings = 12;
 constexpr uint32_t kCloudUploads = 32; // parts, one a frame
 // Of the way light goes in the thickest cloud of a series, as much as a cell of its
 // light may span.
@@ -746,7 +746,7 @@ bool Renderer::Impl::roomForClouds(const GrownSeries &series) const {
       VkDeviceSize{series.atlas.width} * series.atlas.height * series.atlas.depth + series.bufferBytes;
   const VkDeviceSize cells =
       VkDeviceSize{series.head.lightAcross} * series.head.lightAcross * series.head.lightUp;
-  constexpr VkDeviceSize kLightBytes = 38; // a cell
+  constexpr VkDeviceSize kLightBytes = 50; // a cell
   constexpr VkDeviceSize kSpare = VkDeviceSize{512} << 20;
   std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
   vmaGetHeapBudgets(allocator, budgets.data());
@@ -788,12 +788,13 @@ void Renderer::Impl::makeCloudSeries(GrownSeries &series) {
   for (size_t i = 0; i < series.light.size(); ++i) {
     // Cells of the grid a cell of this one is wide: the light's own, the blocks',
     // the room's.
-    const uint32_t wide = i < 6 ? 1 : i == 6 ? kAirBlock : 2;
+    const uint32_t wide = i < 6 || i > 9 ? 1 : i == 6 ? kAirBlock : 2;
     const auto cells = [&](uint32_t n) { return (n + wide - 1) / wide; };
     const VkExtent3D extent{cells(series.head.lightAcross), cells(series.head.lightAcross), cells(series.head.lightUp)};
     series.light[i] =
         createImage(i == 6 || i == 7            ? VK_FORMAT_R8_UNORM
-                      : i == 0 || i == 5 || i > 7 ? VK_FORMAT_R16_SFLOAT
+                      : i == 11                   ? VK_FORMAT_R8G8B8A8_SNORM
+                      : i == 0 || i == 5 || i == 8 || i == 9 ? VK_FORMAT_R16_SFLOAT
                                                   : VK_FORMAT_R16G16B16A16_SFLOAT,
                       extent,
                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
@@ -807,7 +808,7 @@ void Renderer::Impl::makeCloudSeries(GrownSeries &series) {
 bool Renderer::Impl::loadCloudSeries(uint32_t sky, bool wait) {
   Impl &r = *this;
   GrownSeries &series = grownSkies[sky];
-  constexpr uint32_t kTextures = 11; // bricks and wind of three moments, the light, the air, the room
+  constexpr uint32_t kTextures = 12; // bricks and wind of three moments, the light, the air, the room, the glow
   if (series.firstTexture == 0) { // kept for the next clouds
     if (textures.size() + kTextures > kMaxTextures) {
       throw std::runtime_error("texture table is full");
@@ -835,7 +836,7 @@ bool Renderer::Impl::loadCloudSeries(uint32_t sky, bool wait) {
     r.writeTexture(texture, series.moments[i].bricks.view, r.linearSampler);
     r.writeTexture(texture + 3, series.moments[i].wind.view, r.textureSampler);
   }
-  constexpr uint32_t kRead[] = {0, 3, 4, 5, 7}; // the sun depth, the filtered light, the air, the room
+  constexpr uint32_t kRead[] = {0, 3, 4, 5, 7, 11}; // the sun depth, the filtered light, the air, the room, the glow
   for (uint32_t i = 0; i < std::size(kRead); ++i) {
     r.writeTexture(gpu.sunDepth + i, series.light[kRead[i]].view, r.textureSampler,
                    VK_IMAGE_LAYOUT_GENERAL);
@@ -1149,7 +1150,10 @@ void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
     // Later passes hold more bounces, so they count for more than an even mean.
     push.weight = 2.0f / static_cast<float>(series.lightCount + (starting ? 1 : 2));
     dispatchCloudLight(cmd, cloudLightPipeline, push, cells, wait);
+    constexpr float kGlowFrom = 0.5f; // must match cloud_volume.glsl
+    push.sunOnly = cloudLightSun.y < kGlowFrom ? 0 : 1;
     dispatchCloudLight(cmd, cloudLightFilterPipeline, push, cells, wait);
+    push.sunOnly = 0;
   }
 }
 

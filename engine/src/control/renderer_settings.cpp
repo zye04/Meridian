@@ -137,6 +137,14 @@ void registerRendererSettings(Registry &r) {
            "The brightest twentieth stays under this whatever the daylight meter says: a low sun "
            "lights the sky far more than the ground.",
            {0.1f, 100.0f}, &Exposure::glare);
+  exposure("exposure.glare-fade",
+           "EV darker for each halving of that brightest twentieth under a daylit cloud: a sunset "
+           "isn't as bright as noon.",
+           {0.0f, 1.0f}, &Exposure::glareFade);
+  exposure("exposure.night-sight",
+           "How far the picture loses colours and favours blue in the dark, as eyes do. 0: a "
+           "camera's.",
+           {0.0f, 1.0f}, &Exposure::nightSight);
   exposure("exposure.dusk-from", "Daylight (lux) under which the picture darkens toward night.",
            {1.0f, 120000.0f}, &Exposure::duskFrom);
   exposure("exposure.dusk-fade", "EV darker for each halving of the light under exposure.dusk-from.",

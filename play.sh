@@ -36,7 +36,8 @@ exec flock /tmp/meridian-gpu.lock "./build-release/game/$program" \
   --gi-fresh-budget 1024 \
   --camera -801.5 1079.7 -107.5 2.356 0.02 \
   --fov 110 \
-  --sun 0.198 0.643 -0.740 \
+  --hour 15.5 \
+  --day-length 48 \
   --voxel-self-shadow 0 \
   --voxel-fine 500 \
   --cascade-ladder on \

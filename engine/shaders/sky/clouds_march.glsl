@@ -208,6 +208,7 @@ struct CloudMarch {
 
 // Samples in cloud after which a ray's steps are twice as long.
 const float kCloudManySteps = 48.0;
+const float kIceStride = 0.4;
 
 // Times the sky's light in grown clouds (CloudSettings::skylight).
 float cloudSkylight = 1.0;
@@ -222,10 +223,17 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
     float h = pc.scene.cameraPosition.y;
     vec3 sun = pc.scene.sunDirection;
-    vec2 phases = dropletPhases(dot(sun, direction));
+    vec2 waterPhases = dropletPhases(dot(sun, direction));
+    vec2 frozenPhases = icePhases(dot(sun, direction));
+    SkyIrradianceBuffer skyLight = pc.scene.skyIrradiance;
     float bottomKm = pc.scene.atmosphere.bottomRadius;
     vec3 groundSun = transmittanceToSun(bottomKm + kPlanetRadiusOffset, sun.y) * max(sun.y, 0.0);
-    vec3 sky = cloudSkylight * ambient / kPi;
+    // The half of the sky the sun is in, and the other: they differ most when it is low,
+    // and only then are they told apart.
+    float apart = 1.0 - smoothstep(0.35, kGlowFrom, sun.y);
+    vec3 skyMean = 0.5 * (skyLight.skyGlow.rgb + skyLight.skyDark.rgb);
+    vec3 sky = cloudSkylight * mix(skyMean, skyLight.skyDark.rgb, apart);
+    vec3 glowing = cloudSkylight * apart * (skyLight.skyGlow.rgb - skyLight.skyDark.rgb);
     vec3 ground = pc.scene.atmosphere.groundAlbedo * (groundSun * (1.0 - c.groundCoverage) + ambient) / kPi;
     float lastLevel = float(layer.levels) - 1.0;
     // Not the step's jitter: the two would go together.
@@ -252,6 +260,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     float litAt = -1e9;
     vec3 sunLight = vec3(0.0);
     vec3 above = vec3(0.0);
+    float skyLeft = 1.0; // of the sky's light, under higher layers
     CloudTiles tiles;
     float tilesAt = 0.0; // where along the ray they were found
     float sameTiles = -1.0; // and up to where they hold
@@ -265,6 +274,8 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         // the picture as steps of half a cell do.
         float texel = min(t * cloudTexelAngle, 2.0 * cellUp);
         float stride = 0.5 * cellUp * c.stride * (1.0 + min(t / 1500.0, 3.0));
+        // Ice is thin and soft along a ray.
+        stride *= 1.0 + kIceStride * cloudIce(layer.bottom);
         // A ray that took many has its mean: the next may lie farther apart.
         stride *= 1.0 + float(inCloud) / kCloudManySteps;
         float dt = min(max(max(stride, texel), min(thin, cellUp)), tEnd - t);
@@ -364,19 +375,22 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         if (abs(sampleT - litAt) > 25.0 + 0.01 * sampleT) {
             litAt = sampleT;
             float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
-            sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
-            if (raySphereIntersectNearest(up * sampleRadius, sun, bottomKm) >= 0.0) {
-                sunLight = vec3(0.0);
-            }
+            // The sun sinks behind the planet's edge as wide as it is.
+            float edge = -sqrt(max(1.0 - bottomKm * bottomKm / (sampleRadius * sampleRadius), 0.0));
+            float sunUp = dot(sun, up);
+            sunLight = transmittanceToSun(sampleRadius, max(sunUp, edge + 1e-4)) *
+                       smoothstep(-pc.scene.sunAngularRadius, pc.scene.sunAngularRadius, sunUp - edge);
             // Under higher layers: sunlight that came through still pointing its way,
             // and the rest of what came through from everywhere above, with what
             // they leave of the sky's.
             above = sky;
+            skyLeft = 1.0;
             for (int l = grownLayer + 1; l < int(c.grownLayers); ++l) {
                 vec2 shade = cloudLayerShade(l, world);
                 float straight = exp(-kDropletWide.z * shade.x);
                 float spread = max(1.0 / (1.0 + 0.1 * shade.x) - straight, 0.0);
                 above = above * (1.0 - shade.y) + sunLight * (max(dot(sun, up), 0.0) * spread / kPi);
+                skyLeft *= 1.0 - shade.y;
                 sunLight *= straight;
             }
         }
@@ -401,8 +415,13 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             cloudHoldWind = false;
             toSun += cloudSunDepth(volume, p + sun * reach);
             vec2 scattered = cloudScattered(volume, p, direction);
+            vec3 fromSky = above * scattered.y;
+            if (apart > 0.0) {
+                fromSky += glowing * (skyLeft * cloudGlow(volume, p, direction, scattered.y));
+            }
+            vec2 phases = mix(waterPhases, frozenPhases, cloudIce(p.y));
             vec3 source = sunLight * (cloudSunlight(phases, toSun) + scattered.x) +
-                          above * scattered.y + ground * (1.0 - scattered.y);
+                          fromSky + ground * (1.0 - scattered.y);
             float passed = exp(-sigma * dt);
             float opacity = result.transmittance * (1.0 - passed);
             result.luminance += source * opacity;

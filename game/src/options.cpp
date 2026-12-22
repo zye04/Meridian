@@ -104,7 +104,7 @@ void applyNamedLook(bool shadePick, MeridianOptions &options, app::RunOptions &r
     options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() / "tools" /
                         "grades" / "clearings-shade-c12-2026-12-02.json";
   }
-  options.haze = Haze::Clean;
+  options.haze = Haze::Fair;
   meridian::Effects effects;
   if (shadePick) {
     effects.aerialDistanceScale = 0.5f;
@@ -151,12 +151,28 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
   const std::string &arg = args.flag();
   if (arg == "--sun") {
     options.sunDirection = meridian::normalize({args.number(), args.number(), args.number()});
+    options.day.on = false; // of the two, the last
+  } else if (arg == "--hour") {
+    options.day.on = true;
+    options.day.hour = args.number();
+    if (!(options.day.hour >= 0.0)) {
+      throw std::runtime_error("--hour takes an hour from 0");
+    }
+  } else if (arg == "--day-length") {
+    options.day.minutes = args.number();
+    if (!(options.day.minutes >= 0.0f)) {
+      throw std::runtime_error("--day-length takes minutes, 0 for a day that stands still");
+    }
+  } else if (arg == "--sky-place") {
+    options.day.place.latitude = args.number();
+    options.day.place.dayOfYear = args.number();
+    options.day.place.moonAge = args.number();
   } else if (arg == "--moon") {
     options.moonDirection = meridian::normalize({args.number(), args.number(), args.number()});
   } else if (arg == "--grade") {
     options.gradePath = args.text();
   } else if (arg == "--haze") {
-    options.haze = static_cast<Haze>(args.choice({"clean", "summer", "summer-hazy", "clear"}));
+    options.haze = static_cast<Haze>(args.choice({"clean", "summer", "summer-hazy", "clear", "fair"}));
   } else if (arg == "--fov") {
     const float fov = args.number();
     if (!(fov > 30.0f && fov < 150.0f)) {
@@ -241,7 +257,7 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
 }
 
 std::string_view MeridianGame::optionHelp() const {
-  return "--sun x y z, --moon x y z, --grade file.json, --haze clear|clean|summer|summer-hazy, --fov degrees, "
+  return "--sun x y z, --moon x y z, --hour H, --day-length minutes, --sky-place latitude day-of-year moon-age, --grade file.json, --haze clear|clean|fair|summer|summer-hazy, --fov degrees, "
          "--bloom intensity scatter, --effects name=value,..., --look clearings|clearings-shade, "
          "--weather clear|fair|scattered|broken|overcast|storm, --weather-front seconds, "
          "--skies FILE.json, --cloud-volume PATH, --wind SPEED[,FROM[,GUSTINESS]], "
@@ -256,7 +272,7 @@ std::string_view MeridianGame::optionHelp() const {
 
 std::span<const app::ViewOption> MeridianGame::viewOptions() const {
   static constexpr app::ViewOption kOptions[] = {
-      {"--sun", 3, true}, {"--moon", 3, true}, {"--grade", 1, true}, {"--haze", 1},    {"--fov", 1},
+      {"--sun", 3, true}, {"--moon", 3, true}, {"--hour", 1}, {"--day-length", 1}, {"--sky-place", 3}, {"--grade", 1, true}, {"--haze", 1},    {"--fov", 1},
       {"--bloom", 2},     {"--effects", 1},     {"--weather", 1}, {"--weather-front", 1}, {"--wind", 1}};
   return kOptions;
 }

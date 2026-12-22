@@ -51,4 +51,6 @@ layout(push_constant) uniform PostConstants {
     float localFrom;
     float localHighlights;
     float localShadows;
+    float glareFade;
+    float nightSight;
 } post;

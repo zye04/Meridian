@@ -100,7 +100,8 @@ void main() {
         if (slots[i] < 0 || any(isnan(found[i])) || any(isinf(found[i]))) {
             continue;
         }
-        uvec3 sum = uvec3(clamp(found[i], vec3(0.0), vec3(kMostRadiance)) * kRadianceScale + chance.x);
+        uvec3 sum = uvec3(clamp(found[i] / pc.scene.skyIrradiance.openLight.w, vec3(0.0), vec3(kMostRadiance)) *
+                              kRadianceScale + chance.x);
         atomicAdd(pc.scene.radiance.sums.sums[slots[i]].x, sum.x);
         atomicAdd(pc.scene.radiance.sums.sums[slots[i]].y, sum.y);
         atomicAdd(pc.scene.radiance.sums.sums[slots[i]].z, sum.z);

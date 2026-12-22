@@ -46,8 +46,30 @@ float localExposure(vec3 color, vec2 uv) {
     return -sign(stops) * beyond * (1.0 - (stops > 0.0 ? post.localHighlights : post.localShadows));
 }
 
+// In the dark eyes see by their rods: no colour, blue-green light brighter than red.
+// Between day's cones and night's rods both count: from 0.15 down to 0.0025 cd/m^2 here,
+// late, as a twilight sky keeps its deep blue in every photograph.
+// Scotopic light from tristimulus values: Larson, Rushmeier and Piatko 1997.
+vec3 nightSight(vec3 color) {
+    if (post.nightSight <= 0.0) {
+        return color;
+    }
+    const mat3 kToXyz = mat3(0.4124, 0.2126, 0.0193, 0.3576, 0.7152, 0.1192, 0.1805, 0.0722, 0.9505);
+    vec3 xyz = kToXyz * max(color, 0.0);
+    // What eyes are used to here, with the light of the place itself.
+    float seen = max(xyz.y, 0.02) / post.exposure.exposure; // cd/m^2
+    float rods = post.nightSight * (1.0 - smoothstep(-2.6, -0.8, log(seen) / log(10.0)));
+    if (rods <= 0.0) {
+        return color;
+    }
+    float scotopic = max(xyz.y * (1.33 * (1.0 + (xyz.y + xyz.z) / max(xyz.x, 1e-9)) - 1.68), 0.0);
+    // Scaled so that a white one stays as bright; taken for a pale blue (Jensen et al. 2000).
+    const vec3 kNight = vec3(0.69, 1.02, 1.72);
+    return mix(color, kNight * min(scotopic / 2.47, 4.0 * xyz.y), rods);
+}
+
 void main() {
-    vec3 color = texelFetch(resolved, ivec2(gl_FragCoord.xy), 0).rgb;
+    vec3 color = nightSight(texelFetch(resolved, ivec2(gl_FragCoord.xy), 0).rgb);
     if (post.localHighlights < 1.0 || post.localShadows < 1.0) {
         color *= exp2(localExposure(color, gl_FragCoord.xy / vec2(textureSize(resolved, 0))));
     }

@@ -33,6 +33,8 @@ layout(set = 0, binding = 0, r16f) uniform image3D sunDepth;
 layout(set = 0, binding = 1, rgba16f) uniform image3D sunRaw;
 layout(set = 0, binding = 2, rgba16f) uniform image3D skyRaw;
 layout(set = 0, binding = 6, r8) uniform readonly image3D blocks;
+// Of the sky's light, what began in the sun's half of it (cloudGlow).
+layout(set = 0, binding = 10, rgba16f) uniform image3D glowRaw;
 
 const int kSunSteps = 160;
 const int kRaySteps = 96;
@@ -43,6 +45,7 @@ const int kTurns = 24;
 // spreads it alike (delta-Eddington): the share of the extinction that turns
 // it, and the Henyey-Greenstein g of a turn.
 const vec2 kReduced = vec2(0.235, 0.42);
+const float kReducedIce = 0.428; // of ice, by the same g
 // Cells of the grid's level this far (bricks) from cloud never light any.
 const uint kNearCloud = 1u;
 
@@ -154,6 +157,7 @@ void main() {
         // What the cloud left when it was here.
         imageStore(sunRaw, id, vec4(0.0));
         imageStore(skyRaw, id, vec4(0.0));
+        imageStore(glowRaw, id, vec4(0.0));
         return;
     }
     uvec4 start = uvec4(id, 0xffffffffu);
@@ -173,28 +177,37 @@ void main() {
     // The first droplet turns light as measured; past it, light has turned
     // wide at least twice and only its mean turn matters (kReduced).
     vec3 direction = first;
-    vec2 light = vec2(0.0);
+    vec3 light = vec3(0.0); // the sun's, the sky's, of that the glowing half's
+    vec3 glowSide = cloudGlowSide(sun);
     float share = kDropletWide.z;
     for (int turn = 0; turn < kTurns; ++turn) {
         float target = -log(max(1.0 - v.y, 1e-7)) / share;
         if (airWalk(volume, at, direction, v.z, target, kRaySteps, travelled) < target) {
-            light.y += direction.y > 0.0 ? 1.0 : 0.0;
+            if (direction.y > 0.0) {
+                light.yz += vec2(1.0, dot(direction, glowSide) > 0.0 ? 1.0 : 0.0);
+            }
             break;
         }
         at += direction * travelled;
         float cosine = dot(direction, sun);
-        float phase = turn == 0 ? dropletWide(cosine) : dropletSpike(kReduced.y, cosine);
+        float ice = cloudIce(at.y);
+        float phase = turn == 0 ? mix(dropletWide(cosine), dropletSpike(kIceWide, cosine), ice)
+                                : dropletSpike(kReduced.y, cosine);
         light.x += exp(-cloudSunDepth(volume, at) * share) * phase;
         if (turn == kTurns - 1) {
-            light += cloudScattered(volume, at, direction);
+            vec2 rest = cloudScattered(volume, at, direction);
+            light += vec3(rest, sun.y < kGlowFrom ? cloudGlow(volume, at, direction, rest.y) : 0.0);
             break;
         }
-        share = kReduced.x;
+        share = mix(kReduced.x, kReducedIce, ice);
         u = random4(seed);
         v = random4(seed);
-        direction = turned(direction, turn == 0 ? kDropletWide.x + 0.14 : kReduced.y, u.x, u.y);
+        direction = turned(direction, turn == 0 ? mix(kDropletWide.x + 0.14, kIceWide, ice) : kReduced.y, u.x, u.y);
     }
     vec4 basis = vec4(1.0, first);
     imageStore(sunRaw, id, mix(imageLoad(sunRaw, id), light.x * basis, pc.weight));
     imageStore(skyRaw, id, mix(imageLoad(skyRaw, id), light.y * basis, pc.weight));
+    if (sun.y < kGlowFrom) {
+        imageStore(glowRaw, id, mix(imageLoad(glowRaw, id), light.z * basis, pc.weight));
+    }
 }

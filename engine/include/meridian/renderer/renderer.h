@@ -272,6 +272,11 @@ struct Exposure {
   // Whatever that says, the brightest twentieth stays under this: a low sun
   // lights the sky far more than the ground.
   float glare = 1.0f;
+  // And under less the dimmer it is, this many EV for each halving below a daylit
+  // cloud: a sunset looks bright beside its land, not as bright as noon.
+  float glareFade = 0.2f;
+  // How far eyes in the dark lose colours and see blue brighter: 0 a camera's, 1 all.
+  float nightSight = 0.6f;
   // Dusk stays darker than day: from `duskFrom` lux down, `duskFade` EV for each
   // halving of the light, at most `duskMost` EV.
   float duskFrom = 20000.0f;

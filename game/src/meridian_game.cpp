@@ -58,6 +58,9 @@ meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &optio
 void MeridianGame::startView(app::App &app, const app::GameOptions &base) {
   const auto &options = static_cast<const MeridianOptions &>(base);
   startLook(app, options);
+  day_ = options.day;
+  daySeconds_ = app.clock.seconds;
+  placeHeavens();
   meridian::WeatherState start = meridian::weatherPreset(options.weather);
   if (!options.wind.empty()) {
     start.wind = meridian::parseWind(options.wind, start.wind);
@@ -130,12 +133,37 @@ void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
 }
 
 void MeridianGame::update(app::App &app) {
+  day_.advance(app.clock.seconds - daySeconds_);
+  daySeconds_ = app.clock.seconds;
+  placeHeavens();
   weather_.update(app.clock.seconds);
   app.renderer.setWeather(weather_);
   app.renderer.setWindSources(windSources_);
 }
 
 void MeridianGame::registerCommands(app::App &app) {
+  app.commands.add(
+      {"hour", "[HOUR] [MINUTES]",
+       "puts the sun, the moon and the stars where they stand at that hour; and a day takes "
+       "that many minutes (0: it stands still)",
+       [this](std::span<const std::string> args) {
+         if (!args.empty()) {
+           const double hour = std::stod(args[0]);
+           const float minutes = args.size() > 1 ? std::stof(args[1]) : day_.minutes;
+           if (!(hour >= 0.0 && minutes >= 0.0f)) {
+             return ctl::Result{false, "hour takes an hour and minutes, neither below 0"};
+           }
+           day_.on = true;
+           day_.hour = hour;
+           day_.minutes = minutes;
+         }
+         char text[96];
+         const double hour = std::fmod(day_.hour, 24.0);
+         std::snprintf(text, sizeof(text), "%s %02d:%02d, a day takes %.0f minutes",
+                       day_.on ? "it is" : "the clock is off; it would be", static_cast<int>(hour),
+                       static_cast<int>(std::fmod(hour * 60.0, 60.0)), static_cast<double>(day_.minutes));
+         return ctl::Result{true, text};
+       }});
   app.commands.add(
       {"weather", "PRESET [SECONDS]",
        "blends to clear, fair, scattered, broken, overcast or storm (default over 20 s)",
@@ -187,6 +215,17 @@ void MeridianGame::registerCommands(app::App &app) {
        }});
 }
 
+void MeridianGame::placeHeavens() {
+  if (!day_.on) {
+    return;
+  }
+  const meridian::Heavens heavens = day_.heavens();
+  lighting_.sunDirection = heavens.sun;
+  lighting_.moon.direction = moon_.value_or(heavens.moon);
+  lighting_.night.pole = heavens.pole;
+  lighting_.night.turn = heavens.turn;
+}
+
 void MeridianGame::placeMoon() {
   // Its path is tilted against the sun's, so a full one isn't quite opposite.
   const meridian::Vec3 sun = lighting_.sunDirection;
@@ -197,7 +236,7 @@ void MeridianGame::placeMoon() {
 void MeridianGame::handleKeys(app::App &app) { gradePanel_.handleToggle(app.window); }
 
 void MeridianGame::drawPanels(app::App &app) {
-  const GradePanel::Changes changes = gradePanel_.draw();
+  const GradePanel::Changes changes = gradePanel_.draw(day_);
   if (changes.grade) {
     app.renderer.setGrade(gradePanel_.grade());
   }

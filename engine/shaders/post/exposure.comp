@@ -42,6 +42,8 @@ const float kOpenReflectance = 0.09;
 // sky full of white clouds came out grey: they are the brightest thing there is,
 // and belong two stops and more above it (Exposure::daylightMeter).
 const float kGreyCard = 0.18;
+// A white cloud by day, about 16000 cd/m^2 (log2).
+const float kCloudLog = 14.0;
 
 void main() {
     uint total = 0u;
@@ -89,7 +91,8 @@ void main() {
             target = min(target, cardEv - post.daylightBias);
         }
         target += clamp(post.duskFade * log2(post.duskFrom / daylight), 0.0, post.duskMost);
-        target = max(target, highlightLog - log2(1.2 * post.glare));
+        float dimmer = max(kCloudLog - highlightLog, 0.0); // stops under a daylit cloud
+        target = max(target, highlightLog - log2(1.2 * post.glare) + post.glareFade * dimmer);
         target = max(target, openEv - post.shadeLift - post.exposureShade + post.gradeExposureEv) - post.exposureCompensation;
         target = clamp(target, post.lowestEv, post.highestEv);
     }

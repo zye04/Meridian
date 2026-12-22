@@ -187,6 +187,7 @@ struct Renderer::Impl {
            clouds.grownLayers > 0;
   }
   bool radianceStale = true; // of another place or time: emptied before use
+  uint64_t radianceSettled = 0; // the frame from which it is kept again
   AaSettings rasterAa; // to return to: path tracing turns Ray Reconstruction on
   VkPipeline pathPipeline = VK_NULL_HANDLE; // made when first switched on
   GpuRadianceCache radianceCacheNow();
@@ -718,7 +719,7 @@ struct Renderer::Impl {
     // Sun depth, then light from the sun and the sky: as gathered, then
     // filtered; the clouds as they are now, the blocks that hold any, how far
     // clear air reaches (cloud_room.comp) and what that takes to work out.
-    std::array<Image, 10> light{};
+    std::array<Image, 12> light{};
     VkExtent3D lightExtent{};
     VkDescriptorSet lightSet = VK_NULL_HANDLE;
     uint32_t firstTexture = 0;
