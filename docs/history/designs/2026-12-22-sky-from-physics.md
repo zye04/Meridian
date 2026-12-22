@@ -476,6 +476,8 @@ rebuilt at load, the files would be 2.6 times smaller and lose nothing. Compress
 Seen on the way, not solved: clouds around a full moon are brownish; land under one is nearly black;
 no light but moon, stars and airglow; the stars are spread by chance, not the real ones; the Milky Way
 is a band of noise; `exposure.dusk-most` (4 EV) sets how dark a night looks, and was never judged.
+The moon takes over from the sun, and gives it back, in soft steps of some seconds (day 172, moon 12 days
+old: 20:32, 21:05, 21:22); when it sets (01:40) the clouds lose its light at once.
 
 ## Open
 Measured or seen, not solved, not solved. How to solve them is not decided.
