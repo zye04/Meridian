@@ -97,7 +97,7 @@ WeatherState weatherPreset(std::string_view name) {
   } else if (name == "storm") {
     state.coverage = 0.7f;
     state.precipitation = 0.7f;
-    state.cover = {0.1f, 0.0f, 0.0f, 0.5f};
+    state.cover = {0.15f, 0.0f, 0.0f, 0.28f};
     state.wind.speed10m = 7.0f;
     state.wind.gustiness = 0.7f;
   } else {

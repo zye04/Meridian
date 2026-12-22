@@ -5,6 +5,7 @@
 #include "renderer_impl.h"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <bit>
 #include <cmath>
@@ -29,16 +30,22 @@ constexpr uint32_t kFirstLight = 128;
 constexpr uint32_t kJoinedLight = 64; // for one that comes while others are drawn
 constexpr uint32_t kLightMemory = 512;
 constexpr uint32_t kMovedLightMemory = 128;
-// Frames a pass over the whole grid is spread over, after the first ones.
-constexpr uint32_t kLightFrames = 8;
+// Parts, one a frame, a pass over the whole grid may be cut into.
+constexpr uint32_t kLeastLightParts = 4;
+constexpr uint32_t kMostLightParts = 32;
+// Clouds move much less than a cell of their light in this many seconds; the
+// stages of updateCloudAir.
+constexpr double kAirAge = 0.5;
+constexpr uint32_t kAirStages = 5;
 constexpr uint32_t kLightGroup = 4;
 // Must match kCloudAirBlock in cloud_volume.glsl.
 constexpr uint32_t kAirBlock = 8;
-constexpr uint32_t kLightBindings = 7;
+constexpr uint32_t kLightBindings = 10;
 constexpr uint32_t kCloudUploads = 32; // parts, one a frame
 // Of the way light goes in the thickest cloud of a series, as much as a cell of its
 // light may span.
 constexpr float kThinLightCell = 0.4f;
+constexpr float kMostLightCells = 256.0f;
 
 // World height (m); a sample here and there is plenty.
 float meanHeight(const Heightfield &field) {
@@ -241,6 +248,7 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather) {
     return;
   }
   ++lightTurn;
+  cloudSeconds = weather.time();
   const Vec3 aloft = windVelocityAt(weather.current().wind, kCloudWindAltitude);
   const float speed = std::max(length(aloft), 1e-6f);
   std::array<bool, kMaxCloudSkies> asked{};
@@ -279,7 +287,9 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather) {
           loadCloudSeries(sky);
         }
         series.drawable = series.lightStarted = false;
-        series.lightCount = 0;
+        series.lightCount = series.lightPart = 0;
+        series.airSeconds = -1.0;
+        series.airStage = 0;
         series.joining = !first;
       }
       placeClouds(sky, weather.time(), first);
@@ -340,10 +350,68 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather) {
   clouds.grownLayers = layers;
   clouds.groundCoverage = 1.0f - open;
   clouds.eddies = cloudSettings.eddies;
+  clouds.stride = cloudSettings.stride;
   clouds.stratusBottom = clouds.cumulusBottom = grownGpu.layers[0].bottom;
   clouds.stratusTop = clouds.cumulusTop = grownGpu.layers[0].top;
   cameraCloudLayer[0] = clouds.stratusBottom;
   cameraCloudLayer[1] = clouds.cumulusTop;
+}
+
+// Each layer's windows on the shade maps lie around where the camera's way to the
+// sun enters it, on texels that move with the wind.
+void Renderer::Impl::placeCloudShade(Vec3 sun, Vec3 camera) {
+  if (grownFamilies.empty()) {
+    return;
+  }
+  const float up = std::max(sun.y, 0.02f);
+  for (uint32_t l = 0; l < clouds.grownLayers; ++l) {
+    GpuCloudLayer &layer = grownGpu.layers[l];
+    const float rise = std::max(layer.bottom - camera.y, 0.0f) / up;
+    const double enters[2] = {camera.x + sun.x * rise, camera.z + sun.z * rise};
+    for (int m = 0; m < 2; ++m) {
+      const double texel = double{kCloudShadeTexel[m]};
+      for (int axis = 0; axis < 2; ++axis) {
+        const auto corner = static_cast<int64_t>(std::floor((enters[axis] - cloudWindTravel[axis]) / texel)) -
+                            kCloudShadowResolution / 2;
+        layer.shadeCorner[m][axis] =
+            static_cast<float>(static_cast<double>(corner) * texel + cloudWindTravel[axis]);
+        layer.shadeBase[m][axis] = static_cast<float>(corner & (kCloudShadowResolution - 1)) /
+                                   static_cast<float>(kCloudShadowResolution);
+      }
+    }
+  }
+}
+
+// After the clouds' light, which it reads; ends with the maps readable.
+void Renderer::Impl::drawCloudShade(VkCommandBuffer cmd, const FrameData &frame, Vec3 sun) {
+  constexpr uint32_t kBlock = 4;
+  const bool layersChanged =
+      cloudShadeLayers != clouds.grownLayers ||
+      !std::equal(cloudShadeFamilies.begin(), cloudShadeFamilies.begin() + clouds.grownLayers,
+                  grownLayerFamily.begin());
+  // A sun that moves on moves the shade less than a texel in the frames it takes to
+  // go over the map; one that jumps doesn't.
+  const bool all = cloudShadeStale || layersChanged || dot(sun, cloudShadeSun) < 0.999998f;
+  cloudShadeStale = false;
+  cloudShadeLayers = clouds.grownLayers;
+  cloudShadeFamilies = grownLayerFamily;
+  cloudShadeSun = sun;
+  const VkDescriptorSet sets[] = {cloudSet, materialSet};
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudLayout, 0, 2, sets, 0, nullptr);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudShadePipeline);
+  const uint32_t block = all ? 1 : kBlock;
+  // Turns that lie far apart follow each other.
+  const uint32_t turn = all ? 0 : cloudShadeTurn++ * 7 % (kBlock * kBlock);
+  for (uint32_t map = 0; map < 2; ++map) {
+    PushConstants push;
+    push.sceneBuffer = frame.sceneBuffer.address;
+    push.drawList = map | block << 1 | turn << 8;
+    vkCmdPushConstants(cmd, cloudLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    vkCmdDispatch(cmd, kCloudShadowResolution / (8 * block), kCloudShadowResolution / (8 * block), 1);
+  }
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 }
 
 void Renderer::Impl::writeGrownClouds(const FrameData &frame) {
@@ -396,6 +464,7 @@ void Renderer::Impl::createCloudLightPipelines() {
   r.cloudLightFilterPipeline =
       createComputePipeline(dev, "cloud_light_filter.comp", r.cloudLightLayout);
   r.cloudLightAirPipeline = createComputePipeline(dev, "cloud_light_air.comp", r.cloudLightLayout);
+  r.cloudRoomPipeline = createComputePipeline(dev, "cloud_room.comp", r.cloudLightLayout);
   }
 
 void Renderer::setGrownClouds(std::span<const CloudFamily> families) {
@@ -414,18 +483,26 @@ void Renderer::setGrownClouds(std::span<const CloudFamily> families) {
     return;
   }
   r.createCloudLightPipelines();
-  uint32_t first = 0;
-  for (const CloudFamily &family : families) {
+  {
     std::vector<std::future<void>> opening;
-    std::vector<float> covers;
-    for (uint32_t i = 0; i < family.skies.size(); ++i) {
-      opening.push_back(std::async(std::launch::async, [&, i] {
-        r.openCloudSeries(r.grownSkies[first + i], family.skies[i].path);
-      }));
-      covers.push_back(family.everywhere ? 1.0f : family.skies[i].cover);
+    uint32_t sky = 0;
+    for (const CloudFamily &family : families) {
+      for (const GrownSky &grown : family.skies) {
+        opening.push_back(std::async(std::launch::async, [&r, &grown, sky] {
+          r.openCloudSeries(r.grownSkies[sky], grown.path);
+        }));
+        ++sky;
+      }
     }
     for (std::future<void> &one : opening) {
       one.get();
+    }
+  }
+  uint32_t first = 0;
+  for (const CloudFamily &family : families) {
+    std::vector<float> covers;
+    for (const GrownSky &grown : family.skies) {
+      covers.push_back(family.everywhere ? 1.0f : grown.cover);
     }
     const Impl::GrownSeries &front = r.grownSkies[first];
     for (uint32_t i = 0; i < family.skies.size(); ++i) {
@@ -449,6 +526,7 @@ void Renderer::setGrownClouds(std::span<const CloudFamily> families) {
   r.clouds.grownLayers = 1;
   r.grownGpu = {};
   r.lightTurn = 0;
+  r.cloudShadeStale = true;
 }
 
 void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem::path &path) {
@@ -473,12 +551,44 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
   float bottom = 1e9f, top = 0.0f, size = 0.0f, shade = 0.0f, peak = 0.0f;
   size_t entries = 0;
   uint32_t levels = 0;
-  double turn[2][2] = {}; // the cloudy columns around the block: cosines and sines
-  for (const std::filesystem::path &file : files) {
-    const CloudVolume volume = loadCloudVolumeIndex(file);
+  // Their heads and indices, some 5 MB each and a hundred of them: read by several
+  // threads, only what is needed of each kept.
+  struct Moment {
+    CloudVolume volume; // without its index but for the first
+    size_t entries = 0;
+    float bottom = 0.0f, top = 0.0f;
+  };
+  std::vector<Moment> moments(files.size());
+  {
+    std::atomic<size_t> next{0};
+    std::vector<std::future<void>> readers;
+    constexpr size_t kReaders = 6;
+    for (size_t r = 0; r < std::min(kReaders, files.size()); ++r) {
+      readers.push_back(std::async(std::launch::async, [&] {
+        for (size_t i = next++; i < files.size(); i = next++) {
+          Moment &moment = moments[i];
+          moment.volume = loadCloudVolumeIndex(files[i]);
+          moment.entries = moment.volume.index.size();
+          moment.bottom = moment.volume.bottom();
+          moment.top = moment.volume.top();
+          if (i > 0) {
+            moment.volume.index = {};
+          }
+        }
+      }));
+    }
+    for (std::future<void> &reader : readers) {
+      reader.get();
+    }
+  }
+  for (size_t i = 0; i < files.size(); ++i) {
+    const std::filesystem::path &file = files[i];
+    const CloudVolume &volume = moments[i].volume;
     // The light in a cloud changes over about 70 m; in thin ice, over the
     // hundreds light goes between two crystals.
-    const float cell = std::max(cloudSettings.lightCell, kThinLightCell / volume.peak);
+    // And no more than kMostLightCells across: wider blocks lie higher, farther off.
+    const float cell = std::max({cloudSettings.lightCell, kThinLightCell / volume.peak,
+                                 volume.size() / kMostLightCells});
     uint32_t light = std::min<uint32_t>(1, static_cast<uint32_t>(volume.levels.size()) - 1);
     while (light + 1 < volume.levels.size() && volume.levels[light].cell < cell) {
       ++light;
@@ -495,32 +605,21 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
       gpu.windCellUp = volume.wind.cellUp;
       gpu.windFloor = volume.wind.floor;
       std::copy(volume.levels.begin(), volume.levels.end(), gpu.levels);
-      entries = volume.index.size();
+      entries = moments[i].entries;
       size = volume.size();
       levels = static_cast<uint32_t>(volume.levels.size());
-    } else if (volume.index.size() != entries || volume.wind.across != gpu.windAcross ||
+    } else if (moments[i].entries != entries || volume.wind.across != gpu.windAcross ||
                volume.wind.up != gpu.windUp || volume.levels.size() != levels ||
                !(volume.seconds > times.back())) {
       throw std::runtime_error("cloud series: " + file.string() + " doesn't follow the others");
-    }
-    const CloudVolumeLevel &finest = volume.levels[0];
-    for (size_t i = 0; i < size_t{finest.across} * finest.across * finest.up; ++i) {
-      if (volume.index[finest.first + i] < kCloudBrickClear) {
-        const size_t at[2] = {i % finest.across, i / finest.across % finest.across};
-        for (int axis = 0; axis < 2; ++axis) {
-          const double angle = 2.0 * std::numbers::pi * (static_cast<double>(at[axis]) + 0.5) / finest.across;
-          turn[axis][0] += std::cos(angle);
-          turn[axis][1] += std::sin(angle);
-        }
-      }
     }
     uint32_t held = 0;
     for (const CloudVolumeLevel &l : volume.levels) {
       held += l.bricks;
     }
     bricks = std::max(bricks, held);
-    bottom = std::min(bottom, volume.bottom());
-    top = std::max(top, volume.top());
+    bottom = std::min(bottom, moments[i].bottom);
+    top = std::max(top, moments[i].top);
     peak = std::max(peak, volume.peak);
     shade += volume.shade / static_cast<float>(files.size());
     times.push_back(volume.seconds);
@@ -559,6 +658,21 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
   series.levels = levels;
   series.size = size;
   series.shade = shade;
+  // The middle of the first moment's cloudy columns, around a block that repeats.
+  const CloudVolume &front = moments.front().volume;
+  const size_t across = front.levels[0].across;
+  double turn[2][2] = {}; // cosines and sines
+  for (size_t i = 0; i < across * across * front.levels[0].up; ++i) {
+    if (front.index[front.levels[0].first + i] < kCloudBrickClear) {
+      const size_t at[2] = {i % across, i / across % across};
+      for (int axis = 0; axis < 2; ++axis) {
+        const double angle =
+            2.0 * std::numbers::pi * (static_cast<double>(at[axis]) + 0.5) / static_cast<double>(across);
+        turn[axis][0] += std::cos(angle);
+        turn[axis][1] += std::sin(angle);
+      }
+    }
+  }
   for (int axis = 0; axis < 2; ++axis) {
     const double angle = std::atan2(turn[axis][1], turn[axis][0]) / (2.0 * std::numbers::pi);
     series.middle[axis] = static_cast<float>(angle - std::floor(angle));
@@ -572,7 +686,7 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
 void Renderer::Impl::loadCloudSeries(uint32_t sky) {
   Impl &r = *this;
   GrownSeries &series = grownSkies[sky];
-  constexpr uint32_t kTextures = 10; // bricks and wind of three moments, the light, the air
+  constexpr uint32_t kTextures = 11; // bricks and wind of three moments, the light, the air, the room
   if (series.firstTexture == 0) { // kept for the next clouds
     if (textures.size() + kTextures > kMaxTextures) {
       throw std::runtime_error("texture table is full");
@@ -586,6 +700,7 @@ void Renderer::Impl::loadCloudSeries(uint32_t sky) {
   gpu.sunScattered = gpu.sunDepth + 1;
   gpu.skyScattered = gpu.sunDepth + 2;
   gpu.air = gpu.sunDepth + 3;
+  gpu.room = gpu.sunDepth + 4;
   const VkExtent3D wind{std::max(gpu.windAcross, 1u), std::max(gpu.windAcross, 1u),
                         std::max(gpu.windUp, 1u)};
   constexpr VkImageUsageFlags kLoaded = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -611,21 +726,22 @@ void Renderer::Impl::loadCloudSeries(uint32_t sky) {
 
   series.lightExtent = {gpu.lightAcross, gpu.lightAcross, gpu.lightUp};
   for (size_t i = 0; i < series.light.size(); ++i) {
-    const auto blocks = [](uint32_t cells) { return (cells + kAirBlock - 1) / kAirBlock; };
-    const VkExtent3D extent = i < 6 ? series.lightExtent
-                                    : VkExtent3D{blocks(gpu.lightAcross), blocks(gpu.lightAcross),
-                                                 blocks(gpu.lightUp)};
+    // Cells of the grid a cell of this one is wide: the light's own, the blocks',
+    // the room's.
+    const uint32_t wide = i < 6 ? 1 : i == 6 ? kAirBlock : 2;
+    const auto cells = [&](uint32_t n) { return (n + wide - 1) / wide; };
+    const VkExtent3D extent{cells(gpu.lightAcross), cells(gpu.lightAcross), cells(gpu.lightUp)};
     series.light[i] =
-        r.createImage(i == 6             ? VK_FORMAT_R8_UNORM
-                      : i == 0 || i == 5 ? VK_FORMAT_R16_SFLOAT
-                                         : VK_FORMAT_R16G16B16A16_SFLOAT,
+        r.createImage(i == 6 || i == 7            ? VK_FORMAT_R8_UNORM
+                      : i == 0 || i == 5 || i > 7 ? VK_FORMAT_R16_SFLOAT
+                                                  : VK_FORMAT_R16G16B16A16_SFLOAT,
                       extent,
                       VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
                           VK_IMAGE_USAGE_TRANSFER_DST_BIT,
                       VK_IMAGE_ASPECT_COLOR_BIT);
   }
-  constexpr uint32_t kRead[] = {0, 3, 4, 5}; // the sun depth, the filtered light, the air
-  for (uint32_t i = 0; i < 4; ++i) {
+  constexpr uint32_t kRead[] = {0, 3, 4, 5, 7}; // the sun depth, the filtered light, the air, the room
+  for (uint32_t i = 0; i < std::size(kRead); ++i) {
     r.writeTexture(gpu.sunDepth + i, series.light[kRead[i]].view, r.textureSampler,
                    VK_IMAGE_LAYOUT_GENERAL);
   }
@@ -694,6 +810,7 @@ void Renderer::Impl::destroyCloudVolume() {
     destroyPipeline(device.device, cloudLightPipeline);
     destroyPipeline(device.device, cloudLightFilterPipeline);
     destroyPipeline(device.device, cloudLightAirPipeline);
+    destroyPipeline(device.device, cloudRoomPipeline);
     vkDestroyPipelineLayout(device.device, cloudLightLayout, nullptr);
     vkDestroyDescriptorPool(device.device, cloudLightPool, nullptr);
     vkDestroyDescriptorSetLayout(device.device, cloudLightSetLayout, nullptr);
@@ -702,14 +819,19 @@ void Renderer::Impl::destroyCloudVolume() {
   clouds.grownLayers = 0;
 }
 
-// Before anything that reads the clouds' light; ends with it readable.
-void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
-                                    Vec3 sunDirection) {
-  // Once lit they take turns: clouds change over seconds. One that joins has
-  // every second turn, to be done sooner.
-  std::array<uint32_t, kMaxCloudSkies> lit{};
-  uint32_t count = 0;
-  std::optional<uint32_t> joining;
+// Before anything that reads the clouds' light: what can't wait. Skies without any
+// yet, or under a sun that jumped, and all of them while the clock runs fast; the
+// rest of it is workOnCloudLight's.
+void Renderer::Impl::startCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection) {
+  constexpr double kFast = 0.05; // s of the clouds' a frame
+  const bool fast = std::abs(cloudSeconds - cloudSecondsBefore) > kFast;
+  cloudSecondsBefore = cloudSeconds;
+  cloudLightSun = sunDirection;
+  // What the last frame worked on.
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
   for (uint32_t i = 0; i < grownSkies.size(); ++i) {
     GrownSeries &series = grownSkies[i];
     if (!series.resident || !series.drawable) {
@@ -718,19 +840,105 @@ void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
     if (!series.lightCleared) {
       clearCloudLight(cmd, series);
     }
+    if (series.airSeconds < 0.0 || (fast && std::abs(cloudSeconds - series.airSeconds) >= kAirAge)) {
+      for (series.airStage = 0; series.airStage < kAirStages;) {
+        updateCloudAir(cmd, frame, i, true);
+      }
+      series.airStage = 0;
+    }
+    // A sun that jumped (cosine of 2 degrees) leaves nothing worth keeping.
+    if (dot(sunDirection, series.lightSun) < 0.9994f) {
+      series.lightCount = series.lightPart = 0;
+      series.lightStarted = false;
+    }
+    if (!series.lightStarted && !series.joining) {
+      drawCloudLight(cmd, frame, i, true);
+    }
+  }
+}
+
+// The light's daily work, a share a frame, beside passes that read it: what they
+// find is a cell as it was or as it becomes, and either will do. Without barriers,
+// so that it fills the time those leave.
+void Renderer::Impl::workOnCloudLight(VkCommandBuffer cmd, const FrameData &frame) {
+  // Once lit they take turns: clouds change over seconds. One that joins has
+  // every second turn, to be done sooner.
+  std::array<uint32_t, kMaxCloudSkies> lit{};
+  uint32_t count = 0;
+  std::optional<uint32_t> joining;
+  for (uint32_t i = 0; i < grownSkies.size(); ++i) {
+    GrownSeries &series = grownSkies[i];
+    if (!series.resident || !series.drawable || !series.lightCleared) {
+      continue;
+    }
+    if (series.airStage > 0 || std::abs(cloudSeconds - series.airSeconds) >= kAirAge) {
+      updateCloudAir(cmd, frame, i, false);
+      series.airStage %= kAirStages;
+    }
     if (series.lightStarted) {
       lit[count++] = i;
-    } else if (!series.joining) {
-      drawCloudLight(cmd, frame, sunDirection, i);
-    } else if (!joining) {
+    } else if (series.joining && !joining) {
       joining = i;
     }
   }
+  lightSkies = count + (joining ? 1 : 0);
   if (joining && (count == 0 || lightTurn % 2 == 0)) {
-    drawCloudLight(cmd, frame, sunDirection, *joining);
+    drawCloudLight(cmd, frame, *joining, false);
   } else if (count > 0) {
-    drawCloudLight(cmd, frame, sunDirection, lit[(joining ? lightTurn / 2 : lightTurn) % count]);
+    drawCloudLight(cmd, frame, lit[(joining ? lightTurn / 2 : lightTurn) % count], false);
   }
+}
+
+void Renderer::Impl::bindCloudLight(VkCommandBuffer cmd, const GrownSeries &series) {
+  const VkDescriptorSet sets[] = {series.lightSet, materialSet};
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudLightLayout, 0, 2, sets, 0,
+                          nullptr);
+}
+
+// Over `cells`; what it wrote is readable after with `wait`.
+void Renderer::Impl::dispatchCloudLight(VkCommandBuffer cmd, VkPipeline pipeline,
+                                        const CloudLightConstants &push, VkExtent3D cells, bool wait) {
+  const auto groups = [](uint32_t n) { return (n + kLightGroup - 1) / kLightGroup; };
+  vkCmdPushConstants(cmd, cloudLightLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+  vkCmdDispatch(cmd, groups(cells.width), groups(cells.height), groups(cells.depth));
+  if (!wait) {
+    return;
+  }
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
+                    VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+}
+
+// The next stage of bringing up to now the clouds on their light's grid, the blocks
+// that hold any, and how far from them clear air reaches: what rays read to jump
+// it. Each stage reads what those before it wrote, so without `wait` a frame has
+// but one.
+void Renderer::Impl::updateCloudAir(VkCommandBuffer cmd, const FrameData &frame, uint32_t which, bool wait) {
+  GrownSeries &series = grownSkies[which];
+  bindCloudLight(cmd, series);
+  CloudLightConstants push;
+  push.sceneBuffer = frame.sceneBuffer.address;
+  push.sky = which;
+  const auto over = [&](uint32_t wide) {
+    const auto cells = [&](uint32_t n) { return (n + wide - 1) / wide; };
+    return VkExtent3D{cells(series.lightExtent.width), cells(series.lightExtent.height),
+                      cells(series.lightExtent.depth)};
+  };
+  if (series.airStage == 0) {
+    series.airSeconds = cloudSeconds;
+    dispatchCloudLight(cmd, cloudLightAirPipeline, push, series.lightExtent, wait);
+  } else {
+    if (series.airStage == 1) {
+      push.pass = 1;
+      dispatchCloudLight(cmd, cloudLightAirPipeline, push, over(kAirBlock), wait);
+    }
+    push.weight = series.head.lightCellUp / series.head.lightCell;
+    push.pass = series.airStage - 1;
+    dispatchCloudLight(cmd, cloudRoomPipeline, push, over(2), wait);
+  }
+  ++series.airStage;
 }
 
 void Renderer::Impl::clearCloudLight(VkCommandBuffer cmd, GrownSeries &series) {
@@ -747,15 +955,11 @@ void Renderer::Impl::clearCloudLight(VkCommandBuffer cmd, GrownSeries &series) {
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
   series.lightCleared = true;
+  series.airSeconds = -1.0;
 }
 
-void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection,
-                                    uint32_t which) {
+void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, uint32_t which, bool wait) {
   GrownSeries &series = grownSkies[which];
-  // A sun that jumped (cosine of 2 degrees) leaves nothing worth keeping.
-  if (dot(sunDirection, series.lightSun) < 0.9994f) {
-    series.lightCount = 0;
-  }
   // Once lit it stays so: moving clouds hold the count low, which isn't a start.
   const uint32_t first = series.joining ? kJoinedLight : kFirstLight;
   series.lightStarted = series.lightCount > 0 && (series.lightStarted || series.lightCount >= first);
@@ -764,9 +968,9 @@ void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
     series.joining = false;
   }
   const bool starting = gathering && !series.joining; // all at once: nothing else to show
-  if (dot(sunDirection, series.lightSun) < 0.9999995f) { // 0.06 degrees
+  if (dot(cloudLightSun, series.lightSun) < 0.9999995f) { // 0.06 degrees
     series.lightCount = std::min(series.lightCount, kMovedLightMemory);
-    series.lightSun = sunDirection;
+    series.lightSun = cloudLightSun;
   }
   const bool moving = grownGpu.skies[which].phase >= 0.0f;
   if (moving && !gathering) {
@@ -774,53 +978,38 @@ void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
   } else if (series.lightCount >= kLightMemory) {
     return; // settled: nothing changes until the sun moves
   }
-  const uint32_t frames = moving ? static_cast<uint32_t>(cloudSettings.lightFrames) : kLightFrames;
-  const VkDescriptorSet sets[] = {series.lightSet, materialSet};
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudLightLayout, 0, 2, sets, 0,
-                          nullptr);
-  const auto groups = [](uint32_t cells) { return (cells + kLightGroup - 1) / kLightGroup; };
-  const auto dispatch = [&](VkPipeline pipeline, const CloudLightConstants &push, VkExtent3D cells) {
-    vkCmdPushConstants(cmd, cloudLightLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    vkCmdDispatch(cmd, groups(cells.width), groups(cells.height), groups(cells.depth));
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT |
-                      VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
-  };
-  if (moving || series.lightCount == 0) {
-    CloudLightConstants push;
-    push.sceneBuffer = frame.sceneBuffer.address;
-    push.sky = which;
-    dispatch(cloudLightAirPipeline, push, series.lightExtent);
-    push.pass = 1;
-    const auto blocks = [](uint32_t cells) { return (cells + kAirBlock - 1) / kAirBlock; };
-    dispatch(cloudLightAirPipeline, push,
-             {blocks(series.lightExtent.width), blocks(series.lightExtent.height),
-              blocks(series.lightExtent.depth)});
+  if (series.lightPart == 0) {
+    // As many parts as frames fit between two times over the grid, each sky having
+    // its turn. No fewer than the least: the clock may run fast, not the GPU.
+    const float turns = std::max(static_cast<float>(lightSkies), 1.0f);
+    const float parts = 1.0f / (cloudSettings.lightRate * cloudFrameSeconds * turns);
+    series.lightParts = starting ? 1
+                        : moving && !gathering
+                            ? std::clamp(static_cast<uint32_t>(std::lround(parts)), kLeastLightParts, kMostLightParts)
+                            : kLeastLightParts;
   }
-  {
-    CloudLightConstants push;
-    push.sceneBuffer = frame.sceneBuffer.address;
-    push.sky = which;
-    push.pass = series.lightPass;
-    push.share = starting ? 1 : frames;
-    push.sunOnly = 1;
-    dispatch(cloudLightPipeline, push, series.lightExtent);
-  }
+  bindCloudLight(cmd, series);
+  CloudLightConstants push;
+  push.sceneBuffer = frame.sceneBuffer.address;
+  push.sky = which;
+  push.share = series.lightParts;
+  push.pass = series.lightPass * push.share + series.lightPart;
+  const VkExtent3D cells{(series.lightExtent.width + push.share - 1) / push.share, series.lightExtent.height,
+                         series.lightExtent.depth}; // whose turn it is
+  push.sunOnly = 1;
+  dispatchCloudLight(cmd, cloudLightPipeline, push, cells, wait);
+  push.sunOnly = 0;
   for (uint32_t i = 0; i < (starting ? kFirstLightPasses : 1u); ++i) {
-    CloudLightConstants push;
-    push.sceneBuffer = frame.sceneBuffer.address;
-    push.sky = which;
-    push.pass = series.lightPass++;
-    push.share = starting ? 1 : frames;
-    if (starting || series.lightPass % frames == 0) {
+    push.pass = series.lightPass * push.share + series.lightPart;
+    if (++series.lightPart == series.lightParts) {
+      series.lightPart = 0;
+      ++series.lightPass;
       ++series.lightCount;
     }
     // Later passes hold more bounces, so they count for more than an even mean.
     push.weight = 2.0f / static_cast<float>(series.lightCount + (starting ? 1 : 2));
-    dispatch(cloudLightPipeline, push, series.lightExtent);
-    dispatch(cloudLightFilterPipeline, push, series.lightExtent);
+    dispatchCloudLight(cmd, cloudLightPipeline, push, cells, wait);
+    dispatchCloudLight(cmd, cloudLightFilterPipeline, push, cells, wait);
   }
 }
 

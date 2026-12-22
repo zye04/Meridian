@@ -88,6 +88,13 @@ void registerRendererSettings(Registry &r) {
       &S::pathCap);
 
   add(r,
+      {.key = "path-tracing.memory",
+       .doc = "Remembers the light surfaces send back, over any number of bounces, and ends paths "
+              "at their second surface where it is known: faster and calmer. Off: every path "
+              "follows path-tracing.bounces surfaces."},
+      &S::pathMemory);
+
+  add(r,
       {.key = "wind.plants", .doc = "Plants move in the wind while path tracing."},
       &S::plantsMove);
 
@@ -188,10 +195,22 @@ void registerRendererSettings(Registry &r) {
        .range = Range{1, 4}},
       &S::cloudSettings, &CloudSettings::block);
   add(r,
+      {.key = "sky.cloud-looks",
+       .doc = "Times a second each pixel's clouds are looked at, about, at frame rates that would "
+              "allow more. Fewer is faster and slower to settle after a turn.",
+       .range = Range{1.0f, 240.0f}},
+      &S::cloudSettings, &CloudSettings::looks);
+  add(r,
       {.key = "sky.cloud-steps",
        .doc = "Most steps along a view ray through grown clouds. Too few cut far clouds off.",
        .range = Range{64, 2048}},
       &S::cloudSettings, &CloudSettings::steps);
+  add(r,
+      {.key = "sky.cloud-stride",
+       .doc = "Times how far apart the view rays' steps in clouds are. More is faster, and grainier "
+              "seen from above and at thin edges.",
+       .range = Range{0.25f, 4.0f}},
+      &S::cloudSettings, &CloudSettings::stride);
   add(r,
       {.key = "sky.cloud-ray-steps",
        .doc = "Samples a pixel of the shadows grown clouds cast through the haze, and so of the "
@@ -204,10 +223,11 @@ void registerRendererSettings(Registry &r) {
        .range = Range{1.0f, 200.0f}},
       &S::cloudSettings, &CloudSettings::lightCell);
   add(r,
-      {.key = "sky.cloud-light-frames",
-       .doc = "Frames one pass of the light inside moving clouds takes. More is cheaper and lags.",
-       .range = Range{1, 64}},
-      &S::cloudSettings, &CloudSettings::lightFrames);
+      {.key = "sky.cloud-light-rate",
+       .doc = "Times a second the light inside moving clouds is gone over, at any frame rate. More "
+              "follows faster and costs more.",
+       .range = Range{0.1f, 60.0f}},
+      &S::cloudSettings, &CloudSettings::lightRate);
   add(r,
       {.key = "sky.cloud-light-memory",
        .doc = "Passes the light inside moving clouds remembers. More is smoother and lags.",

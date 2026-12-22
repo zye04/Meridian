@@ -250,14 +250,39 @@ inside the layer, light left where cloud had been, tile corners wrong far west o
 the wind's offset, clouds' haze without the second light, falling ice leaving its
 heat behind, stars bunched toward a cube's corners. All fixed.
 
+## The weather chooses (2026-12-22, afternoon)
+Families of skies (cloud_cover.h), so that how much cloud there is and where follow
+the weather. Before, a sky had one amount all over: cumulus 30 %, the deck 85 %.
+- Grown for it: small cumulus (20 % cover, clouds a kilometer wide), broken cumulus
+  (38 %; 56 % on the coarse grid: finer clouds mix away more of themselves).
+- The amount is a logit-normal field over the tiles, waves of about 60 km, whose mean
+  is what the weather asks for. Between two skies' covers each takes its share of
+  tiles. Checked against satellite pictures by eye only.
+- Storms are as wide as their tiles, whose borders cut them: they lie centred.
+- Storm files wrote clear air as nothing: edges followed the 100 m cells in steps, and
+  thin rain ended at bricks' borders in straight lines. They write what it lacks now.
+
+## The second performance pass (2026-12-22, afternoon)
+Goal: 90 to 120 frames a second, path traced, 1440p at DLSS Quality. Six views; the
+mean of a view's last 48 frames.
+
+What was measured before believing it, and what turned out wrong:
+- Rays through clouds took 120 steps through clear air for 9 through cloud. Fewer steps
+  (51) gained nothing: they are cheap.
+- The passes after the march: 0.1 ms, not the 4 ms first read off the profile.
+- The march was 310 KB of code and 128 registers, two thirds of it the noise clouds'.
+  Without them 90 KB and 96, and 4 % faster.
+- Marching a quarter of the rays took half the time: some 3 ms go to the longest rays
+  alone, with the GPU nearly idle.
+- One more place in the code that traces a ray made path tracing 40 % slower.
+
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
 - A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even
   shares a tenth of a thick cloud stayed opaque to the end and then vanished).
 - Storms are grown at 75 m; the finest that fits the GPU, still smooth up close.
-- The weather doesn't choose among skies, and with grown clouds it no longer sets the
-  cover.
-- Low clouds under a high layer are lit by a clear sky's light, not that layer's.
+- Between 38 and 86 % low cover there is no sky of its own, only tiles of both.
+- Skies of one family repeat their few minutes at the same time in every tile.
 - The light grid takes tens of frames to settle when the sun jumps.
 - Low clouds in the earth's shadow at dusk are lit by the mean of the sky, not
   warm from one side and cold from above: they look flat.

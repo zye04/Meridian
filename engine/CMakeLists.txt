@@ -131,14 +131,21 @@ foreach(source
     terrain.mesh terrain_normals.comp scan.comp cell_cull.comp tlas_fill.comp
     grade_lut.comp sharpen.comp contact_shadows.comp gi_screen.comp gi_screen_filter.comp
     cloud_noise.comp weather_map.comp cloud_light.comp cloud_light_filter.comp
-    cloud_light_air.comp
+    cloud_light_air.comp cloud_room.comp cloud_shade.comp
     clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag
+    radiance_cache_resolve.comp
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
 add_shader(moving_pose.comp moving_select.comp SELECT)
+add_shader(clouds_march.comp clouds_march_grown.comp CLOUDS_GROWN)
+add_shader(sky_capture.comp sky_capture_grown.comp CLOUDS_GROWN)
+# Light is remembered with grown clouds only (Renderer::Impl::radianceCacheNow).
+add_shader(path_trace.frag path_trace_first.frag PATH_FIRST CLOUDS_GROWN)
+add_shader(path_bounce.comp path_bounce.comp CLOUDS_GROWN)
+add_shader(radiance_cache_update.comp radiance_cache_update.comp CLOUDS_GROWN)
 add_shader(moving_pose.comp moving_pose.comp)
 add_shader(wind_cover.comp wind_cover.comp)
 add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})

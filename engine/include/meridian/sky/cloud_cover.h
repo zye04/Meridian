@@ -38,8 +38,9 @@ constexpr uint32_t kCloudTiles = 71;
 constexpr uint32_t kNoSky = 15; // clear, in CloudTile::skies
 struct CloudTile {
   uint32_t shift = 0; // of 65536 of a block: x, z << 16
-  // The sky here | the one before it << 4 | how far (of 65535) the new one has
-  // swept over the tile << 16.
+  // The sky here | the one before it << 4 | sixteenths of a tile to the nearest
+  // corner with a sky << 8 | how far (of 65535) the new one has swept over the
+  // tile << 16.
   uint32_t skies = 0;
 };
 
@@ -78,7 +79,8 @@ public:
               uint32_t ready);
 
   // Lays every sky with this point of its block (0-1 along x, z) on a tile's corner,
-  // instead of anyhow: clouds nearly as wide as a tile stay whole.
+  // give or take a little, instead of anyhow: clouds nearly as wide as a tile stay
+  // whole. Once.
   void centre(float x, float z);
 
   void restart() { started_ = false; }
@@ -106,6 +108,7 @@ private:
   void chooseKinds(int most);
   Vec3 position(const Place &place, uint32_t index) const;
   void pack(uint32_t index);
+  void measureClear();
 
   float side_ = 0.0f;
   std::vector<float> covers_;
@@ -120,6 +123,7 @@ private:
   uint32_t next_ = 0;
   double seconds_ = 0.0;
   bool started_ = false;
+  bool moved_ = true; // a corner got a sky or lost one
 };
 
 } // namespace meridian

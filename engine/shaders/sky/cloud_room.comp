@@ -1,0 +1,80 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+
+// How far every place in a block of grown clouds is from cloud, at least: rays
+// jump that far at once. From the clouds as they are now (cloud_light_air.comp),
+// in cells two of the light's wide. Distances are squared and add up over the
+// axes, so each has a pass of its own (Saito and Toriwaki 1994).
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 0, binding = 5, r16f) uniform readonly image3D air;
+layout(set = 0, binding = 7, r8) uniform writeonly image3D room;
+layout(set = 0, binding = 8, r16f) uniform image3D along; // cells squared
+layout(set = 0, binding = 9, r16f) uniform image3D across;
+
+// Must match CloudLightConstants in C++.
+layout(push_constant) uniform CloudLightConstants {
+    uvec2 scene;
+    uint pass; // 0 where cloud is, 1 along x, 2 z, 3 up
+    float weight; // a cell's height over its width
+} pc;
+
+const int kReach = 20; // cells; must match kCloudRoomReach in cloud_volume.glsl
+const float kNone = 1e4;
+
+// Cells between two that lie n apart.
+float between(int n) {
+    return float(max(abs(n) - 1, 0));
+}
+
+bool holdsCloud(ivec3 cell) {
+    // A cell of the light's more on every side: filtering reaches that far.
+    ivec3 size = imageSize(air);
+    for (int z = -1; z <= 2; ++z) {
+        for (int y = -1; y <= 2; ++y) {
+            for (int x = -1; x <= 2; ++x) {
+                ivec3 at = cell * 2 + ivec3(x, y, z);
+                at.xy = (at.xy + size.xy) % size.xy;
+                if (at.z >= 0 && at.z < size.z && imageLoad(air, at).r > 0.0) {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+void main() {
+    ivec3 id = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(along);
+    if (any(greaterThanEqual(id, size))) {
+        return;
+    }
+    if (pc.pass == 0u) {
+        imageStore(across, id, vec4(holdsCloud(id) ? 0.0 : kNone));
+        return;
+    }
+    float least = kNone;
+    if (pc.pass == 1u) {
+        for (int n = -kReach; n <= kReach; ++n) {
+            float held = imageLoad(across, ivec3((id.x + n + size.x) % size.x, id.yz)).r;
+            least = min(least, held + between(n) * between(n));
+        }
+        imageStore(along, id, vec4(least));
+    } else if (pc.pass == 2u) {
+        for (int n = -kReach; n <= kReach; ++n) {
+            float held = imageLoad(along, ivec3(id.x, (id.y + n + size.y) % size.y, id.z)).r;
+            least = min(least, held + between(n) * between(n));
+        }
+        imageStore(across, id, vec4(least));
+    } else {
+        for (int z = max(id.z - kReach, 0); z <= min(id.z + kReach, size.z - 1); ++z) {
+            float up = between(z - id.z) * pc.weight;
+            least = min(least, imageLoad(across, ivec3(id.xy, z)).r + up * up);
+        }
+        // Rounded down.
+        float share = min(sqrt(least) / float(kReach), 1.0);
+        imageStore(room, id, vec4(floor(share * 255.0) / 255.0));
+    }
+}

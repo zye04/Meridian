@@ -68,7 +68,7 @@ void main() {
 
     vec3 value;
     if (pc.mode == kReferenceAlbedo) {
-        RayHit hit = traceClosest(origin, direction, kRayLength);
+        RayHit hit = traceClosest(origin, direction, kRayLength, kSeenMask);
         value = hit.hit ? diffuseAlbedo(hit, hitSurface(hit, direction)) : vec3(0.5);
     } else {
         PathStart start;

@@ -299,11 +299,16 @@ struct CloudSettings {
   // One pixel of every block x block is marched a frame, each in its turn (1, 2
   // or 4); the others keep what they had, moved with the clouds.
   int block = 2;
+  // Times a second each pixel is marched, about, once the frame rate allows more:
+  // then only a half or a quarter of the blocks take their turn in a frame.
+  float looks = 8.0f;
   int steps = 768; // most along one view ray
+  float stride = 1.0f; // times how far apart they are in cloud
   int raySteps = 8; // along one, for their shadows through the haze; 0: none
-  // While the clouds change: frames a pass of their light over the whole grid
-  // takes, and passes it remembers. Fewer follow faster, with more noise.
-  int lightFrames = 4;
+  // While the clouds change: how often a second their light is gone over, and how
+  // many times it remembers. More follows faster and costs more, whatever the
+  // frame rate; fewer remembered, more noise.
+  float lightRate = 4.0f;
   // Their light is kept in a grid with cells at least this wide (m). Read when
   // the series loads.
   float lightCell = 20.0f;
@@ -853,6 +858,7 @@ struct RendererSettings {
   uint32_t pathBounces = 4;  // surfaces a path visits
   uint32_t pathSamples = 1;  // paths per render pixel and frame
   float pathCap = 16.0f;     // exposed luminance; 0: none
+  bool pathMemory = true;    // paths end at the second surface where its light is known
   // Plants move in the wind (path tracing only): part by part within
   // plantReach meters, beyond it as a whole.
   bool plantsMove = true;

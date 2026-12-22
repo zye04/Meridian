@@ -156,7 +156,7 @@ TEST_CASE("cloud cover: skies are named from where the family starts, and must b
   CHECK_THROWS_AS(CloudCover(1, kBlock, kCovers, 12), std::invalid_argument);
 }
 
-TEST_CASE("cloud cover: a centred sky lies with the same point on every corner") {
+TEST_CASE("cloud cover: a centred sky lies with about the same point on every corner") {
   CloudCover cover(1, kBlock, {1.0f}, 0);
   cover.centre(0.25f, 0.9f);
   const float side = cover.side() / kBlock;
@@ -164,8 +164,8 @@ TEST_CASE("cloud cover: a centred sky lies with the same point on every corner")
     const uint32_t shift = cover.tiles()[i].shift;
     const float x = static_cast<float>(i % kCloudTiles) * side + static_cast<float>(shift & 0xffffu) / 65536.0f;
     const float z = static_cast<float>(i / kCloudTiles) * side + static_cast<float>(shift >> 16) / 65536.0f;
-    CHECK(x - std::floor(x) == doctest::Approx(0.25f).epsilon(0.001));
-    CHECK(z - std::floor(z) == doctest::Approx(0.9f).epsilon(0.001));
+    CHECK(std::abs(x - std::floor(x) - 0.25f) < 0.051f);
+    CHECK(std::abs(z - std::floor(z) - 0.9f) < 0.051f);
   }
 }
 
@@ -189,4 +189,21 @@ TEST_CASE("cloud families: read from a file, fewest clouds first, found from its
   }
   std::filesystem::remove(file);
   CHECK_THROWS_AS(loadCloudFamilies(file), std::runtime_error);
+}
+
+TEST_CASE("cloud cover: every corner knows how far off the nearest sky is") {
+  // One line of sky across the land, along x through the camera.
+  CloudCover cover(9, kBlock, {1.0f}, 0);
+  const float side = cover.side();
+  cover.update({}, [&](Vec3 at) { return std::abs(at.z) < 0.4f * side ? 1.0f : 0.0f; }, {}, 0.0, 0);
+  const auto away = [&](uint32_t x, uint32_t z) {
+    return static_cast<float>(cover.tiles()[z * kCloudTiles + x].skies >> 8 & 255u) / 16.0f;
+  };
+  for (const uint32_t x : {0u, 13u, 70u}) {
+    CHECK(away(x, 0) == 0.0f);
+    CHECK(away(x, 1) == 1.0f);
+    CHECK(away(x, 5) == 5.0f);
+    CHECK(away(x, 70) == 1.0f); // the plane repeats
+    CHECK(away(x, 35) == 15.0f); // as far as it looks
+  }
 }

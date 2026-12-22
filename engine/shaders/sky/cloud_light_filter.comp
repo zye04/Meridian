@@ -3,9 +3,18 @@
 // Each cell of the clouds' light grid averaged with its neighbours: its rays
 // are its own, and what they miss would show as blotches. The light in a
 // cloud changes over about 70 m, a cell is about 25. Cells without cloud
-// nearby hold nothing and don't count.
+// nearby hold nothing and don't count. As cloud_light.comp, a share of the cells
+// a frame, the one it has just lit.
 
 layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+// Must match CloudLightConstants in C++.
+layout(push_constant) uniform CloudLightConstants {
+    uvec2 scene;
+    uint pass;
+    float weight;
+    uint share;
+} pc;
 
 layout(set = 0, binding = 1, rgba16f) uniform readonly image3D sunRaw;
 layout(set = 0, binding = 2, rgba16f) uniform readonly image3D skyRaw;
@@ -19,6 +28,8 @@ const float kWidth = 0.4;
 
 void main() {
     ivec3 id = ivec3(gl_GlobalInvocationID);
+    int turns = int(pc.share);
+    id.x = id.x * turns + (int(pc.pass % pc.share) + 8 * turns - 3 * (id.y % turns) - 5 * (id.z % turns)) % turns;
     ivec3 size = imageSize(sunRaw);
     if (any(greaterThanEqual(id, size)) ||
         imageLoad(sunRaw, id).x + imageLoad(skyRaw, id).x <= 0.0) {

@@ -23,14 +23,18 @@ struct RayHit {
     vec3 objectPosition;
 };
 
-RayHit traceClosest(vec3 origin, vec3 direction, float tMax) {
+// `mask`: kSeenMask for what the camera sees, kWholeMask for bounced light.
+const uint kSeenMask = kShadowCasterMask | kFarFieldCasterMask;
+
+RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     RayHit hit;
     hit.hit = false;
     hit.terrain = false;
+    hit.part = 0u;
     hit.t = tMax;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), gl_RayFlagsNoneEXT,
-                          kShadowCasterMask | kFarFieldCasterMask, origin, 0.0, direction, tMax);
+                          mask, origin, 0.0, direction, tMax);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) ==
                 gl_RayQueryCandidateIntersectionTriangleEXT &&

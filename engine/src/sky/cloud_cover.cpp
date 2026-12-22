@@ -37,12 +37,15 @@ CloudCover::CloudCover(uint32_t seed, float block, std::vector<float> covers, ui
 
 void CloudCover::centre(float x, float z) {
   constexpr double kBlocksASide = static_cast<double>(kCloudTilePeriod) / kCloudTiles;
-  const auto shift = [&](float to, uint32_t corner) {
-    const double from = double{to} - corner * kBlocksASide;
+  constexpr double kStray = 0.05; // of a block to either side, or they stand in rows
+  const auto shift = [&](float to, uint32_t corner, uint32_t chance) {
+    const double stray = (static_cast<double>(chance & 0xffffu) / 32768.0 - 1.0) * kStray;
+    const double from = double{to} + stray - corner * kBlocksASide;
     return static_cast<uint32_t>((from - std::floor(from)) * 65536.0) & 0xffffu;
   };
   for (uint32_t i = 0; i < kCorners; ++i) {
-    tiles_[i].shift = shift(x, i % kCloudTiles) | shift(z, i / kCloudTiles) << 16;
+    const uint32_t chance = tiles_[i].shift; // what lay it anyhow
+    tiles_[i].shift = shift(x, i % kCloudTiles, chance) | shift(z, i / kCloudTiles, chance >> 16) << 16;
   }
 }
 
@@ -188,8 +191,41 @@ Vec3 CloudCover::position(const Place &place, uint32_t index) const {
 void CloudCover::pack(uint32_t index) {
   const Corner &corner = corners_[index];
   const auto name = [&](uint8_t sky) { return sky == kNoSky ? kNoSky : first_ + sky; };
-  tiles_[index].skies = name(corner.now) | name(corner.before) << 4 |
+  moved_ = true;
+  tiles_[index].skies = name(corner.now) | name(corner.before) << 4 | (tiles_[index].skies & 0xff00u) |
                         static_cast<uint32_t>(std::lround(corner.swept * 65535.0f)) << 16;
+}
+
+// Rays jump clear stretches by it. Squares of the distance add up over the axes.
+void CloudCover::measureClear() {
+  constexpr int kFar = 15; // tiles
+  constexpr int kAcross = static_cast<int>(kCloudTiles);
+  moved_ = false;
+  const auto wrap = [](int i) { return static_cast<size_t>((i + kAcross) % kAcross); };
+  std::array<int, kCorners> along{};
+  for (int z = 0; z < kAcross; ++z) {
+    for (int x = 0; x < kAcross; ++x) {
+      int least = kFar * kFar;
+      for (int n = -kFar; n <= kFar; ++n) {
+        const Corner &corner = corners_[static_cast<size_t>(z * kAcross) + wrap(x + n)];
+        if (corner.now != kNoSky || corner.before != kNoSky) {
+          least = std::min(least, n * n);
+        }
+      }
+      along[static_cast<size_t>(z * kAcross + x)] = least;
+    }
+  }
+  for (int z = 0; z < kAcross; ++z) {
+    for (int x = 0; x < kAcross; ++x) {
+      int least = kFar * kFar;
+      for (int n = -kFar; n <= kFar; ++n) {
+        least = std::min(least, along[wrap(z + n) * kCloudTiles + static_cast<size_t>(x)] + n * n);
+      }
+      const auto sixteenths = static_cast<uint32_t>(std::sqrt(static_cast<float>(least)) * 16.0f);
+      uint32_t &skies = tiles_[static_cast<size_t>(z * kAcross + x)].skies;
+      skies = (skies & ~0xff00u) | sixteenths << 8;
+    }
+  }
 }
 
 void CloudCover::update(const Place &place, const Wanted &wanted, const CloudSpread &spread,
@@ -222,6 +258,7 @@ void CloudCover::update(const Place &place, const Wanted &wanted, const CloudSpr
     }
     started_ = true;
     seconds_ = seconds;
+    measureClear();
     return;
   }
   const auto passed = static_cast<float>(std::max(seconds - seconds_, 0.0));
@@ -266,6 +303,9 @@ void CloudCover::update(const Place &place, const Wanted &wanted, const CloudSpr
         pack(i);
       }
     }
+  }
+  if (moved_) {
+    measureClear();
   }
 }
 

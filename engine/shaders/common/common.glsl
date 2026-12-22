@@ -532,6 +532,8 @@ layout(buffer_reference, std430) readonly buffer CloudVolumeBuffer {
     float interval;
     // The clouds as they are now on the light grid, in the texture table.
     uint air;
+    // How far clear air reaches around, there too.
+    uint room;
     CloudLevel levels[5];
     uint index[];
 };
@@ -560,6 +562,10 @@ struct CloudLayer {
     vec2 wind;
     uint levels;
     uint pad;
+    // Its windows on the maps of cloud_shade.glsl, near and far: the corner (world
+    // xz, m) and the texel it lies at, of all.
+    vec2 shadeCorner[2];
+    vec2 shadeBase[2];
 };
 
 // One series of grown clouds: the moment before now and the one after, how far
@@ -621,7 +627,8 @@ struct Clouds {
     GrownCloudsBuffer grown;
     float eddies; // times its strength
     float ground; // height (m) of the ground they grew over
-    vec2 grownPad;
+    uint shade; // cloud_shade.glsl's near map in the texture table, then the far one
+    float stride; // times the view march's steps in cloud
 };
 
 #include "terrain_detail.glsl"
@@ -761,6 +768,43 @@ struct Night {
     float pad;
     vec3 pole;
     float pad2;
+};
+
+// The path tracer's radiance cache (radiance_cache.glsl). Must match
+// GpuRadianceCache.
+struct RadianceCell {
+    vec3 radiance;
+    uint state; // samples behind it | frames without one << 16
+};
+layout(buffer_reference, std430) buffer RadianceKeys {
+    uint keys[]; // 0: free
+};
+layout(buffer_reference, std430) buffer RadianceSums {
+    uvec4 sums[]; // this frame's light, and how many samples
+};
+layout(buffer_reference, std430) buffer RadianceCells {
+    RadianceCell cells[];
+};
+// What path_trace.frag leaves of a pixel's path for path_bounce.comp.
+struct PathRay {
+    vec3 origin; // to the camera
+    uint direction; // packDirection; kNoPathRay: the path ended
+    uvec2 through; // halves: what it carries (rgb), and PathConstants' cap
+    uint spreadHaze; // halves: PathCone::spread, what the haze before it passes
+    uint pad;
+};
+const uint kNoPathRay = 0xffffffffu;
+layout(buffer_reference, std430) buffer PathRayBuffer {
+    PathRay rays[];
+};
+struct RadianceCache {
+    RadianceKeys keys;
+    RadianceSums sums;
+    RadianceCells cells;
+    float angle; // a cell's width over its distance, at most
+    uint on;
+    PathRayBuffer rays;
+    uvec2 pad;
 };
 
 layout(buffer_reference, std430) readonly buffer SceneBuffer {
@@ -957,6 +1001,7 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     uint groundCanopy;
     MovingBuffer moving; // set while plants move in the TLAS
     Night night;
+    RadianceCache radiance;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

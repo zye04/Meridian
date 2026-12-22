@@ -33,14 +33,27 @@ layout(push_constant) uniform CloudConstants {
     uint steps;
     // Times the sky's light in grown clouds (CloudSettings).
     float skylight;
-    // The view march takes one pixel of every block x block, each in its turn.
+    // The view march takes one pixel of every block x block, each in its turn, in
+    // one block of `rests` a frame.
     uint block;
+    uint rests; // 1, 2 or 4
 } pc;
 
-// The pixel of its block marched this frame: Bayer's order, so that the ones
+// Blocks that lie in different rows of a group take different frames.
+int cloudRest(int row) {
+    return (pc.rests == 4u ? 2 : 1) * row % int(pc.rests);
+}
+
+// The last frame a block was marched in, this one or some before.
+uint cloudMarchedIn(ivec2 block, uint frame) {
+    uint own = uint(block.x + cloudRest(block.y)) % pc.rests;
+    return frame - (frame % pc.rests + pc.rests - own) % pc.rests;
+}
+
+// The pixel of a block marched in that frame: Bayer's order, so that the ones
 // marched lately lie evenly.
 ivec2 cloudTurn(uint frame) {
-    uint i = frame % (pc.block * pc.block);
+    uint i = frame / pc.rests % (pc.block * pc.block);
     ivec2 offset = ivec2(0);
     for (uint side = pc.block / 2u; side > 0u; side /= 2u) {
         uint quarter = i % 4u;

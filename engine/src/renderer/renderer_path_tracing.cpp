@@ -29,12 +29,15 @@ void Renderer::setPathTracing(bool on) {
     const VkFormat formats[] = {kHdrFormat,    kMotionFormat, kTransparencyMaskFormat,
                                 kAlbedoFormat, kAlbedoFormat, kNormalRoughnessFormat,
                                 kSunLightFormat, kDebugIdFormat};
-    r.pathPipeline = createGraphicsPipeline(r.device.device, {.vertexShader = "path_trace.vert",
-                                                              .fragmentShader = "path_trace.frag",
-                                                              .layout = r.sceneLayout,
-                                                              .colorFormats = formats,
-                                                              .depthFormat = kDepthFormat,
-                                                              .colorWriteMaskBits = 0xBBu});
+    for (const auto &[pipeline, shader] : {std::pair{&r.pathPipeline, "path_trace.frag"},
+                                           std::pair{&r.pathFirstPipeline, "path_trace_first.frag"}}) {
+      *pipeline = createGraphicsPipeline(r.device.device, {.vertexShader = "path_trace.vert",
+                                                           .fragmentShader = shader,
+                                                           .layout = r.sceneLayout,
+                                                           .colorFormats = formats,
+                                                           .depthFormat = kDepthFormat,
+                                                           .colorWriteMaskBits = 0xBBu});
+    }
   }
   AaSettings aa = r.aaSettings;
   if (on) {
@@ -54,6 +57,99 @@ void Renderer::setPathTracing(bool on) {
   cut();
 }
 
+GpuRadianceCache Renderer::Impl::radianceCacheNow() {
+  if (!pathMemory || clouds.grownLayers == 0) { // its programs know grown clouds only
+    radianceStale = true;
+    return {};
+  }
+  if (radianceUpdatePipeline == VK_NULL_HANDLE) {
+    constexpr VkDeviceSize kBytes[] = {4, 16, 16};
+    for (size_t i = 0; i < radianceCache.size(); ++i) {
+      radianceCache[i] = createBuffer(kRadianceCells * kBytes[i],
+                                      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                          VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                      0);
+    }
+    radianceUpdatePipeline =
+        createComputePipeline(device.device, "radiance_cache_update.comp", sceneLayout);
+    radianceResolvePipeline =
+        createComputePipeline(device.device, "radiance_cache_resolve.comp", sceneLayout);
+    pathBouncePipeline = createComputePipeline(device.device, "path_bounce.comp", cloudMarchLayout);
+  }
+  const VkDeviceSize rays = VkDeviceSize{renderExtent.width} * renderExtent.height * kPathRayBytes;
+  if (pathsCut() && pathRays.size < rays) { // the picture grew
+    check(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle");
+    if (pathRays.buffer != VK_NULL_HANDLE) {
+      destroyBuffer(pathRays);
+    }
+    pathRays = createBuffer(
+        rays, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, 0);
+  }
+  GpuRadianceCache now;
+  now.keys = radianceCache[0].address;
+  now.sums = radianceCache[1].address;
+  now.cells = radianceCache[2].address;
+  now.on = 1;
+  now.rays = pathRays.address;
+  return now;
+}
+
+void Renderer::Impl::destroyRadianceCache() {
+  if (radianceUpdatePipeline == VK_NULL_HANDLE) {
+    return;
+  }
+  destroyPipeline(device.device, radianceUpdatePipeline);
+  destroyPipeline(device.device, radianceResolvePipeline);
+  destroyPipeline(device.device, pathBouncePipeline);
+  radianceUpdatePipeline = radianceResolvePipeline = pathBouncePipeline = VK_NULL_HANDLE;
+  if (pathRays.buffer != VK_NULL_HANDLE) {
+    destroyBuffer(pathRays);
+    pathRays = {};
+  }
+  for (Buffer &buffer : radianceCache) {
+    destroyBuffer(buffer);
+    buffer = {};
+  }
+}
+
+// Takes what the last frame's paths found into the means, before this one's read
+// them.
+void Renderer::Impl::resolveRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush) {
+  constexpr VkPipelineStageFlags2 kUsers =
+      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+  constexpr VkAccessFlags2 kUse =
+      VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
+  if (radianceStale) {
+    memoryBarrier(cmd, kUsers, kUse, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    for (const Buffer &buffer : radianceCache) {
+      vkCmdFillBuffer(cmd, buffer.buffer, 0, VK_WHOLE_SIZE, 0);
+    }
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kUsers, kUse);
+    radianceStale = false;
+    return;
+  }
+  memoryBarrier(cmd, kUsers, kUse, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, kUse);
+  const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sceneLayout, 0, 2, sets, 0, nullptr);
+  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(scenePush), &scenePush);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, radianceResolvePipeline);
+  vkCmdDispatch(cmd, 1024, kRadianceCells / (64 * 1024), 1);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, kUse, kUsers, kUse);
+}
+
+// Follows a few whole paths, for the next frame. Beside the picture's own, which
+// may read a cell's key as this claims it: it finds the cell or doesn't.
+void Renderer::Impl::updateRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush) {
+  const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sceneLayout, 0, 2, sets, 0, nullptr);
+  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(scenePush), &scenePush);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, radianceUpdatePipeline);
+  const auto groups = [](uint32_t pixels) {
+    return (pixels + 8 * kRadianceBlock - 1) / (8 * kRadianceBlock);
+  };
+  vkCmdDispatch(cmd, groups(renderExtent.width), groups(renderExtent.height), 1);
+}
+
 void Renderer::Impl::drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering,
                                     const PushConstants &scenePush) {
   VkRenderingAttachmentInfo attachments[8];
@@ -70,7 +166,7 @@ void Renderer::Impl::drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &
   const VkRect2D scissor{{0, 0}, renderExtent};
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pathPipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pathsCut() ? pathFirstPipeline : pathPipeline);
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sceneLayout, 0, 2, sets, 0,
                           nullptr);

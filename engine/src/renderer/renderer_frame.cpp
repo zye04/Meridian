@@ -502,8 +502,7 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
       }
     }
     instance.instanceCustomIndex = static_cast<uint32_t>(i);
-    instance.mask = mesh.alphaMode == AlphaMode::Blend ? kNonCasterMask
-                                                       : kShadowCasterMask;
+    instance.mask = mesh.alphaMode == AlphaMode::Blend ? kNonCasterMask : kShadowCasterMask | kWholeMask;
     instance.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     instance.accelerationStructureReference = mesh.blas.address;
     tlasInstances[i] = instance;
@@ -689,6 +688,7 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->pathBounces = next.pathBounces;
   impl_->pathSamples = next.pathSamples;
   impl_->pathCap = next.pathCap;
+  impl_->pathMemory = next.pathMemory;
   impl_->plantsMove = next.plantsMove;
   impl_->plantReach = next.plantReach;
   impl_->plantWind = next.plantWind;
@@ -710,6 +710,7 @@ RendererSettings Renderer::settings() const {
   s.pathBounces = impl_->pathBounces;
   s.pathSamples = impl_->pathSamples;
   s.pathCap = impl_->pathCap;
+  s.pathMemory = impl_->pathMemory;
   s.plantsMove = impl_->plantsMove;
   s.plantReach = impl_->plantReach;
   s.plantWind = impl_->plantWind;
@@ -975,6 +976,8 @@ void Renderer::cut() {
   r.terrainShadowValid = false;
   r.farShadowState = {};
   r.cutFrame = r.frameNumber;
+  r.radianceStale = true;
+  r.cloudShadeStale = true;
   for (Impl::GrownFamily &family : r.grownFamilies) {
     family.cover.restart();
   }
@@ -1037,6 +1040,7 @@ GpuNight nightToGpu(const Lighting &lighting, const MainLight &light) {
 
 void Renderer::draw(const Camera &camera, const Lighting &lighting,
                     float deltaSeconds) {
+  impl_->cloudFrameSeconds = std::lerp(impl_->cloudFrameSeconds, std::clamp(deltaSeconds, 1e-3f, 0.1f), 0.1f);
   VkDevice dev = impl_->device.device;
   if (!impl_->loadPrinted) {
     // The VRAM gate's resident figure: everything loaded, far field included.
@@ -1279,9 +1283,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.debugFilter = encodeDebugFilter(impl_->debugFilter);
   if (!pathTracing) {
     impl_->updateFarShadow(light.direction, scene);
-    impl_->updateTerrainShadow(light.direction, camera.position, frame.sceneBuffer.address,
-                               scene);
   }
+  impl_->updateTerrainShadow(light.direction, camera.position, frame.sceneBuffer.address, scene);
   scene.voxelPools = impl_->voxelPoolInfo.address;
   scene.voxelInstances = impl_->voxelInstanceList.address;
   scene.drawCounters = impl_->drawCounters.address;
@@ -1313,7 +1316,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.previousWind = impl_->previousWind;
   impl_->previousWind = impl_->wind;
   scene.weather = impl_->weather;
+  if (pathTracing) {
+    scene.radiance = impl_->radianceCacheNow();
+  }
   scene.weather.history = frame.weatherHistory.address;
+  impl_->placeCloudShade(light.direction, camera.position);
   impl_->writeGrownClouds(frame);
   impl_->placeWeatherMap(camera.position);
   impl_->placeCloudShadow(camera.position, light.direction);
@@ -1391,9 +1398,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
   endPass("upload + tlas");
   frame.cascadesRead = 0;
+  impl_->recordTerrainShadow(cmd);
+  endPass("terrain shadow");
   if (!pathTracing) {
-    impl_->recordTerrainShadow(cmd);
-    endPass("terrain shadow");
     // Before the main view's counters reset: the cascades' culls use the same
     // scratch buffers.
     for (uint32_t i = 0; i < kShadowCascades; ++i) {
@@ -1486,12 +1493,17 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
 
   // --- Weather: the weather map, cloud shadow map and sky capture, then the
   // sky irradiance with the capture's clouds (the capture reads the LUTs).
-  impl_->drawWeatherMap(cmd, frame);
+  if (impl_->clouds.grownLayers == 0) { // grown clouds have their own (cloud_cover.h)
+    impl_->drawWeatherMap(cmd, frame);
+  }
   if (impl_->cloudsEnabled) {
-    impl_->drawCloudLight(cmd, frame, light.direction);
+    impl_->startCloudLight(cmd, frame, light.direction);
     endPass("cloud light");
-    if (impl_->clouds.grownLayers == 0) { // the grown ones' light grid has it
+    if (impl_->clouds.grownLayers == 0) {
       impl_->drawCloudShadow(cmd, frame);
+    } else {
+      impl_->drawCloudShade(cmd, frame, light.direction);
+      endPass("cloud shade");
     }
     impl_->drawSkyCapture(cmd, frame);
   }
@@ -1712,7 +1724,14 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   };
 
   if (pathTracing) {
+    if (scene.radiance.on != 0) {
+      impl_->resolveRadianceCache(cmd, scenePush);
+      endPass("light memory");
+    }
     impl_->drawPathTraced(cmd, sceneRendering, scenePush);
+    if (scene.radiance.on != 0 && !impl_->pathsCut()) {
+      impl_->updateRadianceCache(cmd, scenePush);
+    }
     endPass("path tracing");
   } else {
     beginScene(sceneRendering);
@@ -1870,8 +1889,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
 
   if (impl_->cloudsEnabled) {
-    impl_->drawClouds(cmd, frame, camera.position);
-    endPass("clouds");
+    impl_->drawClouds(cmd, frame, camera.position, scenePush, endPass);
   }
 
   // --- Contact shadows: the full depth exists now; subtract the sun's

@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+#include "common.glsl"
+layout(set = 1, binding = 1) uniform sampler2D textures[];
+layout(set = 1, binding = 1) uniform sampler3D textures3D[];
+#include "cloud_volume.glsl"
+#include "cloud_shade.glsl"
+
+// Fills cloud_shade.glsl's maps: a channel for each layer of grown clouds, each
+// laid out where the way to the sun enters it. A texel of every block a frame,
+// in turns, or all of them where nothing there can be kept.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image2D farShade;
+layout(set = 0, binding = 5, rgba16f) uniform writeonly image2D nearShade;
+
+void main() {
+    int map = int(pc.drawList & 1u);
+    int block = int(pc.drawList >> 1u & 15u);
+    int turn = int(pc.drawList >> 8u);
+    ivec2 id = ivec2(gl_GlobalInvocationID.xy) * block + ivec2(turn % block, turn / block);
+    vec4 depth = vec4(0.0);
+    for (int l = 0; l < int(pc.scene.clouds.grownLayers); ++l) {
+        CloudLayer layer = pc.scene.clouds.grown.layers[l];
+        ivec2 base = ivec2(round(layer.shadeBase[map] * float(kCloudShadeSize)));
+        ivec2 texel = (id - base) & (kCloudShadeSize - 1);
+        vec2 enters = layer.shadeCorner[map] + (vec2(texel) + 0.5) * kCloudShadeTexel[map];
+        depth[l] = min(cloudLayerSunDepth(l, vec3(enters.x, layer.bottom, enters.y)), 1000.0);
+    }
+    if (map == 0) {
+        imageStore(nearShade, id, depth);
+    } else {
+        imageStore(farShade, id, depth);
+    }
+}

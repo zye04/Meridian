@@ -3,7 +3,7 @@
   "low": [
     {"sky": "few", "cover": 0.2},
     {"sky": "cumulus", "cover": 0.3},
-    {"sky": "broken", "cover": 0.56},
+    {"sky": "broken", "cover": 0.38},
     {"sky": "deck", "cover": 0.86},
     {"sky": "overcast", "cover": 1.0}
   ],

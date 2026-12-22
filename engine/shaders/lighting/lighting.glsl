@@ -27,6 +27,9 @@ const float kMinPerceptualRoughness = 0.045;
 // gpu_types.h.
 const uint kShadowCasterMask = 0x01u;
 const uint kFarFieldCasterMask = 0x04u;
+// Everything with its plants whole, none in the pieces that move in the wind: rays
+// sort through those pieces' many boxes for most of their time.
+const uint kWholeMask = 0x08u;
 // Receivers farther from the camera than this see the far field's voxels
 // instead of the trees in the TLAS or the cascades (when
 // SceneData.voxelFarShadows is set): the far switch's distance for a 25 m

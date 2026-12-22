@@ -1,0 +1,97 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+// The second half of the real-time path tracer where light is remembered
+// (radiance_cache.glsl): follows the ray path_trace.frag left at each pixel to
+// the surface it meets and adds what comes back. A small program beside a large
+// one: it needs no materials, and runs while the clouds are marched.
+#define SURFACE_ALL
+#define TERRAIN_MARCH_STEPS 1024u
+#define TERRAIN_MARCH_HIT_AT_END
+#define TERRAIN_MARCH_CURVED
+#define SURFACE_FRAGMENT
+#define SHADING_PIXEL shadingPixel
+vec2 shadingPixel;
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "clouds_temporal.glsl"
+#include "atmosphere.glsl"
+#include "material.glsl"
+#include "terrain.glsl"
+#include "lighting.glsl"
+#include "placement.glsl"
+#include "surface.glsl"
+#include "ray_hit.glsl"
+#define PATH_MODE kReferenceRadiance
+#define PATH_FRAME (pc.scene.frameIndex * 8u)
+#include "path_tracing.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 7, rgba16f) uniform image2D hdr;
+
+// Where nothing is remembered yet: plain colours, the sun, and what little of the
+// sky a place among others sees.
+vec3 quickLight(RayHit hit, uvec2 pixel) {
+    const float kOpen = 0.1;
+    vec3 reflected;
+    vec3 transmitted = vec3(0.0);
+    if (hit.terrain) {
+        reflected = swardColorAt(pc.scene.terrain, distance(hit.position, pc.scene.cameraPosition));
+    } else {
+        Material m = pc.scene.materials.materials[hit.materialIndex];
+        vec3 color = m.baseColorFactor.rgb * hit.tint;
+        if (m.baseColorTexture != kNoTexture) {
+            color *= textureLod(textures[nonuniformEXT(m.baseColorTexture)], hit.uv, 4.0).rgb;
+        }
+        reflected = color * (1.0 - m.diffuseTransmission) * (1.0 - m.metallicFactor);
+        transmitted = m.diffuseTransmissionColor * hit.tint * m.diffuseTransmission;
+    }
+    vec3 light = (reflected + transmitted) * pc.scene.skyIrradiance.irradiance * (kOpen / kPi);
+    vec2 u = random2(pixel, 6u);
+    vec3 L = sunDiskDirection(pc.scene, u.x, u.y);
+    float cosine = dot(hit.geometricNormal, L);
+    vec3 f = (cosine > 0.0 ? reflected : transmitted) * abs(cosine) / kPi;
+    if (pc.scene.sunDirection.y > -0.05 && any(greaterThan(f, vec3(0.0)))) {
+        light += f * sunAt(hit.position) *
+                 sunRayVisibility(offsetAlong(hit, L), L, true, kWholeMask);
+    }
+    return light;
+}
+
+void main() {
+    uvec2 pixel = gl_GlobalInvocationID.xy;
+    ivec2 size = imageSize(hdr);
+    if (any(greaterThanEqual(pixel, uvec2(size)))) {
+        return;
+    }
+    PathRay ray = pc.scene.radiance.rays.rays[pixel.y * uint(size.x) + pixel.x];
+    if (ray.direction == kNoPathRay) {
+        return;
+    }
+    shadingPixel = vec2(pixel) + 0.5;
+    vec3 origin = ray.origin + pc.scene.cameraPosition;
+    vec3 direction = unpackDirection(ray.direction);
+    vec4 through = vec4(unpackHalf2x16(ray.through.x), unpackHalf2x16(ray.through.y));
+    vec2 spreadHaze = unpackHalf2x16(ray.spreadHaze);
+
+    RayHit hit = traceClosest(origin, direction, kRayLength, kWholeMask);
+    vec3 light;
+    if (!hit.hit) {
+        light = skyAlong(origin, direction);
+    } else if (!rememberedLight(hit, spreadHaze.x, random2(pixel, 5u), false, light)) {
+        light = quickLight(hit, pixel);
+    }
+    light *= through.rgb * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
+    float cap = through.a;
+    if (cap > 0.0) {
+        light *= min(1.0, cap / max(dot(light, vec3(0.2126, 0.7152, 0.0722)), 1e-6));
+    }
+    light *= spreadHaze.y;
+    if (any(isnan(light)) || any(isinf(light))) {
+        return;
+    }
+    vec4 color = imageLoad(hdr, ivec2(pixel));
+    imageStore(hdr, ivec2(pixel), vec4(min(color.rgb + light, vec3(kMaxExposedLuminance)), color.a));
+}

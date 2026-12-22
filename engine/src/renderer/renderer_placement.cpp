@@ -691,11 +691,11 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
     // The largest draw distance of its layers; 0 if any has none. A
     // far-field layer's prototype is in no other layer (setPlacement).
     bool unlimited = false;
-    info.tlasMask = kShadowCasterMask;
+    info.tlasMask = kShadowCasterMask | kWholeMask;
     for (const PlacementLayer &layer : layers) {
       for (const auto &[prototype, weight] : layer.prototypes) {
         if (prototype == p) {
-          info.tlasMask = layer.farField ? kFarFieldCasterMask : kShadowCasterMask;
+          info.tlasMask = (layer.farField ? kFarFieldCasterMask : kShadowCasterMask) | kWholeMask;
           unlimited = unlimited || layer.maxDrawDistance <= 0.0f;
           info.maxDrawDistance = std::max(info.maxDrawDistance, layer.maxDrawDistance);
         }

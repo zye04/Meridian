@@ -128,7 +128,12 @@ vec3 turned(vec3 d, float g, float a, float b) {
 void main() {
     grownSky = int(pc.sky);
     CloudVolumeBuffer volume = cloudSkyVolume();
+    // Turns differ between neighbours in every direction, so the grid never
+    // steps from fresh to old light across a slice. A thread for each cell whose
+    // turn it is: every `share`th along x.
     ivec3 id = ivec3(gl_GlobalInvocationID);
+    int turns = int(pc.share);
+    id.x = id.x * turns + (int(pc.pass % pc.share) + 8 * turns - 3 * (id.y % turns) - 5 * (id.z % turns)) % turns;
     if (any(greaterThanEqual(id, imageSize(sunDepth)))) {
         return;
     }
@@ -137,11 +142,6 @@ void main() {
     vec3 sun = pc.scene.sunDirection;
     int level = int(volume.lightLevel);
     float travelled;
-    // Turns differ between neighbours in every direction, so the grid never
-    // steps from fresh to old light across a slice.
-    if ((uint(id.x) + 3u * uint(id.y) + 5u * uint(id.z)) % pc.share != pc.pass % pc.share) {
-        return;
-    }
     if (pc.sunOnly != 0u) { // before the light, whose rays read it all over
         float depth = airWalk(volume, corner + 0.5 * cell, sun, 0.5, 1e9, kSunSteps, travelled);
         imageStore(sunDepth, id, vec4(min(depth, 1000.0)));

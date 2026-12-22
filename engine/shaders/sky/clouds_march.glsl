@@ -227,6 +227,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     // The first steps toward the sun, each twice the last, to where the light
     // grid sees well enough.
     float nearCell = layer.cellUp * 0.5;
+    float nearReach = 0.9 * 1.75 * layer.lightCellUp;
     int nearSteps = clamp(int(ceil(log2(1.75 * layer.lightCellUp / nearCell + 1.0))), 2, 5);
     // Where cloud is so thin that a stretch hardly dims light, steps that long do.
     float thin = 0.2 / layer.peak;
@@ -234,17 +235,25 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         nearSteps = 0;
     }
 
+    cloudKnownNear = true;
+    float stray = kCloudEddyMost * kCloudEddyReach * kCloudEddyTile * layer.cell;
+
     float depthSum = 0.0;
     float weightSum = 0.0;
     float t = tStart;
     CloudTiles tiles;
-    float sameTiles = -1.0; // how far along the ray one tile is all there is
-    float otherTiles = 0.0; // and to where another than these may start
+    float tilesAt = 0.0; // where along the ray they were found
+    float sameTiles = -1.0; // and up to where they hold
     for (int i = 0; i < maxSteps && t < tEnd; ++i) {
         float wide = log2(max(t * cloudTexelAngle / layer.cell, 1.0));
         int level = int(min(floor(wide + pickLevel), lastLevel));
         float cellUp = layer.cellUp * float(1 << level);
-        float dt = min(max(0.5 * cellUp * (1.0 + float(i) / 32.0), min(thin, cellUp)), tEnd - t);
+        // Half a cell nearby, two far off, but no finer than what a texel spans: most
+        // of the time goes by how many steps a ray takes in cloud, and these leave
+        // the picture as steps of half a cell do.
+        float texel = min(t * cloudTexelAngle, 2.0 * cellUp);
+        float stride = 0.5 * cellUp * c.stride * (1.0 + min(t / 1500.0, 3.0));
+        float dt = min(max(max(stride, texel), min(thin, cellUp)), tEnd - t);
         float sampleT = t + jitter * dt;
         vec3 rel = direction * sampleT;
         vec3 up = normalize(vec3(rel.x, radius + h + rel.y, rel.z));
@@ -253,8 +262,13 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         vec3 at = cloudVolumePoint(world);
         if (sampleT > sameTiles) {
             tiles = cloudTiles(at);
-            otherTiles = sampleT + tiles.alone;
-            sameTiles = tiles.count == 1 ? otherTiles : -1.0;
+            tilesAt = sampleT;
+            // Where only one has a say, until another does.
+            sameTiles = max(tiles.share[0], max(tiles.share[1], tiles.share[2])) < 1.0
+                            ? -1.0
+                            : sampleT + min(tiles.alone, max(tiles.starts[0], 0.0) + max(tiles.starts[1], 0.0) +
+                                                             max(tiles.starts[2], 0.0) -
+                                                             max(tiles.starts[0], max(tiles.starts[1], tiles.starts[2])));
         }
         cloudSmooth = level == 0 && t * cloudTexelAngle < layer.cell;
         // Fading as the smallest of them near a pixel's size.
@@ -263,19 +277,42 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         // Deep in a cloud they no longer show, the finest first.
         cloudFineEddies *= smoothstep(0.05, 0.3, result.transmittance);
         cloudEddies *= smoothstep(0.0, 0.1, result.transmittance);
-        float gap = max(otherTiles - sampleT, 2.0 * cellUp);
+        float gap = max(tilesAt + tiles.alone - sampleT, 2.0 * cellUp);
         bool clear = true;
         float sigma = 0.0;
         float most = -1.0;
         vec3 p = at; // in the tile that has most cloud here: its light counts
         int densest = 0;
-        for (int k = 0; k < tiles.count; ++k) {
+        for (int k = 0; k < 3; ++k) {
             grownSky = tiles.sky[k];
             if (grownSky < 0) {
                 continue;
             }
             CloudVolumeBuffer volume = cloudSkyVolume();
             vec3 q = at + vec3(tiles.shift[k].x, 0.0, tiles.shift[k].y);
+            if (tiles.share[k] <= 0.0) {
+                gap = min(gap, max(tilesAt + tiles.starts[k] - sampleT, 2.0 * cellUp));
+                continue;
+            }
+            // Eddies carry cloud this much farther than the grid has it.
+            float room = cloudRoom(volume, q, local) - stray * cloudEddies;
+            if (room > 2.0 * cellUp) {
+                gap = min(gap, room);
+                continue;
+            }
+            if (level >= int(volume.lightLevel)) {
+                // The light grid holds the clouds as they are now, as fine as this
+                // level: one fetch, where two moments and the wind take eight.
+                clear = false;
+                float own = cloudThinned(volume, cloudAir(volume, q), cloudTileThin(tiles, k));
+                sigma += own;
+                if (own > most) {
+                    most = own;
+                    p = q;
+                    densest = grownSky;
+                }
+                continue;
+            }
             CloudSpot spot = cloudSpot(volume, q, level);
             if (cloudSpotClear(spot)) {
                 gap = min(gap, cloudSpotGap(volume, spot, local, level));
@@ -296,7 +333,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         if (clear) {
             // The planet's curve bends the ray in the block's frame: no
             // jump so long that it could miss a brick.
-            t = sampleT + clamp(gap, 0.5 * layer.cellUp, 4000.0);
+            t = sampleT + clamp(gap, 0.5 * layer.cellUp, 12000.0);
             continue;
         }
         if (sigma <= 1e-6) {
@@ -322,14 +359,17 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
                 above = above * (1.0 - shade.y) + sunLight * (max(dot(sun, up), 0.0) * spread / kPi);
                 sunLight *= straight;
             }
-            // Three finer steps toward the sun, then the grid.
+            // Finer steps toward the sun, each twice the last, then the grid. The
+            // first spans about a texel.
             float reach = 0.0;
-            float ds = nearCell;
+            float ds = max(nearCell, 0.7 * texel);
             float toSun = 0.0;
             cloudHoldWind = true;
             bool lit = sunLight.r > 0.0;
-            int steps = !lit ? 0 : result.transmittance > 0.1 ? nearSteps : min(nearSteps, 1);
-            for (int j = 0; j < steps; ++j) {
+            int steps = !lit || level >= int(volume.lightLevel) ? 0
+                        : result.transmittance > 0.1            ? nearSteps
+                                                                : min(nearSteps, 1);
+            for (int j = 0; j < steps && (j == 0 || reach < nearReach); ++j) {
                 if (j == 1) {
                     cloudFineEddies = 0.0;
                 } else if (j == 2) {
@@ -359,6 +399,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         t += dt;
     }
     cloudEddies = 0.0;
+    cloudKnownNear = false;
     if (weightSum > 0.0) {
         result.distance = depthSum / weightSum;
     }

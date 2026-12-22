@@ -22,6 +22,7 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <filesystem>
 #include <memory>
@@ -170,8 +171,26 @@ struct Renderer::Impl {
   uint32_t pathBounces = 4;
   uint32_t pathSamples = 1;
   float pathCap = 16.0f;
+  bool pathMemory = true;
+  // The radiance cache's keys, sums and means; made when first wanted.
+  std::array<Buffer, 3> radianceCache;
+  VkPipeline radianceUpdatePipeline = VK_NULL_HANDLE;
+  VkPipeline radianceResolvePipeline = VK_NULL_HANDLE;
+  // Paths cut in two where light is remembered and clouds are drawn: the camera's
+  // rays, then the bounced ones beside the cloud march (drawClouds).
+  VkPipeline pathFirstPipeline = VK_NULL_HANDLE;
+  VkPipeline pathBouncePipeline = VK_NULL_HANDLE;
+  Buffer pathRays; // PathRay, one a pixel
+  bool pathsCut() const {
+    return pathTracing && pathMemory && pathSamples == 1 && cloudsEnabled && clouds.grownLayers > 0;
+  }
+  bool radianceStale = true; // of another place or time: emptied before use
   AaSettings rasterAa; // to return to: path tracing turns Ray Reconstruction on
   VkPipeline pathPipeline = VK_NULL_HANDLE; // made when first switched on
+  GpuRadianceCache radianceCacheNow();
+  void destroyRadianceCache();
+  void resolveRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush);
+  void updateRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush);
   void drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering,
                       const PushConstants &scenePush);
   // Reference path tracer (renderer_reference.cpp): accumulation per pixel
@@ -607,6 +626,14 @@ struct Renderer::Impl {
   VkPipelineLayout cloudLayout = VK_NULL_HANDLE;
   VkPipeline weatherMapPipeline = VK_NULL_HANDLE;
   VkPipeline cloudShadowPipeline = VK_NULL_HANDLE;
+  VkPipeline cloudShadePipeline = VK_NULL_HANDLE;
+  // What the shade maps were last filled for; another sun or other layers leave
+  // nothing to keep.
+  Vec3 cloudShadeSun{};
+  std::array<uint32_t, kMaxCloudLayers> cloudShadeFamilies{};
+  uint32_t cloudShadeLayers = 0;
+  uint32_t cloudShadeTurn = 0;
+  bool cloudShadeStale = true;
   VkPipeline cloudShadowBlurPipeline = VK_NULL_HANDLE;
   // Cloud march output, [0] quarter and [1] half resolution (inside the
   // layer): luminance + transmittance and mean cloud depth, sized like the
@@ -624,11 +651,13 @@ struct Renderer::Impl {
   std::array<VkDescriptorSet, 4> starSets{}; // the same, over the upscaled picture
   VkPipelineLayout cloudMarchLayout = VK_NULL_HANDLE;
   VkPipeline cloudMarchPipeline = VK_NULL_HANDLE;
+  VkPipeline cloudMarchGrownPipeline = VK_NULL_HANDLE; // for grown clouds alone
   VkPipeline cloudResolvePipeline = VK_NULL_HANDLE;
   VkPipeline cloudCompositePipeline = VK_NULL_HANDLE;
   VkPipeline starsPipeline = VK_NULL_HANDLE;
   VkPipeline cloudRaysPipeline = VK_NULL_HANDLE;
   VkPipeline skyCapturePipeline = VK_NULL_HANDLE;
+  VkPipeline skyCaptureGrownPipeline = VK_NULL_HANDLE;
   bool cloudsEnabled = true;
   // Clouds grown ahead of time (renderer_cloud_volume.cpp): a series of moments,
   // two of them drawn and the one after loading, and the light grid.
@@ -663,12 +692,18 @@ struct Renderer::Impl {
     // Frames since anything asked for it.
     uint32_t idle = 0;
     // Sun depth, then light from the sun and the sky: as gathered, then
-    // filtered; the clouds as they are now, and the blocks that hold any.
-    std::array<Image, 7> light{};
+    // filtered; the clouds as they are now, the blocks that hold any, how far
+    // clear air reaches (cloud_room.comp) and what that takes to work out.
+    std::array<Image, 10> light{};
     VkExtent3D lightExtent{};
     VkDescriptorSet lightSet = VK_NULL_HANDLE;
     uint32_t firstTexture = 0;
+    // Times the grid was gone over, and how far into this time, of how many parts.
     uint32_t lightPass = 0;
+    uint32_t lightPart = 0;
+    uint32_t lightParts = 1;
+    double airSeconds = -1.0; // the game time its air was last brought up to
+    uint32_t airStage = 0; // of doing so; 0: done
     // Passes behind the grid's mean, and the sun it was lit by.
     uint32_t lightCount = 0;
     bool lightCleared = false;
@@ -691,14 +726,21 @@ struct Renderer::Impl {
   GpuGrownClouds grownGpu; // the layers drawn now
   std::array<uint32_t, kMaxCloudLayers> grownLayerFamily{};
   uint32_t lightTurn = 0;
+  uint32_t lightSkies = 1; // that take turns
+  float cloudFrameSeconds = 1.0f / 60.0f; // smoothed
+  double cloudSeconds = 0.0; // game time
+  double cloudSecondsBefore = 0.0; // the last frame's
+  Vec3 cloudLightSun{};
   VkDescriptorSetLayout cloudLightSetLayout = VK_NULL_HANDLE;
   VkDescriptorPool cloudLightPool = VK_NULL_HANDLE;
   VkPipelineLayout cloudLightLayout = VK_NULL_HANDLE;
   VkPipeline cloudLightPipeline = VK_NULL_HANDLE;
   VkPipeline cloudLightFilterPipeline = VK_NULL_HANDLE;
   VkPipeline cloudLightAirPipeline = VK_NULL_HANDLE;
+  VkPipeline cloudRoomPipeline = VK_NULL_HANDLE;
   // The resolution last frame's history was resolved at (none yet: 2).
   uint32_t cloudHistoryResolution = 2;
+  uint32_t cloudRests = 1; // CloudConstants::rests
   // Bottom and top (m) of the cloud layer at the camera, from setWeather.
   float cameraCloudLayer[2] = {};
   // Last frame's cloud wind offset modulo a short period, for the
@@ -755,6 +797,10 @@ struct Renderer::Impl {
   // What a series holds, from its files' heads.
   void openCloudSeries(GrownSeries &series, const std::filesystem::path &path);
   void clearCloudLight(VkCommandBuffer cmd, GrownSeries &series);
+  void bindCloudLight(VkCommandBuffer cmd, const GrownSeries &series);
+  void dispatchCloudLight(VkCommandBuffer cmd, VkPipeline pipeline, const CloudLightConstants &push,
+                          VkExtent3D cells, bool wait);
+  void updateCloudAir(VkCommandBuffer cmd, const FrameData &frame, uint32_t sky, bool wait);
   // Its textures, buffers and light grid, and back.
   void loadCloudSeries(uint32_t sky);
   void dropCloudSeries(GrownSeries &series);
@@ -764,12 +810,15 @@ struct Renderer::Impl {
   // Which skies lie where, and between which of their moments; loads and drops them.
   void placeGrownClouds(const Weather &weather);
   void placeClouds(uint32_t sky, double seconds, bool wait);
+  void placeCloudShade(Vec3 sun, Vec3 camera);
+  void drawCloudShade(VkCommandBuffer cmd, const FrameData &frame, Vec3 sun);
   void writeGrownClouds(const FrameData &frame);
   void uploadCloudMoment(VkCommandBuffer cmd, const GrownSeries &series, CloudMoment &moment, uint32_t parts);
   void uploadClouds(VkCommandBuffer cmd);
-  void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection, uint32_t sky);
+  void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, uint32_t sky, bool wait);
   // The light inside the grown clouds, a pass or more per frame.
-  void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);
+  void startCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);
+  void workOnCloudLight(VkCommandBuffer cmd, const FrameData &frame);
   void createGi();
   void destroyGi();
   void writeGiAlbedoSet();
@@ -788,7 +837,9 @@ struct Renderer::Impl {
   void drawStars(VkCommandBuffer cmd, const FrameData &frame);
   void destroyCloudTargets();
   bool cameraInCloudLayer(Vec3 cameraPosition) const;
-  void drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec3 cameraPosition);
+  void drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec3 cameraPosition,
+                  const PushConstants &scenePush,
+                  const std::function<void(const char *)> &endPass);
 
   Image createImage(VkFormat format, VkExtent3D extent,
                     VkImageUsageFlags usage, VkImageAspectFlags aspect,

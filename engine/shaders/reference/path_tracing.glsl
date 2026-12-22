@@ -9,6 +9,11 @@
 #ifndef PATH_TRACING_GLSL
 #define PATH_TRACING_GLSL
 
+#ifdef SURFACE_FRAGMENT
+#include "radiance_cache.glsl"
+#include "moving.glsl"
+#endif
+
 // ReferenceMode in renderer.h.
 const uint kReferenceRadiance = 0u;
 const uint kReferenceAlbedo = 1u;
@@ -37,6 +42,8 @@ struct PathCone {
     float spread;
 };
 PathCone pathCone = PathCone(0.0, 0.0);
+const float kTerrainShadowDetail = 4.0; // m, a texel of its near window
+const float kRadianceNear = 0.25; // of a cell
 const float kDiffuseSpread = 0.25;
 #endif
 
@@ -179,12 +186,18 @@ float smithG1(float NoX, float a) {
     return 2.0 * NoX / (NoX + sqrt(a2 + (1.0 - a2) * NoX * NoX));
 }
 
-// TLAS (alpha-tested) and heightfield between `origin` and the sun.
-float sunRayVisibility(vec3 origin, vec3 direction) {
+// TLAS (alpha-tested) and heightfield between `origin` and the sun. `coarse`: the
+// ground's shadow from its map (4 m) where there is one, not marched for. `mask`:
+// traceClosest's.
+float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
+    float ground = coarse ? terrainShadowVisibility(pc.scene, origin) : -1.0;
+    if (ground == 0.0) {
+        return 0.0;
+    }
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas),
                           gl_RayFlagsTerminateOnFirstHitEXT,
-                          kShadowCasterMask | kFarFieldCasterMask, origin, 0.0, direction,
+                          mask, origin, 0.0, direction,
                           kShadowRayLength);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) ==
@@ -195,6 +208,9 @@ float sunRayVisibility(vec3 origin, vec3 direction) {
     }
     if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
         return 0.0;
+    }
+    if (ground >= 0.0) {
+        return ground;
     }
     return terrainOccludes(pc.scene, origin, direction, kShadowRayLength) ? 0.0 : 1.0;
 }
@@ -231,6 +247,144 @@ vec3 offsetAlong(RayHit hit, vec3 direction) {
     return hit.position + hit.geometricNormal * (dot(direction, hit.geometricNormal) >= 0.0 ? eps : -eps);
 }
 
+// A surface a path has met, as it sends light back along it.
+struct PathSurface {
+    Lobes lobes;
+    vec3 N;
+    vec3 V;
+    vec2 dfg;
+    vec3 energyCompensation;
+};
+
+PathSurface pathSurface(RayHit hit, vec3 direction) {
+    Surface s = hitSurface(hit, direction);
+    PathSurface p;
+    p.lobes = hitLobes(hit, s);
+    p.N = s.normal;
+    p.V = -direction;
+    // The shading normal faces the viewer (a normal map can tilt it past).
+    if (dot(p.N, p.V) < 0.0) {
+        p.N = normalize(p.N - 1.01 * dot(p.N, p.V) * p.V);
+    }
+    p.dfg = textureLod(dfgLut, vec2(max(dot(p.N, p.V), 1e-4), sqrt(p.lobes.a)), 0.0).xy;
+    p.energyCompensation = 1.0 + p.lobes.f0 * (1.0 / max(p.dfg.y, 1e-4) - 1.0);
+    return p;
+}
+
+// What it sends back of the sun's light; `sun`: what arrives where nothing is in
+// the way. `coarse`, `mask`: sunRayVisibility's.
+vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out vec3 sun) {
+    Lobes l = p.lobes;
+    vec3 L = sunDiskDirection(pc.scene, u.x, u.y);
+    float NoL = dot(p.N, L);
+    sun = sunAt(hit.position);
+    // The lit side is the geometric normal's (mesh.frag's rule): a
+    // thin surface's Lambert lobes take |N.L| where the shading
+    // normal disagrees, GGX only where both face the sun.
+    float NgoL = dot(hit.geometricNormal, L);
+    bool thin = any(greaterThan(l.transmitted, vec3(0.0)));
+    vec3 f = vec3(0.0);
+    if (NgoL > 0.0 && NoL > 0.0) {
+        f = l.diffuse / kPi + (l.specular ? specularBrdf(l, p.N, p.V, L, p.energyCompensation) : vec3(0.0));
+    } else if (NgoL > 0.0 && thin) {
+        f = l.diffuse / kPi;
+    } else if (NgoL < 0.0) {
+        f = l.transmitted / kPi;
+    }
+    if (all(lessThanEqual(f, vec3(0.0))) || all(lessThanEqual(sun, vec3(0.0)))) {
+        return vec3(0.0);
+    }
+    return f * abs(NoL) * sun * sunRayVisibility(offsetAlong(hit, L), L, coarse, mask);
+}
+
+// Turns the path to where it goes on, by one lobe picked by its albedo; false:
+// it ends here.
+bool pathGoesOn(PathSurface p, vec2 pick, vec2 u, inout vec3 direction, inout vec3 throughput) {
+    const vec3 kLuminance = vec3(0.2126, 0.7152, 0.0722);
+    Lobes l = p.lobes;
+    float wd = dot(l.diffuse, kLuminance);
+    float wt = dot(l.transmitted, kLuminance);
+    float ws = l.specular ? dot(mix(p.dfg.xxx, p.dfg.yyy, l.f0) * p.energyCompensation, kLuminance) : 0.0;
+    float total = wd + wt + ws;
+    if (total <= 0.0) {
+        return false;
+    }
+    float x = pick.x * total;
+    if (x < wd) {
+        direction = cosineDirection(p.N, u);
+        throughput *= l.diffuse * (total / wd);
+    } else if (x < wd + wt) {
+        direction = cosineDirection(-p.N, u);
+        throughput *= l.transmitted * (total / wt);
+    } else {
+        vec3 H = sampleGgxVisibleNormal(p.N, p.V, l.a, u);
+        vec3 L = reflect(-p.V, H);
+        float NoL = dot(p.N, L);
+        if (NoL <= 0.0) {
+            return false;
+        }
+        float NoV = max(dot(p.N, p.V), 1e-4);
+        vec3 H2 = normalize(p.V + L);
+        vec3 F = fresnelSchlick(l.f0, clamp(dot(L, H2), 0.0, 1.0));
+        float G2 = 4.0 * visibilitySmithGgxCorrelated(NoV, NoL, l.a) * NoL * NoV;
+        throughput *= F * p.energyCompensation * (G2 / smithG1(NoV, l.a)) * (total / ws);
+        direction = L;
+    }
+    return true;
+}
+
+#ifdef SURFACE_FRAGMENT
+// From a place on a piece of a plant that moves in the wind to the same place on
+// the plant as bounced light meets it, whole (moving_pose.comp). Without, light
+// left a branch from inside its other self.
+vec3 toWholePlant(RayHit hit) {
+    uint index = hit.instance - kPlacedBase;
+    PlacedInstance placed = pc.scene.placedInstances.placed[index];
+    MovingBuffer moving = pc.scene.moving;
+    MovingPlant plant = moving.plants.plants[pc.scene.prototypes.prototypes[placed.prototype].plant - 1u];
+    PlantWind wind = plantWind(moving, pc.scene.wind, placed, index, pc.scene.cameraPosition);
+    vec3 there = applyRigid(partPose(moving, wind, plant, hit.part), hit.objectPosition);
+    wind.detail = 0.0;
+    vec3 whole = applyRigid(partPose(moving, wind, plant, plant.stem), hit.objectPosition);
+    return rotateByQuaternion(placedRotation(placed), (whole - there) * placedScale(placed));
+}
+#endif
+
+#ifdef SURFACE_FRAGMENT
+// What all further bounces come to at a surface, where that is known: but not for
+// a mirror's ray, nor, with `strict`, where the path has gone so short a way that
+// the cell is mostly the surface it comes from. From a place up to half a cell off
+// (`u`), so that cells' edges turn to noise.
+bool rememberedLight(RayHit hit, float spread, vec2 u, bool strict, out vec3 light) {
+    light = vec3(0.0);
+    float cell = radianceCellSize(hit.position);
+    if ((strict && hit.t <= kRadianceNear * cell) || spread < 0.5 * kDiffuseSpread) {
+        return false;
+    }
+    vec2 aside = (u - 0.5) * cell;
+    mat3 frame = basisAround(hit.geometricNormal);
+    return radianceAt(hit.position + frame[0] * aside.x + frame[1] * aside.y, hit.geometricNormal, light);
+}
+
+// A unit vector in 32 bits: the octahedron unfolded.
+uint packDirection(vec3 d) {
+    vec2 p = d.xz / (abs(d.x) + abs(d.y) + abs(d.z));
+    if (d.y < 0.0) {
+        p = (1.0 - abs(p.yx)) * vec2(p.x >= 0.0 ? 1.0 : -1.0, p.y >= 0.0 ? 1.0 : -1.0);
+    }
+    return packSnorm2x16(p);
+}
+
+vec3 unpackDirection(uint packed) {
+    vec2 p = unpackSnorm2x16(packed);
+    vec3 d = vec3(p.x, 1.0 - abs(p.x) - abs(p.y), p.y);
+    if (d.y < 0.0) {
+        d.xz = (1.0 - abs(d.zx)) * vec2(d.x >= 0.0 ? 1.0 : -1.0, d.z >= 0.0 ? 1.0 : -1.0);
+    }
+    return normalize(d);
+}
+#endif
+
 // The first surface of a path, for the denoiser's guides, motion and depth.
 struct PathStart {
     bool hit;
@@ -259,26 +413,40 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
     vec3 radiance = vec3(0.0);
     vec3 firstRadiance = vec3(0.0); // of it, the light the first surface sent
     vec3 throughput = vec3(1.0);
+#ifdef PATH_FIRST // the rest is path_bounce.comp's
+    maxBounces = 1u;
+    PathRay next = PathRay(vec3(0.0), kNoPathRay, uvec2(0u), 0u, 0u);
+#endif
     for (uint bounce = 0u; bounce < maxBounces; ++bounce) {
-        RayHit hit = traceClosest(origin, direction, kRayLength);
+        uint mask = kSeenMask;
+#ifdef SURFACE_FRAGMENT
+        mask = bounce > 0u ? kWholeMask : mask;
+#endif
+        RayHit hit = traceClosest(origin, direction, kRayLength, mask);
         if (!hit.hit) {
             if (bounce == 0u && !skyBehind) {
+#ifdef PATH_FIRST
+                pc.scene.radiance.rays.rays[pixel.y * uint(round(1.0 / pc.scene.inverseResolution.x)) + pixel.x] =
+                    next;
+#endif
                 return vec3(0.0);
             }
             radiance += throughput * skyAlong(origin, direction);
             break;
         }
-        Surface s = hitSurface(hit, direction);
-        Lobes l = hitLobes(hit, s);
-        vec3 N = s.normal;
-        vec3 V = -direction;
-        // The shading normal faces the viewer (a normal map can tilt it past).
-        if (dot(N, V) < 0.0) {
-            N = normalize(N - 1.01 * dot(N, V) * V);
+#ifdef SURFACE_FRAGMENT
+        if (bounce > 0u && pc.scene.radiance.on != 0u) {
+            vec3 known;
+            if (rememberedLight(hit, pathCone.spread, random2(pixel, 1u + bounce * 4u), true, known)) {
+                radiance += throughput * known;
+                break;
+            }
         }
-        float NoV = max(dot(N, V), 1e-4);
-        vec2 dfg = textureLod(dfgLut, vec2(NoV, sqrt(l.a)), 0.0).xy;
-        vec3 energyCompensation = 1.0 + l.f0 * (1.0 / max(dfg.y, 1e-4) - 1.0);
+#endif
+        PathSurface surface = pathSurface(hit, direction);
+        Lobes l = surface.lobes;
+        vec3 N = surface.N;
+        vec2 dfg = surface.dfg;
         uint r = 1u + bounce * 4u;
         if (bounce == 0u) {
             start.hit = true;
@@ -296,78 +464,44 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         }
 
         if (sunOn && pc.scene.sunDirection.y > -0.05) {
-            vec2 u = random2(pixel, r);
-            vec3 L = sunDiskDirection(pc.scene, u.x, u.y);
-            float NoL = dot(N, L);
-            vec3 sun = sunAt(hit.position);
-            // The lit side is the geometric normal's (mesh.frag's rule): a
-            // thin surface's Lambert lobes take |N.L| where the shading
-            // normal disagrees, GGX only where both face the sun.
-            float NgoL = dot(hit.geometricNormal, L);
-            bool thin = any(greaterThan(l.transmitted, vec3(0.0)));
-            vec3 f = vec3(0.0);
-            if (NgoL > 0.0 && NoL > 0.0) {
-                f = l.diffuse / kPi + (l.specular ? specularBrdf(l, N, V, L, energyCompensation)
-                                                  : vec3(0.0));
-            } else if (NgoL > 0.0 && thin) {
-                f = l.diffuse / kPi;
-            } else if (NgoL < 0.0) {
-                f = l.transmitted / kPi;
+            bool coarse = false;
+#ifdef SURFACE_FRAGMENT
+            // In light that has bounced, or that far off, its map's detail is lost.
+            coarse = bounce > 0u || pathCone.width + pathCone.spread * hit.t > kTerrainShadowDetail;
+#endif
+            vec3 sun;
+            vec3 contribution = throughput * sunReflected(hit, surface, random2(pixel, r), coarse, mask, sun);
+            if (PATH_MODE == kReferenceSun && any(greaterThan(contribution, vec3(0.0)))) {
+                // The estimate over the closed form E cos / pi (no
+                // visibility), for the disk sampling's normalization.
+                float closed = max(dot(N, pc.scene.sunDirection), 0.0) / kPi;
+                return closed > 0.0 ? contribution / (sun * closed) : vec3(0.0);
             }
-            if (any(greaterThan(f, vec3(0.0))) && any(greaterThan(sun, vec3(0.0)))) {
-                float visibility = sunRayVisibility(offsetAlong(hit, L), L);
-                vec3 contribution = throughput * f * abs(NoL) * sun * visibility;
-                if (PATH_MODE == kReferenceSun) {
-                    // The estimate over the closed form E cos / pi (no
-                    // visibility), for the disk sampling's normalization.
-                    float closed = max(dot(N, pc.scene.sunDirection), 0.0) / kPi;
-                    return closed > 0.0 ? contribution / (sun * closed) : vec3(0.0);
-                }
-                radiance += contribution;
-                if (bounce == 0u) {
-                    firstRadiance = contribution;
-                }
+            radiance += contribution;
+            if (bounce == 0u) {
+                firstRadiance = contribution;
             }
         }
         if (PATH_MODE == kReferenceSun) {
             break;
         }
 
-        // Continue: one lobe, picked by its albedo.
-        const vec3 kLuminance = vec3(0.2126, 0.7152, 0.0722);
-        float wd = dot(l.diffuse, kLuminance);
-        float wt = dot(l.transmitted, kLuminance);
-        float ws = l.specular ? dot(mix(dfg.xxx, dfg.yyy, l.f0) * energyCompensation, kLuminance) : 0.0;
-        float total = wd + wt + ws;
-        if (total <= 0.0) {
+        if (!pathGoesOn(surface, random2(pixel, r + 1u), random2(pixel, r + 2u), direction, throughput)) {
             break;
-        }
-        vec2 pick = random2(pixel, r + 1u);
-        vec2 u = random2(pixel, r + 2u);
-        float x = pick.x * total;
-        if (x < wd) {
-            direction = cosineDirection(N, u);
-            throughput *= l.diffuse * (total / wd);
-        } else if (x < wd + wt) {
-            direction = cosineDirection(-N, u);
-            throughput *= l.transmitted * (total / wt);
-        } else {
-            vec3 H = sampleGgxVisibleNormal(N, V, l.a, u);
-            vec3 L = reflect(-V, H);
-            float NoL = dot(N, L);
-            if (NoL <= 0.0) {
-                break;
-            }
-            vec3 H2 = normalize(V + L);
-            vec3 F = fresnelSchlick(l.f0, clamp(dot(L, H2), 0.0, 1.0));
-            float G2 = 4.0 * visibilitySmithGgxCorrelated(NoV, NoL, l.a) * NoL * NoV;
-            throughput *= F * energyCompensation * (G2 / smithG1(NoV, l.a)) * (total / ws);
-            direction = L;
         }
         origin = offsetAlong(hit, direction);
 #ifdef SURFACE_FRAGMENT
+        if (hit.part != 0u) {
+            origin += toWholePlant(hit);
+        }
         pathCone.width += pathCone.spread * hit.t;
         pathCone.spread = max(pathCone.spread, kDiffuseSpread * min(4.0 * l.a, 1.0));
+#endif
+#ifdef PATH_FIRST
+        next.origin = origin - pc.scene.cameraPosition;
+        next.direction = packDirection(direction);
+        next.through = uvec2(packHalf2x16(throughput.rg), packHalf2x16(vec2(throughput.b, cap)));
+        break;
 #endif
 
         if (bounce >= 2u) {
@@ -388,7 +522,13 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         if (start.hit) {
             float hazeTransmittance;
             radiance = applyAerialPerspective(radiance, start.relative, 1.0, hazeTransmittance);
+#ifdef PATH_FIRST
+            next.spreadHaze = packHalf2x16(vec2(pathCone.spread, hazeTransmittance));
+#endif
         }
+#ifdef PATH_FIRST
+        pc.scene.radiance.rays.rays[pixel.y * uint(round(1.0 / pc.scene.inverseResolution.x)) + pixel.x] = next;
+#endif
         return radiance * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
     }
     return radiance;

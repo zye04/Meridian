@@ -264,9 +264,27 @@ vec3 layerPosition(TerrainLayer layer) {
            terrainParallax;
 }
 
+// What a layer comes to where a pixel spans whole tiles of it: its maps' means, a
+// fetch each, where the tiles' three copies would all read the same.
+TerrainTexel meanTexel(TerrainLayer layer, vec3 normal) {
+    const float kLast = 32.0; // past every map's levels
+    TerrainTexel texel;
+    texel.baseColor = textureLod(textures[nonuniformEXT(layer.baseColor)], vec2(0.5), kLast).rgb *
+                      vec3(layer.albedoScale[0], layer.albedoScale[1], layer.albedoScale[2]);
+    texel.occlusionRoughness = textureLod(textures[nonuniformEXT(layer.arm)], vec2(0.5), kLast).rg;
+    texel.height = textureLod(textures[nonuniformEXT(layer.height)], vec2(0.5), kLast).r;
+    texel.normal = normal;
+    texel.microOcclusion = terrainMicroOcclusion(layer, texel.occlusionRoughness.x);
+    texel.occlusionRoughness.x = mix(1.0, texel.occlusionRoughness.x, layer.occlusionStrength);
+    return texel;
+}
+
 // Top-down projection, uv = (x, -z): tangent +X, bitangent -Z, normal +Y.
 TerrainTexel samplePlanar(TerrainLayer layer, vec3 normal, vec3 dpdx, vec3 dpdy) {
     float scale = 1.0 / layer.tileSize;
+    if (min(length(dpdx.xz), length(dpdy.xz)) * scale >= 1.0) {
+        return meanTexel(layer, normal);
+    }
     vec3 position = layerPosition(layer);
     HexTiles tiles = hexTiles(vec2(position.x, -position.z) * scale,
                               vec2(dpdx.x, -dpdx.z) * scale,
@@ -362,6 +380,9 @@ void sampleHexSide(TerrainLayer layer, vec2 uv, vec2 dx, vec2 dy, out vec3 color
 TerrainTexel sampleTriplanar(TerrainLayer layer, float scaleMul, vec3 normal, vec3 dpdx,
                              vec3 dpdy) {
     float scale = scaleMul / layer.tileSize;
+    if (min(length(dpdx), length(dpdy)) * scale >= 4.0) { // the macro sample's tiles
+        return meanTexel(layer, normal);
+    }
     vec3 blend = pow(abs(normal), vec3(4.0));
     blend /= blend.x + blend.y + blend.z;
     blend *= step(0.01, blend);

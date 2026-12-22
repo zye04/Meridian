@@ -452,6 +452,8 @@ constexpr uint32_t kWeatherTimePeriod = 64;
 // sun, centered on the camera, texel-snapped in the sun's frame.
 constexpr uint32_t kCloudShadowResolution = 1024;
 constexpr double kCloudShadowSize = 30720.0;
+// Grown clouds use its two images as cloud_shade.glsl's maps, near and far.
+constexpr float kCloudShadeTexel[2] = {25.0f, 160.0f};
 // The sky capture (sky_capture.comp): an octahedral map of the whole sphere
 // around the camera; each frame updates one texel of every 2x2 block.
 constexpr uint32_t kSkyCaptureResolution = 64;
@@ -486,9 +488,10 @@ struct GpuCloudVolume {
   float windPeak = 0.0f;
   float interval = 0.0f;
   uint32_t air = 0;
+  uint32_t room = 0;
   CloudVolumeLevel levels[kMaxCloudLevels];
 };
-static_assert(sizeof(GpuCloudVolume) == 220);
+static_assert(sizeof(GpuCloudVolume) == 224);
 
 // Must match the push constants in cloud_light.comp.
 struct CloudLightConstants {
@@ -526,8 +529,11 @@ struct GpuCloudLayer {
   float wind[2] = {1.0f, 0.0f};
   uint32_t levels = 0;
   uint32_t pad = 0;
+  // Its windows on the shade maps, near and far.
+  float shadeCorner[2][2] = {};
+  float shadeBase[2][2] = {};
 };
-static_assert(sizeof(GpuCloudLayer) == 64);
+static_assert(sizeof(GpuCloudLayer) == 96);
 struct GpuCloudSky {
   // GpuCloudVolume of the moment before now and of the one after.
   VkDeviceAddress volume = 0;
@@ -542,7 +548,7 @@ struct GpuGrownClouds {
   GpuCloudLayer layers[kMaxCloudLayers];
   GpuCloudSky skies[kMaxCloudSkies];
 };
-static_assert(sizeof(GpuGrownClouds) == 640);
+static_assert(sizeof(GpuGrownClouds) == 768);
 constexpr VkDeviceSize kCloudTileBytes =
     VkDeviceSize{kCloudTiles} * kCloudTiles * sizeof(CloudTile);
 
@@ -598,7 +604,8 @@ struct GpuClouds {
   VkDeviceAddress grown = 0; // GpuGrownClouds
   float eddies = 0.0f; // CloudSettings::eddies
   float ground = 0.0f; // height (m) of the ground they grew over
-  float grownPad[2] = {};
+  uint32_t shade = 0; // cloud_shade.glsl's maps in the texture table
+  float stride = 1.0f; // CloudSettings::stride
 };
 static_assert(sizeof(GpuClouds) == 192);
 static_assert(offsetof(GpuClouds, grown) == 168);
@@ -627,6 +634,23 @@ struct alignas(16) GpuNight {
 // phases (render scale under about 0.177) the voxel phase sequence cycles
 // over this many frames instead of the jitter cycle.
 constexpr uint32_t kMaxVoxelCoveragePhases = 256;
+
+// The path tracer's radiance cache: kRadianceCells of a key (uint), the frame's
+// sums (uvec4) and the mean (vec4) each. Must match RadianceCache in common.glsl
+// and radiance_cache.glsl, the block radiance_cache_update.comp.
+constexpr uint32_t kRadianceCells = 1u << 21;
+constexpr uint32_t kRadianceBlock = 4;
+struct GpuRadianceCache {
+  VkDeviceAddress keys = 0;
+  VkDeviceAddress sums = 0;
+  VkDeviceAddress cells = 0;
+  float angle = 0.025f;
+  uint32_t on = 0;
+  VkDeviceAddress rays = 0; // PathRay, one a pixel
+  uint32_t pad[2] = {};
+};
+static_assert(sizeof(GpuRadianceCache) == 48);
+constexpr VkDeviceSize kPathRayBytes = 32;
 
 // Must match SceneBuffer in the shaders (std430: each vec3 takes 16 bytes).
 struct SceneData {
@@ -825,6 +849,7 @@ struct SceneData {
   // GpuMoving while plants move in the TLAS, else 0.
   VkDeviceAddress moving = 0;
   GpuNight night;
+  GpuRadianceCache radiance;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -867,7 +892,8 @@ static_assert(offsetof(SceneData, farMatte) == 3024);
 static_assert(offsetof(SceneData, groundCanopy) == 3028);
 static_assert(offsetof(SceneData, moving) == 3032);
 static_assert(offsetof(SceneData, night) == 3040);
-static_assert(sizeof(SceneData) == 3152);
+static_assert(offsetof(SceneData, radiance) == 3152);
+static_assert(sizeof(SceneData) == 3200);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {
@@ -1514,6 +1540,8 @@ static_assert(sizeof(TerrainSelectConstants) == 48);
 constexpr uint8_t kShadowCasterMask = 0x01;
 constexpr uint8_t kNonCasterMask = 0x02;
 constexpr uint8_t kFarFieldCasterMask = 0x04;
+// Everything with its plants whole: what bounced light meets (moving_pose.comp).
+constexpr uint8_t kWholeMask = 0x08;
 
 // Must match SkyIrradianceBuffer in exposure.glsl (std430: each vec3 takes 16
 // bytes).
@@ -1671,7 +1699,8 @@ struct CloudConstants {
   float skylight = 1.0f;
   // CloudSettings::block (the view march and the resolve).
   uint32_t block = 1;
-  float pad = 0.0f;
+  // Frames that share the blocks (CloudSettings::looks).
+  uint32_t rests = 1;
 };
 static_assert(sizeof(CloudConstants) == 64);
 

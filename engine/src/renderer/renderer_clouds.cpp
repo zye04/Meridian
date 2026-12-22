@@ -5,6 +5,7 @@
 
 #include <bit>
 #include <cmath>
+#include <functional>
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -153,6 +154,7 @@ void Renderer::Impl::createClouds() {
   weatherMapPipeline = createComputePipeline(dev, "weather_map.comp", cloudLayout);
   cloudShadowPipeline = createComputePipeline(dev, "cloud_shadow.comp", cloudLayout);
   cloudShadowBlurPipeline = createComputePipeline(dev, "cloud_shadow_blur.comp", cloudLayout);
+  cloudShadePipeline = createComputePipeline(dev, "cloud_shade.comp", cloudLayout);
   VkPipeline noisePipeline = createComputePipeline(dev, "cloud_noise.comp", cloudLayout);
 
   submitNow([&](VkCommandBuffer cmd) {
@@ -207,18 +209,20 @@ void Renderer::Impl::createClouds() {
   check(vkCreatePipelineLayout(dev, &layoutInfo, nullptr, &cloudMarchLayout),
         "vkCreatePipelineLayout");
   cloudMarchPipeline = createComputePipeline(dev, "clouds_march.comp", cloudMarchLayout);
+  cloudMarchGrownPipeline = createComputePipeline(dev, "clouds_march_grown.comp", cloudMarchLayout);
   cloudResolvePipeline = createComputePipeline(dev, "clouds_resolve.comp", cloudMarchLayout);
   cloudCompositePipeline = createComputePipeline(dev, "clouds_composite.comp", cloudMarchLayout);
   starsPipeline = createComputePipeline(dev, "stars.comp", cloudMarchLayout);
   cloudRaysPipeline = createComputePipeline(dev, "cloud_rays.comp", cloudMarchLayout);
   skyCapturePipeline = createComputePipeline(dev, "sky_capture.comp", cloudMarchLayout);
+  skyCaptureGrownPipeline = createComputePipeline(dev, "sky_capture_grown.comp", cloudMarchLayout);
   createCloudTargets();
 
-  if (textures.size() + 7 > kMaxTextures) {
+  if (textures.size() + 9 > kMaxTextures) {
     throw std::runtime_error("texture table is full");
   }
   const auto first = static_cast<uint32_t>(textures.size());
-  textures.resize(textures.size() + 7);
+  textures.resize(textures.size() + 9);
   clouds.weatherMap = first;
   clouds.baseNoise = first + 1;
   clouds.detailNoise = first + 2;
@@ -226,6 +230,9 @@ void Renderer::Impl::createClouds() {
   clouds.shadowMap = first + 4;
   clouds.skyCapture = first + 5;
   clouds.eddyNoise = first + 6;
+  clouds.shade = first + 7;
+  writeTexture(clouds.shade, cloudShadowMap.view, textureSampler, VK_IMAGE_LAYOUT_GENERAL);
+  writeTexture(clouds.shade + 1, cloudShadowRaw.view, textureSampler, VK_IMAGE_LAYOUT_GENERAL);
   writeTexture(clouds.eddyNoise, cloudEddyNoise.view, textureSampler, VK_IMAGE_LAYOUT_GENERAL);
   writeTexture(clouds.weatherMap, weatherMap.view, linearSampler, VK_IMAGE_LAYOUT_GENERAL);
   writeTexture(clouds.baseNoise, cloudBaseNoise.view, textureSampler, VK_IMAGE_LAYOUT_GENERAL);
@@ -238,15 +245,18 @@ void Renderer::Impl::createClouds() {
 void Renderer::Impl::destroyClouds() {
   VkDevice dev = device.device;
   destroyPipeline(dev, skyCapturePipeline);
+  destroyPipeline(dev, skyCaptureGrownPipeline);
   destroyPipeline(dev, cloudCompositePipeline);
   destroyPipeline(dev, starsPipeline);
   destroyPipeline(dev, cloudRaysPipeline);
   destroyPipeline(dev, cloudResolvePipeline);
   destroyPipeline(dev, cloudMarchPipeline);
+  destroyPipeline(dev, cloudMarchGrownPipeline);
   vkDestroyPipelineLayout(dev, cloudMarchLayout, nullptr);
   vkDestroyDescriptorSetLayout(dev, cloudMarchSetLayout, nullptr);
   destroyPipeline(dev, cloudShadowBlurPipeline);
   destroyPipeline(dev, cloudShadowPipeline);
+  destroyPipeline(dev, cloudShadePipeline);
   destroyPipeline(dev, weatherMapPipeline);
   vkDestroyPipelineLayout(dev, cloudLayout, nullptr);
   vkDestroyDescriptorPool(dev, cloudPool, nullptr);
@@ -369,7 +379,8 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
   push.forwardDiffuse = effects.cloudForwardDiffuse;
   push.skylight = cloudSettings.skylight;
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, skyCapturePipeline);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
+               clouds.grownLayers > 0 ? skyCaptureGrownPipeline : skyCapturePipeline);
   const uint32_t texels = partial ? kSkyCaptureResolution / 2 : kSkyCaptureResolution;
   vkCmdDispatch(cmd, texels / 8, texels / 8, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
@@ -467,8 +478,9 @@ bool Renderer::Impl::cameraInCloudLayer(Vec3 cameraPosition) const {
 // targets, the temporal resolve into its history, then the composite into
 // HDR, motion and the transparency mask. Leaves depth in
 // SHADER_READ_ONLY_OPTIMAL and HDR, motion and the mask in GENERAL.
-void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
-                                Vec3 cameraPosition) {
+void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec3 cameraPosition,
+                                const PushConstants &scenePush,
+                                const std::function<void(const char *)> &endPass) {
   constexpr VkPipelineStageFlags2 kCompute = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
   constexpr VkAccessFlags2 kStorage =
       VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
@@ -488,7 +500,8 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   // The targets and histories are shared by both frames in flight: the
   // previous frame's resolve wrote the history this one reads, and its
   // passes read what this one overwrites.
-  memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute,
+  memoryBarrier(cmd, kCompute | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute,
                 kStorage | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
   const uint32_t r = clouds.grownLayers > 0 || cameraInCloudLayer(cameraPosition) ? 1 : 0;
@@ -510,25 +523,57 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   push.steps = static_cast<uint32_t>(cloudSettings.steps);
   push.skylight = cloudSettings.skylight;
   push.block = clouds.grownLayers > 0 ? std::bit_floor(static_cast<uint32_t>(cloudSettings.block)) : 1;
+  // As the frame rate rises, blocks rest for a frame or three. Not until every
+  // pixel has been seen after a cut.
+  const float looks = 1.0f / (cloudFrameSeconds * static_cast<float>(push.block * push.block));
+  const float enough = std::max(cloudSettings.looks, 1e-3f);
+  while (cloudRests < 4 && looks >= 1.7f * enough * static_cast<float>(cloudRests)) {
+    cloudRests *= 2;
+  }
+  while (cloudRests > 1 && looks < 0.75f * enough * static_cast<float>(cloudRests)) {
+    cloudRests /= 2;
+  }
+  constexpr uint64_t kSettled = 8; // frames
+  const bool settled = push.historyValid != 0 && frameNumber - cutFrame >= kSettled;
+  push.rests = clouds.grownLayers > 0 && settled ? cloudRests : 1;
   cloudHistoryResolution = r;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   const VkExtent2D size = cloudTargetExtent(renderExtent, r);
-  for (VkPipeline pipeline : {cloudMarchPipeline, cloudResolvePipeline}) {
+  const VkPipeline march = clouds.grownLayers > 0 ? cloudMarchGrownPipeline : cloudMarchPipeline;
+  for (VkPipeline pipeline : {march, cloudResolvePipeline}) {
     bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    const uint32_t group = pipeline == cloudMarchPipeline ? 8 * push.block : 8;
-    vkCmdDispatch(cmd, (size.width + group - 1) / group, (size.height + group - 1) / group, 1);
+    const uint32_t group = pipeline == march ? 8 * push.block : 8;
+    const uint32_t wide = pipeline == march ? group * push.rests : group;
+    vkCmdDispatch(cmd, (size.width + wide - 1) / wide, (size.height + group - 1) / group, 1);
+    const bool cut = pipeline == march && pathsCut();
+    if (cut) {
+      // The paths' bounced rays, and those that remember light for the next frame,
+      // fill the time the longest rays through the clouds take on their own.
+      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pathBouncePipeline);
+      vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
+      updateRadianceCache(cmd, scenePush);
+    }
+    if (pipeline == march && clouds.grownLayers > 0) { // so does the clouds' light
+      workOnCloudLight(cmd, frame);
+      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
+                              nullptr);
+      vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    }
     memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute, kStorage);
+    endPass(cut ? "clouds + bounces" : pipeline == march ? "clouds" : "cloud resolve");
   }
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudCompositePipeline);
   vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
+  endPass("cloud composite");
   if (clouds.grownLayers > 0 && cloudSettings.raySteps > 0) {
     memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute, kStorage);
     push.steps = static_cast<uint32_t>(cloudSettings.raySteps);
     vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudRaysPipeline);
     vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
+    endPass("cloud shadows in haze");
   }
 }
 

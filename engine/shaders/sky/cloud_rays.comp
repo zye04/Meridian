@@ -5,8 +5,10 @@
 #include "common.glsl"
 #include "clouds_temporal.glsl"
 #include "atmosphere.glsl"
+layout(set = 1, binding = 1) uniform sampler2D textures[];
 layout(set = 1, binding = 1) uniform sampler3D textures3D[];
 #include "cloud_volume.glsl"
+#include "cloud_shade.glsl"
 
 // The shadows grown clouds cast through the haze, and so the beams between
 // them. Everything before lit the haze as if the sky were clear; this takes
@@ -86,10 +88,7 @@ void main() {
         vec3 world = vec3(pc.scene.cameraPosition.x + direction.x * t * 1000.0,
                           (height - atmosphere.bottomRadius) * 1000.0,
                           pc.scene.cameraPosition.z + direction.z * t * 1000.0);
-        float shade = 0.0;
-        for (int l = 0; l < int(clouds.grownLayers); ++l) {
-            shade += cloudLayerSunDepth(l, world);
-        }
+        float shade = cloudShade(world);
         if (raySphereIntersectNearest(p, sun, atmosphere.bottomRadius) < 0.0) {
             // Straight from the sun, and all that comes through (clouds_march.glsl
             // dims one layer under another alike).

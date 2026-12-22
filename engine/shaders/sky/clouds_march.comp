@@ -64,14 +64,17 @@ void main() {
     cloudSunMarch = pc.sunMarch != 0u;
     cloudForwardDiffuse = pc.forwardDiffuse;
     ivec2 size = imageSize(cloudColor);
+    // A thread for each block whose frame it is.
     ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    int rests = int(pc.rests);
+    texel.x = texel.x * rests + (int(pc.scene.frameIndex % pc.rests) + rests - cloudRest(texel.y)) % rests;
     int block = int(pc.block);
     if (any(greaterThanEqual(texel * block, size))) {
         return;
     }
     ivec2 id = min(texel * block + cloudTurn(pc.scene.frameIndex), size - 1);
     // How often this pixel has been marched.
-    uint turn = pc.scene.frameIndex / (pc.block * pc.block);
+    uint turn = pc.scene.frameIndex / (pc.block * pc.block * pc.rests);
     // A sub-texel offset per frame (R2 sequence) over the texel's central
     // half, which the resolve accumulates: point samples at fixed texel
     // centers stair-stepped cloud edges and broke thin cirrus streaks into

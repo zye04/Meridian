@@ -19,6 +19,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <deque>
 #include <fstream>
 #include <map>
 #include <numbers>
@@ -153,6 +154,8 @@ struct Launch {
   RendererSettings &rendererSettings; // the settings stack writes into it
 };
 
+constexpr size_t kMeanPasses = 48; // frames printStats averages their times over
+
 class Runner final : public App {
 public:
   Runner(const Launch &launch, Window &w, Renderer &r, control::Stack &s, control::Commands &c,
@@ -207,6 +210,8 @@ private:
   bool inspectorOpen_ = false;
   bool panelOpen_ = false; // any panel: cursor free, camera still
   std::map<Key, bool> keyWasDown_;
+  // The latest frames' passes, for printStats: some take turns over the frames.
+  std::deque<std::vector<PassTime>> latestPasses_;
 
   // The run's per-view options: the launch's, or the --capture-views view
   // being rendered (which started after frame viewStart_).
@@ -724,6 +729,13 @@ int Runner::run() {
     camera.fovY = verticalFov(game.horizontalFovDegrees() * (std::numbers::pi_v<float> / 180.0f),
                               static_cast<float>(width) / static_cast<float>(height));
     renderer.draw(camera, game.lighting(), frameSeconds);
+    if (!interactive) {
+      const std::span<const PassTime> passes = renderer.gpuPassTimes();
+      latestPasses_.emplace_back(passes.begin(), passes.end());
+      if (latestPasses_.size() > kMeanPasses) {
+        latestPasses_.pop_front();
+      }
+    }
     afterDraw(runFrame);
     updateTitle(now);
   }
@@ -794,10 +806,27 @@ void Runner::printStats(int frameCount, uint32_t validationErrors) {
                 resolve.resolvedPixels, resolve.clampedPixels,
                 double(resolve.clampedPixels) / resolve.resolvedPixels);
   }
+  // The mean of the latest frames that ran the same passes as the last.
+  std::vector<PassTime> means;
+  float frames = 0.0f;
+  for (const std::vector<PassTime> &passes : latestPasses_) {
+    const bool alike = std::equal(passes.begin(), passes.end(), latestPasses_.back().begin(),
+                                  latestPasses_.back().end(), [](const PassTime &a, const PassTime &b) {
+                                    return std::string_view(a.name) == b.name;
+                                  });
+    if (!alike) {
+      continue;
+    }
+    means.resize(passes.size(), {"", 0.0f});
+    for (size_t i = 0; i < passes.size(); ++i) {
+      means[i] = {passes[i].name, means[i].ms + passes[i].ms};
+    }
+    ++frames;
+  }
   std::printf("GPU passes:");
   const char *separator = " ";
-  for (const PassTime &pass : renderer.gpuPassTimes()) {
-    std::printf("%s%s %.2f", separator, pass.name, pass.ms);
+  for (const PassTime &pass : means) {
+    std::printf("%s%s %.2f", separator, pass.name, pass.ms / frames);
     separator = ", ";
   }
   std::printf("\n");

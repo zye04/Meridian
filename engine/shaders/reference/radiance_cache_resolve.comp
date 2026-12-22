@@ -1,0 +1,37 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "common.glsl"
+#include "radiance_cache.glsl"
+
+// Takes this frame's light into the cells' running means and forgets cells
+// nothing has reached for a while.
+
+layout(local_size_x = 64) in;
+
+const uint kMemory = 256u; // samples the mean remembers
+const uint kForget = 300u; // frames
+
+void main() {
+    uint slot = gl_GlobalInvocationID.x + gl_GlobalInvocationID.y * 64u * 1024u;
+    if (slot >= kRadianceCells || pc.scene.radiance.keys.keys[slot] == 0u) {
+        return;
+    }
+    RadianceSums sums = pc.scene.radiance.sums;
+    RadianceCell cell = pc.scene.radiance.cells.cells[slot];
+    uint count = sums.sums[slot].w;
+    uint samples = cell.state & 0xffffu;
+    uint idle = cell.state >> 16u;
+    if (count > 0u) {
+        vec3 now = vec3(sums.sums[slot].xyz) / (kRadianceScale * float(count));
+        samples = min(samples + count, max(kMemory, count));
+        cell.radiance = mix(cell.radiance, now, float(count) / float(samples));
+        idle = 0u;
+        sums.sums[slot] = uvec4(0u);
+    } else if (++idle > kForget) {
+        pc.scene.radiance.keys.keys[slot] = 0u;
+        pc.scene.radiance.cells.cells[slot] = RadianceCell(vec3(0.0), 0u);
+        return;
+    }
+    cell.state = min(samples, 0xffffu) | idle << 16u;
+    pc.scene.radiance.cells.cells[slot] = cell;
+}

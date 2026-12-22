@@ -11,6 +11,7 @@
 layout(set = 1, binding = 1) uniform sampler3D textures3D[];
 
 #include "cloud_volume.glsl"
+#include "cloud_shade.glsl"
 
 // The weather map's noise octaves; beyond the window, and blended into its
 // outer kWeatherMapBlendTexels, only the first (the coarse fallback).
@@ -434,11 +435,7 @@ float cloudShadow(vec3 world, bool marched) {
         return 1.0;
     }
     if (cloudsAreGrown()) { // their light grid has it, at any height
-        float depth = 0.0;
-        for (int l = 0; l < int(pc.scene.clouds.grownLayers); ++l) {
-            depth += cloudLayerSunDepth(l, world);
-        }
-        return exp(-depth);
+        return exp(-cloudShade(world));
     }
     float weight;
     float shadow = cloudShadowMap(world, weight);
