@@ -319,14 +319,13 @@ much as the mean.
 - Skies' memory is made and given back on threads of their own; textures and the parts of
   models are read on all processors.
 
-Flying a minute's route (stand, turn, fly, forest, climb, above) while the weather turns:
+The pinned benchmark (`tools/benchmark.sh`: a minute's flight while the weather turns), at DLSS
+Quality:
 
 | | mean | 1 % low | 0.5 % low | worst frame |
 |---|---|---|---|---|
 | before | 72 fps | 51 | 50 | 22 ms |
 | after | 83 fps | 64 | 63 | 17 ms |
-
-Six still views, whole frame: DLSS Balanced 11.0 to 12.6 ms, Performance 9.0 to 10.2 ms.
 
 - The clouds' light goes over the grid twice a second, not four times (`sky.cloud-light-rate`):
   0.5 ms; after 8 s of moving clouds no further from the quickest rate than noise.

@@ -75,6 +75,12 @@ there; its forest-interior end key is lifted to ground + 1.7 m (in
 parity.route it is 9.5 m underground, and the frames below the terrain
 cost 21.9 ms against 9.5-11 above it).
 
+**The pinned benchmark (2026-12-22):** `tools/benchmark.sh [native] [quality]` flies
+`tools/routes/weather.route` (stand, turn, fly, forest, climb, above; a minute) path traced
+while the weather turns, and prints the mean, the 1 % and 0.5 % lows, the worst frame and the
+mean change from one frame to the next. Speed is judged at native (DLAA) and DLSS Quality
+only; numbers at lower render sizes don't count. Wanted: 60 fps at native, 90 to 120 at Quality.
+
 ## The editor
 
 The editor is a program of its own, `build-release/game/meridian-editor`,
