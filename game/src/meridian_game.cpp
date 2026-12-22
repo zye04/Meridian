@@ -24,7 +24,8 @@ const meridian::Grade kStartingGrade{
     .offset = {-0.008f, -0.008f, -0.008f},
     .saturation = 1.2f,
     .blues = {.hueShiftDegrees = -10.0f, .saturation = 1.0f},
-    .straight = 0.65f};
+    .straight = 0.65f,
+    .hueHold = 0.6f};
 
 } // namespace
 
@@ -96,6 +97,8 @@ void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
   } else if (loaded) {
     lighting_.sunDirection = sunDirection(look.sunAzimuthDegrees, look.sunElevationDegrees);
   }
+  moon_ = options.moonDirection;
+  placeMoon();
   lighting_.atmosphere = atmosphereFor(look.haze, valleyFloorKm_);
   app.renderer.setBloom(look.bloom);
   app.renderer.setGrade(look.grade);
@@ -177,6 +180,13 @@ void MeridianGame::registerCommands(app::App &app) {
        }});
 }
 
+void MeridianGame::placeMoon() {
+  // Its path is tilted against the sun's, so a full one isn't quite opposite.
+  const meridian::Vec3 sun = lighting_.sunDirection;
+  lighting_.moon.direction =
+      moon_.value_or(meridian::normalize({-sun.x + 0.1f, -sun.y + 0.1f, -sun.z}));
+}
+
 void MeridianGame::handleKeys(app::App &app) { gradePanel_.handleToggle(app.window); }
 
 void MeridianGame::drawPanels(app::App &app) {
@@ -187,6 +197,7 @@ void MeridianGame::drawPanels(app::App &app) {
   if (changes.lighting) {
     lighting_.sunDirection = sunDirection(gradePanel_.look().sunAzimuthDegrees,
                                           gradePanel_.look().sunElevationDegrees);
+    placeMoon();
     lighting_.atmosphere = atmosphereFor(gradePanel_.look().haze, valleyFloorKm_);
   }
   if (changes.effects) {

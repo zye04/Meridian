@@ -101,12 +101,12 @@ void Renderer::Impl::createClouds() {
   setLayoutInfo.pBindings = bindings;
   check(vkCreateDescriptorSetLayout(dev, &setLayoutInfo, nullptr, &cloudSetLayout),
         "vkCreateDescriptorSetLayout");
-  // The generator set, then one march set per resolution and parity.
-  const VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kCloudBindings + 4 * 7},
-                                            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4 * 3}};
+  // The generator set, then a march and a star set per resolution and parity.
+  const VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kCloudBindings + 8 * 8},
+                                            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8 * 3}};
   VkDescriptorPoolCreateInfo poolInfo{};
   poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  poolInfo.maxSets = 5;
+  poolInfo.maxSets = 9;
   poolInfo.poolSizeCount = 2;
   poolInfo.pPoolSizes = poolSizes;
   check(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &cloudPool), "vkCreateDescriptorPool");
@@ -190,6 +190,7 @@ void Renderer::Impl::createClouds() {
   allocInfo.pSetLayouts = marchSetLayouts;
   check(vkAllocateDescriptorSets(dev, &allocInfo, cloudMarchSets.data()),
         "vkAllocateDescriptorSets");
+  check(vkAllocateDescriptorSets(dev, &allocInfo, starSets.data()), "vkAllocateDescriptorSets");
   // Sets 0 and 1 as in the scene layout (atmosphere LUTs, bindless).
   const VkDescriptorSetLayout marchLayouts[] = {atmosphereSetLayout, materialSetLayout,
                                                 cloudMarchSetLayout};
@@ -203,6 +204,7 @@ void Renderer::Impl::createClouds() {
   cloudMarchPipeline = createComputePipeline(dev, "clouds_march.comp", cloudMarchLayout);
   cloudResolvePipeline = createComputePipeline(dev, "clouds_resolve.comp", cloudMarchLayout);
   cloudCompositePipeline = createComputePipeline(dev, "clouds_composite.comp", cloudMarchLayout);
+  starsPipeline = createComputePipeline(dev, "stars.comp", cloudMarchLayout);
   skyCapturePipeline = createComputePipeline(dev, "sky_capture.comp", cloudMarchLayout);
   createCloudTargets();
 
@@ -229,6 +231,7 @@ void Renderer::Impl::destroyClouds() {
   VkDevice dev = device.device;
   destroyPipeline(dev, skyCapturePipeline);
   destroyPipeline(dev, cloudCompositePipeline);
+  destroyPipeline(dev, starsPipeline);
   destroyPipeline(dev, cloudResolvePipeline);
   destroyPipeline(dev, cloudMarchPipeline);
   vkDestroyPipelineLayout(dev, cloudMarchLayout, nullptr);
@@ -398,7 +401,7 @@ void Renderer::Impl::createCloudTargets() {
   // Set r * 2 + i writes history i and reads the other one.
   for (uint32_t r = 0; r < 2; ++r) {
     for (uint32_t i = 0; i < 2; ++i) {
-      const VkDescriptorImageInfo infos[kCloudMarchBindings] = {
+      VkDescriptorImageInfo infos[kCloudMarchBindings] = {
           {nearestSampler, depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
           {VK_NULL_HANDLE, cloudColor[r].view, VK_IMAGE_LAYOUT_GENERAL},
           {VK_NULL_HANDLE, cloudDepth[r].view, VK_IMAGE_LAYOUT_GENERAL},
@@ -418,6 +421,11 @@ void Renderer::Impl::createCloudTargets() {
         writes[b].descriptorCount = 1;
         writes[b].descriptorType = cloudMarchDescriptorType(b);
         writes[b].pImageInfo = &infos[b];
+      }
+      vkUpdateDescriptorSets(device.device, kCloudMarchBindings, writes, 0, nullptr);
+      infos[7].imageView = output.view;
+      for (VkWriteDescriptorSet &write : writes) {
+        write.dstSet = starSets[r * 2 + i];
       }
       vkUpdateDescriptorSets(device.device, kCloudMarchBindings, writes, 0, nullptr);
     }
@@ -504,6 +512,20 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   }
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudCompositePipeline);
   vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
+}
+
+// After the upscaler, while the sun is down.
+void Renderer::Impl::drawStars(VkCommandBuffer cmd, const FrameData &frame) {
+  const uint32_t r = std::min(cloudHistoryResolution, 1u);
+  const VkDescriptorSet sets[] = {atmosphereSet, materialSet, starSets[r * 2 + frameNumber % 2]};
+  CloudConstants push;
+  push.sceneBuffer = frame.sceneBuffer.address;
+  push.inLayer = cloudsEnabled ? r : 2; // 2: no clouds
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
+                          nullptr);
+  vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, starsPipeline);
+  vkCmdDispatch(cmd, (swapchain.extent.width + 7) / 8, (swapchain.extent.height + 7) / 8, 1);
 }
 
 void Renderer::dumpWeatherMap(const std::filesystem::path &path) {

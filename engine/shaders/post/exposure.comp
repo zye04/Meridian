@@ -89,6 +89,7 @@ void main() {
             target = min(target, cardEv - post.daylightBias);
         }
         target += clamp(post.duskFade * log2(post.duskFrom / daylight), 0.0, post.duskMost);
+        target = max(target, highlightLog - log2(1.2 * post.glare));
         target = max(target, openEv - post.shadeLift - post.exposureShade + post.gradeExposureEv) - post.exposureCompensation;
         target = clamp(target, post.lowestEv, post.highestEv);
     }

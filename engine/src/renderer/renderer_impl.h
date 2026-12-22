@@ -236,6 +236,7 @@ struct Renderer::Impl {
   VkDescriptorSet giAlbedoSet = VK_NULL_HANDLE;
   VkPipelineLayout giAlbedoLayout = VK_NULL_HANDLE;
   bool giReset = true;
+  bool moonIsMain = false; // MainLight::moon, last frame
   // setGiFreshBudget; 0: off. giOrigins: last frame's level origins.
   uint32_t giFreshBudget = 0;
   // Frames over the fresh budget so far: the periodic phase is the frame
@@ -618,10 +619,12 @@ struct Renderer::Impl {
   std::array<std::array<Image, 2>, 2> cloudHistoryDepth;
   VkDescriptorSetLayout cloudMarchSetLayout = VK_NULL_HANDLE;
   std::array<VkDescriptorSet, 4> cloudMarchSets{};
+  std::array<VkDescriptorSet, 4> starSets{}; // the same, over the upscaled picture
   VkPipelineLayout cloudMarchLayout = VK_NULL_HANDLE;
   VkPipeline cloudMarchPipeline = VK_NULL_HANDLE;
   VkPipeline cloudResolvePipeline = VK_NULL_HANDLE;
   VkPipeline cloudCompositePipeline = VK_NULL_HANDLE;
+  VkPipeline starsPipeline = VK_NULL_HANDLE;
   VkPipeline skyCapturePipeline = VK_NULL_HANDLE;
   bool cloudsEnabled = true;
   // Clouds grown ahead of time (renderer_cloud_volume.cpp): a series of moments,
@@ -747,6 +750,7 @@ struct Renderer::Impl {
   void drawCloudShadow(VkCommandBuffer cmd, const FrameData &frame);
   void drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame);
   void createCloudTargets();
+  void drawStars(VkCommandBuffer cmd, const FrameData &frame);
   void destroyCloudTargets();
   bool cameraInCloudLayer(Vec3 cameraPosition) const;
   void drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec3 cameraPosition);

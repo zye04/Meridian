@@ -92,6 +92,7 @@ GpuGrade toGpu(const Grade &grade) {
   gpu.saturation = grade.saturation;
   gpu.highlightChroma = grade.highlightChroma;
   gpu.straight = grade.straight;
+  gpu.hueHold = grade.hueHold;
   const std::pair<const HueBand *, float> bands[] = {
       {&grade.greens, kGreensHue},
       {&grade.blues, kBluesHue},
@@ -1015,6 +1016,36 @@ void Renderer::drainStatistics() {
   }
 }
 
+namespace {
+
+GpuNight nightToGpu(const Lighting &lighting, const MainLight &light) {
+  GpuNight night;
+  night.otherDirection = light.otherDirection;
+  night.other = light.other;
+  night.sunDirection = lighting.sunDirection;
+  night.moonIsMain = light.moon ? 1 : 0;
+  const auto relative = [&](Vec3 c) {
+    return Vec3{c.x / light.illuminance.x, c.y / light.illuminance.y, c.z / light.illuminance.z};
+  };
+  const Moon &moon = lighting.moon;
+  if (dot(moon.direction, moon.direction) > 0.0f) {
+    night.moonDirection = normalize(moon.direction);
+    night.moonRadius = moon.angularRadius;
+    const float disk = 3.14159265f * moon.angularRadius * moon.angularRadius;
+    night.moonLuminance = relative(moon.fullIlluminance) * (1.0f / disk);
+  }
+  if (lighting.sunDirection.y < 0.0f) {
+    night.airglow = relative(lighting.night.airglow);
+    night.stars = lighting.night.stars / light.illuminance.y;
+    night.milkyWay = lighting.night.milkyWay / light.illuminance.y;
+  }
+  night.pole = normalize(lighting.night.pole);
+  night.turn = lighting.night.turn;
+  return night;
+}
+
+} // namespace
+
 void Renderer::draw(const Camera &camera, const Lighting &lighting,
                     float deltaSeconds) {
   VkDevice dev = impl_->device.device;
@@ -1153,11 +1184,18 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.frameIndex = static_cast<uint32_t>(impl_->frameNumber - impl_->cutFrame);
   // Ray Reconstruction wants uncorrelated noise (its integration guide).
   scene.whiteNoise = impl_->aaSettings.rayReconstruction ? 1 : 0;
-  scene.sunDirection = lighting.sunDirection;
+  const MainLight light = mainLight(lighting.sunDirection, lighting.sunIlluminance,
+                                    lighting.sunAngularRadius, lighting.moon);
+  if (light.moon != impl_->moonIsMain) { // what probes remember is relative to the other
+    impl_->moonIsMain = light.moon;
+    impl_->giReset = true;
+  }
+  scene.night = nightToGpu(lighting, light);
+  scene.sunDirection = light.direction;
   scene.exposure = impl_->exposureBuffer.address;
-  scene.sunIlluminance = lighting.sunIlluminance;
+  scene.sunIlluminance = light.illuminance;
   scene.cameraPosition = camera.position;
-  scene.sunAngularRadius = lighting.sunAngularRadius;
+  scene.sunAngularRadius = light.angularRadius;
   scene.skyIrradiance = impl_->skyIrradianceBuffer.address;
   scene.inverseResolution[0] = 1.0f / static_cast<float>(renderExtent.width);
   scene.inverseResolution[1] = 1.0f / static_cast<float>(renderExtent.height);
@@ -1251,8 +1289,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
   scene.debugFilter = encodeDebugFilter(impl_->debugFilter);
   if (!pathTracing) {
-    impl_->updateFarShadow(lighting.sunDirection, scene);
-    impl_->updateTerrainShadow(lighting.sunDirection, camera.position, frame.sceneBuffer.address,
+    impl_->updateFarShadow(light.direction, scene);
+    impl_->updateTerrainShadow(light.direction, camera.position, frame.sceneBuffer.address,
                                scene);
   }
   scene.voxelPools = impl_->voxelPoolInfo.address;
@@ -1288,10 +1326,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.weather = impl_->weather;
   scene.weather.history = frame.weatherHistory.address;
   impl_->placeWeatherMap(camera.position);
-  impl_->placeCloudShadow(camera.position, lighting.sunDirection);
+  impl_->placeCloudShadow(camera.position, light.direction);
   scene.clouds = impl_->clouds;
   if (!pathTracing) {
-    impl_->planSunShadows(scene, frameSlot, camera.position, lighting.sunDirection);
+    impl_->planSunShadows(scene, frameSlot, camera.position, light.direction);
   }
   for (uint32_t i = 0; i < kShadowCascades; ++i) {
     const auto &cascade = scene.sunShadows.cascades[i];
@@ -1448,7 +1486,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
 
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     impl_->skyViewLutPipeline);
-  vkCmdDispatch(cmd, (kSkyViewSize[0] + 7) / 8, (kSkyViewSize[1] + 7) / 8, 1);
+  vkCmdDispatch(cmd, (kSkyViewSize[0] + 7) / 8, (2 * kSkyViewSize[1] + 7) / 8, 1);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     impl_->aerialPerspectiveLutPipeline);
   vkCmdDispatch(cmd, 32 / 8, 32 / 8, 32);
@@ -1459,7 +1497,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   // sky irradiance with the capture's clouds (the capture reads the LUTs).
   impl_->drawWeatherMap(cmd, frame);
   if (impl_->cloudsEnabled) {
-    impl_->drawCloudLight(cmd, frame, lighting.sunDirection);
+    impl_->drawCloudLight(cmd, frame, light.direction);
     impl_->drawCloudShadow(cmd, frame);
     impl_->drawSkyCapture(cmd, frame);
   }
@@ -1987,6 +2025,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     endPass("reference");
   }
 
+  if (scene.night.stars > 0.0f && !impl_->referencing) {
+    impl_->drawStars(cmd, frame);
+    vkCmdPipelineBarrier2(cmd, &postDependency);
+  }
+
   // --- Glare: blends a heavy-tailed blur of the output back into it, before
   // the exposure meter, which should see the glare as the eye does.
   if (impl_->effects.bloom && impl_->bloom.intensity > 0.0f && !impl_->referencing) {
@@ -2047,6 +2090,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.duskFrom = meter.duskFrom;
   postConstants.duskFade = meter.duskFade;
   postConstants.duskMost = meter.duskMost;
+  postConstants.glare = meter.glare;
   postConstants.skyIrradiance = impl_->skyIrradianceBuffer.address;
 
   // --- Auto-exposure: histogram of the resolved frame, then adaptation.

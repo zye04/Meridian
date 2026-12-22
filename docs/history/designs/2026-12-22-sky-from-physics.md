@@ -189,6 +189,17 @@ Recipes in tools/clouds/README.md; each about ten minutes long.
   picture takes them nearest first; the higher dims the sun for the lower by
   1 / (1 + 0.1 depth), spread light included, and shades the ground.
 
+## Dusk and night (2026-12-22, morning)
+- The moon lights everything in the sun's place once twilight on the ground is
+  fainter than its light (about 9 degrees under for a high full moon); all light
+  is counted relative to the main one, so shaders still say "sun". The other
+  light keeps its sky and haze. Its phase follows from where the two stand.
+- Stars follow the real count by magnitude but not the real sky; they are drawn
+  after the upscaler, which takes single points for noise.
+- A low sun lights the sky far more than the ground, so a light meter on the
+  ground blew out the sky: `exposure.glare` bounds the brightest twentieth.
+- Channels rolling off one by one turned orange clouds yellow: `Grade::hueHold`.
+
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
 - From 5000 m the 6.4 km block repeats in visible rows.

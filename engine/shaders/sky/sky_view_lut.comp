@@ -11,10 +11,15 @@ layout(set = 0, binding = 6, rgba32f) uniform writeonly image2D skyViewOut;
 
 void main() {
     ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(pixel, ivec2(kSkyViewLutSize)))) {
+    if (any(greaterThanEqual(pixel, ivec2(kSkyViewLutSize) * ivec2(1, 2)))) {
         return;
     }
-    vec2 uv = (vec2(pixel) + 0.5) / kSkyViewLutSize;
+    bool other = pixel.y >= int(kSkyViewLutSize.y);
+    if (other && pc.scene.night.other.g == 0.0) {
+        return;
+    }
+    vec3 light = other ? pc.scene.night.otherDirection : pc.scene.sunDirection;
+    vec2 uv = (vec2(pixel) + 0.5) / kSkyViewLutSize - vec2(0.0, other ? 1.0 : 0.0);
 
     vec3 camera = atmospherePosition(pc.scene.cameraPosition);
     float viewHeight = length(camera);
@@ -24,7 +29,7 @@ void main() {
 
     // Work in a local frame: up is +Y and the sun lies in the XY plane.
     vec3 up = camera / viewHeight;
-    float sunZenithCos = dot(up, pc.scene.sunDirection);
+    float sunZenithCos = dot(up, light);
     vec3 sunDirection = normalize(vec3(sqrt(max(1.0 - sunZenithCos * sunZenithCos, 0.0)),
                                        sunZenithCos, 0.0));
 
@@ -38,6 +43,9 @@ void main() {
         luminance = spectrumToRgb(integrateScatteredLuminance(position, direction, sunDirection,
                                                               30.0, true, true, true, false, 9e6)
                                       .luminance);
+    }
+    if (other) {
+        luminance *= pc.scene.night.other;
     }
     imageStore(skyViewOut, pixel, vec4(luminance, 1.0));
 }

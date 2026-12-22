@@ -151,6 +151,8 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
   const std::string &arg = args.flag();
   if (arg == "--sun") {
     options.sunDirection = meridian::normalize({args.number(), args.number(), args.number()});
+  } else if (arg == "--moon") {
+    options.moonDirection = meridian::normalize({args.number(), args.number(), args.number()});
   } else if (arg == "--grade") {
     options.gradePath = args.text();
   } else if (arg == "--haze") {
@@ -237,7 +239,7 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
 }
 
 std::string_view MeridianGame::optionHelp() const {
-  return "--sun x y z, --grade file.json, --haze clear|clean|summer|summer-hazy, --fov degrees, "
+  return "--sun x y z, --moon x y z, --grade file.json, --haze clear|clean|summer|summer-hazy, --fov degrees, "
          "--bloom intensity scatter, --effects name=value,..., --look clearings|clearings-shade, "
          "--weather clear|fair|scattered|broken|overcast, --weather-front seconds, "
          "--cloud-volume PATH, --wind SPEED[,FROM[,GUSTINESS]], "
@@ -252,7 +254,7 @@ std::string_view MeridianGame::optionHelp() const {
 
 std::span<const app::ViewOption> MeridianGame::viewOptions() const {
   static constexpr app::ViewOption kOptions[] = {
-      {"--sun", 3, true}, {"--grade", 1, true}, {"--haze", 1},    {"--fov", 1},
+      {"--sun", 3, true}, {"--moon", 3, true}, {"--grade", 1, true}, {"--haze", 1},    {"--fov", 1},
       {"--bloom", 2},     {"--effects", 1},     {"--weather", 1}, {"--weather-front", 1}, {"--wind", 1}};
   return kOptions;
 }

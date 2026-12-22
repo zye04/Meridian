@@ -123,6 +123,20 @@ TEST_CASE("identity grade is identity") {
   }
 }
 
+TEST_CASE("held hue keeps a bright orange orange and leaves greys alone") {
+  const Vec3 orange{2.5f, 1.2f, 0.1f};
+  const Vec3 clipped = meridian::cameraDisplay(orange, 0.65f);
+  const Vec3 held = meridian::cameraDisplay(orange, 0.65f, 0.6f);
+  CHECK(held.y / held.x < clipped.y / clipped.x - 0.1f);
+  CHECK(held.y / held.x > orange.y / orange.x);
+  CHECK(held.x == doctest::Approx(clipped.x));
+  CHECK(near(meridian::cameraDisplay({1.5f, 1.5f, 1.5f}, 0.65f, 0.6f),
+             meridian::cameraDisplay({1.5f, 1.5f, 1.5f}, 0.65f), 1e-5f));
+  meridian::Grade grade;
+  grade.hueHold = 0.6f;
+  CHECK(meridian::gradeFromJson(meridian::gradeToJson(grade), {}).hueHold == doctest::Approx(0.6f));
+}
+
 TEST_CASE("a camera's curve is straight, then rolls off to white") {
   for (float x : {0.0f, 0.1f, 0.5f, 0.6f}) {
     CHECK(near(meridian::cameraDisplay({x, x, x}, 0.65f), {x, x, x}, 1e-6f));

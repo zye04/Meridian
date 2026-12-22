@@ -30,6 +30,7 @@ layout(buffer_reference, std430) readonly buffer GradeBuffer {
     // degrees, hue shift in degrees, saturation.
     vec4 bands[3];
     float straight; // 0: AgX, else cameraDisplay's knee
+    float hueHold;
 };
 
 layout(push_constant) uniform GradeConstants {
@@ -78,6 +79,7 @@ const vec2 kHighlightChromaLightness = vec2(0.55, 0.85);
 const int kHighlightChromaBisections = 12;
 const vec2 kHighlightChromaMinChroma = vec2(0.004, 0.008);
 const float kHighlightChromaMaxScale = 4.0;
+const float kHueHoldBleach = 8.0;
 const float kDegrees = 180.0 / kPi;
 
 vec3 agxContrast(vec3 x) {
@@ -103,11 +105,15 @@ vec3 agxDisplay(vec3 rec709) {
 }
 
 // grade.cpp cameraDisplay.
-vec3 cameraDisplay(vec3 rec709, float straight) {
+vec3 cameraDisplay(vec3 rec709, float straight, float hueHold) {
     float knee = clamp(straight, 0.01, 0.99);
     float rest = 1.0 - knee;
     vec3 x = max(rec709, 0.0);
-    return mix(knee + rest * (1.0 - exp((knee - x) / rest)), x, lessThan(x, vec3(knee)));
+    vec3 each = mix(knee + rest * (1.0 - exp((knee - x) / rest)), x, lessThan(x, vec3(knee)));
+    float peak = max(max(x.r, max(x.g, x.b)), 1e-6);
+    float top = peak < knee ? peak : knee + rest * (1.0 - exp((knee - peak) / rest));
+    float hold = hueHold * exp(-max(peak - 1.0, 0.0) / kHueHoldBleach);
+    return each * (1.0 - hold) + x * (top / peak * hold);
 }
 
 // Signed, like std::cbrt: saturation above 1 can push LMS below zero.
@@ -199,7 +205,7 @@ void main() {
     vec3 rec709 = kAgxInsetToRec709 * inset;
     vec3 graded = gradeColor(kRec709ToRec2020 * rec709);
     vec3 light = kRec2020ToRec709 * graded;
-    vec3 curved = grade.straight > 0.0 ? cameraDisplay(light, grade.straight) : agxDisplay(light);
+    vec3 curved = grade.straight > 0.0 ? cameraDisplay(light, grade.straight, grade.hueHold) : agxDisplay(light);
     vec3 display = restoreHighlightChroma(curved, graded, grade.highlightChroma);
     imageStore(gradeLutOut, ivec3(id), vec4(display, 1.0));
 }

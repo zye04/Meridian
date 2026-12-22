@@ -568,6 +568,24 @@ static_assert(offsetof(GpuClouds, layers) == 168);
 static_assert(offsetof(GpuClouds, windDisplacement) == 88);
 static_assert(offsetof(GpuClouds, shadowRight) == 96);
 
+// Must match Night in common.glsl. Light is relative to the main one's.
+struct alignas(16) GpuNight {
+  Vec3 otherDirection;
+  float moonRadius = 0.0f;
+  Vec3 other; // 0: nothing to see of it
+  float stars = 0.0f;
+  Vec3 moonDirection;
+  float milkyWay = 0.0f;
+  Vec3 sunDirection;
+  float turn = 0.0f;
+  Vec3 moonLuminance; // of its sunlit face
+  uint32_t moonIsMain = 0;
+  Vec3 airglow;
+  float pad = 0.0f;
+  Vec3 pole;
+  float pad2 = 0.0f;
+};
+
 // SceneData.voxelCoverage holds the jitter phase in 8 bits: past this many
 // phases (render scale under about 0.177) the voxel phase sequence cycles
 // over this many frames instead of the jitter cycle.
@@ -769,6 +787,7 @@ struct SceneData {
   uint32_t groundCanopy = 0;
   // GpuMoving while plants move in the TLAS, else 0.
   VkDeviceAddress moving = 0;
+  GpuNight night;
 };
 // The struct members at their std430 offsets in common.glsl (spirv-dis).
 static_assert(offsetof(SceneData, atmosphere) == 432);
@@ -810,7 +829,8 @@ static_assert(offsetof(SceneData, shadeLight) == 3084);
 static_assert(offsetof(SceneData, farMatte) == 3088);
 static_assert(offsetof(SceneData, groundCanopy) == 3092);
 static_assert(offsetof(SceneData, moving) == 3096);
-static_assert(sizeof(SceneData) == 3104);
+static_assert(offsetof(SceneData, night) == 3104);
+static_assert(sizeof(SceneData) == 3216);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {
@@ -1509,10 +1529,11 @@ struct PostConstants {
   float duskFrom = 0;
   float duskFade = 0;
   float duskMost = 0;
+  float glare = 0;
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);
-static_assert(sizeof(PostConstants) == 88);
+static_assert(sizeof(PostConstants) == 96);
 
 // Must match GradeBuffer in grade_lut.comp: Grade with the white balance as
 // a matrix and the exposure as a scale, both computed on the CPU.
@@ -1529,7 +1550,8 @@ struct GpuGrade {
   // (degrees), saturation.
   float bands[3][4] = {};
   float straight = 0.0f; // Grade::straight
-  float pad[3] = {};
+  float hueHold = 0.0f;
+  float pad[2] = {};
 };
 static_assert(sizeof(GpuGrade) == 176);
 

@@ -1,0 +1,44 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "clouds_temporal.glsl"
+#include "atmosphere.glsl"
+#include "night.glsl"
+
+// The stars, over the upscaled picture: single bright points are what a
+// denoiser takes away. Behind the scene's depth and dimmed by the clouds.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 2, binding = 5, rgba16f) uniform readonly image2D resolvedColor;
+layout(set = 2, binding = 7, rgba16f) uniform image2D picture;
+
+void main() {
+    ivec2 size = imageSize(picture);
+    ivec2 pixel = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(pixel, size))) {
+        return;
+    }
+    vec2 uv = (vec2(pixel) + 0.5) / vec2(size);
+    if (any(greaterThan(textureGather(sceneDepth, uv), vec4(0.0)))) {
+        return;
+    }
+    float through = 1.0;
+    if (pc.inLayer < 2u) { // clouds are on
+        through = imageLoad(resolvedColor, ivec2(uv * vec2(imageSize(resolvedColor)))).a;
+    }
+    vec3 direction = cloudRay(uv);
+    vec3 camera = atmospherePosition(pc.scene.cameraPosition);
+    if (through < 1e-3 || moonFace(direction) >= 0.0 ||
+        raySphereIntersectNearest(camera, direction, pc.scene.atmosphere.bottomRadius) >= 0.0) {
+        return;
+    }
+    float height = length(camera);
+    vec3 light = starLight(direction, 2.0 / (float(size.y) * abs(pc.scene.projectionScale.y))) *
+                 transmittanceToSun(height, dot(camera / height, direction)) * through;
+    vec4 before = imageLoad(picture, pixel);
+    vec3 exposed = light * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
+    imageStore(picture, pixel, vec4(before.rgb + min(exposed, vec3(kMaxExposedLuminance)), before.a));
+}

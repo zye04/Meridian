@@ -14,6 +14,7 @@
 #define SURFACE_FRAGMENT
 #include "common.glsl"
 #include "atmosphere.glsl"
+#include "night.glsl"
 #include "material.glsl"
 #include "terrain.glsl"
 #include "lighting.glsl"
@@ -46,13 +47,7 @@ vec3 skyBehind(vec3 direction) {
     if (height >= pc.scene.atmosphere.topRadius) {
         return vec3(0.0);
     }
-    vec3 luminance = skyLuminance(camera, direction);
-    float radius = pc.scene.sunAngularRadius;
-    if (dot(direction, pc.scene.sunDirection) > cos(radius) &&
-        raySphereIntersectNearest(camera, direction, pc.scene.atmosphere.bottomRadius) < 0.0) {
-        luminance += transmittanceToSun(height, dot(camera / height, pc.scene.sunDirection)) /
-                     (kPi * radius * radius);
-    }
+    vec3 luminance = skyLuminance(camera, direction) + sunAndMoon(camera, direction);
     return luminance * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
 }
 

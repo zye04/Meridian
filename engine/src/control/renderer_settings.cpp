@@ -126,6 +126,10 @@ void registerRendererSettings(Registry &r) {
       &S::exposure, &Exposure::daylightMeter);
   exposure("exposure.daylight-bias", "EV brighter than that reading.", {-5.0f, 5.0f},
            &Exposure::daylightBias);
+  exposure("exposure.glare",
+           "The brightest twentieth stays under this whatever the daylight meter says: a low sun "
+           "lights the sky far more than the ground.",
+           {0.1f, 100.0f}, &Exposure::glare);
   exposure("exposure.dusk-from", "Daylight (lux) under which the picture darkens toward night.",
            {1.0f, 120000.0f}, &Exposure::duskFrom);
   exposure("exposure.dusk-fade", "EV darker for each halving of the light under exposure.dusk-from.",

@@ -46,6 +46,10 @@ struct Grade {
   // everything over half of white close together, which flattens what is mostly
   // that bright: clouds, snow.
   float straight = 0.0f;
+  // How much of a color's hue that curve keeps as it rolls off. 0: each channel
+  // on its own, which turns a bright orange (a sunset) yellow; 1: all of it.
+  // Light far over white still bleaches.
+  float hueHold = 0.0f;
 };
 
 // Display OKLab lightness and chroma over which highlightChroma fades in
@@ -54,6 +58,8 @@ struct Grade {
 constexpr float kHighlightChromaLightness[2] = {0.55f, 0.85f};
 constexpr float kHighlightChromaMinChroma[2] = {0.004f, 0.008f};
 constexpr float kHighlightChromaMaxScale = 4.0f;
+// Times over white by which Grade::hueHold has faded to 1 / e.
+constexpr float kHueHoldBleach = 8.0f;
 
 // OKLab of a linear Rec.709 colour, as the grade computes it (through
 // Rec.2020); for checks of the LUT.
@@ -70,7 +76,7 @@ Vec3 gradeColor(const Grade &grade, Vec3 rec2020);
 Vec3 agxDisplay(Vec3 rec709);
 
 // The same with a camera's curve (Grade::straight, over 0).
-Vec3 cameraDisplay(Vec3 rec709, float straight);
+Vec3 cameraDisplay(Vec3 rec709, float straight, float hueHold = 0.0f);
 
 // The whole display transform the LUT bakes: grade, curve, highlight chroma.
 Vec3 gradeDisplay(const Grade &grade, Vec3 rec709);

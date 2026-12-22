@@ -32,16 +32,8 @@ void main() {
     vec3 bitangent = cross(up, tangent);
     vec3 direction = local.x * tangent + local.y * up + local.z * bitangent;
 
-    vec3 side = normalize(cross(up, direction));
-    vec3 forward = normalize(cross(side, up));
-    vec2 lightOnPlane = normalize(vec2(dot(pc.scene.sunDirection, forward),
-                                       dot(pc.scene.sunDirection, side)) + 1e-6);
-    bool intersectsGround = raySphereIntersectNearest(
-        camera, direction, pc.scene.atmosphere.bottomRadius) >= 0.0;
-    vec2 uv = skyViewLutUv(intersectsGround, dot(direction, up), lightOnPlane.x, viewHeight);
-
     // Cosine-weighted samples: irradiance = pi * mean(luminance).
-    vec3 sky = textureLod(skyViewLut, uv, 0.0).rgb;
+    vec3 sky = skyLuminance(camera, direction);
     vec4 clouds = skyCaptureAt(direction);
     partial[index] = sky * clouds.a + clouds.rgb;
     partialClear[index] = sky;

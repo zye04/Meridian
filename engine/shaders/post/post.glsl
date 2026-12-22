@@ -34,4 +34,5 @@ layout(push_constant) uniform PostConstants {
     float duskFrom;
     float duskFade;
     float duskMost;
+    float glare;
 } post;

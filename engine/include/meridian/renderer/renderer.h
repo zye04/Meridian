@@ -7,6 +7,7 @@
 #include <meridian/math/mat4.h>
 #include <meridian/geometry/mesh.h>
 #include <meridian/sky/cloud_volume.h>
+#include <meridian/sky/night.h>
 #include <meridian/sky/wind_field.h>
 #include <meridian/terrain/terrain.h>
 #include <meridian/geometry/texture.h>
@@ -239,6 +240,8 @@ struct Lighting {
   // Sunlight above the atmosphere (the solar illuminance constant).
   Vec3 sunIlluminance = {128000.0f, 128000.0f, 128000.0f}; // lux
   Atmosphere atmosphere;
+  Moon moon;
+  NightSky night;
 };
 
 // Glare of the eye/lens: `intensity` of the HDR image's energy is
@@ -254,7 +257,7 @@ struct Bloom {
 // a look of its own sets others.
 struct Exposure {
   float adaptation = 1.5f; // how fast it follows the light (1/s)
-  float lowestEv = -6.0f;  // EV100 it never leaves
+  float lowestEv = -7.0f;  // EV100 it never leaves
   float highestEv = 18.0f;
   float bias = 0.8f; // EV brighter than putting the picture's mean at grey would be
   // The brightest twentieth of the picture stays under this (white is about 3).
@@ -265,11 +268,14 @@ struct Exposure {
   // white clouds stay white however many there are; this many EV brighter.
   bool daylightMeter = true;
   float daylightBias = 0.0f;
+  // Whatever that says, the brightest twentieth stays under this: a low sun
+  // lights the sky far more than the ground.
+  float glare = 1.0f;
   // Dusk stays darker than day: from `duskFrom` lux down, `duskFade` EV for each
   // halving of the light, at most `duskMost` EV.
   float duskFrom = 20000.0f;
-  float duskFade = 0.2f;
-  float duskMost = 2.5f;
+  float duskFade = 0.3f;
+  float duskMost = 4.0f;
 
   bool operator==(const Exposure &) const = default;
 };

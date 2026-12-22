@@ -2,6 +2,7 @@
 #extension GL_GOOGLE_include_directive : require
 #include "common.glsl"
 #include "atmosphere.glsl"
+#include "night.glsl"
 
 layout(location = 0) in vec3 inViewRay;
 
@@ -17,22 +18,11 @@ void main() {
     vec3 direction = normalize(inViewRay);
     vec3 camera = atmospherePosition(pc.scene.cameraPosition);
     float viewHeight = length(camera);
-    vec3 up = camera / viewHeight;
-    vec3 sun = pc.scene.sunDirection;
 
     vec3 luminance = vec3(0.0);
     if (viewHeight < pc.scene.atmosphere.topRadius) {
         luminance = skyLuminance(camera, direction);
-        bool intersectsGround = raySphereIntersectNearest(
-            camera, direction, pc.scene.atmosphere.bottomRadius) >= 0.0;
-
-        // Sun disk: its illuminance spread over its solid angle, dimmed by the
-        // atmosphere along the view ray.
-        float radius = pc.scene.sunAngularRadius;
-        if (dot(direction, sun) > cos(radius) && !intersectsGround) {
-            float solidAngle = kPi * radius * radius;
-            luminance += transmittanceToSun(viewHeight, dot(up, sun)) / solidAngle;
-        }
+        luminance += sunAndMoon(camera, direction);
     }
 
     vec3 exposed = luminance * pc.scene.sunIlluminance * pc.scene.exposure.exposure;

@@ -33,8 +33,8 @@ layout(buffer_reference, std430) buffer SkyIrradianceBuffer {
 
 // The histogram covers log2 luminance from 2^-10 (deep night) to 2^20
 // (brighter than sunlit snow) in 256 bins.
-const float kMinLogLuminance = -10.0;
-const float kLogLuminanceRange = 30.0;
+const float kMinLogLuminance = -14.0;
+const float kLogLuminanceRange = 34.0;
 const uint kHistogramBins = 256u;
 
 #endif

@@ -60,5 +60,14 @@ void main() {
     ScatteringResult result = integrateScatteredLuminance(
         position, direction, pc.scene.sunDirection, sampleCount, false, true, true,
         false, tMax);
-    store(voxel, spectrumToRgb(result.luminance), spectrumToRgb(result.transmittance));
+    vec3 luminance = spectrumToRgb(result.luminance);
+    if (pc.scene.night.other.g > 0.0) {
+        luminance += pc.scene.night.other *
+                     spectrumToRgb(integrateScatteredLuminance(position, direction,
+                                                               pc.scene.night.otherDirection,
+                                                               sampleCount, false, true, true, false,
+                                                               tMax)
+                                       .luminance);
+    }
+    store(voxel, luminance, spectrumToRgb(result.transmittance));
 }

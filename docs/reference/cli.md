@@ -186,12 +186,13 @@ Save writes the value the file was loaded with.
 | `exposure.bias` | -5 .. 5 | `0.8` | live |  | EV brighter than putting the picture's mean at grey would be. |
 | `exposure.daylight-bias` | -5 .. 5 | `0` | live |  | EV brighter than that reading. |
 | `exposure.daylight-meter` | on, off | `on` | live |  | Never darker than a light meter's reading in the open, so white clouds stay white. |
-| `exposure.dusk-fade` | 0 .. 1 | `0.2` | live |  | EV darker for each halving of the light under exposure.dusk-from. |
+| `exposure.dusk-fade` | 0 .. 1 | `0.3` | live |  | EV darker for each halving of the light under exposure.dusk-from. |
 | `exposure.dusk-from` | 1 .. 120000 | `20000` | live |  | Daylight (lux) under which the picture darkens toward night. |
-| `exposure.dusk-most` | 0 .. 10 | `2.5` | live |  | Most EV that takes away. |
+| `exposure.dusk-most` | 0 .. 10 | `4` | live |  | Most EV that takes away. |
+| `exposure.glare` | 0.1 .. 100 | `1` | live |  | The brightest twentieth stays under this whatever the daylight meter says: a low sun lights the sky far more than the ground. |
 | `exposure.highest` | -10 .. 24 | `18` | live |  | EV100 the exposure never goes over. |
 | `exposure.highlights` | 0.1 .. 100 | `2` | live |  | The brightest twentieth of the picture stays under this (white is about 3). |
-| `exposure.lowest` | -10 .. 20 | `-6` | live |  | EV100 the exposure never goes under. |
+| `exposure.lowest` | -10 .. 20 | `-7` | live |  | EV100 the exposure never goes under. |
 | `exposure.shade-lift` | 0 .. 12 | `3` | live |  | EV the exposure may rise over the open landscape's, in shade. |
 | `forest.patches` | on, off | `off` | load: baked by setPlacement while the scene loads | `--forest-patches` | Bakes forest patches: each cell's trees as 4 m voxel clusters, drawn instead of the trees where a 4 m voxel projects under the voxel LOD threshold. |
 | `geometry.visibility-buffer` | on, off | `off` | rebuild: recreates the render targets and scene pipelines, which resets temporal history | `--visibility` | Cluster lists draw depth and a visibility id, shaded once per pixel by a fullscreen resolve. |
@@ -354,7 +355,7 @@ load, one `flock` for the whole list), each to `DIR/<name>.png` (a name
 ending in `.pfm` writes `DIR/<name>`, the linear HDR image). A line of
 FILE is a view name, then view options; blank lines, `#` comments and lines
 starting with `flock` (a repro.txt's command line) are skipped. View
-options, which change without a reload: `--camera`, `--sun`, `--grade`,
+options, which change without a reload: `--camera`, `--sun`, `--moon`, `--grade`,
 `--haze`, `--fov`, `--bloom`, `--effects`, `--game-time`,
 `--freeze-time`, `--time-scale`, `--weather`, `--weather-front`,
 `--debug-view`, `--debug-filter` (its frame counts from the view's
@@ -492,6 +493,10 @@ type, wind speed and the direction it comes from, gustiness, game time).
 `--cloud-volume PATH` replaces the noise clouds with ones grown ahead of time by
 `tools/clouds`: a `.clouds` file is one moment of them, a folder of those a
 series, played by game time and over again. Twice: two layers, the lower first.
+`--moon X Y Z` places the moon (toward it); left out, it stands across the sky
+from the sun, nearly full. Its phase follows from the two. Once twilight is
+fainter than its light it lights the scene in the sun's place; stars and the
+air's glow show while the sun is down.
 `--clouds off` skips the cloud march, composite, cloud shadows and sky
 capture (A/B). Ambient light (diffuse irradiance, the specular sky
 fallback) includes the clouds through the sky capture, taken at the

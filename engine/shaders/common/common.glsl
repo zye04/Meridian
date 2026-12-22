@@ -707,6 +707,25 @@ layout(buffer_reference, std430) buffer FarCellListBuffer {
     uint entries[];
 };
 
+// Must match GpuNight. "The sun" everywhere else is the main light: at night
+// the moon (MainLight in night.h). Light is relative to it.
+struct Night {
+    vec3 otherDirection;
+    float moonRadius;
+    vec3 other; // the other light's; 0: nothing to see of it
+    float stars; // a lux of theirs; 0 by day
+    vec3 moonDirection;
+    float milkyWay;
+    vec3 sunDirection;
+    float turn;
+    vec3 moonLuminance;
+    uint moonIsMain;
+    vec3 airglow;
+    float pad;
+    vec3 pole;
+    float pad2;
+};
+
 layout(buffer_reference, std430) readonly buffer SceneBuffer {
     // All view matrices here leave out the camera translation: they take
     // positions relative to the camera (world - cameraPosition, or
@@ -900,6 +919,7 @@ layout(buffer_reference, std430) readonly buffer SceneBuffer {
     // Effects::groundCanopy (gi_probes.comp).
     uint groundCanopy;
     MovingBuffer moving; // set while plants move in the TLAS
+    Night night;
 };
 
 // Raster shadow cascades (lighting.glsl cascadeCoords, cascadeFiltered): the

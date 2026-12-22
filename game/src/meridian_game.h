@@ -17,6 +17,8 @@ struct MeridianOptions : meridian::app::GameOptions {
   // --score-forest FILE: score the forest rule against canopy truth, exit.
   std::optional<std::filesystem::path> scoreForestPath;
   std::optional<meridian::Vec3> sunDirection;
+  // Unset: nearly full, across the sky from the sun.
+  std::optional<meridian::Vec3> moonDirection;
   // Grade file (see overlay.h) to load in any run; interactive runs also
   // load the default one.
   std::optional<std::filesystem::path> gradePath;
@@ -74,6 +76,8 @@ private:
   meridian::Heightfield terrain_;
   float valleyFloorKm_ = 0.0f;
   meridian::Lighting lighting_;
+  std::optional<meridian::Vec3> moon_; // MeridianOptions::moonDirection
+  void placeMoon();
   meridian::Weather weather_{1, meridian::weatherPreset("fair")};
   std::vector<meridian::WindSource> windSources_;
   GradePanel gradePanel_{{}, {}, {}};

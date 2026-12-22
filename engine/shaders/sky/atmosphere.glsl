@@ -22,7 +22,8 @@ const float kPlanetRadiusOffset = 0.01;
 const vec2 kTransmittanceLutSize = vec2(256.0, 64.0);
 const float kMultiScatteringLutSize = 32.0;
 // At 192 x 108 its rows, some 65 pixels apart on screen, showed as faint bands
-// of hue in clear sky. Must match kSkyViewSize in gpu_types.h.
+// of hue in clear sky. Must match kSkyViewSize in gpu_types.h. The table holds
+// two of them, one over the other.
 const vec2 kSkyViewLutSize = vec2(384.0, 432.0);
 const float kAerialPerspectiveSlices = 32.0;
 const float kAerialPerspectiveKmPerSlice = 4.0;
@@ -226,20 +227,43 @@ void skyViewLutParameters(vec2 uv, float viewHeight, out float viewZenithCos,
     lightViewCos = -(coord * 2.0 - 1.0);
 }
 
+// One light's sky: the table's first half is the main light's, its second the
+// other's.
+vec3 skyLuminanceOf(vec3 light, float half_, vec3 up, float viewHeight, vec3 direction,
+                    bool intersectsGround) {
+    vec3 side = normalize(cross(up, direction));
+    vec3 forward = normalize(cross(side, up));
+    vec2 lightOnPlane = normalize(vec2(dot(light, forward), dot(light, side)) + 1e-6);
+    vec2 uv = skyViewLutUv(intersectsGround, dot(direction, up), lightOnPlane.x,
+                           viewHeight);
+    return textureLod(skyViewLut, vec2(uv.x, (uv.y + half_) * 0.5), 0.0).rgb;
+}
+
 // Sky luminance seen from atmosphere-space position `camera` toward
-// `direction` (sun illuminance 1, without the sun disk).
+// `direction` (main light's illuminance 1, without the sun, moon and stars).
 vec3 skyLuminance(vec3 camera, vec3 direction) {
     float viewHeight = length(camera);
     vec3 up = camera / viewHeight;
-    vec3 sun = pc.scene.sunDirection;
-    vec3 side = normalize(cross(up, direction));
-    vec3 forward = normalize(cross(side, up));
-    vec2 lightOnPlane = normalize(vec2(dot(sun, forward), dot(sun, side)) + 1e-6);
+    Night night = pc.scene.night;
     bool intersectsGround = raySphereIntersectNearest(
         camera, direction, pc.scene.atmosphere.bottomRadius) >= 0.0;
-    vec2 uv = skyViewLutUv(intersectsGround, dot(direction, up), lightOnPlane.x,
-                           viewHeight);
-    return textureLod(skyViewLut, uv, 0.0).rgb;
+    vec3 sky = skyLuminanceOf(pc.scene.sunDirection, 0.0, up, viewHeight, direction,
+                              intersectsGround);
+    if (night.other.g > 0.0) {
+        sky += skyLuminanceOf(night.otherDirection, 1.0, up, viewHeight, direction,
+                              intersectsGround);
+    }
+    if (night.airglow.g > 0.0 && !intersectsGround) {
+        // A thin shell 90 km up, looked through at a slant (van Rhijn).
+        float bottom = pc.scene.atmosphere.bottomRadius;
+        float cosZenith = dot(direction, up);
+        float s = bottom / (bottom + 90.0);
+        // Most of what the air scatters out of a glow from all around, it scatters
+        // in from elsewhere.
+        sky += night.airglow / sqrt(1.0 - (1.0 - cosZenith * cosZenith) * s * s) *
+               pow(transmittanceToSun(viewHeight, cosZenith), vec3(0.3));
+    }
+    return sky;
 }
 
 // Moves a point outside the atmosphere onto its boundary along the ray.
