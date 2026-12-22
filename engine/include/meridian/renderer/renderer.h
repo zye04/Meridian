@@ -6,6 +6,7 @@
 #include <meridian/post/grade.h>
 #include <meridian/math/mat4.h>
 #include <meridian/geometry/mesh.h>
+#include <meridian/sky/cloud_volume.h>
 #include <meridian/sky/wind_field.h>
 #include <meridian/terrain/terrain.h>
 #include <meridian/geometry/texture.h>
@@ -411,6 +412,9 @@ public:
 
   // On by default; off skips the cloud march and composite (for A/B).
   void setCloudsEnabled(bool enabled);
+  // Clouds grown ahead of time (cloud_volume.h) in place of the noise ones,
+  // over the terrain's mean height (setTerrain first).
+  void setCloudVolume(const CloudVolume &volume);
 
   // deltaSeconds: time since the previous frame, which paces exposure
   // adaptation. Pass a fixed step for repeatable output.

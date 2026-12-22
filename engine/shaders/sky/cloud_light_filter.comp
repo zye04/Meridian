@@ -1,0 +1,49 @@
+#version 460
+
+// Each cell of the clouds' light grid averaged with its neighbours: its rays
+// are its own, and what they miss would show as blotches. The light in a
+// cloud changes over about 70 m, a cell is about 25. Cells without cloud
+// nearby hold nothing and don't count.
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 0, binding = 1, rgba16f) uniform readonly image3D sunRaw;
+layout(set = 0, binding = 2, rgba16f) uniform readonly image3D skyRaw;
+layout(set = 0, binding = 3, rgba16f) uniform writeonly image3D sunScattered;
+layout(set = 0, binding = 4, rgba16f) uniform writeonly image3D skyScattered;
+
+// Cells on either side, and the squared width (cells) of the bell.
+// Narrow: wider (1.4) wiped out shading the reference path tracer has.
+const int kReach = 1;
+const float kWidth = 0.4;
+
+void main() {
+    ivec3 id = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(sunRaw);
+    if (any(greaterThanEqual(id, size)) ||
+        imageLoad(sunRaw, id).x + imageLoad(skyRaw, id).x <= 0.0) {
+        return;
+    }
+    vec4 sun = vec4(0.0);
+    vec4 sky = vec4(0.0);
+    float total = 0.0;
+    for (int z = -kReach; z <= kReach; ++z) {
+        if (id.z + z < 0 || id.z + z >= size.z) {
+            continue;
+        }
+        for (int y = -kReach; y <= kReach; ++y) {
+            for (int x = -kReach; x <= kReach; ++x) {
+                ivec3 at = id + ivec3(x, y, z);
+                at.xy = (at.xy + size.xy) % size.xy; // the block repeats
+                vec4 a = imageLoad(sunRaw, at);
+                vec4 b = imageLoad(skyRaw, at);
+                float weight = a.x + b.x > 0.0 ? exp(-float(x * x + y * y + z * z) / (2.0 * kWidth)) : 0.0;
+                sun += a * weight;
+                sky += b * weight;
+                total += weight;
+            }
+        }
+    }
+    imageStore(sunScattered, id, sun / total);
+    imageStore(skyScattered, id, sky / total);
+}

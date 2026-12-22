@@ -834,6 +834,15 @@ void Renderer::setWeather(const Weather &weather) {
   impl_->cameraCloudLayer[0] = std::lerp(kStratusBottom, kCumulusBottom, type);
   impl_->cameraCloudLayer[1] = std::lerp(kStratusTop, kCumulusTop, type);
 
+  if (clouds.volumeLevels > 0) {
+    const Vec3 start = weather.windOffsetModulo(kCloudWindAltitude, double{impl_->cloudVolumeSize});
+    clouds.volumeOffset[0] = start.x;
+    clouds.volumeOffset[1] = start.z;
+    clouds.groundCoverage = impl_->cloudVolumeShade;
+    impl_->cameraCloudLayer[0] = clouds.stratusBottom;
+    impl_->cameraCloudLayer[1] = clouds.cumulusTop;
+  }
+
   GpuWeather &gpu = impl_->weather;
   gpu.coverage = state.coverage;
   gpu.type = state.type;
@@ -1439,6 +1448,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   // sky irradiance with the capture's clouds (the capture reads the LUTs).
   impl_->drawWeatherMap(cmd, frame);
   if (impl_->cloudsEnabled) {
+    impl_->drawCloudLight(cmd, frame, lighting.sunDirection);
     impl_->drawCloudShadow(cmd, frame);
     impl_->drawSkyCapture(cmd, frame);
   }

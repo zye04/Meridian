@@ -130,7 +130,7 @@ foreach(source
     cluster_traverse.comp mesh.mesh terrain_select.comp
     terrain.mesh terrain_normals.comp scan.comp cell_cull.comp tlas_fill.comp
     grade_lut.comp sharpen.comp contact_shadows.comp gi_screen.comp gi_screen_filter.comp
-    cloud_noise.comp weather_map.comp
+    cloud_noise.comp weather_map.comp cloud_light.comp cloud_light_filter.comp
     clouds_march.comp clouds_resolve.comp clouds_composite.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag
@@ -216,6 +216,7 @@ add_library(meridian STATIC
     src/lighting/shadow_cascades.cpp
     src/renderer/pipeline_registry.cpp
     src/renderer/renderer_clouds.cpp
+    src/renderer/renderer_cloud_volume.cpp
     src/renderer/renderer_reference.cpp src/renderer/renderer_path_tracing.cpp
     src/renderer/renderer_debug.cpp
     src/renderer/renderer_global_illumination.cpp
@@ -236,7 +237,7 @@ add_library(meridian STATIC
     src/terrain/terrain.cpp
     src/terrain/terrain_channels.cpp
     src/geometry/texture.cpp
-    src/sky/weather.cpp src/sky/wind_field.cpp
+    src/sky/cloud_volume.cpp src/sky/weather.cpp src/sky/wind_field.cpp
     src/core/vulkan_memory_allocator.cpp
     src/core/window.cpp
     src/control/settings.cpp

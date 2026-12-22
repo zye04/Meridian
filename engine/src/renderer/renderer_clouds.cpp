@@ -40,7 +40,7 @@ VkDescriptorType cloudMarchDescriptorType(uint32_t binding) {
 
 // The cloud march resolution: [0] quarter, [1] half of the screen, rounded up.
 VkExtent2D cloudTargetExtent(VkExtent2D screen, uint32_t resolution) {
-  const uint32_t divisor = resolution == 0 ? 4 : 2;
+  const uint32_t divisor = resolution == 0 ? 4 : 1;
   return {(screen.width + divisor - 1) / divisor, (screen.height + divisor - 1) / divisor};
 }
 
@@ -473,7 +473,7 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute,
                 kStorage | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
 
-  const uint32_t r = cameraInCloudLayer(cameraPosition) ? 1 : 0;
+  const uint32_t r = clouds.volumeLevels > 0 || cameraInCloudLayer(cameraPosition) ? 1 : 0;
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet,
                                   cloudMarchSets[r * 2 + frameNumber % 2]};
   CloudConstants push;

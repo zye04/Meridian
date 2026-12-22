@@ -473,6 +473,8 @@ X,Y,Z,RADIUS,OUTWARD[,SWIRL]` (repeatable: air blown out of or around a
 point, m and m/s). Capture runs print the exposure (EV100), the sky
 irradiance with clouds and clear (x sun), the open-ground illuminance (lux) that bounds the exposure (the shade bound, exposure.comp: at most 3 EV over an open landscape's, on the displayed image, so a grade file's `exposureEv` darkens open views but not shade held at the bound), and the weather at the camera (coverage,
 type, wind speed and the direction it comes from, gustiness, game time).
+`--cloud-volume FILE.clouds` replaces the noise clouds with ones grown ahead of
+time by `tools/clouds` (one moment of them so far, drifting with the wind).
 `--clouds off` skips the cloud march, composite, cloud shadows and sky
 capture (A/B). Ambient light (diffuse irradiance, the specular sky
 fallback) includes the clouds through the sky capture, taken at the

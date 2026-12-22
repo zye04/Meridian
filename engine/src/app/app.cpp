@@ -325,6 +325,9 @@ void Runner::load() {
   launchSettings_ = launch_.rendererSettings;
 
   startCamera = game.load(*this, *runGame_);
+  if (options.cloudVolumePath) {
+    renderer.setCloudVolume(loadCloudVolume(*options.cloudVolumePath));
+  }
 
   clock = {options.gameTime, options.freezeTime, options.timeScale};
   game.startView(*this, *runGame_);

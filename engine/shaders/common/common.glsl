@@ -487,6 +487,42 @@ struct Weather {
 // bindless indices. The cloud shadow map (cloudShadow): orthographic along
 // shadowForward (the light's travel), shadowSize m across (0 = off),
 // the camera sits shadowCamera m from its center in (shadowRight, shadowUp).
+// Clouds grown ahead of time (cloud_volume.glsl). Must match GpuCloudVolume.
+struct CloudLevel {
+    uint across;
+    uint up;
+    uint first;
+    uint bricks;
+    float cell;
+    float cellUp;
+};
+
+layout(buffer_reference, std430) readonly buffer CloudVolumeBuffer {
+    // In the texture table: the bricks, then the light grid.
+    uint atlas;
+    uint sunDepth;
+    uint sunScattered;
+    uint skyScattered;
+    // Bricks along each side of the atlas.
+    uint atlasX;
+    uint atlasY;
+    uint atlasZ;
+    // The level the light grid is as fine as, and traced through.
+    uint lightLevel;
+    uint lightAcross;
+    uint lightUp;
+    float lightCell;
+    float lightCellUp;
+    // World height of the ground the clouds grew over; lowest and highest
+    // cloud above it (m).
+    float ground;
+    float bottom;
+    float top;
+    float peak;
+    CloudLevel levels[4];
+    uint index[];
+};
+
 struct Clouds {
     float cumulusBottom;
     float cumulusTop;
@@ -518,6 +554,13 @@ struct Clouds {
     vec2 shadowCamera;
     float groundCoverage;
     float shadowStrength;
+    // The grown clouds, if volumeLevels > 0, and where their block starts
+    // (world xz, m; moves with the wind).
+    CloudVolumeBuffer volume;
+    uint volumeLevels;
+    uint volumePad;
+    vec2 volumeOffset;
+    vec2 volumePad2;
 };
 
 #include "terrain_detail.glsl"

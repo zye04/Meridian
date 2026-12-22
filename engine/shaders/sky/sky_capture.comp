@@ -24,10 +24,11 @@ layout(set = 2, binding = 9, rgba16f) uniform writeonly image2D skyCapture;
 // irradiance and read by rough reflections.
 const float kCaptureMinStep = 250.0;
 const float kCaptureStepGrowth = 0.03;
-const int kCaptureMaxSteps = 32;
+const int kCaptureMaxSteps = 48;
 
 void main() {
     cloudBaseLight = pc.baseLight;
+    cloudTexelAngle = cloudsAreGrown() ? 2.0 / float(imageSize(skyCapture).x) : 0.0;
     cloudFlatBase = pc.flatBase;
     cloudSunMarch = pc.sunMarch != 0u;
     cloudForwardDiffuse = pc.forwardDiffuse;

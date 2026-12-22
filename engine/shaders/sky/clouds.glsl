@@ -10,6 +10,8 @@
 // The noise volumes are 3D views in the same bindless table.
 layout(set = 1, binding = 1) uniform sampler3D textures3D[];
 
+#include "cloud_volume.glsl"
+
 // The weather map's noise octaves; beyond the window, and blended into its
 // outer kWeatherMapBlendTexels, only the first (the coarse fallback).
 const int kWeatherMapOctaves = 3;
@@ -258,6 +260,11 @@ vec2 cloudProfile(float type, float h) {
 // ambient gradient).
 float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     heightFraction = 0.0;
+    if (cloudsAreGrown()) { // over the noise clouds' extinction: may pass 1
+        CloudVolumeBuffer volume = pc.scene.clouds.volume;
+        return cloudVolumeExtinction(volume, cloudVolumePoint(world), int(clamp(lod, 0.0, 3.0))) /
+               kCloudExtinction;
+    }
     vec4 weather = weatherMapAt(world);
     float coverage = weather.r;
     if (coverage <= 0.0) {
@@ -393,6 +400,13 @@ const vec2 kCloudShadowFallbackFit = vec2(0.72, 2.6); // a, p
 const vec2 kCloudShadowCrossingLength = vec2(4900.0, 1550.0);
 
 float cloudShadowFallback(vec3 world, bool marched) {
+    if (cloudsAreGrown()) {
+        Clouds c = pc.scene.clouds;
+        CloudVolumeBuffer volume = c.volume;
+        float travelled;
+        return exp(-cloudWalk(volume, cloudVolumePoint(world), pc.scene.sunDirection, int(c.volumeLevels) - 1,
+                              0.5, 20.0, 60000.0, 32, travelled));
+    }
     WeatherSample here = weatherAt(pc.scene, vec3(world.x, 0.0, world.z));
     vec2 layer = cloudLayer(here.type, here.coverage);
     if (world.y >= layer.y) {

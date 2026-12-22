@@ -1,0 +1,147 @@
+#include "meridian/sky/cloud_volume.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <fstream>
+#include <iterator>
+#include <stdexcept>
+
+namespace meridian {
+namespace {
+
+// Must match pack.py.
+struct Header {
+  char magic[4];
+  uint32_t version;
+  uint32_t levels;
+  uint32_t bricks;
+  uint32_t entries;
+  float peak;
+  float shade;
+};
+
+int wrapped(int v, int n) { return ((v % n) + n) % n; }
+
+// The lowest or highest layer of level 0's bricks that holds cloud.
+uint32_t cloudyLayer(const CloudVolume &volume, bool highest) {
+  const CloudVolumeLevel &level = volume.levels.front();
+  const size_t layer = size_t{level.across} * level.across;
+  for (uint32_t i = 0; i < level.up; ++i) {
+    const uint32_t up = highest ? level.up - 1 - i : i;
+    const auto begin = volume.index.begin() + static_cast<ptrdiff_t>(level.first + up * layer);
+    if (std::any_of(begin, begin + static_cast<ptrdiff_t>(layer),
+                    [](uint32_t entry) { return entry < kCloudBrickClear; })) {
+      return up;
+    }
+  }
+  return 0;
+}
+
+} // namespace
+
+float CloudVolume::size() const {
+  return static_cast<float>(levels.front().across * kCloudBrickCells) * levels.front().cell;
+}
+
+float CloudVolume::bottom() const {
+  return static_cast<float>(cloudyLayer(*this, false) * kCloudBrickCells) * levels.front().cellUp;
+}
+
+float CloudVolume::top() const {
+  return static_cast<float>((cloudyLayer(*this, true) + 1) * kCloudBrickCells + 1) *
+         levels.front().cellUp;
+}
+
+float CloudVolume::extinction(float x, float y, float z, uint32_t l) const {
+  const CloudVolumeLevel &level = levels.at(l);
+  constexpr auto kCells = static_cast<float>(kCloudBrickCells);
+  const float at[3] = {x / level.cell - 0.5f, z / level.cell - 0.5f, y / level.cellUp - 0.5f};
+  int brick[3];
+  float local[3];
+  for (int i = 0; i < 3; ++i) {
+    brick[i] = static_cast<int>(std::floor(at[i] / kCells));
+    local[i] = at[i] - static_cast<float>(brick[i]) * kCells;
+  }
+  if (brick[2] < 0 || brick[2] >= static_cast<int>(level.up)) {
+    return 0.0f;
+  }
+  const int across = static_cast<int>(level.across);
+  const auto entry = index[level.first + static_cast<size_t>((brick[2] * across + wrapped(brick[1], across)) * across +
+                                                             wrapped(brick[0], across))];
+  if (entry >= kCloudBrickClear) {
+    return 0.0f;
+  }
+  float code = 0.0f;
+  for (int corner = 0; corner < 8; ++corner) {
+    float weight = 1.0f;
+    size_t sample = 0;
+    for (int i = 2; i >= 0; --i) {
+      const auto cell = std::min(static_cast<uint32_t>(local[i]), kCloudBrickCells - 1);
+      const float f = local[i] - static_cast<float>(cell);
+      const uint32_t high = (corner >> i) & 1;
+      weight *= high ? f : 1.0f - f;
+      sample = sample * kCloudBrickSamples + cell + high;
+    }
+    code += weight * static_cast<float>(samples[size_t{entry} * kCloudBrickBytes + sample]) / 255.0f;
+  }
+  return code * code * peak;
+}
+
+CloudVolume parseCloudVolume(std::span<const uint8_t> bytes) {
+  size_t at = 0;
+  auto read = [&](void *to, size_t size) {
+    if (size > bytes.size() - at) {
+      throw std::runtime_error("cloud volume: the file ends early");
+    }
+    std::memcpy(to, bytes.data() + at, size);
+    at += size;
+  };
+  Header header{};
+  read(&header, sizeof(header));
+  if (std::memcmp(header.magic, "MCLD", 4) != 0 || header.version != 1) {
+    throw std::runtime_error("cloud volume: not a cloud file of version 1");
+  }
+  if (header.levels == 0 || header.levels > kMaxCloudLevels || !(header.peak > 0.0f)) {
+    throw std::runtime_error("cloud volume: bad header");
+  }
+  CloudVolume volume;
+  volume.peak = header.peak;
+  volume.shade = header.shade;
+  volume.levels.resize(header.levels);
+  read(volume.levels.data(), volume.levels.size() * sizeof(CloudVolumeLevel));
+  uint64_t entries = 0;
+  for (const CloudVolumeLevel &level : volume.levels) {
+    if (level.across == 0 || level.across > 4096 || level.up == 0 || level.up > 4096 ||
+        level.first != entries || !(level.cell > 0.0f) || !(level.cellUp > 0.0f)) {
+      throw std::runtime_error("cloud volume: bad level");
+    }
+    entries += uint64_t{level.across} * level.across * level.up;
+  }
+  const size_t left = bytes.size() - at;
+  if (entries != header.entries ||
+      entries * sizeof(uint32_t) + uint64_t{header.bricks} * kCloudBrickBytes != left) {
+    throw std::runtime_error("cloud volume: the size doesn't match the header");
+  }
+  volume.index.resize(entries);
+  read(volume.index.data(), entries * sizeof(uint32_t));
+  for (const uint32_t entry : volume.index) {
+    if (entry < kCloudBrickClear ? entry >= header.bricks : entry == kCloudBrickClear) {
+      throw std::runtime_error("cloud volume: bad index entry");
+    }
+  }
+  volume.samples.resize(size_t{header.bricks} * kCloudBrickBytes);
+  read(volume.samples.data(), volume.samples.size());
+  return volume;
+}
+
+CloudVolume loadCloudVolume(const std::filesystem::path &path) {
+  std::ifstream file(path, std::ios::binary);
+  if (!file) {
+    throw std::runtime_error("cloud volume: cannot open " + path.string());
+  }
+  const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+  return parseCloudVolume(bytes);
+}
+
+} // namespace meridian

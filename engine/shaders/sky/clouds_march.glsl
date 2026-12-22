@@ -173,6 +173,86 @@ struct CloudMarch {
     float distance;
 };
 
+// The march through grown clouds: empty air is jumped, steps are half a cell
+// of the level that fits the ray's width (cloudTexelAngle), and the light is
+// the sun's through the cloud, sharp nearby, plus the grid's.
+CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, int maxSteps, vec3 ambient) {
+    CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
+    Clouds c = pc.scene.clouds;
+    CloudVolumeBuffer volume = c.volume;
+    float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
+    float h = pc.scene.cameraPosition.y;
+    vec3 sun = pc.scene.sunDirection;
+    vec2 phases = dropletPhases(dot(sun, direction));
+    float bottomKm = pc.scene.atmosphere.bottomRadius;
+    vec3 groundSun = transmittanceToSun(bottomKm + kPlanetRadiusOffset, sun.y) * max(sun.y, 0.0);
+    vec3 sky = ambient / kPi;
+    vec3 ground = pc.scene.atmosphere.groundAlbedo * (groundSun * (1.0 - c.groundCoverage) + ambient) / kPi;
+    float lastLevel = float(c.volumeLevels) - 1.0;
+    // Not the step's jitter: the two would go together.
+    float pickLevel = fract(jitter * 7.0 + 0.37);
+    float nearCell = volume.lightCellUp * 0.25;
+
+    float depthSum = 0.0;
+    float weightSum = 0.0;
+    float t = tStart;
+    for (int i = 0; i < maxSteps && t < tEnd; ++i) {
+        float wide = log2(max(t * cloudTexelAngle / volume.levels[0].cell, 1.0));
+        int level = int(min(floor(wide + pickLevel), lastLevel));
+        float dt = min(0.5 * volume.levels[level].cellUp * (1.0 + float(i) / 32.0), tEnd - t);
+        float sampleT = t + jitter * dt;
+        vec3 rel = direction * sampleT;
+        vec3 up = normalize(vec3(rel.x, radius + h + rel.y, rel.z));
+        vec3 local = vec3(direction.x, dot(direction, up), direction.z);
+        vec3 world = cloudPoint(rel, radius);
+        vec3 p = cloudVolumePoint(world);
+        CloudPlace place = cloudPlace(volume, p, level);
+        if (place.entry >= kCloudBrickClear) {
+            // The planet's curve bends the ray in the block's frame: no
+            // jump so long that it could miss a brick.
+            t = sampleT + clamp(cloudGap(volume, place, local, level), 0.1, 4000.0);
+            continue;
+        }
+        float sigma = cloudBrickExtinction(volume, place);
+        if (sigma > 1e-6) {
+            float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
+            vec3 sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
+            if (raySphereIntersectNearest(up * sampleRadius, sun, bottomKm) >= 0.0) {
+                sunLight = vec3(0.0);
+            }
+            // Three finer steps toward the sun, then the grid.
+            float reach = 0.0;
+            float ds = nearCell;
+            float toSun = 0.0;
+            for (int j = 0; j < 3; ++j) {
+                toSun += cloudVolumeExtinction(volume, p + sun * (reach + 0.5 * ds), level) * ds;
+                reach += ds;
+                ds *= 2.0;
+            }
+            toSun += cloudSunDepth(volume, p + sun * reach);
+            vec2 scattered = cloudScattered(volume, p, direction);
+            vec3 source = sunLight * (cloudSunlight(phases, toSun) + scattered.x) +
+                          sky * scattered.y + ground * (1.0 - scattered.y);
+            float passed = exp(-sigma * dt);
+            float opacity = result.transmittance * (1.0 - passed);
+            result.luminance += source * opacity;
+            depthSum += sampleT * opacity;
+            weightSum += opacity;
+            result.transmittance *= passed;
+            if (result.transmittance < kOpaque) {
+                result.luminance /= 1.0 - result.transmittance;
+                result.transmittance = 0.0;
+                break;
+            }
+        }
+        t += dt;
+    }
+    if (weightSum > 0.0) {
+        result.distance = depthSum / weightSum;
+    }
+    return result;
+}
+
 // Marches [tStart, tEnd] along the ray. Steps grow with distance
 // (stepGrowth x t, at least minStep), widened only where the steps left
 // couldn't reach the segment's end; at most maxSteps, stops when opaque.
@@ -180,6 +260,9 @@ struct CloudMarch {
 // ambient: the sky irradiance lighting the layer's top.
 CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, float minStep,
                        float stepGrowth, int maxSteps, vec3 ambient) {
+    if (cloudsAreGrown()) {
+        return marchVolume(direction, tStart, tEnd, jitter, maxSteps, ambient);
+    }
     CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
     Clouds c = pc.scene.clouds;
     float top = max(c.stratusTop, c.cumulusTop);
@@ -406,6 +489,9 @@ CloudMarch cirrusLayer(vec3 direction, vec3 ambient) {
 
 // The cirrus sheet behind a march of the low layer.
 CloudMarch withCirrus(CloudMarch march, vec3 direction, vec3 ambient) {
+    if (cloudsAreGrown()) {
+        return march;
+    }
     CloudMarch cirrus = cirrusLayer(direction, ambient);
     if (cirrus.distance <= 0.0 || march.transmittance < kOpaque) {
         return march;

@@ -7,7 +7,8 @@ FetchContent_MakeAvailable(doctest)
 add_executable(tests vec3_test.cpp mat4_test.cpp texture_test.cpp terrain_test.cpp
     cluster_test.cpp model_test.cpp tree_cook_test.cpp placement_test.cpp
     grade_test.cpp upscaler_test.cpp frame_stats_test.cpp weather_test.cpp
-    clouds_test.cpp farfield_test.cpp gi_test.cpp shadow_cascades_test.cpp
+    clouds_test.cpp
+    cloud_volume_test.cpp farfield_test.cpp gi_test.cpp shadow_cascades_test.cpp
     voxel_shape_test.cpp voxelize_test.cpp camera_route_test.cpp leaf_trace_test.cpp geo_test.cpp geo_cook_test.cpp
     vertex_pack_test.cpp visibility_test.cpp forest_patch_test.cpp settings_test.cpp app_test.cpp moving_parts_test.cpp wind_field_test.cpp)
 target_link_libraries(tests PRIVATE meridian meridian-cook-lib basisu_encoder fastgltf

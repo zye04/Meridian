@@ -1652,6 +1652,7 @@ Renderer::~Renderer() {
   }
 
   impl_->destroySunShadows();
+  impl_->destroyCloudVolume();
   impl_->destroyClouds();
   impl_->destroyReference();
   destroyPipeline(impl_->device.device, impl_->pathPipeline);

@@ -620,6 +620,26 @@ struct Renderer::Impl {
   VkPipeline cloudCompositePipeline = VK_NULL_HANDLE;
   VkPipeline skyCapturePipeline = VK_NULL_HANDLE;
   bool cloudsEnabled = true;
+  // Clouds grown ahead of time (renderer_cloud_volume.cpp): the bricks, the
+  // buffer with the index, and the light grid.
+  Image cloudBricks;
+  // Sun depth, then light from the sun and the sky: as gathered, then filtered.
+  std::array<Image, 5> cloudLight{};
+  Buffer cloudVolumeBuffer;
+  float cloudVolumeSize = 0.0f;
+  float cloudVolumeShade = 0.0f;
+  VkExtent3D cloudLightExtent{};
+  VkDescriptorSetLayout cloudLightSetLayout = VK_NULL_HANDLE;
+  VkDescriptorPool cloudLightPool = VK_NULL_HANDLE;
+  VkDescriptorSet cloudLightSet = VK_NULL_HANDLE;
+  VkPipelineLayout cloudLightLayout = VK_NULL_HANDLE;
+  VkPipeline cloudLightPipeline = VK_NULL_HANDLE;
+  VkPipeline cloudLightFilterPipeline = VK_NULL_HANDLE;
+  uint32_t cloudVolumeFirstTexture = 0;
+  uint32_t cloudLightPass = 0;
+  // Passes behind the grid's mean, and the sun it was lit by.
+  uint32_t cloudLightCount = 0;
+  Vec3 cloudLightSun{};
   // The resolution last frame's history was resolved at (none yet: 2).
   uint32_t cloudHistoryResolution = 2;
   // Bottom and top (m) of the cloud layer at the camera, from setWeather.
@@ -674,6 +694,9 @@ struct Renderer::Impl {
   void resetReference();
   void dispatchReference(VkCommandBuffer cmd, const Camera &camera, VkDeviceAddress scene);
   void destroyClouds();
+  void destroyCloudVolume();
+  // The light inside the grown clouds, a pass or more per frame.
+  void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);
   void createGi();
   void destroyGi();
   void writeGiAlbedoSet();
