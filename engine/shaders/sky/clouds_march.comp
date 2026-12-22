@@ -18,11 +18,12 @@
 // planet center below the camera, matching the curvature warp, and the
 // march stops at the scene's depth.
 
-layout(local_size_x = 8, local_size_y = 8) in;
+layout(local_size_x = 64) in; // the blocks of clouds_plan.comp's list
 
 layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 2, binding = 1, rgba16f) uniform writeonly image2D cloudColor;
 layout(set = 2, binding = 2, r32f) uniform writeonly image2D cloudDepth;
+layout(set = 2, binding = 11, r32ui) uniform uimage2D blockState;
 
 // View march: steps grow with distance (kStepGrowth x t, about the
 // footprint of a quarter-res pixel, at least kMinStep); at most kMaxSteps,
@@ -64,17 +65,18 @@ void main() {
     cloudSunMarch = pc.sunMarch != 0u;
     cloudForwardDiffuse = pc.forwardDiffuse;
     ivec2 size = imageSize(cloudColor);
-    // A thread for each block whose frame it is.
-    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-    int rests = int(pc.rests);
-    texel.x = texel.x * rests + (int(pc.scene.frameIndex % pc.rests) + rests - cloudRest(texel.y)) % rests;
-    int block = int(pc.block);
-    if (any(greaterThanEqual(texel * block, size))) {
+    if (gl_GlobalInvocationID.x >= pc.list.count) {
         return;
     }
-    ivec2 id = min(texel * block + cloudTurn(pc.scene.frameIndex), size - 1);
+    uint listed = pc.list.blocks[gl_GlobalInvocationID.x];
+    ivec2 texel = ivec2(listed & 0xffffu, listed >> 16u);
+    int block = int(pc.block);
+    uint state = imageLoad(blockState, texel).r;
+    uint marches = cloudBlockTurn(state) + 1u;
+    imageStore(blockState, texel, uvec4(cloudBlockState(marches, state >> 30u)));
+    ivec2 id = min(texel * block + cloudTurn(marches), size - 1);
     // How often this pixel has been marched.
-    uint turn = pc.scene.frameIndex / (pc.block * pc.block * pc.rests);
+    uint turn = marches / (pc.block * pc.block);
     // A sub-texel offset per frame (R2 sequence) over the texel's central
     // half, which the resolve accumulates: point samples at fixed texel
     // centers stair-stepped cloud edges and broke thin cirrus streaks into
@@ -131,7 +133,7 @@ void main() {
         bool cutHere = depth > 0.0 && span.y > span.x && sceneDistance < span.y;
         cut = cut || cutHere;
         span.y = min(span.y, min(sceneDistance, kMaxDistance));
-        CloudMarch march = CloudMarch(vec3(0.0), 1.0, 0.0);
+        CloudMarch march = CloudMarch(vec3(0.0), 1.0, 0.0, 0.0);
         if (span.y > span.x) {
             // Step boundaries don't depend on the jitter; each sample sits at
             // the same jittered fraction of its own step, so over frames every
@@ -150,6 +152,10 @@ void main() {
             // background's haze they hide: L = L_haze (1 - T) + T_haze L_cloud.
             vec3 airLight, through;
             haze(direction, march.distance, airLight, through);
+            if (march.lightDistance > 0.0 && abs(march.lightDistance - march.distance) > 0.1 * march.distance) {
+                vec3 unused;
+                haze(direction, march.lightDistance, unused, through);
+            }
             float opacity = 1.0 - march.transmittance;
             luminance += transmittance * (airLight * opacity + through * march.luminance);
             cloudDistance += transmittance * opacity * march.distance;

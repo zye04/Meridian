@@ -41,7 +41,7 @@ meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &optio
   const auto &own = static_cast<const MeridianOptions &>(options);
   World world = buildWorld(app.renderer, own.world);
   std::vector<meridian::CloudFamily> clouds;
-  if (own.skies) {
+  if (own.skies && own.clouds.empty()) { // clouds named one by one replace the weather's
     clouds = meridian::loadCloudFamilies(*own.skies);
   }
   for (const std::filesystem::path &path : own.clouds) {

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <vector>
 
 namespace meridian {
@@ -24,6 +25,9 @@ struct TextureData {
 // lossless.
 TextureData loadKtx2(const std::filesystem::path &path, ColorSpace colorSpace);
 TextureData loadKtx2(const std::vector<uint8_t> &file, ColorSpace colorSpace);
+// The same in the background, as many at a time as there are processors: a large one
+// takes a second.
+std::future<TextureData> loadKtx2Async(std::filesystem::path path, ColorSpace colorSpace);
 
 // A decoded RGBA8 image (row-major from the top-left), for CPU sampling.
 struct CpuImage {

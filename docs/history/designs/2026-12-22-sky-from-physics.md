@@ -275,14 +275,63 @@ What was measured before believing it, and what turned out wrong:
 - Marching a quarter of the rays took half the time: some 3 ms go to the longest rays
   alone, with the GPU nearly idle.
 - One more place in the code that traces a ray made path tracing 40 % slower.
+- What a march costs goes by its steps inside cloud: at half a cell everywhere the
+  broken sky took 13.3 ms, at the lengths kept 9.0, twice as long 7.8.
+
+| step | mean of six views | gain | setting |
+|---|---|---|---|
+| before | 24.5 ms, 41 fps | | |
+| far clouds read from their light's grid | 22.7 | 1.8 | |
+| the ground's shadow from its map in bounced light | 21.9 | 0.7 | |
+| light remembered, bounced rays past whole trees | 21.3 | 0.6 (forest 3) | `path-tracing.memory` |
+| the clouds' light by the second, only cells whose turn it is | 20.1 | 1.7 | `sky.cloud-light-rate` |
+| cloud shade in maps that move with the clouds | 20.0 | 0.5 in haze | `sky.cloud-ray-steps` |
+| clouds looked at 8 times a second, not every fourth frame | 17.8 | 2.2 | `sky.cloud-looks` |
+| paths cut in two, the bounces beside the cloud march | 16.0 | 1.8 | |
+| longer steps in far cloud, the clouds' light beside the march | 15.1 | 0.9 | `sky.cloud-stride` |
+| distance maps twice a second, coarser light in high clouds | 14.4 ms, 69 fps | 0.7 | `sky.cloud-light-cell` |
+
+Tried and dropped: a second, short ray for bounces off moving branches (they came out
+black without it; the bounce now starts from the same spot on the still tree); looking
+up fewer tiles; steps no longer than a texel.
+
+## Even frames, and rays where they count (2026-12-22, late afternoon)
+Wanted: clouds with their light in 2 to 3 ms, and even frames: the 1 % and 0.5 % lows count as
+much as the mean.
+
+- Every fifth frame took 4 ms longer. Five skies took turns to be lit, all cut into as many
+  parts, and one has most of the work. Now a sky has parts and turns by the cells that
+  hold cloud (`lightWork`); at most one brings its air up to date in a frame.
+- What lies above a cloud (the higher layers' shade, the air) is looked up every 25 m and 1 % of
+  the way, not each step: 0.5 to 1.4 ms, no difference to see.
+- `clouds_plan.comp` lists the blocks to march. `clouds_resolve.comp` halves how often a block is
+  looked at, up to `sky.cloud-rest` times, where clouds are even and didn't change since; back
+  to every turn at once where they aren't. Against every pixel marched in every frame, mean
+  error (of 255) at rest, scattered and broken sky: 0.58 and 0.93 before, 0.50 and 1.35 now; turning
+  and flying 0.94 and 1.23 before, 0.59 and 0.57 now.
+- In a view that moves, blocks that rested hold another place's clouds. Where all around rested
+  the history isn't held to them: they left speckles on cloud edges.
+- A ray that took many samples in cloud has its mean: its steps grow, twice as long after 48
+  (`kCloudManySteps`): 0.6 ms.
+- Skies' memory is made and given back on threads of their own; the ground's textures are
+  transcoded on all processors.
+
+What the clouds' pass still takes is mostly its longest rays: with a sixteenth of the rays it
+still takes 4.3 ms. Reading the steps toward the sun together, not one after another, gained
+nothing; neither did three times longer ones.
 
 ## Open
-Measured or seen, not solved. How to solve them is not decided.
+Measured or seen, not solved, not solved. How to solve them is not decided.
+- Exposure: one mean for the whole picture. Over a dark hillside sunlit clouds burn out; a limit
+  that saves them takes a third of the forest interior's brightness. It wants local exposure.
+- Cirrus and cirrocumulus are grown at 25 m, cumulus at 6: no fine fibres in them.
+- Clouds far off are a little soft: read from the light's grid, and by turns.
 - A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even
   shares a tenth of a thick cloud stayed opaque to the end and then vanished).
 - Storms are grown at 75 m; the finest that fits the GPU, still smooth up close.
 - Between 38 and 86 % low cover there is no sky of its own, only tiles of both.
-- Skies of one family repeat their few minutes at the same time in every tile.
+- Skies of one family repeat their few minutes at the same time in every tile, and
+  there is one storm: seen from high above they are all alike.
 - The light grid takes tens of frames to settle when the sun jumps.
 - Low clouds in the earth's shadow at dusk are lit by the mean of the sky, not
   warm from one side and cold from above: they look flat.

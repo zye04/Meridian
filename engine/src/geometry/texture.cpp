@@ -1,3 +1,6 @@
+#include <thread>
+#include <semaphore>
+#include <memory>
 #include <meridian/geometry/texture.h>
 
 #include <algorithm>
@@ -104,6 +107,15 @@ CpuImage loadKtx2Rgba8(const std::filesystem::path &path, uint32_t maxSize) {
 
 TextureData loadKtx2(const std::filesystem::path &path, ColorSpace colorSpace) {
   return loadKtx2(readFile(path), colorSpace);
+}
+
+std::future<TextureData> loadKtx2Async(std::filesystem::path path, ColorSpace colorSpace) {
+  static std::counting_semaphore<> processors(std::max(std::thread::hardware_concurrency(), 3u) - 1);
+  return std::async(std::launch::async, [path = std::move(path), colorSpace] {
+    processors.acquire();
+    const std::unique_ptr<void, void (*)(void *)> done(&processors, [](void *) { processors.release(); });
+    return loadKtx2(path, colorSpace);
+  });
 }
 
 } // namespace meridian

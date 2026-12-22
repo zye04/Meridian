@@ -52,8 +52,10 @@ void main() {
     float cloudAt = imageLoad(resolvedDepth, texel).r;
     cloudAt = 0.001 * (cloudAt < 0.0 ? -1.0 - cloudAt : cloudAt);
 
-    if (cloudAt > 0.0 && behind < 1e-3) {
-        end = min(end, cloudAt);
+    if (cloudAt > 0.0) {
+        // No farther than what shows through needs, by degrees: an end that jumped
+        // where a cloud turns opaque drew that edge into the haze.
+        end = min(end, mix(cloudAt, end, sqrt(sqrt(behind))));
     }
 
     float cosTheta = dot(sun, direction);

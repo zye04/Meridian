@@ -841,7 +841,7 @@ void Renderer::setWeather(const Weather &weather) {
   impl_->cameraCloudLayer[0] = std::lerp(kStratusBottom, kCumulusBottom, type);
   impl_->cameraCloudLayer[1] = std::lerp(kStratusTop, kCumulusTop, type);
 
-  impl_->placeGrownClouds(weather);
+  impl_->weatherNow = weather; // draw places the grown clouds, knowing the camera
 
   GpuWeather &gpu = impl_->weather;
   gpu.coverage = state.coverage;
@@ -1083,6 +1083,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   check(vkWaitForFences(dev, 1, &frame.renderFence, VK_TRUE, UINT64_MAX),
         "vkWaitForFences");
   const auto fenceDone = std::chrono::steady_clock::now();
+  if (impl_->weatherNow) {
+    impl_->placeGrownClouds(*impl_->weatherNow, camera.position);
+  }
 
   // Once each slot has been submitted, the fence guarantees its previous
   // timestamps are written.
@@ -1179,8 +1182,14 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.whiteNoise = impl_->aaSettings.rayReconstruction ? 1 : 0;
   const MainLight light = mainLight(lighting.sunDirection, lighting.sunIlluminance,
                                     lighting.sunAngularRadius, lighting.moon);
+  // Light remembered from another sun: a jump leaves nothing worth keeping.
+  constexpr float kSunJump = 0.99985f; // cosine of a degree
+  impl_->sunJumped = dot(light.direction, impl_->mainLightBefore) < kSunJump;
+  impl_->mainLightBefore = light.direction;
+  impl_->radianceStale = impl_->radianceStale || impl_->sunJumped || light.moon != impl_->moonIsMain;
   if (light.moon != impl_->moonIsMain) { // what probes remember is relative to the other
     impl_->moonIsMain = light.moon;
+    impl_->sunJumped = true;
     impl_->giReset = true;
   }
   scene.night = nightToGpu(lighting, light);

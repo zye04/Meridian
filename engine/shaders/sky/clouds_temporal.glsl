@@ -4,6 +4,16 @@
 #ifndef CLOUDS_TEMPORAL_GLSL
 #define CLOUDS_TEMPORAL_GLSL
 
+// The blocks marched this frame (clouds_plan.comp), after the size of the dispatch
+// that does.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer CloudMarchList {
+    uint groups;
+    uint groupsY;
+    uint groupsZ;
+    uint count;
+    uint blocks[]; // x | y << 16
+};
+
 // Must match CloudConstants in C++.
 layout(push_constant) uniform CloudConstants {
     SceneBuffer scene;
@@ -37,23 +47,46 @@ layout(push_constant) uniform CloudConstants {
     // one block of `rests` a frame.
     uint block;
     uint rests; // 1, 2 or 4
+    CloudMarchList list;
+    // How many times that may be halved where clouds are even and change little.
+    uint restMost;
+    uint spare;
 } pc;
 
-// Blocks that lie in different rows of a group take different frames.
-int cloudRest(int row) {
-    return (pc.rests == 4u ? 2 : 1) * row % int(pc.rests);
+// What is known of a block: how many times it was marched (16 bits), the last frame
+// it was (14 bits), and how many times its share of frames is halved.
+uint cloudBlockTurn(uint state) {
+    return state & 0xffffu;
 }
 
-// The last frame a block was marched in, this one or some before.
-uint cloudMarchedIn(ivec2 block, uint frame) {
-    uint own = uint(block.x + cloudRest(block.y)) % pc.rests;
-    return frame - (frame % pc.rests + pc.rests - own) % pc.rests;
+bool cloudBlockFresh(uint state) {
+    return (state >> 16u & 0x3fffu) == (pc.scene.frameIndex & 0x3fffu);
 }
 
-// The pixel of a block marched in that frame: Bayer's order, so that the ones
-// marched lately lie evenly.
-ivec2 cloudTurn(uint frame) {
-    uint i = frame / pc.rests % (pc.block * pc.block);
+uint cloudBlockState(uint turn, uint halved) {
+    return (turn & 0xffffu) | (pc.scene.frameIndex & 0x3fffu) << 16u | halved << 30u;
+}
+
+// Frames from one march of a block to the next.
+uint cloudEvery(uint state) {
+    return pc.rests << min(state >> 30u, pc.restMost);
+}
+
+// 0-63, each once in 8 x 8 blocks: those equal modulo 2, 4, ... lie evenly.
+uint cloudBlockOrder(ivec2 block) {
+    uint order = 0u;
+    for (int bit = 0; bit < 3; ++bit) {
+        uint x = uint(block.x) >> bit & 1u;
+        uint y = uint(block.y) >> bit & 1u;
+        order |= ((x ^ y) | y << 1u) << (2 * bit);
+    }
+    return order;
+}
+
+// The pixel of a block marched at a turn: Bayer's order, so that the ones marched
+// lately lie evenly.
+ivec2 cloudTurn(uint turn) {
+    uint i = turn % (pc.block * pc.block);
     ivec2 offset = ivec2(0);
     for (uint side = pc.block / 2u; side > 0u; side /= 2u) {
         uint quarter = i % 4u;

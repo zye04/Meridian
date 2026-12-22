@@ -157,10 +157,6 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0.1f, 600.0f}},
       &S::cloudSettings, &CloudSettings::loopFade);
   add(r,
-      {.key = "sky.cloud-shuffle",
-       .doc = "Grown clouds lie shifted from place to place, so that they don't repeat in rows."},
-      &S::cloudSettings, &CloudSettings::shuffle);
-  add(r,
       {.key = "sky.cloud-spread",
        .doc = "How unevenly clouds lie over tens of kilometers, around what the weather asks for: "
               "0 is the same amount all over.",
@@ -200,6 +196,12 @@ void registerRendererSettings(Registry &r) {
               "allow more. Fewer is faster and slower to settle after a turn.",
        .range = Range{1.0f, 240.0f}},
       &S::cloudSettings, &CloudSettings::looks);
+  add(r,
+      {.key = "sky.cloud-rest",
+       .doc = "Times that is halved, at most, where clouds are even and change little: edges, and "
+              "what comes into view, keep all of it. 0: looks everywhere alike.",
+       .range = Range{0, 3}},
+      &S::cloudSettings, &CloudSettings::rest);
   add(r,
       {.key = "sky.cloud-steps",
        .doc = "Most steps along a view ray through grown clouds. Too few cut far clouds off.",

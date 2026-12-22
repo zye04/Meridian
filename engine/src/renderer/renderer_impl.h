@@ -12,6 +12,7 @@
 #include <meridian/placement/placement.h>
 #include <meridian/renderer/renderer.h>
 #include <meridian/sky/cloud_cover.h>
+#include <meridian/sky/weather.h>
 #include <meridian/post/upscaler.h>
 #include <meridian/post/upscaler_vk.h>
 #include <meridian/core/window.h>
@@ -182,7 +183,8 @@ struct Renderer::Impl {
   VkPipeline pathBouncePipeline = VK_NULL_HANDLE;
   Buffer pathRays; // PathRay, one a pixel
   bool pathsCut() const {
-    return pathTracing && pathMemory && pathSamples == 1 && cloudsEnabled && clouds.grownLayers > 0;
+    return pathTracing && pathMemory && pathSamples == 1 && pathBounces > 1 && cloudsEnabled &&
+           clouds.grownLayers > 0;
   }
   bool radianceStale = true; // of another place or time: emptied before use
   AaSettings rasterAa; // to return to: path tracing turns Ray Reconstruction on
@@ -634,6 +636,12 @@ struct Renderer::Impl {
   uint32_t cloudShadeLayers = 0;
   uint32_t cloudShadeTurn = 0;
   bool cloudShadeStale = true;
+  std::array<float, kMaxCloudLayers> cloudShadeBottoms{};
+  double cloudShadeSeconds = 0.0;
+  int64_t cloudShadeCorner[2] = {}; // of the lowest layer's near window (texels)
+  // The main light moved by more than a degree since the last frame, or changed.
+  bool sunJumped = false;
+  Vec3 mainLightBefore{};
   VkPipeline cloudShadowBlurPipeline = VK_NULL_HANDLE;
   // Cloud march output, [0] quarter and [1] half resolution (inside the
   // layer): luminance + transmittance and mean cloud depth, sized like the
@@ -644,6 +652,9 @@ struct Renderer::Impl {
   // resolve and composite share the layout.
   std::array<Image, 2> cloudColor;
   std::array<Image, 2> cloudDepth;
+  std::array<Image, 2> cloudBlocks; // what is known of each block (clouds_temporal.glsl)
+  Buffer cloudMarchList; // CloudMarchList
+  VkPipeline cloudPlanPipeline = VK_NULL_HANDLE;
   std::array<std::array<Image, 2>, 2> cloudHistory;
   std::array<std::array<Image, 2>, 2> cloudHistoryDepth;
   VkDescriptorSetLayout cloudMarchSetLayout = VK_NULL_HANDLE;
@@ -671,6 +682,7 @@ struct Renderer::Impl {
     // Fills the staging buffer; the moment is drawable once all of it is uploaded.
     std::future<void> loading;
     uint32_t uploaded = 0; // of kCloudUploads
+    uint64_t copiedIn = 0; // the last frame that copied from the staging buffer
   };
   // One series; in memory only while its family needs it (GpuCloudSky).
   struct GrownSeries {
@@ -687,7 +699,9 @@ struct Renderer::Impl {
     float size = 0.0f;
     float shade = 0.0f;
     float middle[2] = {}; // of its clouds, in shares of the block
+    std::future<void> making; // its images and buffers
     bool resident = false;
+    bool placed = false; // its moments have been asked for since
     bool drawable = false; // the moments around now are in place
     // Frames since anything asked for it.
     uint32_t idle = 0;
@@ -702,6 +716,8 @@ struct Renderer::Impl {
     uint32_t lightPass = 0;
     uint32_t lightPart = 0;
     uint32_t lightParts = 1;
+    double lightDone = 0.0; // times over, to compare with the others'
+    uint32_t fineBricks = 0; // of the finest level, at most
     double airSeconds = -1.0; // the game time its air was last brought up to
     uint32_t airStage = 0; // of doing so; 0: done
     // Passes behind the grid's mean, and the sun it was lit by.
@@ -723,10 +739,11 @@ struct Renderer::Impl {
     CloudCover::Place place{};
   };
   std::vector<GrownFamily> grownFamilies;
+  std::vector<std::future<void>> cloudsLeaving; // what dropped series held
+  std::optional<Weather> weatherNow; // setWeather's
   GpuGrownClouds grownGpu; // the layers drawn now
   std::array<uint32_t, kMaxCloudLayers> grownLayerFamily{};
   uint32_t lightTurn = 0;
-  uint32_t lightSkies = 1; // that take turns
   float cloudFrameSeconds = 1.0f / 60.0f; // smoothed
   double cloudSeconds = 0.0; // game time
   double cloudSecondsBefore = 0.0; // the last frame's
@@ -741,6 +758,8 @@ struct Renderer::Impl {
   // The resolution last frame's history was resolved at (none yet: 2).
   uint32_t cloudHistoryResolution = 2;
   uint32_t cloudRests = 1; // CloudConstants::rests
+  uint32_t cloudBlock = 0; // CloudConstants::block, the last frame's
+  uint64_t cloudBlockSince = 0; // and the frame it changed
   // Bottom and top (m) of the cloud layer at the camera, from setWeather.
   float cameraCloudLayer[2] = {};
   // Last frame's cloud wind offset modulo a short period, for the
@@ -802,13 +821,15 @@ struct Renderer::Impl {
                           VkExtent3D cells, bool wait);
   void updateCloudAir(VkCommandBuffer cmd, const FrameData &frame, uint32_t sky, bool wait);
   // Its textures, buffers and light grid, and back.
-  void loadCloudSeries(uint32_t sky);
+  void makeCloudSeries(GrownSeries &series);
+  bool loadCloudSeries(uint32_t sky, bool wait);
+  bool roomForClouds(const GrownSeries &series) const;
   void dropCloudSeries(GrownSeries &series);
   void createCloudLightPipelines();
   static void readCloudMoment(const GrownSeries &series, CloudMoment &moment, int index);
   CloudMoment &cloudMoment(GrownSeries &series, int index, int now);
   // Which skies lie where, and between which of their moments; loads and drops them.
-  void placeGrownClouds(const Weather &weather);
+  void placeGrownClouds(const Weather &weather, Vec3 camera);
   void placeClouds(uint32_t sky, double seconds, bool wait);
   void placeCloudShade(Vec3 sun, Vec3 camera);
   void drawCloudShade(VkCommandBuffer cmd, const FrameData &frame, Vec3 sun);
@@ -818,6 +839,7 @@ struct Renderer::Impl {
   void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, uint32_t sky, bool wait);
   // The light inside the grown clouds, a pass or more per frame.
   void startCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);
+  static float lightWork(const GrownSeries &series);
   void workOnCloudLight(VkCommandBuffer cmd, const FrameData &frame);
   void createGi();
   void destroyGi();

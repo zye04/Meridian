@@ -149,8 +149,10 @@ void CloudCover::chooseKinds(int most) {
           above = std::min(above, covers_[i]);
         }
       }
-      // How far from it the skies on either side are, by how often each shows.
-      sum += above > 1.0f ? a - below : (a - below) * (above - a) / (above - below) * 2.0f;
+      // Too little cloud all over, where none is fuller; between two, the mean is
+      // right and only how far each tile is from it counts, for much less.
+      constexpr float kUneven = 0.2f;
+      sum += above > 1.0f ? a - below : (a - below) * (above - a) / (above - below) * kUneven;
     }
     return sum;
   };
@@ -191,9 +193,11 @@ Vec3 CloudCover::position(const Place &place, uint32_t index) const {
 void CloudCover::pack(uint32_t index) {
   const Corner &corner = corners_[index];
   const auto name = [&](uint8_t sky) { return sky == kNoSky ? kNoSky : first_ + sky; };
-  moved_ = true;
+  const auto cloudy = [](uint32_t skies) { return (skies & 0xffu) != (kNoSky | kNoSky << 4); };
+  const uint32_t was = tiles_[index].skies;
   tiles_[index].skies = name(corner.now) | name(corner.before) << 4 | (tiles_[index].skies & 0xff00u) |
                         static_cast<uint32_t>(std::lround(corner.swept * 65535.0f)) << 16;
+  moved_ = moved_ || cloudy(was) != cloudy(tiles_[index].skies);
 }
 
 // Rays jump clear stretches by it. Squares of the distance add up over the axes.

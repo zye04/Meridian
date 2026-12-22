@@ -7,6 +7,7 @@
 // Radiance is relative to the main light's, as in path_tracing.glsl.
 #ifndef RADIANCE_CACHE_GLSL
 #define RADIANCE_CACHE_GLSL
+#extension GL_KHR_memory_scope_semantics : require
 
 // Must match gpu_types.h.
 const uint kRadianceCells = 1u << 21u;
@@ -35,7 +36,8 @@ uvec2 radianceKey(vec3 p, vec3 normal) {
 int radianceFind(uvec2 key) {
     for (uint i = 0u; i < kRadianceProbes; ++i) {
         uint slot = (key.x + i) & (kRadianceCells - 1u);
-        if (pc.scene.radiance.keys.keys[slot] == key.y) {
+        // Others may be claiming slots meanwhile.
+        if (atomicLoad(pc.scene.radiance.keys.keys[slot], gl_ScopeDevice, 0, 0) == key.y) {
             return int(slot);
         }
     }

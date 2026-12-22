@@ -515,12 +515,11 @@ struct GpuCloudLayer {
   // World heights that hold cloud (m).
   float bottom = 0.0f;
   float top = 0.0f;
-  // Its skies' width, and how many corners of tiles kCloudTilePeriod of it hold
-  // (0: no tiles, `sky` repeats all over).
+  // Its skies' width, and how many corners of tiles kCloudTilePeriod of it hold.
   float tileBlock = 0.0f;
   uint32_t tiles = 0;
   uint32_t firstTile = 0;
-  uint32_t sky = 0;
+  uint32_t spare = 0;
   // The finest cells, the largest extinction of any, the tallest light cell.
   float cell = 1.0f;
   float cellUp = 1.0f;
@@ -1701,8 +1700,13 @@ struct CloudConstants {
   uint32_t block = 1;
   // Frames that share the blocks (CloudSettings::looks).
   uint32_t rests = 1;
+  // The blocks to march (clouds_plan.comp).
+  VkDeviceAddress list = 0;
+  // CloudSettings::rest.
+  uint32_t restMost = 0;
+  uint32_t spare = 0;
 };
-static_assert(sizeof(CloudConstants) == 64);
+static_assert(sizeof(CloudConstants) == 80);
 
 // Must match Material in common.glsl.
 constexpr uint32_t kNoTexture = 0xFFFFFFFFu;

@@ -32,7 +32,7 @@ void buildMips3d(VkCommandBuffer cmd, VkImage image, uint32_t size, uint32_t lev
   }
 }
 
-constexpr uint32_t kCloudMarchBindings = 11;
+constexpr uint32_t kCloudMarchBindings = 12;
 
 VkDescriptorType cloudMarchDescriptorType(uint32_t binding) {
   return binding == 0 || binding == 3 || binding == 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
@@ -107,7 +107,7 @@ void Renderer::Impl::createClouds() {
   check(vkCreateDescriptorSetLayout(dev, &setLayoutInfo, nullptr, &cloudSetLayout),
         "vkCreateDescriptorSetLayout");
   // The generator set, then a march and a star set per resolution and parity.
-  const VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kCloudBindings + 8 * 8},
+  const VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kCloudBindings + 8 * 9},
                                             {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8 * 3}};
   VkDescriptorPoolCreateInfo poolInfo{};
   poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -208,6 +208,7 @@ void Renderer::Impl::createClouds() {
   layoutInfo.pPushConstantRanges = &marchPushRange;
   check(vkCreatePipelineLayout(dev, &layoutInfo, nullptr, &cloudMarchLayout),
         "vkCreatePipelineLayout");
+  cloudPlanPipeline = createComputePipeline(dev, "clouds_plan.comp", cloudMarchLayout);
   cloudMarchPipeline = createComputePipeline(dev, "clouds_march.comp", cloudMarchLayout);
   cloudMarchGrownPipeline = createComputePipeline(dev, "clouds_march_grown.comp", cloudMarchLayout);
   cloudResolvePipeline = createComputePipeline(dev, "clouds_resolve.comp", cloudMarchLayout);
@@ -251,6 +252,7 @@ void Renderer::Impl::destroyClouds() {
   destroyPipeline(dev, cloudRaysPipeline);
   destroyPipeline(dev, cloudResolvePipeline);
   destroyPipeline(dev, cloudMarchPipeline);
+  destroyPipeline(dev, cloudPlanPipeline);
   destroyPipeline(dev, cloudMarchGrownPipeline);
   vkDestroyPipelineLayout(dev, cloudMarchLayout, nullptr);
   vkDestroyDescriptorSetLayout(dev, cloudMarchSetLayout, nullptr);
@@ -371,7 +373,7 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
                           nullptr);
   CloudConstants push;
   push.sceneBuffer = frame.sceneBuffer.address;
-  const bool partial = historyValid && !cloudFieldChanged;
+  const bool partial = historyValid && !cloudFieldChanged && !sunJumped;
   push.historyValid = partial ? 1 : 0;
   push.baseLight = effects.cloudBaseLight;
   push.flatBase = effects.cloudFlatBase;
@@ -401,7 +403,8 @@ void Renderer::Impl::createCloudTargets() {
     const VkExtent3D extent{size.width, size.height, 1};
     cloudColor[r] = createImage(kHdrFormat, extent, kUsage, VK_IMAGE_ASPECT_COLOR_BIT);
     cloudDepth[r] = createImage(VK_FORMAT_R32_SFLOAT, extent, kUsage, VK_IMAGE_ASPECT_COLOR_BIT);
-    images.insert(images.end(), {&cloudColor[r], &cloudDepth[r]});
+    cloudBlocks[r] = createImage(VK_FORMAT_R32_UINT, extent, VK_IMAGE_USAGE_STORAGE_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+    images.insert(images.end(), {&cloudColor[r], &cloudDepth[r], &cloudBlocks[r]});
     for (uint32_t i = 0; i < 2; ++i) {
       cloudHistory[r][i] = createImage(kHdrFormat, extent, kUsage, VK_IMAGE_ASPECT_COLOR_BIT);
       cloudHistoryDepth[r][i] =
@@ -409,6 +412,11 @@ void Renderer::Impl::createCloudTargets() {
       images.insert(images.end(), {&cloudHistory[r][i], &cloudHistoryDepth[r][i]});
     }
   }
+  cloudMarchList = createBuffer(16 + VkDeviceSize{4} * renderExtent.width * renderExtent.height,
+                                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                                    VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                0);
   submitNow([&](VkCommandBuffer cmd) {
     for (const Image *image : images) {
       transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -432,7 +440,8 @@ void Renderer::Impl::createCloudTargets() {
           {VK_NULL_HANDLE, hdr.view, VK_IMAGE_LAYOUT_GENERAL},
           {VK_NULL_HANDLE, motion.view, VK_IMAGE_LAYOUT_GENERAL},
           {VK_NULL_HANDLE, skyCapture.view, VK_IMAGE_LAYOUT_GENERAL},
-          {VK_NULL_HANDLE, transparencyMask.view, VK_IMAGE_LAYOUT_GENERAL}};
+          {VK_NULL_HANDLE, transparencyMask.view, VK_IMAGE_LAYOUT_GENERAL},
+          {VK_NULL_HANDLE, cloudBlocks[r].view, VK_IMAGE_LAYOUT_GENERAL}};
       VkWriteDescriptorSet writes[kCloudMarchBindings]{};
       for (uint32_t b = 0; b < kCloudMarchBindings; ++b) {
         writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -453,10 +462,15 @@ void Renderer::Impl::createCloudTargets() {
 }
 
 void Renderer::Impl::destroyCloudTargets() {
+  if (cloudMarchList.buffer != VK_NULL_HANDLE) {
+    destroyBuffer(cloudMarchList);
+    cloudMarchList = {};
+  }
   for (uint32_t r = 0; r < 2; ++r) {
     if (cloudColor[r].image != VK_NULL_HANDLE) {
       destroyImage(cloudColor[r]);
       destroyImage(cloudDepth[r]);
+      destroyImage(cloudBlocks[r]);
       for (uint32_t i = 0; i < 2; ++i) {
         destroyImage(cloudHistory[r][i]);
         destroyImage(cloudHistoryDepth[r][i]);
@@ -534,19 +548,41 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec
     cloudRests /= 2;
   }
   constexpr uint64_t kSettled = 8; // frames
-  const bool settled = push.historyValid != 0 && frameNumber - cutFrame >= kSettled;
+  if (push.block != cloudBlock) {
+    cloudBlock = push.block;
+    cloudBlockSince = frameNumber;
+  }
+  const bool settled = push.historyValid != 0 &&
+                       frameNumber - std::max(cutFrame, cloudBlockSince) >= kSettled;
   push.rests = clouds.grownLayers > 0 && settled ? cloudRests : 1;
+  push.restMost = clouds.grownLayers > 0 && settled ? static_cast<uint32_t>(std::clamp(cloudSettings.rest, 0, 3)) : 0;
+  push.list = cloudMarchList.address;
   cloudHistoryResolution = r;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   const VkExtent2D size = cloudTargetExtent(renderExtent, r);
+  // Which blocks to march.
+  constexpr std::array<uint32_t, 4> kNone{0, 1, 1, 0};
+  memoryBarrier(cmd, kCompute | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT);
+  vkCmdUpdateBuffer(cmd, cloudMarchList.buffer, 0, sizeof(kNone), kNone.data());
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kCompute, kStorage);
+  const uint32_t plan = 8 * push.block;
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudPlanPipeline);
+  vkCmdDispatch(cmd, (size.width + plan - 1) / plan, (size.height + plan - 1) / plan, 1);
+  memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                kCompute | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
   const VkPipeline march = clouds.grownLayers > 0 ? cloudMarchGrownPipeline : cloudMarchPipeline;
   for (VkPipeline pipeline : {march, cloudResolvePipeline}) {
     bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    const uint32_t group = pipeline == march ? 8 * push.block : 8;
-    const uint32_t wide = pipeline == march ? group * push.rests : group;
-    vkCmdDispatch(cmd, (size.width + wide - 1) / wide, (size.height + group - 1) / group, 1);
+    if (pipeline == march) {
+      vkCmdDispatchIndirect(cmd, cloudMarchList.buffer, 0);
+    } else {
+      vkCmdDispatch(cmd, (size.width + 7) / 8, (size.height + 7) / 8, 1);
+    }
     const bool cut = pipeline == march && pathsCut();
     if (cut) {
       // The paths' bounced rays, and those that remember light for the next frame,

@@ -386,6 +386,7 @@ void Runner::startView() {
   run_ = &view.options.run;
   runGame_ = view.options.game.get();
   renderer.cut();
+  latestPasses_.clear();
   putCommandLine(settings, *run_);
   settings.resolve();
   const control::Registry &registry = settings.registry();

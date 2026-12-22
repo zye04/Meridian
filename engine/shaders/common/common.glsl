@@ -546,12 +546,11 @@ struct CloudLayer {
     // World heights that hold cloud (m).
     float bottom;
     float top;
-    // Its skies' width, and how many corners of tiles 64 of it hold (0: no
-    // tiles, `sky` repeats all over).
+    // Its skies' width, and how many corners of tiles 64 of it hold.
     float tileBlock;
     uint tiles;
     uint firstTile;
-    uint sky;
+    uint spare;
     // Alike in all its skies: the finest cells (m), how many levels; the largest
     // extinction (1/m) of any, and the tallest cell of their light.
     float cell;

@@ -290,9 +290,6 @@ struct CloudSettings {
   // Seconds the last moment of a series takes to dissolve into its first. Read
   // when the series loads.
   float loopFade = 20.0f;
-  // The block of sky lies shifted from place to place, so that it doesn't repeat
-  // in rows.
-  bool shuffle = true;
   // Turbulence finer than the grid they grew on, seen up close: times what
   // eddies there would do (0: none).
   float eddies = 1.0f;
@@ -302,6 +299,8 @@ struct CloudSettings {
   // Times a second each pixel is marched, about, once the frame rate allows more:
   // then only a half or a quarter of the blocks take their turn in a frame.
   float looks = 8.0f;
+  // Times that is halved, at most, where clouds are even and change little (0-3).
+  int rest = 2;
   int steps = 768; // most along one view ray
   float stride = 1.0f; // times how far apart they are in cloud
   int raySteps = 8; // along one, for their shadows through the haze; 0: none

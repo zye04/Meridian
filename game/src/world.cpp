@@ -60,19 +60,20 @@ meridian::Vec3 grassMatColor(const WorldOptions &options) {
           sward.z * kGrassMatShade.z * grass.z * kGrassMatAlbedo.z};
 }
 
-// Loads one cooked ground texture set from assets/terrain/<id>/, its base
-// color scaled from its mean (albedo.txt, linear RGB) 85% of the way to
-// `target`, so neighbouring layers match and a hint of each one's own tint
-// stays. Returns nothing (after saying which file) if any file is missing.
-std::optional<meridian::TerrainLayer> loadTerrainLayer(meridian::Renderer &renderer,
-                                                       const char *id, float tileSize,
-                                                       float heightScale,
-                                                       meridian::Vec3 target) {
-  const auto directory = std::filesystem::path(MERIDIAN_ASSET_DIR) / "terrain" / id;
+// The pictures of a terrain layer, on their way from its folder in assets/terrain.
+struct TerrainLayerFiles {
+  std::filesystem::path directory;
+  std::future<meridian::TextureData> baseColor, normal, arm, height;
+};
+
+// Nothing (after saying which file) if any is missing.
+std::optional<TerrainLayerFiles> readTerrainLayer(const char *id) {
+  TerrainLayerFiles files;
+  files.directory = std::filesystem::path(MERIDIAN_ASSET_DIR) / "terrain" / id;
   const char *names[] = {"base_color.ktx2", "normal.ktx2", "arm.ktx2", "height.ktx2",
                          "albedo.txt"};
   for (const char *name : names) {
-    const auto path = directory / name;
+    const auto path = files.directory / name;
     if (!std::filesystem::exists(path)) {
       std::printf("Missing %s; terrain stays procedural (see "
                   "tools/fetch-sample-assets.sh)\n",
@@ -80,19 +81,28 @@ std::optional<meridian::TerrainLayer> loadTerrainLayer(meridian::Renderer &rende
       return std::nullopt;
     }
   }
-  auto load = [&](const char *name, meridian::ColorSpace colorSpace) {
-    return renderer.uploadTexture(
-        meridian::loadKtx2(directory / (std::string(name) + ".ktx2"), colorSpace));
-  };
+  files.baseColor = meridian::loadKtx2Async(files.directory / names[0], meridian::ColorSpace::Srgb);
+  files.normal = meridian::loadKtx2Async(files.directory / names[1], meridian::ColorSpace::Linear);
+  files.arm = meridian::loadKtx2Async(files.directory / names[2], meridian::ColorSpace::Linear);
+  files.height = meridian::loadKtx2Async(files.directory / names[3], meridian::ColorSpace::Linear);
+  return files;
+}
+
+// Loads one cooked ground texture set from assets/terrain/<id>/, its base
+// color scaled from its mean (albedo.txt, linear RGB) 85% of the way to
+// `target`, so neighbouring layers match and a hint of each one's own tint
+// stays.
+meridian::TerrainLayer loadTerrainLayer(meridian::Renderer &renderer, TerrainLayerFiles files,
+                                        float tileSize, float heightScale, meridian::Vec3 target) {
   meridian::TerrainLayer layer;
-  layer.baseColor = load("base_color", meridian::ColorSpace::Srgb);
-  layer.normal = load("normal", meridian::ColorSpace::Linear);
-  layer.arm = load("arm", meridian::ColorSpace::Linear);
-  layer.height = load("height", meridian::ColorSpace::Linear);
+  layer.baseColor = renderer.uploadTexture(files.baseColor.get());
+  layer.normal = renderer.uploadTexture(files.normal.get());
+  layer.arm = renderer.uploadTexture(files.arm.get());
+  layer.height = renderer.uploadTexture(files.height.get());
   layer.tileSize = tileSize;
   layer.heightScale = heightScale;
   float mean[3] = {};
-  if (FILE *file = std::fopen((directory / "albedo.txt").c_str(), "r")) {
+  if (FILE *file = std::fopen((files.directory / "albedo.txt").c_str(), "r")) {
     const int read = std::fscanf(file, "%f %f %f", &mean[0], &mean[1], &mean[2]);
     std::fclose(file);
     const float wanted[3] = {target.x, target.y, target.z};
@@ -815,14 +825,23 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
       material.swardFarDistance = 400.0f;
     }
   }
+  // All read at once, then taken in turn.
   bool layersLoaded = true;
+  std::vector<TerrainLayerFiles> layerFiles;
   for (const Role &role : roles) {
+    for (const auto &variant : role.variants) {
+      auto files = layersLoaded ? readTerrainLayer(variant.id) : std::nullopt;
+      layersLoaded = files.has_value();
+      if (files) {
+        layerFiles.push_back(std::move(*files));
+      }
+    }
+  }
+  for (size_t next = 0; const Role &role : roles) {
     for (const auto &[id, tileSize, depth] : role.variants) {
-      auto layer = layersLoaded ? loadTerrainLayer(renderer, id, tileSize, depth, role.target)
-                                : std::nullopt;
-      layersLoaded = layer.has_value();
-      if (layer) {
-        material.layers[static_cast<size_t>(role.role)].push_back(*layer);
+      if (layersLoaded) {
+        material.layers[static_cast<size_t>(role.role)].push_back(
+            loadTerrainLayer(renderer, std::move(layerFiles[next++]), tileSize, depth, role.target));
       }
     }
   }

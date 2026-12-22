@@ -351,14 +351,14 @@ vec3 toWholePlant(RayHit hit) {
 #endif
 
 #ifdef SURFACE_FRAGMENT
-// What all further bounces come to at a surface, where that is known: but not for
-// a mirror's ray, nor, with `strict`, where the path has gone so short a way that
+// What all further bounces come to at a surface, where that is known: with
+// `strict`, not for a mirror's ray, nor where the path has gone so short a way that
 // the cell is mostly the surface it comes from. From a place up to half a cell off
 // (`u`), so that cells' edges turn to noise.
 bool rememberedLight(RayHit hit, float spread, vec2 u, bool strict, out vec3 light) {
     light = vec3(0.0);
     float cell = radianceCellSize(hit.position);
-    if ((strict && hit.t <= kRadianceNear * cell) || spread < 0.5 * kDiffuseSpread) {
+    if (strict && (hit.t <= kRadianceNear * cell || spread < 0.5 * kDiffuseSpread)) {
         return false;
     }
     vec2 aside = (u - 0.5) * cell;

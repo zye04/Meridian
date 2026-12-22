@@ -1,0 +1,43 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "clouds_temporal.glsl"
+
+// Lists the blocks of pixels whose clouds are marched this frame: those that show
+// edges or change each time around, even ones less often (clouds_resolve.comp says
+// which), and clouds_march.comp runs for these alone. Which frame a block has its turn in
+// is spread evenly, so that every frame has about as many.
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+layout(set = 2, binding = 2, r32f) uniform readonly image2D cloudDepth;
+layout(set = 2, binding = 11, r32ui) uniform readonly uimage2D blockState;
+
+shared uint due[64];
+shared uint found;
+shared uint first;
+
+void main() {
+    if (gl_LocalInvocationIndex == 0u) {
+        found = 0u;
+    }
+    barrier();
+    ivec2 block = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 blocks = (imageSize(cloudDepth) + int(pc.block) - 1) / int(pc.block);
+    if (all(lessThan(block, blocks))) {
+        uint every = cloudEvery(imageLoad(blockState, block).r);
+        if ((pc.scene.frameIndex + cloudBlockOrder(block)) % every == 0u) {
+            due[atomicAdd(found, 1u)] = uint(block.x) | uint(block.y) << 16u;
+        }
+    }
+    barrier();
+    if (gl_LocalInvocationIndex == 0u && found > 0u) {
+        first = atomicAdd(pc.list.count, found);
+        atomicMax(pc.list.groups, (first + found + 63u) / 64u);
+    }
+    barrier();
+    if (gl_LocalInvocationIndex < found) {
+        pc.list.blocks[first + gl_LocalInvocationIndex] = due[gl_LocalInvocationIndex];
+    }
+}

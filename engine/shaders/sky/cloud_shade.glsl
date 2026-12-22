@@ -8,6 +8,9 @@
 
 const int kCloudShadeSize = 1024; // texels; must match gpu_types.h
 const vec2 kCloudShadeTexel = vec2(25.0, 160.0); // m
+// Texels this near a window's edge may still be another place's: a camera on the
+// move brings them in faster than their turn comes (drawCloudShade).
+const float kCloudShadeEdge = 0.06;
 
 // Toward the sun, held above the horizon as cloudLayerShade does.
 vec3 cloudShadeSun() {
@@ -29,7 +32,7 @@ float cloudShade(vec3 world) {
             bool found = false;
             for (int m = 0; m < 2 && !found; ++m) {
                 vec2 uv = (enters - layer.shadeCorner[m]) / (float(kCloudShadeSize) * kCloudShadeTexel[m]);
-                if (all(greaterThan(uv, vec2(0.02))) && all(lessThan(uv, vec2(0.98)))) {
+                if (all(greaterThan(uv, vec2(kCloudShadeEdge))) && all(lessThan(uv, vec2(1.0 - kCloudShadeEdge)))) {
                     depth += textureLod(textures[pc.scene.clouds.shade + uint(m)], uv + layer.shadeBase[m], 0.0)[l];
                     found = true;
                 }

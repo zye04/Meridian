@@ -57,6 +57,27 @@ TEST_CASE("cloud cover: as much lies over the land as the weather asks for") {
   }
 }
 
+TEST_CASE("cloud cover: a few kinds of sky still make up the cover asked for") {
+  // The game's own low skies (presets/skies.json), three of them in memory.
+  const std::vector<float> covers{0.2f, 0.3f, 0.38f, 0.86f, 1.0f};
+  for (const float strength : {0.0f, 1.0f}) {
+    for (const float asked : {0.1f, 0.25f, 0.42f, 0.5f, 0.6f, 0.72f, 0.93f}) {
+      CAPTURE(strength);
+      CAPTURE(asked);
+      CloudSpread spread;
+      spread.strength = strength;
+      CloudCover cover(1, kBlock, covers, 0);
+      cover.update({}, [&](Vec3) { return asked; }, spread, 0.0, 0);
+      CHECK(std::popcount(cover.kinds()) <= 3);
+      float mean = 0.0f;
+      for (uint32_t i = 0; i < covers.size(); ++i) {
+        mean += covers[i] * share(cover, i);
+      }
+      CHECK(std::abs(mean - asked) < 0.05f);
+    }
+  }
+}
+
 TEST_CASE("cloud cover: a clear sky is clear and a full one full everywhere") {
   CHECK(share(settled(0.0f), kNoSky) == 1.0f);
   CHECK(settled(0.0f).kinds() == 0);

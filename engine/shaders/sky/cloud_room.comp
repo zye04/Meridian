@@ -23,6 +23,11 @@ layout(push_constant) uniform CloudLightConstants {
 const int kReach = 20; // cells; must match kCloudRoomReach in cloud_volume.glsl
 const float kNone = 1e4;
 
+// A block repeats sideways.
+int wrapped(int i, int across) {
+    return (i % across + across) % across;
+}
+
 // Cells between two that lie n apart.
 float between(int n) {
     return float(max(abs(n) - 1, 0));
@@ -35,7 +40,7 @@ bool holdsCloud(ivec3 cell) {
         for (int y = -1; y <= 2; ++y) {
             for (int x = -1; x <= 2; ++x) {
                 ivec3 at = cell * 2 + ivec3(x, y, z);
-                at.xy = (at.xy + size.xy) % size.xy;
+                at.xy = ivec2(wrapped(at.x, size.x), wrapped(at.y, size.y));
                 if (at.z >= 0 && at.z < size.z && imageLoad(air, at).r > 0.0) {
                     return true;
                 }
@@ -58,13 +63,13 @@ void main() {
     float least = kNone;
     if (pc.pass == 1u) {
         for (int n = -kReach; n <= kReach; ++n) {
-            float held = imageLoad(across, ivec3((id.x + n + size.x) % size.x, id.yz)).r;
+            float held = imageLoad(across, ivec3(wrapped(id.x + n, size.x), id.yz)).r;
             least = min(least, held + between(n) * between(n));
         }
         imageStore(along, id, vec4(least));
     } else if (pc.pass == 2u) {
         for (int n = -kReach; n <= kReach; ++n) {
-            float held = imageLoad(along, ivec3(id.x, (id.y + n + size.y) % size.y, id.z)).r;
+            float held = imageLoad(along, ivec3(id.x, wrapped(id.y + n, size.y), id.z)).r;
             least = min(least, held + between(n) * between(n));
         }
         imageStore(across, id, vec4(least));
@@ -73,8 +78,8 @@ void main() {
             float up = between(z - id.z) * pc.weight;
             least = min(least, imageLoad(across, ivec3(id.xy, z)).r + up * up);
         }
-        // Rounded down.
-        float share = min(sqrt(least) / float(kReach), 1.0);
+        // Rounded down; no farther than was looked, where cells are flat.
+        float share = min(sqrt(least) / float(kReach), min(pc.weight, 1.0));
         imageStore(room, id, vec4(floor(share * 255.0) / 255.0));
     }
 }

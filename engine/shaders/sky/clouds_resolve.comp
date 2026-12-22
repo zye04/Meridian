@@ -23,6 +23,7 @@ layout(set = 2, binding = 3) uniform sampler2D historyColor;
 layout(set = 2, binding = 4) uniform sampler2D historyDepth;
 layout(set = 2, binding = 5, rgba16f) uniform writeonly image2D resolvedColor;
 layout(set = 2, binding = 6, r32f) uniform writeonly image2D resolvedDepth;
+layout(set = 2, binding = 11, r32ui) uniform uimage2D blockState;
 
 // Weight of this frame: the flicker of the output is about this weight times
 // the spread of the jittered samples, so a still view keeps a long history;
@@ -33,6 +34,10 @@ const vec2 kCurrentWeightInLayer = vec2(0.04, 0.25);
 // Motion (texels per frame) at which the weight is the moving one.
 const float kMovingTexels = 0.5;
 const float kVarianceGamma = 2.0;
+// Clouds that differ by less than this around a pixel, and from what was there
+// before (shares of their brightness, or of what shows through), are looked at half
+// as often, a quarter, an eighth.
+const vec3 kEven = vec3(0.10, 0.05, 0.02);
 
 // 9-tap Catmull-Rom (as taa.comp): bilinear would blur the history a little
 // every frame.
@@ -83,20 +88,21 @@ shared vec4 aroundColor[kAround * kAround];
 shared float aroundDepth[kAround * kAround];
 shared bool aroundSky[kAround * kAround]; // looked past every surface
 shared ivec2 aroundTurn[kAround * kAround]; // the pixel of its block
+shared uint aroundState[kAround * kAround];
 
 void main() {
     ivec2 size = imageSize(cloudColor);
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     int block = int(pc.block);
     ivec2 lowSize = (size + block - 1) / block;
-    uint frame = pc.scene.frameIndex + 64u; // some blocks were last marched before
     ivec2 first = ivec2(gl_WorkGroupID.xy) * 8 / block - 1;
     int across = 8 / block + 2;
     for (int i = int(gl_LocalInvocationIndex); i < across * across; i += 64) {
         ivec2 p = clamp(first + ivec2(i % across, i / across), ivec2(0), lowSize - 1);
         aroundColor[i] = imageLoad(cloudColor, p);
         aroundDepth[i] = imageLoad(cloudDepth, p).r;
-        aroundTurn[i] = cloudTurn(cloudMarchedIn(p, frame));
+        aroundState[i] = imageLoad(blockState, p).r;
+        aroundTurn[i] = cloudTurn(cloudBlockTurn(aroundState[i]));
         aroundSky[i] = texelFetch(sceneDepth, min(p * block + aroundTurn[i], size - 1), 0).r == 0.0;
     }
     barrier();
@@ -106,7 +112,8 @@ void main() {
     ivec2 low = id / block;
     int own = (low.y - first.y) * across + low.x - first.x;
     ivec2 marched = min(low * block + aroundTurn[own], size - 1);
-    bool fresh = marched == id && cloudMarchedIn(low, frame) == frame;
+    uint state = aroundState[own];
+    bool fresh = marched == id && cloudBlockFresh(state);
     // The nearest texel that looked past the same kind of thing, sky or surface.
     int like = own;
     if (!fresh) {
@@ -132,6 +139,12 @@ void main() {
 
     // Neighborhood statistics over the texels cut like this one (a cut
     // texel says nothing about the clouds behind its surface).
+    // Blocks that rested this frame hold what lay here some frames ago: as good as
+    // new in a view that stands still, another place's in one that moves.
+    vec2 pixelUv = (vec2(id) + 0.5) / vec2(size);
+    vec4 cameFrom = cloudPreviousClip(cloudRay(pixelUv), depth);
+    bool moves = length((cameFrom.xy / cameFrom.w * 0.5 + 0.5 - pixelUv) * vec2(size)) > kMovingTexels;
+    float exposureSince = pc.scene.exposure.exposure / pc.scene.exposure.previousExposure;
     vec4 mean = vec4(0.0);
     vec4 meanSquared = vec4(0.0);
     float count = 0.0;
@@ -147,18 +160,21 @@ void main() {
             float d = aroundDepth[own + y * across + x];
             if ((d < 0.0) == cut) {
                 vec4 c = aroundColor[own + y * across + x];
-                mean += c;
-                meanSquared += c * c;
-                count += 1.0;
+                bool rested = !cloudBlockFresh(aroundState[own + y * across + x]);
+                c.rgb *= rested ? exposureSince : 1.0;
+                float counts = rested && moves ? 0.02 : 1.0;
+                mean += c * counts;
+                meanSquared += c * c * counts;
+                count += counts;
                 vec2 off = max(2.0 - abs(vec2(p * block + aroundTurn[own + y * across + x] - id)) / float(block), 0.0);
-                float w = off.x * off.y + 1e-4;
+                float w = (off.x * off.y + 1e-4) * counts;
                 tent += c * w;
                 tentWeight += w;
                 nearbyDepth = max(nearbyDepth, cloudDistance(d));
             }
         }
     }
-    mean /= max(count, 1.0);
+    mean /= max(count, 1e-3);
 
     // Clear texels next to clouds move with them.
     float reprojectDepth = depth > 0.0 ? depth : nearbyDepth;
@@ -174,6 +190,9 @@ void main() {
         // a single frame's jitter noise (a new resolution, disocclusion).
         imageStore(resolvedColor, id, tent / tentWeight);
         imageStore(resolvedDepth, id, vec4(stored));
+        if (fresh) {
+            imageStore(blockState, low, uvec4(cloudBlockState(cloudBlockTurn(state), 0u)));
+        }
         return;
     }
 
@@ -181,10 +200,21 @@ void main() {
     vec4 history = sampleCatmullRom(previousUv, vec2(size));
     // Pre-exposed by last frame's exposure.
     history.rgb *= pc.scene.exposure.exposure / pc.scene.exposure.previousExposure;
+    if (fresh) {
+        vec3 light = max(sigma.rgb, abs(current.rgb - history.rgb)) / (max(mean.r, max(mean.g, mean.b)) + 0.02);
+        float differs = max(max(light.r, max(light.g, light.b)), max(sigma.a, abs(current.a - history.a)));
+        uint halved = differs < kEven.z ? 3u : differs < kEven.y ? 2u : differs < kEven.x ? 1u : 0u;
+        halved = min(halved, min((state >> 30u) + 1u, pc.restMost)); // back at once, on by one
+        imageStore(blockState, low, uvec4(cloudBlockState(cloudBlockTurn(state), halved)));
+    }
     // The box can reach below zero at high-contrast edges: clamping after
     // the clip keeps a dim channel from going negative, which the composite
     // clamps per channel, leaving saturated (blue) texels.
-    history = clipToBox(history, mean - kVarianceGamma * sigma, mean + kVarianceGamma * sigma);
+    // Only as far as there are blocks to go by: in a view that moves, where all around
+    // rested, what they hold is another place's, and the history, which moved along, is
+    // better.
+    vec4 held = clipToBox(history, mean - kVarianceGamma * sigma, mean + kVarianceGamma * sigma);
+    history = mix(history, held, moves ? smoothstep(1.0, 3.0, count) : 1.0);
     history = vec4(max(history.rgb, 0.0), clamp(history.a, 0.0, 1.0));
 
     // History depth: the gathered texels weighted bilinearly and by opacity
@@ -202,7 +232,7 @@ void main() {
     float motion = length((previousUv - uv) * vec2(size));
     float w = mix(currentWeight.x, currentWeight.y, min(motion / kMovingTexels, 1.0));
     // Seen less often, each look counts for more: for the frames missed in half.
-    w = fresh ? 1.0 - pow(1.0 - w, 0.5 + 0.5 * float(block * block) * float(pc.rests)) : 0.0;
+    w = fresh ? 1.0 - pow(1.0 - w, 0.5 + 0.5 * float(block * block) * float(cloudEvery(state))) : 0.0;
     vec4 resolved = mix(history, current, w);
     float currentOpacity = (1.0 - current.a) * w;
     float historyOpacity = (1.0 - history.a) * (1.0 - w);

@@ -159,13 +159,13 @@ float cloudTileWay(float far, float side, float block) {
 CloudTiles cloudTiles(vec3 p) {
     CloudLayer l = pc.scene.clouds.grown.layers[grownLayer];
     CloudTiles tiles;
-    tiles.sky = int[3](int(l.sky), -1, -1);
+    tiles.sky = int[3](-1, -1, -1);
     tiles.shift = vec2[3](vec2(0.0), vec2(0.0), vec2(0.0));
     tiles.share = float[3](1.0, 0.0, 0.0);
     tiles.edge = float[3](1.0, 1.0, 1.0);
     tiles.starts = float[3](0.0, 1e9, 1e9);
     tiles.alone = 1e9;
-    if (l.tiles == 0u) {
+    if (l.levels == 0u) {
         return tiles;
     }
     float side = 64.0 * l.tileBlock / float(l.tiles); // the offset's period, 64 blocks
@@ -246,6 +246,9 @@ const float kCloudEddyMost = 0.8; // the noise is hardly ever longer
 const float kCloudFineEddies = 6.7; // times finer
 float cloudFineEddies = 0.0; // 0-1
 
+// How far (m) they carried the place asked last.
+vec3 cloudCarried = vec3(0.0);
+
 // Set by the view march, which asks only where cloudRoom found cloud about: places
 // then aren't looked up once more to see if there is any.
 bool cloudKnownNear = false;
@@ -253,6 +256,7 @@ bool cloudKnownNear = false;
 // A place as the finer eddies leave it. They ride with the air: `p` is where it
 // is at the moment asked; `stirred`: how turbulent the air is (markWindTurbulence).
 CloudPlace cloudEddyPlace(CloudVolumeBuffer volume, vec3 p, int level, float stirred) {
+    cloudCarried = vec3(0.0);
     stirred = max(stirred - 0.1, 0.0) / 0.9; // too little to see
     if (stirred * cloudEddies <= 0.0) {
         return cloudPlace(volume, p, level);
@@ -269,7 +273,8 @@ CloudPlace cloudEddyPlace(CloudVolumeBuffer volume, vec3 p, int level, float sti
         carried += cloudFineEddies * 0.29 * // kCloudFineEddies^-0.65
                    textureLod(textures3D[pc.scene.clouds.eddyNoise], p.zxy * (kCloudFineEddies / tile), 0.0).xyz;
     }
-    return cloudPlace(volume, p + stirred * cloudEddies * kCloudEddyReach * tile * carried, level);
+    cloudCarried = stirred * cloudEddies * kCloudEddyReach * tile * carried;
+    return cloudPlace(volume, p + cloudCarried, level);
 }
 
 // The clouds between two moments of their series: each point looks back along
@@ -294,9 +299,11 @@ vec4 cloudWind(CloudVolumeBuffer volume, vec3 p) {
     return textureLod(textures3D[nonuniformEXT(volume.wind)], uvw, 0.0) * vec4(vec3(volume.windPeak), 1.0);
 }
 
-// The wind at the last spot; with cloudHoldWind, at those that follow too: the
-// first steps toward the sun stay within the wind grid's cell.
+// The wind at the last spot, and where the eddies carried it in the moment before
+// and the one after; with cloudHoldWind, so it is at those that follow: the first
+// steps toward the sun stay within the wind grid's cell and move as one.
 vec4 cloudLastWind = vec4(0.0);
+vec3 cloudHeld[2] = vec3[2](vec3(0.0), vec3(0.0));
 bool cloudHoldWind = false;
 
 CloudSpot cloudSpot(CloudVolumeBuffer volume, vec3 p, int level) {
@@ -329,8 +336,15 @@ CloudSpot cloudSpot(CloudVolumeBuffer volume, vec3 p, int level) {
     }
     vec4 wind = cloudLastWind;
     vec3 move = wind.xyz * volume.interval;
+    if (cloudHoldWind) {
+        spot.before = cloudPlace(volume, p - move * phase + cloudHeld[0], level);
+        spot.after = cloudPlace(next, p + move * (1.0 - phase) + cloudHeld[1], level);
+        return spot;
+    }
     spot.before = cloudEddyPlace(volume, p - move * phase, level, wind.w);
+    cloudHeld[0] = cloudCarried;
     spot.after = cloudEddyPlace(next, p + move * (1.0 - phase), level, wind.w);
+    cloudHeld[1] = cloudCarried;
     return spot;
 }
 
@@ -381,38 +395,6 @@ float cloudSpotGap(CloudVolumeBuffer volume, CloudSpot spot, vec3 direction, int
 float cloudVolumeExtinction(CloudVolumeBuffer volume, vec3 p, int level) {
     CloudSpot spot = cloudSpot(volume, p, level);
     return cloudSpotExtinction(volume, spot);
-}
-
-// Walks from p until the optical depth reaches `target`, the clouds end or
-// `reach` (m) or the steps run out. Returns the optical depth passed; travelled: how far it got,
-// at the target if reached. Steps are half a cell of the level.
-float cloudWalk(CloudVolumeBuffer volume, vec3 p, vec3 direction, int level, float jitter,
-                float target, float reach, int steps, out float travelled) {
-    float ds = 0.5 * volume.levels[level].cellUp;
-    float depth = 0.0;
-    float t = 0.0;
-    for (int i = 0; i < steps && t < reach; ++i) {
-        vec3 q = p + direction * (t + jitter * ds);
-        CloudSpot spot = cloudSpot(volume, q, level);
-        if (cloudSpotClear(spot)) {
-            float gap = cloudSpotGap(volume, spot, direction, level);
-            if (gap >= 1e8) {
-                t = reach;
-                break;
-            }
-            t += gap + 0.01;
-            continue;
-        }
-        float passed = cloudSpotExtinction(volume, spot) * ds;
-        if (depth + passed >= target) {
-            travelled = t + ds * (target - depth) / passed;
-            return target;
-        }
-        depth += passed;
-        t += ds;
-    }
-    travelled = min(t, reach);
-    return depth;
 }
 
 // Cells along a side of the blocks cloud_light_air.comp marks.
@@ -536,7 +518,7 @@ vec2 cloudLayerShade(int layer, vec3 world) {
     grownLayer = layer;
     CloudLayer l = pc.scene.clouds.grown.layers[layer];
     vec2 shade = vec2(0.0);
-    if (world.y <= l.top) {
+    if (l.levels > 0u && world.y <= l.top) { // 0: a sky all clear, with none of its own
         vec3 p = cloudVolumePoint(world);
         // From under the horizon it lights the layer about level.
         vec3 sun = normalize(vec3(pc.scene.sunDirection.x, max(pc.scene.sunDirection.y, 0.02), pc.scene.sunDirection.z));
@@ -552,9 +534,9 @@ vec2 cloudLayerShade(int layer, vec3 world) {
             // Where the ray to the sun enters the sky's grid.
             vec3 q = p + sun * (max(volume.bottom - p.y, 0.0) / max(sun.y, 0.02));
             if (q.y <= volume.top) {
-                shade.x += tiles.share[i] * cloudSunDepth(volume, q + vec3(tiles.shift[i].x, 0.0, tiles.shift[i].y));
+                shade.x += tiles.share[i] * tiles.edge[i] * cloudSunDepth(volume, q + vec3(tiles.shift[i].x, 0.0, tiles.shift[i].y));
             }
-            shade.y += tiles.share[i] * pc.scene.clouds.grown.skies[grownSky].shade;
+            shade.y += tiles.share[i] * tiles.edge[i] * pc.scene.clouds.grown.skies[grownSky].shade;
         }
     }
     grownLayer = wasLayer;

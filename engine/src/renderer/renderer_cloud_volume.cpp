@@ -33,6 +33,9 @@ constexpr uint32_t kMovedLightMemory = 128;
 // Parts, one a frame, a pass over the whole grid may be cut into.
 constexpr uint32_t kLeastLightParts = 4;
 constexpr uint32_t kMostLightParts = 32;
+// Frames that going over all skies takes at the least: the clock may run fast, not
+// the GPU.
+constexpr float kLeastLightTurns = 12.0f;
 // Clouds move much less than a cell of their light in this many seconds; the
 // stages of updateCloudAir.
 constexpr double kAirAge = 0.5;
@@ -123,6 +126,9 @@ Renderer::Impl::CloudMoment &Renderer::Impl::cloudMoment(GrownSeries &series, in
     if (found->loading.valid()) {
       found->loading.wait();
     }
+    if (frameNumber - found->copiedIn <= kFramesInFlight) { // the clock jumped: it may still be read
+      check(vkQueueWaitIdle(graphicsQueue), "vkQueueWaitIdle");
+    }
     found->index = index;
     found->uploaded = 0;
     CloudMoment &moment = *found;
@@ -150,6 +156,7 @@ void Renderer::Impl::uploadCloudMoment(VkCommandBuffer cmd, const GrownSeries &s
                             VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
     }
   }
+  moment.copiedIn = frameNumber;
   const uint32_t to = std::min(moment.uploaded + parts, kCloudUploads);
   const uint32_t low = series.atlas.depth * moment.uploaded / kCloudUploads;
   const uint32_t high = series.atlas.depth * to / kCloudUploads;
@@ -185,14 +192,14 @@ void Renderer::Impl::uploadCloudMoment(VkCommandBuffer cmd, const GrownSeries &s
 }
 
 // A part a frame of what has loaded, well before it is drawn: all at once held a
-// frame up by 30 ms. More where more waits.
+// frame up by 30 ms.
 void Renderer::Impl::uploadClouds(VkCommandBuffer cmd) {
   uint32_t waiting = 0;
   GrownSeries *next = nullptr;
   CloudMoment *part = nullptr;
   for (GrownSeries &series : grownSkies) {
     for (CloudMoment &moment : series.moments) {
-      if (!series.resident || moment.index < 0 || moment.uploaded >= kCloudUploads) {
+      if (!series.resident || series.idle > 0 || moment.index < 0 || moment.uploaded >= kCloudUploads) {
         continue;
       }
       ++waiting;
@@ -204,7 +211,8 @@ void Renderer::Impl::uploadClouds(VkCommandBuffer cmd) {
     }
   }
   if (part != nullptr) {
-    uploadCloudMoment(cmd, *next, *part, waiting);
+    constexpr uint32_t kMany = 6; // each has some 300 frames until it is drawn
+    uploadCloudMoment(cmd, *next, *part, waiting > kMany ? 2 : 1);
   }
 }
 
@@ -243,7 +251,7 @@ void Renderer::Impl::placeClouds(uint32_t which, double seconds, bool wait) {
   series.drawable = here;
 }
 
-void Renderer::Impl::placeGrownClouds(const Weather &weather) {
+void Renderer::Impl::placeGrownClouds(const Weather &weather, Vec3 camera) {
   if (grownFamilies.empty()) {
     return;
   }
@@ -259,7 +267,7 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather) {
     GrownFamily &family = grownFamilies[f];
     const float block = grownSkies[family.first].size;
     const Vec3 start = weather.windOffsetModulo(kCloudWindAltitude, double{block} * kCloudTilePeriod);
-    family.place = {{start.x, start.z}, previousCameraPosition};
+    family.place = {{start.x, start.z}, camera};
     uint32_t ready = 0;
     for (uint32_t i = 0; i < family.count; ++i) {
       const GrownSeries &series = grownSkies[family.first + i];
@@ -280,12 +288,16 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather) {
       if (((family.cover.kinds() | shown) >> i & 1u) == 0) {
         continue;
       }
-      asked[sky] = true;
       GrownSeries &series = grownSkies[sky];
-      if (!series.resident || series.idle > 0) { // new, or back before it was dropped
-        if (!series.resident) {
-          loadCloudSeries(sky);
-        }
+      if (!series.resident && !series.making.valid() && !first && !roomForClouds(series)) {
+        continue; // until idle ones are gone; the sky there stays as it is
+      }
+      asked[sky] = true;
+      if (!series.resident && !loadCloudSeries(sky, first)) {
+        continue;
+      }
+      if (!series.placed || series.idle > 0) { // new, or back before it was dropped
+        series.placed = true;
         series.drawable = series.lightStarted = false;
         series.lightCount = series.lightPart = 0;
         series.airSeconds = -1.0;
@@ -302,8 +314,7 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather) {
     layer.offset[1] = start.z;
     layer.bottom = 1e9f;
     layer.tileBlock = block;
-    layer.tiles = cloudSettings.shuffle ? kCloudTiles : 0;
-    layer.sky = family.first + static_cast<uint32_t>(std::countr_zero(shown));
+    layer.tiles = kCloudTiles;
     layer.wind[0] = aloft.x / speed;
     layer.wind[1] = aloft.z / speed;
     layer.peak = 0.0f;
@@ -342,8 +353,8 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather) {
   for (uint32_t sky = 0; sky < grownSkies.size(); ++sky) {
     GrownSeries &series = grownSkies[sky];
     series.idle = asked[sky] ? 0 : series.idle + 1;
-    constexpr uint32_t kIdle = 600; // frames; long after the last that reads it
-    if (series.resident && series.idle > kIdle) {
+    constexpr uint32_t kIdle = 120; // frames; nothing works on it meanwhile
+    if ((series.resident || series.making.valid()) && series.idle > kIdle) {
       dropCloudSeries(series);
     }
   }
@@ -385,10 +396,25 @@ void Renderer::Impl::placeCloudShade(Vec3 sun, Vec3 camera) {
 // After the clouds' light, which it reads; ends with the maps readable.
 void Renderer::Impl::drawCloudShade(VkCommandBuffer cmd, const FrameData &frame, Vec3 sun) {
   constexpr uint32_t kBlock = 4;
-  const bool layersChanged =
-      cloudShadeLayers != clouds.grownLayers ||
+  // Of another layer, height, time or place.
+  bool layersChanged =
+      cloudShadeLayers != clouds.grownLayers || std::abs(cloudSeconds - cloudShadeSeconds) > 2.0 ||
       !std::equal(cloudShadeFamilies.begin(), cloudShadeFamilies.begin() + clouds.grownLayers,
                   grownLayerFamily.begin());
+  for (uint32_t l = 0; l < clouds.grownLayers; ++l) {
+    layersChanged = layersChanged || grownGpu.layers[l].bottom != cloudShadeBottoms[l];
+    cloudShadeBottoms[l] = grownGpu.layers[l].bottom;
+  }
+  cloudShadeSeconds = cloudSeconds;
+  // The windows' edges, where texels come new, aren't read (kCloudShadeEdge): but a
+  // camera that jumped brings new ones to the middle.
+  constexpr int64_t kEdge = 60; // texels
+  for (int axis = 0; axis < 2; ++axis) {
+    const int64_t corner = std::llround((double{grownGpu.layers[0].shadeCorner[0][axis]} - cloudWindTravel[axis]) /
+                                        double{kCloudShadeTexel[0]});
+    layersChanged = layersChanged || std::abs(corner - cloudShadeCorner[axis]) > kEdge;
+    cloudShadeCorner[axis] = corner;
+  }
   // A sun that moves on moves the shade less than a texel in the frames it takes to
   // go over the map; one that jumps doesn't.
   const bool all = cloudShadeStale || layersChanged || dot(sun, cloudShadeSun) < 0.999998f;
@@ -618,6 +644,7 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
       held += l.bricks;
     }
     bricks = std::max(bricks, held);
+    series.fineBricks = std::max(series.fineBricks, volume.levels[0].bricks);
     bottom = std::min(bottom, moments[i].bottom);
     top = std::max(top, moments[i].top);
     peak = std::max(peak, volume.peak);
@@ -643,7 +670,9 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
   gpu.bottom = std::max(bottom - gpu.lightCellUp, 0.0f);
   gpu.top = top + gpu.lightCellUp;
   gpu.peak = peak;
-  gpu.lightUp = static_cast<uint32_t>(std::ceil((gpu.top - gpu.bottom) / gpu.lightCellUp));
+  // More than one of the blocks its light jumps: a texture one deep isn't a volume.
+  gpu.lightUp = std::max(static_cast<uint32_t>(std::ceil((gpu.top - gpu.bottom) / gpu.lightCellUp)),
+                         kAirBlock + 1);
   series.head = gpu;
   series.atlas = {side * kCloudBrickSamples, side * kCloudBrickSamples,
                   gpu.atlasBricks[2] * kCloudBrickSamples};
@@ -683,7 +712,71 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
               series.length, bricks, double(texels) / 1e6, gpu.lightAcross, gpu.lightAcross, gpu.lightUp);
 }
 
-void Renderer::Impl::loadCloudSeries(uint32_t sky) {
+// Whether a series fits in the memory left, with some to spare for everything else.
+bool Renderer::Impl::roomForClouds(const GrownSeries &series) const {
+  const VkDeviceSize bricks =
+      VkDeviceSize{series.atlas.width} * series.atlas.height * series.atlas.depth + series.bufferBytes;
+  const VkDeviceSize cells =
+      VkDeviceSize{series.head.lightAcross} * series.head.lightAcross * series.head.lightUp;
+  constexpr VkDeviceSize kLightBytes = 38; // a cell
+  constexpr VkDeviceSize kSpare = VkDeviceSize{512} << 20;
+  std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
+  vmaGetHeapBudgets(allocator, budgets.data());
+  const VkPhysicalDeviceMemoryProperties *memory = nullptr;
+  vmaGetMemoryProperties(allocator, &memory);
+  VkDeviceSize left = 0;
+  for (uint32_t heap = 0; heap < memory->memoryHeapCount; ++heap) {
+    if (memory->memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) {
+      const VmaBudget &budget = budgets[heap];
+      left = std::max(left, budget.budget > budget.usage ? budget.budget - budget.usage : 0);
+    }
+  }
+  return left > bricks * series.moments.size() + cells * kLightBytes + kSpare;
+}
+
+// A series' images and buffers, about a gigabyte: on a thread of its own while others
+// are drawn, or the frame that asks for them takes as long as twenty.
+void Renderer::Impl::makeCloudSeries(GrownSeries &series) {
+  const VkExtent3D wind{std::max(series.head.windAcross, 1u), std::max(series.head.windAcross, 1u),
+                        std::max(series.head.windUp, 1u)};
+  constexpr VkImageUsageFlags kLoaded = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  const size_t used = std::min(series.files.size(), series.moments.size());
+  for (size_t i = 0; i < used; ++i) {
+    CloudMoment &moment = series.moments[i];
+    moment.bricks = createImage(VK_FORMAT_R8_UNORM, series.atlas, kLoaded, VK_IMAGE_ASPECT_COLOR_BIT);
+    moment.wind = createImage(VK_FORMAT_R8G8B8A8_SNORM, wind, kLoaded, VK_IMAGE_ASPECT_COLOR_BIT);
+    moment.buffer = createBuffer(series.bufferBytes,
+                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                       VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                                   0);
+    const VkDeviceSize staged = series.windAt + VkDeviceSize{wind.width} * wind.height * wind.depth * 4;
+    moment.staging = createBuffer(
+        staged,
+        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
+  }
+
+  series.lightExtent = {series.head.lightAcross, series.head.lightAcross, series.head.lightUp};
+  for (size_t i = 0; i < series.light.size(); ++i) {
+    // Cells of the grid a cell of this one is wide: the light's own, the blocks',
+    // the room's.
+    const uint32_t wide = i < 6 ? 1 : i == 6 ? kAirBlock : 2;
+    const auto cells = [&](uint32_t n) { return (n + wide - 1) / wide; };
+    const VkExtent3D extent{cells(series.head.lightAcross), cells(series.head.lightAcross), cells(series.head.lightUp)};
+    series.light[i] =
+        createImage(i == 6 || i == 7            ? VK_FORMAT_R8_UNORM
+                      : i == 0 || i == 5 || i > 7 ? VK_FORMAT_R16_SFLOAT
+                                                  : VK_FORMAT_R16G16B16A16_SFLOAT,
+                      extent,
+                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
+                          VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                      VK_IMAGE_ASPECT_COLOR_BIT);
+  }
+}
+
+// Starts making a series, or puts it to use once made; `wait`: both now. False while
+// it isn't there.
+bool Renderer::Impl::loadCloudSeries(uint32_t sky, bool wait) {
   Impl &r = *this;
   GrownSeries &series = grownSkies[sky];
   constexpr uint32_t kTextures = 11; // bricks and wind of three moments, the light, the air, the room
@@ -701,44 +794,18 @@ void Renderer::Impl::loadCloudSeries(uint32_t sky) {
   gpu.skyScattered = gpu.sunDepth + 2;
   gpu.air = gpu.sunDepth + 3;
   gpu.room = gpu.sunDepth + 4;
-  const VkExtent3D wind{std::max(gpu.windAcross, 1u), std::max(gpu.windAcross, 1u),
-                        std::max(gpu.windUp, 1u)};
-  constexpr VkImageUsageFlags kLoaded = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+  if (!series.making.valid()) {
+    series.making = std::async(std::launch::async, [this, &series] { makeCloudSeries(series); });
+  }
+  if (!wait && series.making.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+    return false;
+  }
+  series.making.get();
   const size_t used = std::min(series.files.size(), series.moments.size());
   for (size_t i = 0; i < used; ++i) {
-    Impl::CloudMoment &moment = series.moments[i];
-    moment.bricks = r.createImage(VK_FORMAT_R8_UNORM, series.atlas, kLoaded, VK_IMAGE_ASPECT_COLOR_BIT);
-    moment.wind = r.createImage(VK_FORMAT_R8G8B8A8_SNORM, wind, kLoaded, VK_IMAGE_ASPECT_COLOR_BIT);
-    moment.buffer = r.createBuffer(series.bufferBytes,
-                                   VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                       VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                                   0);
-    const VkDeviceSize staged = series.windAt + VkDeviceSize{wind.width} * wind.height * wind.depth * 4;
-    moment.staging = r.createBuffer(
-        staged,
-        VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-        VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-    std::memset(moment.staging.mapped, 0, staged);
     const uint32_t texture = series.firstTexture + static_cast<uint32_t>(i);
-    r.writeTexture(texture, moment.bricks.view, r.linearSampler);
-    r.writeTexture(texture + 3, moment.wind.view, r.textureSampler);
-  }
-
-  series.lightExtent = {gpu.lightAcross, gpu.lightAcross, gpu.lightUp};
-  for (size_t i = 0; i < series.light.size(); ++i) {
-    // Cells of the grid a cell of this one is wide: the light's own, the blocks',
-    // the room's.
-    const uint32_t wide = i < 6 ? 1 : i == 6 ? kAirBlock : 2;
-    const auto cells = [&](uint32_t n) { return (n + wide - 1) / wide; };
-    const VkExtent3D extent{cells(gpu.lightAcross), cells(gpu.lightAcross), cells(gpu.lightUp)};
-    series.light[i] =
-        r.createImage(i == 6 || i == 7            ? VK_FORMAT_R8_UNORM
-                      : i == 0 || i == 5 || i > 7 ? VK_FORMAT_R16_SFLOAT
-                                                  : VK_FORMAT_R16G16B16A16_SFLOAT,
-                      extent,
-                      VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT |
-                          VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                      VK_IMAGE_ASPECT_COLOR_BIT);
+    r.writeTexture(texture, series.moments[i].bricks.view, r.linearSampler);
+    r.writeTexture(texture + 3, series.moments[i].wind.view, r.textureSampler);
   }
   constexpr uint32_t kRead[] = {0, 3, 4, 5, 7}; // the sun depth, the filtered light, the air, the room
   for (uint32_t i = 0; i < std::size(kRead); ++i) {
@@ -769,38 +836,53 @@ void Renderer::Impl::loadCloudSeries(uint32_t sky) {
   vkUpdateDescriptorSets(device.device, kBindings, writes, 0, nullptr);
 
   series.resident = true;
+  series.placed = false;
   series.drawable = false;
   series.lightCleared = false;
   series.lightStarted = false;
   series.lightCount = 0;
   series.idle = 0;
+  return true;
 }
 
+// The GPU must be done with it. What it held is given back on a thread of its own.
 void Renderer::Impl::dropCloudSeries(GrownSeries &series) {
+  if (series.making.valid()) {
+    series.making.get();
+  }
   for (CloudMoment &moment : series.moments) {
-    if (moment.loading.valid()) {
+    if (moment.loading.valid()) { // it writes where the moment is now
       moment.loading.wait();
     }
-    if (moment.buffer.buffer != VK_NULL_HANDLE) {
-      destroyImage(moment.bricks);
-      destroyImage(moment.wind);
-      destroyBuffer(moment.buffer);
-      destroyBuffer(moment.staging);
-    }
-    moment = {};
   }
-  for (Image &image : series.light) {
-    if (image.image != VK_NULL_HANDLE) {
-      destroyImage(image);
-    }
-    image = {};
-  }
+  std::erase_if(cloudsLeaving, [](const std::future<void> &one) {
+    return one.wait_for(std::chrono::seconds(0)) == std::future_status::ready;
+  });
+  cloudsLeaving.push_back(std::async(
+      std::launch::async, [this, moments = std::move(series.moments), light = series.light]() mutable {
+        for (CloudMoment &moment : moments) {
+          if (moment.buffer.buffer != VK_NULL_HANDLE) {
+            destroyImage(moment.bricks);
+            destroyImage(moment.wind);
+            destroyBuffer(moment.buffer);
+            destroyBuffer(moment.staging);
+          }
+        }
+        for (Image &image : light) {
+          if (image.image != VK_NULL_HANDLE) {
+            destroyImage(image);
+          }
+        }
+      }));
+  series.moments = {};
+  series.light = {};
   series.resident = series.drawable = series.lightStarted = false;
 }
 
 void Renderer::Impl::destroyCloudVolume() {
   for (GrownSeries &series : grownSkies) {
     dropCloudSeries(series);
+    cloudsLeaving.clear(); // each waits for its end
     const uint32_t texture = series.firstTexture;
     series = {};
     series.firstTexture = texture;
@@ -834,7 +916,7 @@ void Renderer::Impl::startCloudLight(VkCommandBuffer cmd, const FrameData &frame
                     VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
   for (uint32_t i = 0; i < grownSkies.size(); ++i) {
     GrownSeries &series = grownSkies[i];
-    if (!series.resident || !series.drawable) {
+    if (!series.resident || !series.drawable || series.idle > 0) {
       continue;
     }
     if (!series.lightCleared) {
@@ -860,18 +942,34 @@ void Renderer::Impl::startCloudLight(VkCommandBuffer cmd, const FrameData &frame
 // The light's daily work, a share a frame, beside passes that read it: what they
 // find is a cell as it was or as it becomes, and either will do. Without barriers,
 // so that it fills the time those leave.
+// How much there is to light in a sky, in cells that hold cloud: clear ones are
+// passed over.
+float Renderer::Impl::lightWork(const GrownSeries &series) {
+  constexpr float kClear = 0.04f;
+  const GpuCloudVolume &head = series.head;
+  const CloudVolumeLevel &fine = head.levels[0];
+  const float cells = static_cast<float>(head.lightAcross) * static_cast<float>(head.lightAcross) *
+                      static_cast<float>(head.lightUp);
+  const float brick = 512.0f * fine.cell * fine.cell * fine.cellUp;
+  const float cloudy = static_cast<float>(series.fineBricks) * brick /
+                       (head.lightCell * head.lightCell * head.lightCellUp);
+  return kClear * cells + std::min(cloudy, cells);
+}
+
 void Renderer::Impl::workOnCloudLight(VkCommandBuffer cmd, const FrameData &frame) {
   // Once lit they take turns: clouds change over seconds. One that joins has
   // every second turn, to be done sooner.
   std::array<uint32_t, kMaxCloudSkies> lit{};
   uint32_t count = 0;
   std::optional<uint32_t> joining;
+  bool airWorked = false;
   for (uint32_t i = 0; i < grownSkies.size(); ++i) {
     GrownSeries &series = grownSkies[i];
-    if (!series.resident || !series.drawable || !series.lightCleared) {
+    if (!series.resident || !series.drawable || !series.lightCleared || series.idle > 0) {
       continue;
     }
-    if (series.airStage > 0 || std::abs(cloudSeconds - series.airSeconds) >= kAirAge) {
+    if (!airWorked && (series.airStage > 0 || std::abs(cloudSeconds - series.airSeconds) >= kAirAge)) {
+      airWorked = true; // one a frame
       updateCloudAir(cmd, frame, i, false);
       series.airStage %= kAirStages;
     }
@@ -881,11 +979,32 @@ void Renderer::Impl::workOnCloudLight(VkCommandBuffer cmd, const FrameData &fram
       joining = i;
     }
   }
-  lightSkies = count + (joining ? 1 : 0);
   if (joining && (count == 0 || lightTurn % 2 == 0)) {
     drawCloudLight(cmd, frame, *joining, false);
   } else if (count > 0) {
-    drawCloudLight(cmd, frame, lit[(joining ? lightTurn / 2 : lightTurn) % count], false);
+    // Every frame as much work: a sky with more to light is cut into more parts, and
+    // has its turn as much more often. One of five took 4 ms in every fifth frame.
+    float all = 0.0f;
+    uint32_t next = lit[0];
+    for (uint32_t k = 0; k < count; ++k) {
+      all += lightWork(grownSkies[lit[k]]);
+      if (grownSkies[lit[k]].lightDone < grownSkies[next].lightDone) {
+        next = lit[k];
+      }
+    }
+    const float turns = std::max(1.0f / (cloudSettings.lightRate * cloudFrameSeconds), kLeastLightTurns);
+    GrownSeries &series = grownSkies[next];
+    if (series.lightPart == 0) {
+      series.lightParts = std::clamp(static_cast<uint32_t>(std::ceil(turns * lightWork(series) / all)), 1u,
+                                     kMostLightParts);
+    }
+    // One that was away doesn't make up for it.
+    const double least = series.lightDone;
+    for (uint32_t k = 0; k < count; ++k) {
+      grownSkies[lit[k]].lightDone = std::min(grownSkies[lit[k]].lightDone, least + 1.0);
+    }
+    series.lightDone = least + 1.0 / series.lightParts;
+    drawCloudLight(cmd, frame, next, false);
   }
 }
 
@@ -978,15 +1097,8 @@ void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
   } else if (series.lightCount >= kLightMemory) {
     return; // settled: nothing changes until the sun moves
   }
-  if (series.lightPart == 0) {
-    // As many parts as frames fit between two times over the grid, each sky having
-    // its turn. No fewer than the least: the clock may run fast, not the GPU.
-    const float turns = std::max(static_cast<float>(lightSkies), 1.0f);
-    const float parts = 1.0f / (cloudSettings.lightRate * cloudFrameSeconds * turns);
-    series.lightParts = starting ? 1
-                        : moving && !gathering
-                            ? std::clamp(static_cast<uint32_t>(std::lround(parts)), kLeastLightParts, kMostLightParts)
-                            : kLeastLightParts;
+  if (series.lightPart == 0 && (!moving || gathering)) { // else workOnCloudLight's
+    series.lightParts = starting ? 1 : kLeastLightParts;
   }
   bindCloudLight(cmd, series);
   CloudLightConstants push;

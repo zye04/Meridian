@@ -201,7 +201,13 @@ struct CloudMarch {
     float transmittance;
     // Transmittance-weighted mean cloud distance (m); 0 = no cloud.
     float distance;
+    // The same of the light it sends: farther where bright cloud shows through a
+    // veil, whose haze it must not get.
+    float lightDistance;
 };
+
+// Samples in cloud after which a ray's steps are twice as long.
+const float kCloudManySteps = 48.0;
 
 // Times the sky's light in grown clouds (CloudSettings::skylight).
 float cloudSkylight = 1.0;
@@ -210,7 +216,7 @@ float cloudSkylight = 1.0;
 // of the level that fits the ray's width (cloudTexelAngle), and the light is
 // the sun's through the cloud, sharp nearby, plus the grid's.
 CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, int maxSteps, vec3 ambient) {
-    CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
+    CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0, 0.0);
     Clouds c = pc.scene.clouds;
     CloudLayer layer = c.grown.layers[grownLayer];
     float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
@@ -240,10 +246,16 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
 
     float depthSum = 0.0;
     float weightSum = 0.0;
+    vec2 lightSum = vec2(0.0); // light times distance, light
     float t = tStart;
+    // The light that comes in from above changes over tens of meters, not each step.
+    float litAt = -1e9;
+    vec3 sunLight = vec3(0.0);
+    vec3 above = vec3(0.0);
     CloudTiles tiles;
     float tilesAt = 0.0; // where along the ray they were found
     float sameTiles = -1.0; // and up to where they hold
+    int inCloud = 0;
     for (int i = 0; i < maxSteps && t < tEnd; ++i) {
         float wide = log2(max(t * cloudTexelAngle / layer.cell, 1.0));
         int level = int(min(floor(wide + pickLevel), lastLevel));
@@ -253,6 +265,8 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         // the picture as steps of half a cell do.
         float texel = min(t * cloudTexelAngle, 2.0 * cellUp);
         float stride = 0.5 * cellUp * c.stride * (1.0 + min(t / 1500.0, 3.0));
+        // A ray that took many has its mean: the next may lie farther apart.
+        stride *= 1.0 + float(inCloud) / kCloudManySteps;
         float dt = min(max(max(stride, texel), min(thin, cellUp)), tEnd - t);
         float sampleT = t + jitter * dt;
         vec3 rel = direction * sampleT;
@@ -283,6 +297,8 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         float most = -1.0;
         vec3 p = at; // in the tile that has most cloud here: its light counts
         int densest = 0;
+        vec4 heldWind = vec4(0.0); // cloudLastWind there, and cloudHeld
+        vec3 held[2] = vec3[2](vec3(0.0), vec3(0.0));
         for (int k = 0; k < 3; ++k) {
             grownSky = tiles.sky[k];
             if (grownSky < 0) {
@@ -327,6 +343,8 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
                 most = own;
                 p = q;
                 densest = grownSky;
+                heldWind = cloudLastWind;
+                held = cloudHeld;
             }
         }
         cloudSmooth = false;
@@ -340,18 +358,20 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             t += 2.0 * dt; // in a brick, but dry
             continue;
         }
+        ++inCloud;
         grownSky = densest;
         CloudVolumeBuffer volume = cloudSkyVolume();
-        {
+        if (abs(sampleT - litAt) > 25.0 + 0.01 * sampleT) {
+            litAt = sampleT;
             float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
-            vec3 sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
+            sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
             if (raySphereIntersectNearest(up * sampleRadius, sun, bottomKm) >= 0.0) {
                 sunLight = vec3(0.0);
             }
             // Under higher layers: sunlight that came through still pointing its way,
             // and the rest of what came through from everywhere above, with what
             // they leave of the sky's.
-            vec3 above = sky;
+            above = sky;
             for (int l = grownLayer + 1; l < int(c.grownLayers); ++l) {
                 vec2 shade = cloudLayerShade(l, world);
                 float straight = exp(-kDropletWide.z * shade.x);
@@ -359,22 +379,21 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
                 above = above * (1.0 - shade.y) + sunLight * (max(dot(sun, up), 0.0) * spread / kPi);
                 sunLight *= straight;
             }
+        }
+        {
             // Finer steps toward the sun, each twice the last, then the grid. The
             // first spans about a texel.
             float reach = 0.0;
             float ds = max(nearCell, 0.7 * texel);
             float toSun = 0.0;
+            cloudLastWind = heldWind;
+            cloudHeld = held;
             cloudHoldWind = true;
             bool lit = sunLight.r > 0.0;
             int steps = !lit || level >= int(volume.lightLevel) ? 0
                         : result.transmittance > 0.1            ? nearSteps
                                                                 : min(nearSteps, 1);
             for (int j = 0; j < steps && (j == 0 || reach < nearReach); ++j) {
-                if (j == 1) {
-                    cloudFineEddies = 0.0;
-                } else if (j == 2) {
-                    cloudEddies = 0.0;
-                }
                 toSun += cloudVolumeExtinction(volume, p + sun * (reach + 0.5 * ds), level) * ds;
                 reach += ds;
                 ds *= 2.0;
@@ -388,6 +407,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             float opacity = result.transmittance * (1.0 - passed);
             result.luminance += source * opacity;
             depthSum += sampleT * opacity;
+            lightSum += vec2(sampleT, 1.0) * (source.g * opacity);
             weightSum += opacity;
             result.transmittance *= passed;
             if (result.transmittance < kOpaque) {
@@ -402,6 +422,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     cloudKnownNear = false;
     if (weightSum > 0.0) {
         result.distance = depthSum / weightSum;
+        result.lightDistance = lightSum.y > 0.0 ? lightSum.x / lightSum.y : result.distance;
     }
     return result;
 }
@@ -416,7 +437,7 @@ CloudMarch marchClouds(vec3 direction, float tStart, float tEnd, float jitter, f
     if (cloudsAreGrown()) {
         return marchVolume(direction, tStart, tEnd, jitter, maxSteps, ambient);
     }
-    CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
+    CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0, 0.0);
     Clouds c = pc.scene.clouds;
     float top = max(c.stratusTop, c.cumulusTop);
     int lightSteps = kLightSteps;
@@ -584,7 +605,7 @@ const vec2 kCirrusFibre = vec2(3072.0, 768.0);
 // The cirrus sheet along a ray from the camera: in-scattered luminance (sun
 // illuminance 1), transmittance and distance (m; 0 = none).
 CloudMarch cirrusLayer(vec3 direction, vec3 ambient) {
-    CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
+    CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0, 0.0);
     float h = pc.scene.cameraPosition.y;
     if (h >= kCirrusAltitude) {
         return result;

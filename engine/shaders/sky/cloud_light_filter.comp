@@ -55,6 +55,9 @@ void main() {
             }
         }
     }
+    if (total <= 0.0) { // the cell lost its light since: written beside this
+        return;
+    }
     imageStore(sunScattered, id, sun / total);
     imageStore(skyScattered, id, sky / total);
 }

@@ -212,9 +212,9 @@ Save writes the value the file was loaded with.
 | `sky.cloud-light-rate` | 0.1 .. 60 | `4` | live |  | Times a second the light inside moving clouds is gone over, at any frame rate. More follows faster and costs more. |
 | `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
 | `sky.cloud-looks` | 1 .. 240 | `8` | live |  | Times a second each pixel's clouds are looked at, about, at frame rates that would allow more. Fewer is faster and slower to settle after a turn. |
+| `sky.cloud-rest` | 0 .. 3 | `2` | live |  | Times that is halved, at most, where clouds are even and change little: edges, and what comes into view, keep all of it. 0: looks everywhere alike. |
 | `sky.cloud-loop-fade` | 0.1 .. 600 | `20` | load: read when the clouds load |  | Seconds the end of a cloud series takes to dissolve into its start. |
 | `sky.cloud-ray-steps` | 0 .. 256 | `8` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |
-| `sky.cloud-shuffle` | on, off | `on` | live |  | Grown clouds lie shifted from place to place, so that they don't repeat in rows. |
 | `sky.cloud-skylight` | 0 .. 8 | `1` | live |  | Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns their shade toward the sky's color. |
 | `sky.cloud-spread` | 0 .. 4 | `1` | live |  | How unevenly clouds lie over tens of kilometers, around what the weather asks for: 0 is the same amount all over. |
 | `sky.cloud-spread-size` | 5000 .. 400000 | `60000` | live |  | How far apart (m) thick and clear stretches of sky are, about. |

@@ -146,13 +146,14 @@ CloudVolume parse(std::span<const uint8_t> bytes, bool whole) {
   volume.shade = header.shade;
   volume.levels.resize(header.levels);
   read(volume.levels.data(), volume.levels.size() * sizeof(CloudVolumeLevel));
-  uint64_t entries = 0;
+  uint64_t entries = 0, bricks = 0;
   for (const CloudVolumeLevel &level : volume.levels) {
     if (level.across == 0 || level.across > 4096 || level.up == 0 || level.up > 4096 ||
         level.first != entries || !(level.cell > 0.0f) || !(level.cellUp > 0.0f)) {
       throw std::runtime_error("cloud volume: bad level");
     }
     entries += uint64_t{level.across} * level.across * level.up;
+    bricks += level.bricks;
   }
   if (header.windAcross > 1024 || header.windUp > 1024 ||
       (header.windAcross == 0) != (header.windUp == 0) ||
@@ -161,7 +162,7 @@ CloudVolume parse(std::span<const uint8_t> bytes, bool whole) {
   }
   const size_t windBytes = size_t{header.windAcross} * header.windAcross * header.windUp * 4;
   const size_t left = bytes.size() - at;
-  if (entries != header.entries ||
+  if (entries != header.entries || bricks != header.bricks ||
       entries * sizeof(uint32_t) + uint64_t{header.bricks} * kCloudBrickBytes + windBytes != left &&
           whole) {
     throw std::runtime_error("cloud volume: the size doesn't match the header");
