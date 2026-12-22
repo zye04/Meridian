@@ -40,8 +40,15 @@ std::optional<int> MeridianGame::runTool(const app::GameOptions &base) {
 meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &options) {
   const auto &own = static_cast<const MeridianOptions &>(options);
   World world = buildWorld(app.renderer, own.world);
-  if (!own.clouds.empty()) {
-    app.renderer.setGrownClouds(own.clouds);
+  std::vector<meridian::CloudFamily> clouds;
+  if (own.skies) {
+    clouds = meridian::loadCloudFamilies(*own.skies);
+  }
+  for (const std::filesystem::path &path : own.clouds) {
+    clouds.push_back({meridian::CloudHeight::Low, {{path, 1.0f}}, true});
+  }
+  if (!clouds.empty()) {
+    app.renderer.setGrownClouds(clouds);
   }
   terrain_ = std::move(world.terrain);
   valleyFloorKm_ = valleyFloorKm(terrain_);
@@ -131,12 +138,12 @@ void MeridianGame::update(app::App &app) {
 void MeridianGame::registerCommands(app::App &app) {
   app.commands.add(
       {"weather", "PRESET [SECONDS]",
-       "blends to clear, fair, scattered, broken or overcast (default over 20 s)",
+       "blends to clear, fair, scattered, broken, overcast or storm (default over 20 s)",
        [this](std::span<const std::string> args) {
-         if (args.empty() || std::find(std::begin(kWeatherNames), std::end(kWeatherNames),
-                                       args[0]) == std::end(kWeatherNames)) {
-           return ctl::Result{false, "weather takes clear, fair, scattered, broken or "
-                                     "overcast, and seconds"};
+         if (args.empty() || std::find(std::begin(meridian::kWeatherPresets), std::end(meridian::kWeatherPresets),
+                                       args[0]) == std::end(meridian::kWeatherPresets)) {
+           return ctl::Result{false, "weather takes clear, fair, scattered, broken, "
+                                     "overcast or storm, and seconds"};
          }
          const float seconds = args.size() > 1 ? std::stof(args[1]) : 20.0f;
          if (!(seconds > 0.0f)) {

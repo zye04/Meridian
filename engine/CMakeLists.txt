@@ -238,7 +238,7 @@ add_library(meridian STATIC
     src/terrain/terrain.cpp
     src/terrain/terrain_channels.cpp
     src/geometry/texture.cpp
-    src/sky/cloud_volume.cpp src/sky/night.cpp src/sky/weather.cpp src/sky/wind_field.cpp
+    src/sky/cloud_cover.cpp src/sky/cloud_families.cpp src/sky/cloud_volume.cpp src/sky/night.cpp src/sky/weather.cpp src/sky/wind_field.cpp
     src/core/vulkan_memory_allocator.cpp
     src/core/window.cpp
     src/control/settings.cpp

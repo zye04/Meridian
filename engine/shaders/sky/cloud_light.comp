@@ -12,7 +12,7 @@ layout(push_constant) uniform CloudLightConstants {
     float weight;
     // This pass serves one in `share` of the cells (1 = all), taking turns.
     uint share;
-    uint layer; // of the grown clouds
+    uint sky; // of the grown ones
     uint sunOnly; // cloud_light.comp: 1 the depth to the sun, 0 the light
 } pc;
 
@@ -126,8 +126,8 @@ vec3 turned(vec3 d, float g, float a, float b) {
 }
 
 void main() {
-    grownLayer = int(pc.layer);
-    CloudVolumeBuffer volume = pc.scene.clouds.layers[grownLayer].volume;
+    grownSky = int(pc.sky);
+    CloudVolumeBuffer volume = cloudSkyVolume();
     ivec3 id = ivec3(gl_GlobalInvocationID);
     if (any(greaterThanEqual(id, imageSize(sunDepth)))) {
         return;

@@ -46,5 +46,6 @@ exec flock /tmp/meridian-gpu.lock "./build-release/game/$program" \
   --forest-patches on \
   --tree-palette energy2c \
   --weather scattered \
+  --skies presets/skies.json \
   --effects "$(IFS=,; echo "${effects[*]}")" \
   "$@"

@@ -441,7 +441,13 @@ void Renderer::Impl::createFrames() {
         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
             VMA_ALLOCATION_CREATE_MAPPED_BIT);
     frame.weatherHistory = createBuffer(
-        kWeatherHistoryCapacity * sizeof(WeatherHistorySample),
+        kWeatherHistoryCapacity * sizeof(GpuWeatherHistorySample),
+        VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+            VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+        VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+            VMA_ALLOCATION_CREATE_MAPPED_BIT);
+    frame.grownClouds = createBuffer(
+        sizeof(GpuGrownClouds) + kMaxCloudLayers * kCloudTileBytes,
         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
             VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
@@ -1703,6 +1709,7 @@ Renderer::~Renderer() {
     impl_->destroyBuffer(frame.instanceStaging);
     impl_->destroyBuffer(frame.sceneBuffer);
     impl_->destroyBuffer(frame.weatherHistory);
+    impl_->destroyBuffer(frame.grownClouds);
     impl_->destroyBuffer(frame.windField);
     impl_->destroyBuffer(frame.drawCountReadback);
     vkDestroySemaphore(dev, frame.imageAvailable, nullptr);

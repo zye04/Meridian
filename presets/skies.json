@@ -1,0 +1,21 @@
+{
+  "folder": "../assets/clouds",
+  "low": [
+    {"sky": "few", "cover": 0.2},
+    {"sky": "cumulus", "cover": 0.3},
+    {"sky": "broken", "cover": 0.56},
+    {"sky": "deck", "cover": 0.86},
+    {"sky": "overcast", "cover": 1.0}
+  ],
+  "middle": [
+    {"sky": "alto-patches", "cover": 0.57},
+    {"sky": "alto", "cover": 0.98}
+  ],
+  "high": [
+    {"sky": "cirrus", "cover": 0.5},
+    {"sky": "cirrocumulus", "cover": 0.9}
+  ],
+  "storm": [
+    {"sky": "storm", "cover": 0.47}
+  ]
+}

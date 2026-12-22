@@ -48,12 +48,12 @@ void main() {
     vec4 result = vec4(0.0, 0.0, 0.0, 1.0);
     // Fixed per texel, so the capture doesn't flicker.
     float jitter = fract(52.9829189 * fract(dot(vec2(texel), vec2(0.06711056, 0.00583715))));
-    int layers = int(max(pc.scene.clouds.grownLayers, 1u));
-    // Nearest first.
-    bool highFirst = layers > 1 && pc.scene.cameraPosition.y > pc.scene.clouds.layers[1].bottom;
+    int order[kMaxCloudLayers];
+    vec2 spans[kMaxCloudLayers];
+    int layers = cloudLayersAlong(direction, order, spans);
     for (int i = 0; i < layers; ++i) {
-        grownLayer = highFirst ? layers - 1 - i : i;
-        vec2 span = cloudLayerSpan(direction);
+        grownLayer = order[i];
+        vec2 span = spans[i];
         span.y = min(span.y, kMaxDistance);
         if (span.y <= span.x) {
             continue;

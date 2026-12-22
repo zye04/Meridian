@@ -173,6 +173,8 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
   } else if (arg == "--weather") {
     options.weather = args.text();
     meridian::weatherPreset(options.weather); // throws on an unknown name, before anything loads
+  } else if (arg == "--skies") {
+    options.skies = args.text();
   } else if (arg == "--cloud-volume") {
     options.clouds.push_back(args.text());
   } else if (arg == "--wind") {
@@ -241,8 +243,8 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
 std::string_view MeridianGame::optionHelp() const {
   return "--sun x y z, --moon x y z, --grade file.json, --haze clear|clean|summer|summer-hazy, --fov degrees, "
          "--bloom intensity scatter, --effects name=value,..., --look clearings|clearings-shade, "
-         "--weather clear|fair|scattered|broken|overcast, --weather-front seconds, "
-         "--cloud-volume PATH, --wind SPEED[,FROM[,GUSTINESS]], "
+         "--weather clear|fair|scattered|broken|overcast|storm, --weather-front seconds, "
+         "--skies FILE.json, --cloud-volume PATH, --wind SPEED[,FROM[,GUSTINESS]], "
          "--wind-source X,Y,Z,RADIUS,OUTWARD[,SWIRL], "
          "--terrain file.height, --trees, --tree-palette name|none, --plant file.gltf, --plant-variants, "
          "--forest-picks all|open|domes, --forest-rule real|clearings, --forest-footprint m, "

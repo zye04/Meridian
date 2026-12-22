@@ -11,6 +11,7 @@
 #include <meridian/lighting/global_illumination.h>
 #include <meridian/placement/placement.h>
 #include <meridian/renderer/renderer.h>
+#include <meridian/sky/cloud_cover.h>
 #include <meridian/post/upscaler.h>
 #include <meridian/post/upscaler_vk.h>
 #include <meridian/core/window.h>
@@ -116,7 +117,7 @@ struct Renderer::Impl {
   // The frame's wind under this sun, into the frame's buffer.
   void updateWind(FrameData &frame, Vec3 sunDirection);
   GpuWeather weather;
-  std::array<WeatherHistorySample, kWeatherHistoryCapacity> weatherHistory{};
+  std::array<GpuWeatherHistorySample, kWeatherHistoryCapacity> weatherHistory{};
   // Wind offset and time from setWeather, the map window from draw.
   GpuClouds clouds;
   // The depth pyramid holds last frame's depth at the current size, so the
@@ -642,10 +643,10 @@ struct Renderer::Impl {
     std::future<void> loading;
     uint32_t uploaded = 0; // of kCloudUploads
   };
-  // One height's clouds; see GpuCloudLayer.
-  struct GrownLayer {
+  // One series; in memory only while its family needs it (GpuCloudSky).
+  struct GrownSeries {
     std::array<CloudMoment, 3> moments;
-    std::vector<std::filesystem::path> series;
+    std::vector<std::filesystem::path> files;
     std::vector<float> times; // when each comes (s), from 0
     float length = 0.0f;
     GpuCloudVolume head;
@@ -653,21 +654,43 @@ struct Renderer::Impl {
     // In a moment's staging buffer the bricks start at bufferBytes, the wind here.
     VkDeviceSize bufferBytes = 0;
     VkDeviceSize windAt = 0;
+    uint32_t levels = 0;
+    float size = 0.0f;
+    float shade = 0.0f;
+    float middle[2] = {}; // of its clouds, in shares of the block
+    bool resident = false;
+    bool drawable = false; // the moments around now are in place
+    // Frames since anything asked for it.
+    uint32_t idle = 0;
     // Sun depth, then light from the sun and the sky: as gathered, then
     // filtered; the clouds as they are now, and the blocks that hold any.
     std::array<Image, 7> light{};
     VkExtent3D lightExtent{};
     VkDescriptorSet lightSet = VK_NULL_HANDLE;
-    float size = 0.0f;
-    float shade = 0.0f;
     uint32_t firstTexture = 0;
     uint32_t lightPass = 0;
     // Passes behind the grid's mean, and the sun it was lit by.
     uint32_t lightCount = 0;
+    bool lightCleared = false;
     bool lightStarted = false;
+    // Came while others are drawn: lit little by little before it shows.
+    bool joining = false;
     Vec3 lightSun{};
   };
-  std::array<GrownLayer, kMaxCloudLayers> grown;
+  std::array<GrownSeries, kMaxCloudSkies> grownSkies;
+  // One height's skies, and which lies where.
+  struct GrownFamily {
+    CloudHeight height = CloudHeight::Low;
+    bool everywhere = false;
+    uint32_t first = 0; // of grownSkies
+    uint32_t count = 0;
+    CloudCover cover;
+    CloudCover::Place place{};
+  };
+  std::vector<GrownFamily> grownFamilies;
+  GpuGrownClouds grownGpu; // the layers drawn now
+  std::array<uint32_t, kMaxCloudLayers> grownLayerFamily{};
+  uint32_t lightTurn = 0;
   VkDescriptorSetLayout cloudLightSetLayout = VK_NULL_HANDLE;
   VkDescriptorPool cloudLightPool = VK_NULL_HANDLE;
   VkPipelineLayout cloudLightLayout = VK_NULL_HANDLE;
@@ -729,15 +752,22 @@ struct Renderer::Impl {
   void dispatchReference(VkCommandBuffer cmd, const Camera &camera, VkDeviceAddress scene);
   void destroyClouds();
   void destroyCloudVolume();
-  // The layer's series, textures and light; returns the heights it holds cloud at.
-  void createCloudLayer(uint32_t layer, const std::filesystem::path &path);
+  // What a series holds, from its files' heads.
+  void openCloudSeries(GrownSeries &series, const std::filesystem::path &path);
+  void clearCloudLight(VkCommandBuffer cmd, GrownSeries &series);
+  // Its textures, buffers and light grid, and back.
+  void loadCloudSeries(uint32_t sky);
+  void dropCloudSeries(GrownSeries &series);
   void createCloudLightPipelines();
-  static void readCloudMoment(const GrownLayer &layer, CloudMoment &moment, int index);
-  CloudMoment &cloudMoment(GrownLayer &layer, int index, int now);
-  void placeClouds(uint32_t layer, double seconds);
-  void uploadCloudMoment(VkCommandBuffer cmd, const GrownLayer &layer, CloudMoment &moment, uint32_t parts);
+  static void readCloudMoment(const GrownSeries &series, CloudMoment &moment, int index);
+  CloudMoment &cloudMoment(GrownSeries &series, int index, int now);
+  // Which skies lie where, and between which of their moments; loads and drops them.
+  void placeGrownClouds(const Weather &weather);
+  void placeClouds(uint32_t sky, double seconds, bool wait);
+  void writeGrownClouds(const FrameData &frame);
+  void uploadCloudMoment(VkCommandBuffer cmd, const GrownSeries &series, CloudMoment &moment, uint32_t parts);
   void uploadClouds(VkCommandBuffer cmd);
-  void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection, uint32_t layer);
+  void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection, uint32_t sky);
   // The light inside the grown clouds, a pass or more per frame.
   void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);
   void createGi();

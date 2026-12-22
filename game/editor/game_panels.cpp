@@ -13,7 +13,7 @@ void drawWorldPanel(meridian::editor::EditorShell &shell, meridian::app::App &ap
   ImGui::Text("Game time %.1f s", app.clock.seconds);
   ImGui::Checkbox("freeze time", &app.clock.frozen);
   ImGui::SeparatorText("Weather (blends over 20 game s)");
-  for (const std::string_view name : kWeatherNames) {
+  for (const std::string_view name : meridian::kWeatherPresets) {
     if (ImGui::Button(name.data())) {
       runWeather(shell, name);
     }
@@ -36,7 +36,7 @@ void addGamePanels(meridian::editor::EditorShell &shell, meridian::app::App &app
   using meridian::editor::Dock;
   shell.setWorldMenu([&shell] {
     if (ImGui::BeginMenu("Weather")) {
-      for (const std::string_view name : kWeatherNames) {
+      for (const std::string_view name : meridian::kWeatherPresets) {
         if (ImGui::MenuItem(name.data())) {
           runWeather(shell, name);
         }

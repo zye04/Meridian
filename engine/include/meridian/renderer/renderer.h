@@ -6,6 +6,7 @@
 #include <meridian/post/grade.h>
 #include <meridian/math/mat4.h>
 #include <meridian/geometry/mesh.h>
+#include <meridian/sky/cloud_cover.h>
 #include <meridian/sky/cloud_volume.h>
 #include <meridian/sky/night.h>
 #include <meridian/sky/wind_field.h>
@@ -307,6 +308,11 @@ struct CloudSettings {
   // the series loads.
   float lightCell = 20.0f;
   int lightMemory = 32;
+  // How the skies the weather asks for lie over the land (CloudSpread).
+  float spread = 1.0f;
+  float spreadSize = 60000.0f;
+  int kinds = 3;
+  float change = 300.0f;
 
   bool operator==(const CloudSettings &) const = default;
 };
@@ -473,11 +479,11 @@ public:
 
   // On by default; off skips the cloud march and composite (for A/B).
   void setCloudsEnabled(bool enabled);
-  // Clouds grown ahead of time (cloud_volume.h) in place of the noise ones,
-  // over the terrain's mean height (setTerrain first): a file, or a folder of
-  // the moments of a series, played in the order of their names and over again.
-  // Up to two layers, the lower first; none: the noise clouds.
-  void setGrownClouds(std::span<const std::filesystem::path> paths);
+  // Clouds grown ahead of time (cloud_volume.h) in place of the noise ones, over
+  // the terrain's mean height (setTerrain first): families of skies, each place
+  // showing the one its weather's cover asks for (cloud_cover.h). A series' folder
+  // plays in the order of its files' names and over again. None: the noise clouds.
+  void setGrownClouds(std::span<const CloudFamily> families);
 
   // deltaSeconds: time since the previous frame, which paces exposure
   // adaptation. Pass a fixed step for repeatable output.

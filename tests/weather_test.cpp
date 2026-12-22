@@ -31,8 +31,13 @@ bool finite(const WeatherState &s) {
 TEST_CASE("weather presets") {
   CHECK(meridian::weatherPreset("clear").coverage == 0.0f);
   CHECK(meridian::weatherPreset("overcast").type == 0.0f);
-  for (const char *name : {"clear", "fair", "scattered", "broken", "overcast"}) {
+  CHECK(meridian::weatherPreset("overcast").cover[0] == 1.0f);
+  for (const std::string_view name : meridian::kWeatherPresets) {
     const WeatherState s = meridian::weatherPreset(name);
+    for (const float cover : s.cover) {
+      CHECK(cover >= 0.0f);
+      CHECK(cover <= 1.0f);
+    }
     CHECK(meridian::length(s.wind.direction) == doctest::Approx(1.0f));
     CHECK(s.wind.direction.y == 0.0f);
   }
@@ -85,6 +90,7 @@ TEST_CASE("state blend is C1-continuous at both ends") {
   };
   checkC1([](const WeatherState &s) { return s.coverage; });
   checkC1([](const WeatherState &s) { return s.type; });
+  checkC1([](const WeatherState &s) { return s.cover[0]; });
   checkC1([](const WeatherState &s) { return s.wind.speed10m; });
   CHECK(atStart.coverage == doctest::Approx(fair.coverage));
   CHECK(atEnd.coverage == doctest::Approx(overcast.coverage));

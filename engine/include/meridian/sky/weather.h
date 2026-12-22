@@ -2,6 +2,7 @@
 
 #include <meridian/math/vec3.h>
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -17,12 +18,20 @@ struct WindState {
   float gustiness = 0.3f;
 };
 
+// Clouds by height: cumulus and stratus; altocumulus; cirrus; and thunderstorms,
+// which reach through all of them.
+enum class CloudHeight : uint32_t { Low, Middle, High, Storm };
+constexpr uint32_t kCloudHeights = 4;
+
+// cover: the share of the ground under grown clouds (cloud_cover.h) of each
+// height [0, 1]. The rest is for the noise clouds shown without them:
 // coverage [0, 1]; type 0 = stratus/overcast .. 1 = cumulus (above 1 is
 // reserved for cumulonimbus); precipitation [0, 1] (carried, unused so far).
 struct WeatherState {
   float coverage = 0.35f;
   float type = 1.0f;
   float precipitation = 0.0f;
+  std::array<float, kCloudHeights> cover{0.2f, 0.0f, 0.35f, 0.0f};
   WindState wind;
 };
 
@@ -31,7 +40,9 @@ struct WeatherState {
 // [,GUSTINESS]]"; throws on anything else.
 WindState parseWind(std::string_view text, WindState wind);
 
-// clear, fair, scattered, broken, overcast; throws on any other name.
+// One of kWeatherPresets; throws on any other name.
+constexpr std::string_view kWeatherPresets[] = {"clear",  "fair",     "scattered",
+                                                "broken", "overcast", "storm"};
 WeatherState weatherPreset(std::string_view name);
 
 // A weather change is born on this line (perpendicular to the wind, this far
@@ -54,6 +65,7 @@ constexpr float kWindVeerAltitude = 1000.0f;
 struct WeatherHistorySample {
   float travel;
   float coverage, type, precipitation;
+  std::array<float, kCloudHeights> cover{};
 };
 
 // Wind velocity (m/s, xz, y = 0) at `altitude` meters above the ground.

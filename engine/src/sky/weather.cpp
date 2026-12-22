@@ -73,6 +73,7 @@ WeatherState weatherPreset(std::string_view name) {
   WeatherState state;
   if (name == "clear") {
     state.coverage = 0.0f;
+    state.cover = {0.0f, 0.0f, 0.12f, 0.0f};
     state.wind.gustiness = 0.2f;
   } else if (name == "fair") {
     // The defaults: fair-weather cumulus.
@@ -80,19 +81,28 @@ WeatherState weatherPreset(std::string_view name) {
     // Fair-weather cumulus, more of them, toward the Chlorophyll frames'
     // 30-40 % of the visible sky.
     state.coverage = 0.6f;
+    state.cover = {0.42f, 0.0f, 0.35f, 0.0f};
   } else if (name == "broken") {
     state.coverage = 0.65f;
     state.type = 0.6f;
+    state.cover = {0.72f, 0.2f, 0.0f, 0.0f};
     state.wind.speed10m = 6.0f;
     state.wind.gustiness = 0.45f;
   } else if (name == "overcast") {
     state.coverage = 1.0f;
     state.type = 0.0f;
+    state.cover = {1.0f, 0.0f, 0.0f, 0.0f};
     state.wind.speed10m = 8.0f;
     state.wind.gustiness = 0.5f;
+  } else if (name == "storm") {
+    state.coverage = 0.7f;
+    state.precipitation = 0.7f;
+    state.cover = {0.1f, 0.0f, 0.0f, 0.5f};
+    state.wind.speed10m = 7.0f;
+    state.wind.gustiness = 0.7f;
   } else {
     throw std::invalid_argument("unknown weather preset " + std::string(name) +
-                                " (use clear, fair, scattered, broken or overcast)");
+                                " (use clear, fair, scattered, broken, overcast or storm)");
   }
   return state;
 }
@@ -156,7 +166,8 @@ Weather::Weather(uint32_t seed, const WeatherState &start)
     : seed_(seed), from_(start), target_(start) {
   current_ = stateAtTime(0.0);
   history_.reserve(kWeatherHistoryCapacity);
-  history_.push_back({0.0f, current_.coverage, current_.type, current_.precipitation});
+  history_.push_back(
+      {0.0f, current_.coverage, current_.type, current_.precipitation, current_.cover});
 }
 
 void Weather::setTarget(const WeatherState &target, float seconds) {
@@ -177,6 +188,9 @@ WeatherState Weather::stateAtTime(double t) const {
   state.coverage = lerp(from_.coverage, target_.coverage, s);
   state.type = lerp(from_.type, target_.type, s);
   state.precipitation = lerp(from_.precipitation, target_.precipitation, s);
+  for (uint32_t i = 0; i < kCloudHeights; ++i) {
+    state.cover[i] = lerp(from_.cover[i], target_.cover[i], s);
+  }
   state.wind.speed10m = lerp(from_.wind.speed10m, target_.wind.speed10m, s);
   state.wind.gustiness = lerp(from_.wind.gustiness, target_.wind.gustiness, s);
   // Turn along the shorter arc; a lerp of the vectors would pass through
@@ -208,7 +222,7 @@ void Weather::update(double gameSeconds) {
       }
       const WeatherState state = stateAtTime(substepTime_);
       history_.push_back({static_cast<float>(substepTravel_), state.coverage, state.type,
-                          state.precipitation});
+                          state.precipitation, state.cover});
       nextSampleTravel_ =
           (std::floor(substepTravel_ / kWeatherHistoryInterval) + 1.0) * kWeatherHistoryInterval;
     }
@@ -235,7 +249,7 @@ WeatherState Weather::stateAt(Vec3 worldPosition) const {
   }
   const double travel = travel_ - downwind;
   const WeatherHistorySample newest{static_cast<float>(travel_), current_.coverage,
-                                    current_.type, current_.precipitation};
+                                    current_.type, current_.precipitation, current_.cover};
   const WeatherHistorySample *older = &history_.front();
   const WeatherHistorySample *newer = &newest;
   if (travel <= older->travel) {
@@ -258,6 +272,9 @@ WeatherState Weather::stateAt(Vec3 worldPosition) const {
   state.coverage = lerp(older->coverage, newer->coverage, t);
   state.type = lerp(older->type, newer->type, t);
   state.precipitation = lerp(older->precipitation, newer->precipitation, t);
+  for (uint32_t i = 0; i < kCloudHeights; ++i) {
+    state.cover[i] = lerp(older->cover[i], newer->cover[i], t);
+  }
   return state;
 }
 

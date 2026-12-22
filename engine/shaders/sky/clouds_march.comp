@@ -116,14 +116,13 @@ void main() {
     // integrates it, and RR sees only the result.
     float jitter = fract(interleavedGradientNoise(vec2(id), 0u) +
                          float(turn % 1024u) * 0.6180339887);
-    Clouds clouds = pc.scene.clouds;
-    int layers = int(max(clouds.grownLayers, 1u));
-    // Nearest first: from over the lower layer, looking up meets only the higher.
-    bool highFirst = layers > 1 && pc.scene.cameraPosition.y > clouds.layers[1].bottom;
+    int order[kMaxCloudLayers];
+    vec2 spans[kMaxCloudLayers];
+    int layers = cloudLayersAlong(direction, order, spans);
     float opacitySum = 0.0;
     for (int i = 0; i < layers && transmittance > 0.0; ++i) {
-        grownLayer = highFirst ? layers - 1 - i : i;
-        vec2 span = cloudLayerSpan(direction);
+        grownLayer = order[i];
+        vec2 span = spans[i];
         // Scene geometry in front of or inside the layer: no cloud information
         // behind it (flagged for the resolve and composite).
         bool cutHere = depth > 0.0 && span.y > span.x && sceneDistance < span.y;

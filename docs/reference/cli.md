@@ -204,7 +204,9 @@ Save writes the value the file was loaded with.
 | `shadows.cascade-blend` | 0.05 .. 0.75 | `0.15` | live | `--cascade-blend` | Share of each sun cascade's radius over which it cross-fades into the next, coarser one. A narrow band shows as a step from soft to sharp shadows. |
 | `sky.cloud-base-light` | 0 .. 2 | `0` | live | `--effects cloud-base-light` | Light deep inside clouds and at their bases (0 = off). |
 | `sky.cloud-block` | 1 .. 4 | `2` | live |  | One pixel of every block x block is marched a frame, each in its turn: 1, 2 or 4. |
+| `sky.cloud-change` | 1 .. 7200 | `300` | live |  | Seconds a sky takes to sweep over a stretch of land in another's place when the weather changes. |
 | `sky.cloud-eddies` | 0 .. 4 | `1` | live |  | Turbulence in grown clouds finer than the grid they grew on, seen up close: times what eddies there would do. |
+| `sky.cloud-kinds` | 1 .. 8 | `3` | live |  | Most skies of one height in memory at once; the likest of them stand in for the others. Each takes about 0.7 GB. |
 | `sky.cloud-light-cell` | 1 .. 200 | `20` | live |  | The light in grown clouds is kept in cells at least this wide (m). Read when they load. |
 | `sky.cloud-light-frames` | 1 .. 64 | `4` | live |  | Frames one pass of the light inside moving clouds takes. More is cheaper and lags. |
 | `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
@@ -212,6 +214,8 @@ Save writes the value the file was loaded with.
 | `sky.cloud-ray-steps` | 0 .. 256 | `8` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |
 | `sky.cloud-shuffle` | on, off | `on` | live |  | Grown clouds lie shifted from place to place, so that they don't repeat in rows. |
 | `sky.cloud-skylight` | 0 .. 8 | `1` | live |  | Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns their shade toward the sky's color. |
+| `sky.cloud-spread` | 0 .. 4 | `1` | live |  | How unevenly clouds lie over tens of kilometers, around what the weather asks for: 0 is the same amount all over. |
+| `sky.cloud-spread-size` | 5000 .. 400000 | `60000` | live |  | How far apart (m) thick and clear stretches of sky are, about. |
 | `sky.cloud-steps` | 64 .. 2048 | `768` | live |  | Most steps along a view ray through grown clouds. Too few cut far clouds off. |
 | `voxels.brick-hiz` | on, off | `off` | live | `--effects voxel-brick-hiz` | Voxel bricks tested against the depth pyramid: phase 0 against last frame's, its rejects retested in phase 1 against this frame's. |
 | `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |
@@ -484,7 +488,7 @@ DLSS|DLSS Ray Reconstruction|TAA` and, with the DLSS module, `DLSS: SDK
 
 ## Weather and clouds
 
-Weather: `--weather clear|fair|scattered|broken|overcast` (default `fair`; scattered = fair cumulus at coverage 0.6),
+Weather: `--weather clear|fair|scattered|broken|overcast|storm` (default `fair`; scattered = fair cumulus at coverage 0.6),
 `--time-scale X` (game seconds per real second), `--weather-front
 SECONDS` (blend from the start preset to overcast over that many game
 seconds; the change enters at the front line 60 km upwind and travels
@@ -497,7 +501,16 @@ irradiance with clouds and clear (x sun), the open-ground illuminance (lux) that
 type, wind speed and the direction it comes from, gustiness, game time).
 `--cloud-volume PATH` replaces the noise clouds with ones grown ahead of time by
 `tools/clouds`: a `.clouds` file is one moment of them, a folder of those a
-series, played by game time and over again. Twice: two layers, the lower first.
+series, played by game time and over again. It lies everywhere, whatever the
+weather; given again, more layers.
+`--skies FILE.json` (the game's: `presets/skies.json`) lets the weather choose: per
+height (low, middle, high, storm) a family of such folders, each with the share of
+the ground its clouds cover. A weather asks for so much cover of each height;
+around that the amount varies over tens of kilometers (`sky.cloud-spread`,
+`sky.cloud-spread-size`), and each tile of some 6 km (more for higher clouds)
+shows the family's sky nearest to it. Skies load as they are needed, at most
+`sky.cloud-kinds` of a height; new weather sweeps over a tile with the wind in
+`sky.cloud-change` seconds once its sky is there.
 `--moon X Y Z` places the moon (toward it); left out, it stands across the sky
 from the sun, nearly full. Its phase follows from the two. Once twilight is
 fainter than its light it lights the scene in the sun's place; stars and the

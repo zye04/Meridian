@@ -9,7 +9,7 @@ layout(push_constant) uniform CloudLightConstants {
     uint pass; // 0: the clouds, 1: the blocks that hold any
     float weight;
     uint share;
-    uint layer; // of the grown clouds
+    uint sky; // of the grown ones
     uint sunOnly; // cloud_light.comp: 1 the depth to the sun, 0 the light
 } pc;
 
@@ -27,14 +27,14 @@ layout(set = 0, binding = 5, r16f) uniform image3D air;
 layout(set = 0, binding = 6, r8) uniform writeonly image3D blocks;
 
 void main() {
-    grownLayer = int(pc.layer);
+    grownSky = int(pc.sky);
     ivec3 id = ivec3(gl_GlobalInvocationID);
     ivec3 size = imageSize(air);
     if (pc.pass == 0u) {
         if (any(greaterThanEqual(id, size))) {
             return;
         }
-        CloudVolumeBuffer volume = pc.scene.clouds.layers[grownLayer].volume;
+        CloudVolumeBuffer volume = cloudSkyVolume();
         vec3 cell = vec3(volume.lightCell, volume.lightCellUp, volume.lightCell);
         vec3 p = (vec3(id.x, id.z, id.y) + 0.5) * cell + vec3(0.0, volume.bottom, 0.0);
         imageStore(air, id, vec4(cloudVolumeExtinction(volume, p, int(volume.lightLevel))));

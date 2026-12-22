@@ -144,8 +144,8 @@ vec2 cloudLayerSpan(vec3 direction) {
     float bottom = min(c.stratusBottom, c.cumulusBottom);
     float top = max(c.stratusTop, c.cumulusTop);
     if (cloudsAreGrown()) {
-        bottom = c.layers[grownLayer].bottom;
-        top = c.layers[grownLayer].top;
+        bottom = c.grown.layers[grownLayer].bottom;
+        top = c.grown.layers[grownLayer].top;
     }
     float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
     float h = pc.scene.cameraPosition.y;
@@ -174,6 +174,27 @@ vec2 cloudLayerSpan(vec3 direction) {
     return vec2(tStart, tEnd);
 }
 
+// The layers a ray meets, nearest first, and how far along it each is.
+int cloudLayersAlong(vec3 direction, out int order[kMaxCloudLayers], out vec2 spans[kMaxCloudLayers]) {
+    int layers = int(max(pc.scene.clouds.grownLayers, 1u));
+    int count = 0;
+    for (int l = 0; l < layers; ++l) {
+        grownLayer = l;
+        vec2 span = cloudLayerSpan(direction);
+        if (span.y <= span.x && cloudsAreGrown()) {
+            continue;
+        }
+        int at = count++;
+        for (; at > 0 && spans[at - 1].x > span.x; --at) {
+            spans[at] = spans[at - 1];
+            order[at] = order[at - 1];
+        }
+        spans[at] = span;
+        order[at] = l;
+    }
+    return count;
+}
+
 struct CloudMarch {
     // In-scattered luminance (sun illuminance 1), no haze.
     vec3 luminance;
@@ -191,8 +212,7 @@ float cloudSkylight = 1.0;
 CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, int maxSteps, vec3 ambient) {
     CloudMarch result = CloudMarch(vec3(0.0), 1.0, 0.0);
     Clouds c = pc.scene.clouds;
-    CloudLayer layer = c.layers[grownLayer];
-    CloudVolumeBuffer volume = layer.volume;
+    CloudLayer layer = c.grown.layers[grownLayer];
     float radius = pc.scene.atmosphere.bottomRadius * 1000.0;
     float h = pc.scene.cameraPosition.y;
     vec3 sun = pc.scene.sunDirection;
@@ -206,11 +226,11 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     float pickLevel = fract(jitter * 7.0 + 0.37);
     // The first steps toward the sun, each twice the last, to where the light
     // grid sees well enough.
-    float nearCell = volume.levels[0].cellUp * 0.5;
-    int nearSteps = clamp(int(ceil(log2(1.75 * volume.lightCellUp / nearCell + 1.0))), 2, 5);
+    float nearCell = layer.cellUp * 0.5;
+    int nearSteps = clamp(int(ceil(log2(1.75 * layer.lightCellUp / nearCell + 1.0))), 2, 5);
     // Where cloud is so thin that a stretch hardly dims light, steps that long do.
-    float thin = 0.2 / volume.peak;
-    if (thin > volume.levels[0].cellUp) {
+    float thin = 0.2 / layer.peak;
+    if (thin > layer.cellUp) {
         nearSteps = 0;
     }
 
@@ -221,10 +241,10 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     float sameTiles = -1.0; // how far along the ray one tile is all there is
     float otherTiles = 0.0; // and to where another than these may start
     for (int i = 0; i < maxSteps && t < tEnd; ++i) {
-        float wide = log2(max(t * cloudTexelAngle / volume.levels[0].cell, 1.0));
+        float wide = log2(max(t * cloudTexelAngle / layer.cell, 1.0));
         int level = int(min(floor(wide + pickLevel), lastLevel));
-        float dt = min(max(0.5 * volume.levels[level].cellUp * (1.0 + float(i) / 32.0),
-                           min(thin, volume.levels[level].cellUp)), tEnd - t);
+        float cellUp = layer.cellUp * float(1 << level);
+        float dt = min(max(0.5 * cellUp * (1.0 + float(i) / 32.0), min(thin, cellUp)), tEnd - t);
         float sampleT = t + jitter * dt;
         vec3 rel = direction * sampleT;
         vec3 up = normalize(vec3(rel.x, radius + h + rel.y, rel.z));
@@ -236,19 +256,25 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             otherTiles = sampleT + tiles.alone;
             sameTiles = tiles.count == 1 ? otherTiles : -1.0;
         }
-        cloudSmooth = level == 0 && t * cloudTexelAngle < volume.levels[0].cell;
+        cloudSmooth = level == 0 && t * cloudTexelAngle < layer.cell;
         // Fading as the smallest of them near a pixel's size.
-        cloudEddies = c.eddies * clamp(2.0 - t * cloudTexelAngle / volume.levels[0].cell, 0.0, 1.0);
-        cloudFineEddies = clamp(2.0 - kCloudFineEddies * t * cloudTexelAngle / volume.levels[0].cell, 0.0, 1.0);
+        cloudEddies = c.eddies * clamp(2.0 - t * cloudTexelAngle / layer.cell, 0.0, 1.0);
+        cloudFineEddies = clamp(2.0 - kCloudFineEddies * t * cloudTexelAngle / layer.cell, 0.0, 1.0);
         // Deep in a cloud they no longer show, the finest first.
         cloudFineEddies *= smoothstep(0.05, 0.3, result.transmittance);
         cloudEddies *= smoothstep(0.0, 0.1, result.transmittance);
-        float gap = max(otherTiles - sampleT, 2.0 * volume.levels[level].cellUp);
+        float gap = max(otherTiles - sampleT, 2.0 * cellUp);
         bool clear = true;
         float sigma = 0.0;
         float most = -1.0;
         vec3 p = at; // in the tile that has most cloud here: its light counts
+        int densest = 0;
         for (int k = 0; k < tiles.count; ++k) {
+            grownSky = tiles.sky[k];
+            if (grownSky < 0) {
+                continue;
+            }
+            CloudVolumeBuffer volume = cloudSkyVolume();
             vec3 q = at + vec3(tiles.shift[k].x, 0.0, tiles.shift[k].y);
             CloudSpot spot = cloudSpot(volume, q, level);
             if (cloudSpotClear(spot)) {
@@ -256,35 +282,45 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
                 continue;
             }
             clear = false;
-            cloudThin = cloudTileThin(tiles.share[k]);
+            cloudThin = cloudTileThin(tiles, k);
             float own = cloudSpotExtinction(volume, spot);
             cloudThin = 0.0;
             sigma += own;
             if (own > most) {
                 most = own;
                 p = q;
+                densest = grownSky;
             }
         }
         cloudSmooth = false;
         if (clear) {
             // The planet's curve bends the ray in the block's frame: no
             // jump so long that it could miss a brick.
-            t = sampleT + clamp(gap, 0.5 * volume.levels[0].cellUp, 4000.0);
+            t = sampleT + clamp(gap, 0.5 * layer.cellUp, 4000.0);
             continue;
         }
         if (sigma <= 1e-6) {
             t += 2.0 * dt; // in a brick, but dry
             continue;
         }
+        grownSky = densest;
+        CloudVolumeBuffer volume = cloudSkyVolume();
         {
             float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
             vec3 sunLight = transmittanceToSun(sampleRadius, dot(sun, up));
             if (raySphereIntersectNearest(up * sampleRadius, sun, bottomKm) >= 0.0) {
                 sunLight = vec3(0.0);
             }
-            if (grownLayer == 0 && c.grownLayers > 1u) {
-                // Under the higher layer: what it lets through, spread light too.
-                sunLight /= 1.0 + 0.1 * cloudLayerSunDepth(1, world);
+            // Under higher layers: sunlight that came through still pointing its way,
+            // and the rest of what came through from everywhere above, with what
+            // they leave of the sky's.
+            vec3 above = sky;
+            for (int l = grownLayer + 1; l < int(c.grownLayers); ++l) {
+                vec2 shade = cloudLayerShade(l, world);
+                float straight = exp(-kDropletWide.z * shade.x);
+                float spread = max(1.0 / (1.0 + 0.1 * shade.x) - straight, 0.0);
+                above = above * (1.0 - shade.y) + sunLight * (max(dot(sun, up), 0.0) * spread / kPi);
+                sunLight *= straight;
             }
             // Three finer steps toward the sun, then the grid.
             float reach = 0.0;
@@ -307,7 +343,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
             toSun += cloudSunDepth(volume, p + sun * reach);
             vec2 scattered = cloudScattered(volume, p, direction);
             vec3 source = sunLight * (cloudSunlight(phases, toSun) + scattered.x) +
-                          sky * scattered.y + ground * (1.0 - scattered.y);
+                          above * scattered.y + ground * (1.0 - scattered.y);
             float passed = exp(-sigma * dt);
             float opacity = result.transmittance * (1.0 - passed);
             result.luminance += source * opacity;

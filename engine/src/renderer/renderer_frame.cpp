@@ -840,24 +840,7 @@ void Renderer::setWeather(const Weather &weather) {
   impl_->cameraCloudLayer[0] = std::lerp(kStratusBottom, kCumulusBottom, type);
   impl_->cameraCloudLayer[1] = std::lerp(kStratusTop, kCumulusTop, type);
 
-  if (clouds.grownLayers > 0) {
-    float open = 1.0f;
-    for (uint32_t i = 0; i < clouds.grownLayers; ++i) {
-      GpuCloudLayer &layer = clouds.layers[i];
-      const Vec3 start = weather.windOffsetModulo(
-          kCloudWindAltitude, double{impl_->grown[i].size} * kCloudTilePeriod);
-      layer.tileBlock = impl_->grown[i].size;
-      layer.tiles = impl_->cloudSettings.shuffle ? kCloudTiles : 0;
-      layer.offset[0] = start.x;
-      layer.offset[1] = start.z;
-      impl_->placeClouds(i, weather.time());
-      open *= 1.0f - impl_->grown[i].shade;
-    }
-    clouds.groundCoverage = 1.0f - open;
-    clouds.eddies = impl_->cloudSettings.eddies;
-    impl_->cameraCloudLayer[0] = clouds.stratusBottom;
-    impl_->cameraCloudLayer[1] = clouds.cumulusTop;
-  }
+  impl_->placeGrownClouds(weather);
 
   GpuWeather &gpu = impl_->weather;
   gpu.coverage = state.coverage;
@@ -866,9 +849,8 @@ void Renderer::setWeather(const Weather &weather) {
   const std::span<const WeatherHistorySample> history = weather.history();
   gpu.historyCount = static_cast<uint32_t>(history.size());
   for (size_t i = 0; i < history.size(); ++i) {
-    impl_->weatherHistory[i] = history[i];
-    impl_->weatherHistory[i].travel =
-        static_cast<float>(history[i].travel - weather.travel());
+    impl_->weatherHistory[i] = {static_cast<float>(history[i].travel - weather.travel()),
+                                history[i].coverage, history[i].type, history[i].precipitation};
   }
 }
 
@@ -993,6 +975,9 @@ void Renderer::cut() {
   r.terrainShadowValid = false;
   r.farShadowState = {};
   r.cutFrame = r.frameNumber;
+  for (Impl::GrownFamily &family : r.grownFamilies) {
+    family.cover.restart();
+  }
   r.resetExposure();
 }
 
@@ -1329,6 +1314,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   impl_->previousWind = impl_->wind;
   scene.weather = impl_->weather;
   scene.weather.history = frame.weatherHistory.address;
+  impl_->writeGrownClouds(frame);
   impl_->placeWeatherMap(camera.position);
   impl_->placeCloudShadow(camera.position, light.direction);
   scene.clouds = impl_->clouds;
@@ -1341,7 +1327,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
         scene.shadowMode == 0 && cascade.valid != 0 ? cascade.radius : 0.0f;
   }
   std::memcpy(frame.weatherHistory.mapped, impl_->weatherHistory.data(),
-              impl_->weather.historyCount * sizeof(WeatherHistorySample));
+              impl_->weather.historyCount * sizeof(GpuWeatherHistorySample));
   check(vmaFlushAllocation(impl_->allocator, frame.weatherHistory.allocation, 0,
                            VK_WHOLE_SIZE),
         "vmaFlushAllocation");

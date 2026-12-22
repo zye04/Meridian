@@ -31,7 +31,9 @@ struct MeridianOptions : meridian::app::GameOptions {
   std::string weather = "fair";
   // Blends from the start weather to overcast over this many game seconds.
   std::optional<float> weatherFront;
-  // Clouds grown ahead of time (Renderer::setGrownClouds): the game's sky.
+  // Clouds grown ahead of time (Renderer::setGrownClouds): the game's skies, or
+  // some that lie everywhere whatever the weather.
+  std::optional<std::filesystem::path> skies;
   std::vector<std::filesystem::path> clouds;
   std::string wind; // parseWind; empty: the weather's own
   std::vector<meridian::WindSource> windSources;
@@ -82,7 +84,3 @@ private:
   std::vector<meridian::WindSource> windSources_;
   GradePanel gradePanel_{{}, {}, {}};
 };
-
-// The weathers --weather and the weather command take.
-inline constexpr std::string_view kWeatherNames[] = {"clear", "fair", "scattered", "broken",
-                                                     "overcast"};

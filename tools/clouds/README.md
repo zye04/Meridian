@@ -9,7 +9,9 @@ the why and the measurements.
 `simulate CASE N K DX DZ SECONDS OUT [RESTART]` grows the clouds of one kind of
 air: `bomex` (trade cumulus), `arm` (cumulus over land), `dycoms`
 (stratocumulus), `alto` (altocumulus; `MOIST` g/kg), `storm` (thunderstorms; `NB` sets how many). N is a power of
-two, K a multiple of 20 to 50. RESTART continues a run, on a finer grid too:
+two, K a multiple of 20 to 50. For `arm`: `FLUX` times the ground's heat and vapour,
+`MOIST` g/kg more in the clouds' air, a lid of `LIDK` K at `LID` m; for `dycoms`: the
+layer's top `LID`, its water `MOIST` and that of the air `ABOVE` (g/kg). RESTART continues a run, on a finer grid too:
 grow coarse, then refine. OUT holds N, K, dx, dz, the extinction (1/m), then
 the state.
 
@@ -59,6 +61,22 @@ The other skies, each about ten minutes long:
     PS=101780 ND=1.5e8 GLOW=70 GLOWBELOW=22 SINKING=3.75e-6 WARMTH=.01223 VAPOUR=3.77e-5 \
         START=300 STATE=0 RIM=0 ./refine sc12.bin sky 1024 192 6.25 6.25 0 3200 3200 900.5 5
 
+    # Fewer cumulus, small ones (20 % cover; the land sky above has 30 %): drier air
+    # under a lower lid, less heat from the ground. From the ground up, unfed.
+    export FLUX=.6 MOIST=-2.2 LID=1700 LIDK=2   # and a50, a25, a12 as above
+    WARMTH=.072 VAPOUR=.96e-4 START=240 STATE=0 RIM=0 \
+        ./refine a12.bin sky 1024 304 6.25 6.25 0 3200 3200 840.5 5
+
+    # More, broken cumulus: moister air under a lid. Else as the land sky, 840 s long.
+    export FLUX=1 MOIST=2 LID=2500 LIDK=3
+
+    # Overcast: a deeper layer under moister air, which leaves no gaps.
+    export LID=1250 MOIST=8.2 ABOVE=5
+    ./simulate dycoms 256 80 25 20 7200 s25.bin
+    ./simulate dycoms 512 128 12.5 12.5 1500 s12.bin s25.bin
+    PS=101780 ND=1.5e8 GLOW=70 GLOWBELOW=22 SINKING=3.75e-6 WARMTH=.01223 VAPOUR=3.77e-5 \
+        START=300 STATE=0 RIM=0 ./refine s12.bin sky 1024 256 6.25 6.25 0 3200 3200 900.5 5
+
     # Altocumulus, 12.8 km wide: simulate only lays out the air (it would freeze part).
     export ROOT=3750 PS=101000 ND=1e8 GLOW=60 GLOWBELOW=15 RIM=0
     MOIST=5.0 ./simulate alto 512 240 25 25 5 a0.bin
@@ -75,5 +93,8 @@ The other skies, each about ten minutes long:
         ./refine-ice ci.bin sky 1024 128 25 25 6600 12800 12800 1500.5 10
 
     # Thunderstorms, 38.4 km wide at 75 m, for a sky seen from afar:
-    NB=1 DAMP=.5 ./simulate storm 256 160 150 125 1500 st150.bin
-    DAMP=.5 START=600 EVERY=10 ./simulate storm 512 200 75 100 1200.5 sky st150.bin
+    NB=1 DAMP=.5 ./simulate storm 256 144 150 125 1500 st150.bin
+    DAMP=.5 START=600 EVERY=10 ./simulate storm 512 240 75 75 1200.5 sky st150.bin
+
+The game names its skies and their cover in `presets/skies.json`; `cover.py FOLDER...`
+measures a series' cover (the share of columns over an optical depth of 1).

@@ -455,7 +455,7 @@ struct Wind {
 };
 const float kWindTimePeriod = 1024.0;
 
-// Must match WeatherHistorySample in C++.
+// Must match GpuWeatherHistorySample in C++.
 struct WeatherHistorySample {
     float travel;
     float coverage;
@@ -536,21 +536,52 @@ layout(buffer_reference, std430) readonly buffer CloudVolumeBuffer {
     uint index[];
 };
 
-// Grown clouds of one height: the moment before now and the one after, where their
-// block starts (world xz, m; moves with the wind), how far (0-1) from one to the
-// other (below 0: still), and the world heights that hold cloud (m).
+// Grown clouds of one height, cut into tiles that ride with the wind; what lies on
+// each, GrownCloudsBuffer.tiles says (cloud_cover.h).
 struct CloudLayer {
-    CloudVolumeBuffer volume;
-    CloudVolumeBuffer next;
+    // Where the first tile's corner lies (world xz, m; moves with the wind).
     vec2 offset;
-    float phase;
-    uint levels;
+    // World heights that hold cloud (m).
     float bottom;
     float top;
-    // The block's width, and how many corners of tiles 64 of it hold (0: the
-    // block simply repeats).
+    // Its skies' width, and how many corners of tiles 64 of it hold (0: no
+    // tiles, `sky` repeats all over).
     float tileBlock;
     uint tiles;
+    uint firstTile;
+    uint sky;
+    // Alike in all its skies: the finest cells (m), how many levels; the largest
+    // extinction (1/m) of any, and the tallest cell of their light.
+    float cell;
+    float cellUp;
+    float peak;
+    float lightCellUp;
+    // The way the wind blows there (xz).
+    vec2 wind;
+    uint levels;
+    uint pad;
+};
+
+// One series of grown clouds: the moment before now and the one after, how far
+// (0-1) from one to the other (below 0: still), and the share of the light from
+// above it keeps from the ground.
+struct CloudSky {
+    CloudVolumeBuffer volume;
+    CloudVolumeBuffer next;
+    float phase;
+    float shade;
+    uint pad0;
+    uint pad1;
+};
+
+const int kMaxCloudLayers = 4;
+const int kMaxCloudSkies = 12;
+
+// Must match GpuGrownClouds in C++.
+layout(buffer_reference, std430) readonly buffer GrownCloudsBuffer {
+    CloudLayer layers[kMaxCloudLayers]; // the lowest first
+    CloudSky skies[kMaxCloudSkies];
+    uvec2 tiles[]; // CloudTile in cloud_cover.h
 };
 
 struct Clouds {
@@ -587,9 +618,10 @@ struct Clouds {
     // The grown clouds: how many layers (0 = none), the lowest first.
     uint grownLayers;
     uint eddyNoise; // cloud_noise.comp: turbulence finer than their grid
-    CloudLayer layers[2];
+    GrownCloudsBuffer grown;
     float eddies; // times its strength
-    float grownPad;
+    float ground; // height (m) of the ground they grew over
+    vec2 grownPad;
 };
 
 #include "terrain_detail.glsl"

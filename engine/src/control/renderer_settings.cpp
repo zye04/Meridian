@@ -154,6 +154,29 @@ void registerRendererSettings(Registry &r) {
        .doc = "Grown clouds lie shifted from place to place, so that they don't repeat in rows."},
       &S::cloudSettings, &CloudSettings::shuffle);
   add(r,
+      {.key = "sky.cloud-spread",
+       .doc = "How unevenly clouds lie over tens of kilometers, around what the weather asks for: "
+              "0 is the same amount all over.",
+       .range = Range{0.0f, 4.0f}},
+      &S::cloudSettings, &CloudSettings::spread);
+  add(r,
+      {.key = "sky.cloud-spread-size",
+       .doc = "How far apart (m) thick and clear stretches of sky are, about.",
+       .range = Range{5000.0f, 400000.0f}},
+      &S::cloudSettings, &CloudSettings::spreadSize);
+  add(r,
+      {.key = "sky.cloud-kinds",
+       .doc = "Most skies of one height in memory at once; the likest of them stand in for the "
+              "others. Each takes about 0.7 GB.",
+       .range = Range{1, 8}},
+      &S::cloudSettings, &CloudSettings::kinds);
+  add(r,
+      {.key = "sky.cloud-change",
+       .doc = "Seconds a sky takes to sweep over a stretch of land in another's place when the "
+              "weather changes.",
+       .range = Range{1.0f, 7200.0f}},
+      &S::cloudSettings, &CloudSettings::change);
+  add(r,
       {.key = "sky.cloud-eddies",
        .doc = "Turbulence in grown clouds finer than the grid they grew on, seen up close: times "
               "what eddies there would do.",
