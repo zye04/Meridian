@@ -307,8 +307,9 @@ much as the mean.
 - `clouds_plan.comp` lists the blocks to march. `clouds_resolve.comp` halves how often a block is
   looked at, up to `sky.cloud-rest` times, where clouds are even and didn't change since; back
   to every turn at once where they aren't. Against every pixel marched in every frame, mean
-  error (of 255) at rest, scattered and broken sky: 0.58 and 0.93 before, 0.50 and 1.35 now; turning
-  and flying 0.94 and 1.23 before, 0.59 and 0.57 now.
+  error (of 255), before and now: scattered 0.58 and 0.61, from above 0.87 and 1.02, broken 0.93
+  and 1.52, turning 0.94 and 0.95, flying 1.23 and 1.34. The order of views in a run alone
+  moves these by some tenths. Gain: 1.3 to 3.2 ms.
 - In a view that moves, blocks that rested hold another place's clouds. Where all around rested
   the history isn't held to them: they left speckles on cloud edges.
 - A ray that took many samples in cloud has its mean: its steps grow, twice as long after 48
