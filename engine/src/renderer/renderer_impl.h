@@ -584,6 +584,9 @@ struct Renderer::Impl {
   Buffer histogramBuffer;
   Buffer exposureBuffer;
   VkPipeline tonemapPipeline = VK_NULL_HANDLE;
+  VkPipeline localLightPipeline = VK_NULL_HANDLE;
+  VkPipeline localLightBlurPipeline = VK_NULL_HANDLE;
+  std::array<Image, 2> localLight; // as gathered, spread (local_light.comp)
 
   // Grade + AgX as a kGradeLutSize^3 LUT in GENERAL layout, sampled by the
   // tonemap (post binding 1), rebaked (binding 2) when the grade changes.
@@ -757,7 +760,7 @@ struct Renderer::Impl {
   VkPipeline cloudRoomPipeline = VK_NULL_HANDLE;
   // The resolution last frame's history was resolved at (none yet: 2).
   uint32_t cloudHistoryResolution = 2;
-  uint32_t cloudRests = 1; // CloudConstants::rests
+  double cloudShares = 0.0; // CloudConstants::shares
   uint32_t cloudBlock = 0; // CloudConstants::block, the last frame's
   uint64_t cloudBlockSince = 0; // and the frame it changed
   // Bottom and top (m) of the cloud layer at the camera, from setWeather.

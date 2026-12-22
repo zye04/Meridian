@@ -195,6 +195,9 @@ Save writes the value the file was loaded with.
 | `exposure.dusk-fade` | 0 .. 1 | `0.3` | live |  | EV darker for each halving of the light under exposure.dusk-from. |
 | `exposure.dusk-from` | 1 .. 120000 | `20000` | live |  | Daylight (lux) under which the picture darkens toward night. |
 | `exposure.dusk-most` | 0 .. 10 | `4` | live |  | Most EV that takes away. |
+| `exposure.local-from` | 0 .. 10 | `1.6` | live |  | Stops a region may be brighter or darker than grey before it is exposed on its own. |
+| `exposure.local-highlights` | 0 .. 1 | `0.3` | live |  | Share of what is over that a bright region keeps: less brings back clouds over dark land. 1: all of it. |
+| `exposure.local-shadows` | 0 .. 1 | `0.8` | live |  | The same for a dark one: less lifts shade. |
 | `exposure.glare` | 0.1 .. 100 | `1` | live |  | The brightest twentieth stays under this whatever the daylight meter says: a low sun lights the sky far more than the ground. |
 | `exposure.highest` | -10 .. 24 | `18` | live |  | EV100 the exposure never goes over. |
 | `exposure.highlights` | 0.1 .. 100 | `2` | live |  | The brightest twentieth of the picture stays under this (white is about 3). |
@@ -217,7 +220,7 @@ Save writes the value the file was loaded with.
 | `sky.cloud-light-cell` | 1 .. 200 | `20` | live |  | The light in grown clouds is kept in cells at least this wide (m). Read when they load. |
 | `sky.cloud-light-rate` | 0.1 .. 60 | `2` | live |  | Times a second the light inside moving clouds is gone over, at any frame rate. More follows faster and costs more. |
 | `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
-| `sky.cloud-looks` | 1 .. 240 | `8` | live |  | Times a second each pixel's clouds are looked at, about, at frame rates that would allow more. Fewer is faster and slower to settle after a turn. |
+| `sky.cloud-looks` | 1 .. 240 | `8` | live |  | Times a second each pixel's clouds are looked at, at 60 frames a second and more; slower frames do no more work each. Fewer is faster and slower to settle after a turn. |
 | `sky.cloud-rest` | 0 .. 3 | `2` | live |  | Times that is halved, at most, where clouds are even and change little: edges, and what comes into view, keep all of it. 0: looks everywhere alike. |
 | `sky.cloud-loop-fade` | 0.1 .. 600 | `20` | load: read when the clouds load |  | Seconds the end of a cloud series takes to dissolve into its start. |
 | `sky.cloud-ray-steps` | 0 .. 256 | `8` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |

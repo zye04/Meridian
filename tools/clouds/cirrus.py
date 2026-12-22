@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Air for high clouds of ice: cirrus.py OUT KIND [SEED], a start for refine built
-with -DICE. 25.6 km across at 100 m, from the ground up.
+"""Air for high clouds of ice: cirrus.py OUT KIND [SEED [CELL]], a start for refine built
+with -DICE. 256 cells of CELL (100 m) across, from the ground up.
 
 cells: around 9 km a moist layer that is just unstable turns over: cirrocumulus.
 streaks: calm air with small wet pockets scattered in it. Their crystals fall
@@ -10,7 +10,8 @@ import sys
 
 import numpy as np
 
-N, K, D = 256, 112, 100.0
+D = float(sys.argv[4]) if len(sys.argv) > 4 else 100.0
+N, K = 256, round(11200 / D)
 rng = np.random.default_rng(int(sys.argv[3]) if len(sys.argv) > 3 else 4)
 streaks = {"cells": False, "streaks": True}[sys.argv[2]]
 z = (np.arange(K) + 0.5) * D
@@ -50,6 +51,8 @@ q = (full * wet)[:, None, None] * (1 + 0.10 * layer * wide)
 if streaks:
     # Ragged, of many sizes: round ones alike grew rows of saucers.
     rough = (patches(220, 0.0) + 0.8 * patches(130, 0.0) + 0.7 * patches(500, 0.0)) / 1.46
+    if D < 75:  # room for the fibres between them
+        rough = (rough + 0.8 * patches(70, 0.0)) / 1.28
     pockets = np.maximum(rough - 1.3, 0) * np.clip(0.2 + 0.9 * wide, 0, 1.8)
     layer = np.exp(-0.5 * ((z - 9250) / 120) ** 2)[:, None, None]
     q = full[:, None, None] * (wet[:, None, None] + 1.8 * layer * pockets)

@@ -17,6 +17,8 @@ const float kCloudZero = 64.0 / 255.0;
 // Where a point falls in one level: the brick's index entry, its unwrapped
 // coordinates and the point's place among the level's samples (x, z, up).
 struct CloudPlace {
+    // Clear: kCloudBrickClear and how many bricks around are. Else its place in the
+    // atlas (6 bits, 6, 8) and which eighths of it hold any cloud (8).
     uint entry;
     ivec3 brick;
     vec3 at;
@@ -49,10 +51,14 @@ float cloudThin = 0.0;
 
 // Extinction (1/m) in a brick that holds cloud.
 float cloudBrickExtinction(CloudVolumeBuffer volume, CloudPlace place) {
-    uvec3 slots = uvec3(volume.atlasX, volume.atlasY, volume.atlasZ);
-    uvec3 slot = uvec3(place.entry % slots.x, place.entry / slots.x % slots.y,
-                       place.entry / (slots.x * slots.y));
     vec3 local = place.at - vec3(place.brick) * kCloudBrickCells;
+    // Nothing to look for in an eighth of the brick that holds none.
+    uvec3 eighth = uvec3(greaterThanEqual(local, vec3(0.5 * kCloudBrickCells)));
+    if ((place.entry >> (20u + eighth.x + 2u * eighth.y + 4u * eighth.z) & 1u) == 0u) {
+        return 0.0;
+    }
+    uvec3 slots = uvec3(volume.atlasX, volume.atlasY, volume.atlasZ);
+    uvec3 slot = uvec3(place.entry, place.entry >> 6u, place.entry >> 12u) & uvec3(63u, 63u, 255u);
     vec3 origin = vec3(slot) * kCloudBrickSamples + 1.5;
     vec3 size = vec3(slots) * kCloudBrickSamples;
     float code;

@@ -537,16 +537,6 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec
   push.steps = static_cast<uint32_t>(cloudSettings.steps);
   push.skylight = cloudSettings.skylight;
   push.block = clouds.grownLayers > 0 ? std::bit_floor(static_cast<uint32_t>(cloudSettings.block)) : 1;
-  // As the frame rate rises, blocks rest for a frame or three. Not until every
-  // pixel has been seen after a cut.
-  const float looks = 1.0f / (cloudFrameSeconds * static_cast<float>(push.block * push.block));
-  const float enough = std::max(cloudSettings.looks, 1e-3f);
-  while (cloudRests < 4 && looks >= 1.7f * enough * static_cast<float>(cloudRests)) {
-    cloudRests *= 2;
-  }
-  while (cloudRests > 1 && looks < 0.75f * enough * static_cast<float>(cloudRests)) {
-    cloudRests /= 2;
-  }
   constexpr uint64_t kSettled = 8; // frames
   if (push.block != cloudBlock) {
     cloudBlock = push.block;
@@ -554,7 +544,17 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec
   }
   const bool settled = push.historyValid != 0 &&
                        frameNumber - std::max(cutFrame, cloudBlockSince) >= kSettled;
-  push.rests = clouds.grownLayers > 0 && settled ? cloudRests : 1;
+  // As many blocks as give each pixel its looks a second, not until every pixel has
+  // been seen after a cut. A frame longer than kLongest gets no more than that one:
+  // more to do because it was slow would make the next slower yet.
+  constexpr float kLongest = 1.0f / 60.0f; // s
+  push.share = clouds.grownLayers > 0 && settled
+                   ? std::clamp(cloudSettings.looks * std::min(cloudFrameSeconds, kLongest) *
+                                    static_cast<float>(push.block * push.block),
+                                1.0f / 64.0f, 1.0f)
+                   : 1.0f;
+  cloudShares = std::fmod(cloudShares + double{push.share}, 8.0);
+  push.shares = static_cast<float>(cloudShares);
   push.restMost = clouds.grownLayers > 0 && settled ? static_cast<uint32_t>(std::clamp(cloudSettings.rest, 0, 3)) : 0;
   push.list = cloudMarchList.address;
   cloudHistoryResolution = r;

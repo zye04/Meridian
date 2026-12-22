@@ -26,8 +26,7 @@ void main() {
     ivec2 block = ivec2(gl_GlobalInvocationID.xy);
     ivec2 blocks = (imageSize(cloudDepth) + int(pc.block) - 1) / int(pc.block);
     if (all(lessThan(block, blocks))) {
-        uint every = cloudEvery(imageLoad(blockState, block).r);
-        if ((pc.scene.frameIndex + cloudBlockOrder(block)) % every == 0u) {
+        if (cloudBlockDue(imageLoad(blockState, block).r, cloudBlockOrder(block))) {
             due[atomicAdd(found, 1u)] = uint(block.x) | uint(block.y) << 16u;
         }
     }

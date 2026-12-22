@@ -2112,6 +2112,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.duskFade = meter.duskFade;
   postConstants.duskMost = meter.duskMost;
   postConstants.glare = meter.glare;
+  postConstants.localFrom = meter.localFrom;
+  postConstants.localHighlights = meter.localHighlights;
+  postConstants.localShadows = meter.localShadows;
   postConstants.skyIrradiance = impl_->skyIrradianceBuffer.address;
 
   // --- Auto-exposure: histogram of the resolved frame, then adaptation.
@@ -2133,6 +2136,16 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                       impl_->exposurePipeline);
     vkCmdDispatch(cmd, 1, 1, 1);
+    vkCmdPipelineBarrier2(cmd, &postDependency);
+  }
+  if (meter.localHighlights < 1.0f || meter.localShadows < 1.0f) {
+    // Shared by the frames in flight: the last one's tonemap has read them (postBarrier's
+    // first use waits for it).
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->localLightPipeline);
+    vkCmdDispatch(cmd, kLocalLightSize.width, kLocalLightSize.height, 1);
+    vkCmdPipelineBarrier2(cmd, &postDependency);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->localLightBlurPipeline);
+    vkCmdDispatch(cmd, (kLocalLightSize.width + 7) / 8, (kLocalLightSize.height + 7) / 8, kLocalLightSize.depth);
     vkCmdPipelineBarrier2(cmd, &postDependency);
   }
   endPass("exposure");

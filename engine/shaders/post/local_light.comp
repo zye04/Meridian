@@ -1,0 +1,66 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#include "post.glsl"
+
+// How bright the picture is around each place, kept apart by brightness itself: a
+// bilateral grid (Chen, Paris and Durand 2007), so that a dark hill and the bright
+// cloud over its edge don't count for each other. tonemap.frag exposes by it.
+// Default: a group for each of the grid's columns, 256 pixels of its part of the
+// picture. LOCAL_LIGHT_BLUR: spreads it over the columns around.
+
+#ifdef LOCAL_LIGHT_BLUR
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 4, rg16f) uniform readonly image3D gathered;
+layout(set = 0, binding = 5, rg16f) uniform writeonly image3D spread;
+
+void main() {
+    ivec3 id = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(spread);
+    vec2 sum = vec2(0.0);
+    for (int y = -3; y <= 3; ++y) {
+        for (int x = -3; x <= 3; ++x) {
+            ivec3 at = id + ivec3(x, y, 0);
+            if (any(lessThan(at.xy, ivec2(0))) || any(greaterThanEqual(at.xy, size.xy))) {
+                continue;
+            }
+            sum += exp(-float(x * x + y * y) / 4.5) * imageLoad(gathered, at).rg;
+        }
+    }
+    imageStore(spread, id, vec4(sum, 0.0, 0.0));
+}
+#else
+layout(local_size_x = 16, local_size_y = 16) in;
+layout(set = 0, binding = 4, rg16f) uniform writeonly image3D gathered;
+
+// Fixed point: the weight of a pixel, and where in its bins its brightness lies.
+const float kOne = 64.0;
+const float kPlace = 4096.0;
+shared uint weights[kLocalLightBins];
+shared uint places[kLocalLightBins];
+
+void main() {
+    uint i = gl_LocalInvocationIndex;
+    if (i < kLocalLightBins) {
+        weights[i] = 0u;
+        places[i] = 0u;
+    }
+    barrier();
+    ivec3 grid = imageSize(gathered);
+    vec2 at = (vec2(gl_WorkGroupID.xy) + (vec2(gl_LocalInvocationID.xy) + 0.5) / 16.0) / vec2(grid.xy);
+    float place = localLightPlace(texelFetch(resolved, ivec2(at * vec2(textureSize(resolved, 0))), 0).rgb);
+    // Between two bins' middles, a share to each.
+    float bin = clamp(place * float(kLocalLightBins) - 0.5, 0.0, float(kLocalLightBins) - 1.0);
+    uint low = min(uint(bin), kLocalLightBins - 2u);
+    float share = bin - float(low);
+    uvec2 weight = uvec2(round(vec2(1.0 - share, share) * kOne));
+    atomicAdd(weights[low], weight.x);
+    atomicAdd(weights[low + 1u], weight.y);
+    atomicAdd(places[low], uint(round(float(weight.x) * place * kPlace)));
+    atomicAdd(places[low + 1u], uint(round(float(weight.y) * place * kPlace)));
+    barrier();
+    if (i < kLocalLightBins) {
+        vec2 value = vec2(float(places[i]) / kPlace, float(weights[i])) / (256.0 * kOne);
+        imageStore(gathered, ivec3(gl_WorkGroupID.xy, i), vec4(value, 0.0, 0.0));
+    }
+}
+#endif

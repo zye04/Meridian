@@ -1594,10 +1594,18 @@ struct PostConstants {
   float duskFade = 0;
   float duskMost = 0;
   float glare = 0;
+  float localFrom = 0;
+  float localHighlights = 1;
+  float localShadows = 1;
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);
-static_assert(sizeof(PostConstants) == 96);
+static_assert(offsetof(PostConstants, localFrom) == 92);
+static_assert(sizeof(PostConstants) == 104);
+
+// The grid of brightness across the picture (local_light.comp); its depth is
+// kLocalLightBins in post.glsl.
+constexpr VkExtent3D kLocalLightSize{48, 32, 32};
 
 // Must match GradeBuffer in grade_lut.comp: Grade with the white balance as
 // a matrix and the exposure as a scale, both computed on the CPU.
@@ -1698,13 +1706,13 @@ struct CloudConstants {
   float skylight = 1.0f;
   // CloudSettings::block (the view march and the resolve).
   uint32_t block = 1;
-  // Frames that share the blocks (CloudSettings::looks).
-  uint32_t rests = 1;
+  // The blocks marched a frame (CloudSettings::looks), of all.
+  float share = 1.0f;
   // The blocks to march (clouds_plan.comp).
   VkDeviceAddress list = 0;
   // CloudSettings::rest.
   uint32_t restMost = 0;
-  uint32_t spare = 0;
+  float shares = 0.0f; // of all frames so far, modulo 8
 };
 static_assert(sizeof(CloudConstants) == 80);
 

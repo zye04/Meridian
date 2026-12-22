@@ -124,7 +124,7 @@ endif()
 
 foreach(source
     mesh.vert fullscreen.vert tonemap.frag taa.comp histogram.comp
-    exposure.comp sky.vert sky.frag transmittance_lut.comp
+    exposure.comp local_light.comp sky.vert sky.frag transmittance_lut.comp
     multiscattering_lut.comp sky_view_lut.comp aerial_perspective_lut.comp
     sky_irradiance.comp dfg_lut.comp cull.comp depth_pyramid.comp
     cluster_traverse.comp mesh.mesh terrain_select.comp
@@ -139,6 +139,7 @@ foreach(source
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
+add_shader(local_light.comp local_light_blur.comp LOCAL_LIGHT_BLUR)
 add_shader(moving_pose.comp moving_select.comp SELECT)
 add_shader(clouds_march.comp clouds_march_grown.comp CLOUDS_GROWN)
 add_shader(sky_capture.comp sky_capture_grown.comp CLOUDS_GROWN)

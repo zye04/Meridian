@@ -142,6 +142,15 @@ void registerRendererSettings(Registry &r) {
   exposure("exposure.dusk-fade", "EV darker for each halving of the light under exposure.dusk-from.",
            {0.0f, 1.0f}, &Exposure::duskFade);
   exposure("exposure.dusk-most", "Most EV that takes away.", {0.0f, 10.0f}, &Exposure::duskMost);
+  exposure("exposure.local-from",
+           "Stops a region may be brighter or darker than grey before it is exposed on its own.",
+           {0.0f, 10.0f}, &Exposure::localFrom);
+  exposure("exposure.local-highlights",
+           "Share of what is over that a bright region keeps: less brings back clouds over dark "
+           "land. 1: all of it.",
+           {0.0f, 1.0f}, &Exposure::localHighlights);
+  exposure("exposure.local-shadows", "The same for a dark one: less lifts shade.", {0.0f, 1.0f},
+           &Exposure::localShadows);
 
   add(r,
       {.key = "sky.cloud-skylight",
@@ -192,8 +201,8 @@ void registerRendererSettings(Registry &r) {
       &S::cloudSettings, &CloudSettings::block);
   add(r,
       {.key = "sky.cloud-looks",
-       .doc = "Times a second each pixel's clouds are looked at, about, at frame rates that would "
-              "allow more. Fewer is faster and slower to settle after a turn.",
+       .doc = "Times a second each pixel's clouds are looked at, at 60 frames a second and more; "
+              "slower frames do no more work each. Fewer is faster and slower to settle after a turn.",
        .range = Range{1.0f, 240.0f}},
       &S::cloudSettings, &CloudSettings::looks);
   add(r,

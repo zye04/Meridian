@@ -71,6 +71,30 @@ float meanHeight(const Heightfield &field) {
 } // namespace
 
 // Into the moment's staging buffer; on a thread of its own.
+namespace {
+
+// Which eighths of a brick, by their cells, hold any cloud, with all a cubic filter
+// reads from there: elsewhere a sample needs no look at the texture to be none.
+uint32_t wetEighths(const uint8_t *brick) {
+  constexpr auto kZero = static_cast<uint8_t>(kCloudZero * 255.0f + 0.5f);
+  constexpr uint32_t kReach = 7; // samples along an eighth: 4 cells, one before and two after
+  uint32_t wet = 0;
+  for (uint32_t eighth = 0; eighth < 8; ++eighth) {
+    const uint32_t from[3] = {(eighth & 1) * 4, (eighth >> 1 & 1) * 4, (eighth >> 2 & 1) * 4};
+    bool any = false;
+    for (uint32_t k = from[2]; k < from[2] + kReach && !any; ++k) {
+      for (uint32_t j = from[1]; j < from[1] + kReach && !any; ++j) {
+        const uint8_t *row = brick + (k * kCloudBrickSamples + j) * size_t{kCloudBrickSamples} + from[0];
+        any = std::any_of(row, row + kReach, [](uint8_t sample) { return sample > kZero; });
+      }
+    }
+    wet |= any ? 1u << eighth : 0u;
+  }
+  return wet;
+}
+
+} // namespace
+
 void Renderer::Impl::readCloudMoment(const GrownSeries &series, CloudMoment &moment, int index) {
   CloudVolume volume = loadCloudVolume(series.files[static_cast<size_t>(index)]);
   markWindTurbulence(volume.wind);
@@ -88,16 +112,17 @@ void Renderer::Impl::readCloudMoment(const GrownSeries &series, CloudMoment &mom
                       : 0.0f;
   std::copy(volume.levels.begin(), volume.levels.end(), head.levels);
   std::memcpy(bytes, &head, sizeof(head));
-  std::memcpy(bytes + sizeof(head), volume.index.data(), volume.index.size() * sizeof(uint32_t));
   // The bricks laid out as the texture's rows.
   uint8_t *texels = bytes + series.bufferBytes;
   const uint32_t side = head.atlasBricks[0];
   const auto bricks = static_cast<uint32_t>(volume.samples.size() / kCloudBrickBytes);
+  std::vector<uint32_t> packed(bricks); // CloudPlace::entry
   for (uint32_t b = 0; b < bricks; ++b) {
     const size_t x = size_t{b % side} * kCloudBrickSamples;
     const size_t y = size_t{b / side % side} * kCloudBrickSamples;
     const size_t z = size_t{b / (side * side)} * kCloudBrickSamples;
     const uint8_t *brick = volume.samples.data() + size_t{b} * kCloudBrickBytes;
+    packed[b] = (b % side) | (b / side % side) << 6 | (b / (side * side)) << 12 | wetEighths(brick) << 20;
     for (uint32_t k = 0; k < kCloudBrickSamples; ++k) {
       for (uint32_t j = 0; j < kCloudBrickSamples; ++j) {
         std::memcpy(texels + ((z + k) * series.atlas.height + y + j) * series.atlas.width + x,
@@ -106,6 +131,8 @@ void Renderer::Impl::readCloudMoment(const GrownSeries &series, CloudMoment &mom
       }
     }
   }
+  std::transform(volume.index.begin(), volume.index.end(), reinterpret_cast<uint32_t *>(bytes + sizeof(head)),
+                 [&](uint32_t entry) { return entry < kCloudBrickClear ? packed[entry] : entry; });
   std::copy(volume.wind.moves.begin(), volume.wind.moves.end(), bytes + series.windAt);
 }
 
@@ -659,8 +686,9 @@ void Renderer::Impl::openCloudSeries(GrownSeries &series, const std::filesystem:
     time -= start;
   }
 
+  constexpr uint32_t kMostAcross = 64; // six bits of an index entry (readCloudMoment)
   const uint32_t side = std::clamp(static_cast<uint32_t>(std::ceil(std::cbrt(double(bricks)))),
-                                   1u, kMaxAtlasBricks);
+                                   1u, kMostAcross);
   gpu.atlasBricks[0] = gpu.atlasBricks[1] = side;
   gpu.atlasBricks[2] = (bricks + side * side - 1) / (side * side);
   if (gpu.atlasBricks[2] > kMaxAtlasBricks) {

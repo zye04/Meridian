@@ -277,6 +277,12 @@ struct Exposure {
   float duskFrom = 20000.0f;
   float duskFade = 0.3f;
   float duskMost = 4.0f;
+  // Beside the one exposure of the whole picture, each region has its own: where it
+  // is more than `localFrom` stops brighter or darker than grey, it keeps this
+  // share of what is over. 1: none.
+  float localFrom = 1.6f;
+  float localHighlights = 0.3f;
+  float localShadows = 0.8f;
 
   bool operator==(const Exposure &) const = default;
 };

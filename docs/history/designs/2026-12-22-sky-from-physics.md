@@ -346,12 +346,45 @@ Tried and dropped:
 Not tried: the march on a compute queue of its own, beside the frame's other work, from the
 depth of the frame before. That would hide the longest rays' time instead of shortening it.
 
+## Less to do, not more beside it (2026-12-22, evening)
+Wanted now, path traced at 1440p: 60 frames a second at native and 90 to 120 at DLSS Quality,
+with room for what is still to come (13 and 9 ms for what there is). A headless reviewer
+researched techniques; its report: `~/.cache/meridian-clouds/work-2026-12-22/research/`.
+
+| pinned benchmark | mean | 1 % low | 0.5 % low | worst frame |
+|---|---|---|---|---|
+| native, before | 39 fps | 32 | 32 | 31.9 ms |
+| native, after | 45 | 37 | 37 | 27.8 |
+| Quality, before | 86 | 67 | 65 | 17.3 |
+| Quality, after | 89 | 71 | 70 | 15.5 |
+
+- A slow frame was given more to do. Below 48 fps every block of the clouds had its turn in
+  every frame, above 54 one of two: native, at 39, marched 4.5 times the rays of Quality
+  for 2.25 times the pixels. The share of blocks now follows the frame's time smoothly
+  (`cloudBlockDue`), and a frame longer than a sixtieth of a second gets no more than that one.
+  Blocks side by side have turns far apart (`cloudBlockOrder`): with turns alike, patches of sky
+  a turn uncovers stayed empty for some frames.
+- A brick's index entry holds its place in the atlas as it is read, without divisions, and
+  which eighths of the brick hold any cloud: in the others a sample is none without the eight
+  fetches a cubic filter takes, or their like. The same picture, 0.2 to 0.35 ms.
+- Each region of the picture has an exposure of its own beside the whole's
+  (`local_light.comp`, `exposure.local-*`): a bilateral grid keeps bright cloud and the dark hill
+  before it apart. White in the sky over the dark hillside went from 9.4 to 0.0 %, with
+  the picture's mean and the forest as they were. Starting nearer to grey (1.3 stops)
+  turned the clouds of ordinary views grey.
+
+Tried and dropped:
+- The march on the card's compute queue, from the last frame's depth, so that only the clouds'
+  resolve waits for it. Beside the upscaler both took as long as one after the other: at
+  native 42 fps against 45 without. 2 ms better in the forest, 1 ms worse turning, and wrong
+  clouds at the edge a turn brings in. The patch: `beside-full.patch` in the folder above.
+- Leaves without an alpha test in ray tracing (opacity micromaps' most): nothing. Ours are
+  geometry, not cut-out pictures.
+
 ## Open
 Measured or seen, not solved, not solved. How to solve them is not decided.
 - A storm's rain ends in faint upright edges where its tile does, seen against the light
   under an anvil (at the finest march too), and is a little darker at normal steps than at fine ones.
-- Exposure: one mean for the whole picture. Over a dark hillside sunlit clouds burn out; a limit
-  that saves them takes a third of the forest interior's brightness. It wants local exposure.
 - Cirrus and cirrocumulus are grown at 25 m, cumulus at 6: no fine fibres in them.
 - Clouds far off are a little soft: read from the light's grid, and by turns.
 - A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even

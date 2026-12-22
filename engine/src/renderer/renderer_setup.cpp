@@ -643,10 +643,10 @@ void Renderer::Impl::createDescriptors() {
   // Must match post.glsl.
   constexpr VkShaderStageFlags kPostStages =
       VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-  VkDescriptorSetLayoutBinding bindings[3]{};
-  for (uint32_t b = 0; b < 3; ++b) {
+  VkDescriptorSetLayoutBinding bindings[6]{};
+  for (uint32_t b = 0; b < 6; ++b) {
     bindings[b].binding = b;
-    bindings[b].descriptorType = b == 2
+    bindings[b].descriptorType = b == 2 || b > 3
                                      ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
                                      : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[b].descriptorCount = 1;
@@ -655,7 +655,7 @@ void Renderer::Impl::createDescriptors() {
 
   VkDescriptorSetLayoutCreateInfo layoutInfo{};
   layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-  layoutInfo.bindingCount = 3;
+  layoutInfo.bindingCount = 6;
   layoutInfo.pBindings = bindings;
   check(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &postSetLayout),
         "vkCreateDescriptorSetLayout");
@@ -691,8 +691,8 @@ void Renderer::Impl::createDescriptors() {
         "vkCreateDescriptorSetLayout");
 
   VkDescriptorPoolSize poolSizes[] = {
-      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 6},
-      {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 5},
+      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 7},
+      {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7},
   };
   VkDescriptorPoolCreateInfo poolInfo{};
   poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -774,6 +774,10 @@ void Renderer::Impl::createGrade() {
                          VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
                              VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                          VK_IMAGE_ASPECT_COLOR_BIT);
+  for (Image &grid : localLight) {
+    grid = createImage(VK_FORMAT_R16G16_SFLOAT, kLocalLightSize,
+                       VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
+  }
   gradeBuffer = createBuffer(sizeof(GpuGrade),
                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                  VK_BUFFER_USAGE_TRANSFER_DST_BIT |
@@ -785,6 +789,11 @@ void Renderer::Impl::createGrade() {
                           VK_PIPELINE_STAGE_2_NONE, 0,
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
+    for (const Image &grid : localLight) {
+      transitionImage(cmd, {grid.image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                            VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_NONE, 0,
+                            VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
+    }
   });
 
   VkDescriptorImageInfo sampled{linearSampler, gradeLut.view,
@@ -804,6 +813,16 @@ void Renderer::Impl::createGrade() {
     writes[i].pImageInfo = isSampled ? &sampled : &storage;
   }
   vkUpdateDescriptorSets(device.device, 2, writes, 0, nullptr);
+  const VkDescriptorImageInfo grids[] = {{linearSampler, localLight[1].view, VK_IMAGE_LAYOUT_GENERAL},
+                                         {VK_NULL_HANDLE, localLight[0].view, VK_IMAGE_LAYOUT_GENERAL},
+                                         {VK_NULL_HANDLE, localLight[1].view, VK_IMAGE_LAYOUT_GENERAL}};
+  VkWriteDescriptorSet gridWrites[3]{};
+  for (uint32_t i = 0; i < 3; ++i) {
+    gridWrites[i] = writes[i == 0 ? 0 : 1];
+    gridWrites[i].dstBinding = 3 + i;
+    gridWrites[i].pImageInfo = &grids[i];
+  }
+  vkUpdateDescriptorSets(device.device, 3, gridWrites, 0, nullptr);
 }
 
 void Renderer::Impl::createExposureBuffers() {
@@ -1302,6 +1321,8 @@ void Renderer::Impl::createPipelines() {
   histogramPipeline =
       createComputePipeline(dev, "histogram.comp", postLayout);
   exposurePipeline = createComputePipeline(dev, "exposure.comp", postLayout);
+  localLightPipeline = createComputePipeline(dev, "local_light.comp", postLayout);
+  localLightBlurPipeline = createComputePipeline(dev, "local_light_blur.comp", postLayout);
 
   VkPushConstantRange bloomPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                      sizeof(BloomConstants)};
@@ -1667,6 +1688,8 @@ Renderer::~Renderer() {
   impl_->destroyTerrainShadow();
   impl_->destroyRadianceCache();
   destroyPipeline(dev, impl_->tonemapPipeline);
+  destroyPipeline(dev, impl_->localLightPipeline);
+  destroyPipeline(dev, impl_->localLightBlurPipeline);
   destroyPipeline(dev, impl_->gradeLutPipeline);
   destroyPipeline(dev, impl_->skyIrradiancePipeline);
   destroyPipeline(dev, impl_->aerialPerspectiveLutPipeline);
@@ -1740,6 +1763,9 @@ Renderer::~Renderer() {
   impl_->destroyImage(impl_->multiScatteringLut);
   impl_->destroyImage(impl_->transmittanceLut);
   impl_->destroyImage(impl_->gradeLut);
+  for (Image &grid : impl_->localLight) {
+    impl_->destroyImage(grid);
+  }
   impl_->destroyBuffer(impl_->gradeBuffer);
   impl_->destroyBuffer(impl_->exposureBuffer);
   impl_->destroyBuffer(impl_->histogramBuffer);

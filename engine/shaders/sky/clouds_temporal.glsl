@@ -44,13 +44,14 @@ layout(push_constant) uniform CloudConstants {
     // Times the sky's light in grown clouds (CloudSettings).
     float skylight;
     // The view march takes one pixel of every block x block, each in its turn, in
-    // one block of `rests` a frame.
+    // this share of the blocks a frame.
     uint block;
-    uint rests; // 1, 2 or 4
+    float share; // up to 1
     CloudMarchList list;
     // How many times that may be halved where clouds are even and change little.
     uint restMost;
-    uint spare;
+    // The shares of all frames so far, added up (modulo 8).
+    float shares;
 } pc;
 
 // What is known of a block: how many times it was marched (16 bits), the last frame
@@ -67,18 +68,21 @@ uint cloudBlockState(uint turn, uint halved) {
     return (turn & 0xffffu) | (pc.scene.frameIndex & 0x3fffu) << 16u | halved << 30u;
 }
 
-// Frames from one march of a block to the next.
-uint cloudEvery(uint state) {
-    return pc.rests << min(state >> 30u, pc.restMost);
+// Whether a block has its turn: as the shares add up, each block's comes round once
+// for every whole one, blocks spread evenly over the frames between.
+bool cloudBlockDue(uint state, uint order) {
+    float halved = exp2(-float(min(state >> 30u, pc.restMost)));
+    return fract(pc.shares * halved + (float(order) + 0.5) / 64.0) < pc.share * halved;
 }
 
-// 0-63, each once in 8 x 8 blocks: those equal modulo 2, 4, ... lie evenly.
+// 0-63, each once in 8 x 8 blocks, those side by side far apart: the blocks of any
+// stretch of it, a half or an eighth, lie evenly.
 uint cloudBlockOrder(ivec2 block) {
     uint order = 0u;
     for (int bit = 0; bit < 3; ++bit) {
         uint x = uint(block.x) >> bit & 1u;
         uint y = uint(block.y) >> bit & 1u;
-        order |= ((x ^ y) | y << 1u) << (2 * bit);
+        order |= ((x ^ y) << 1u | y) << (2 * (2 - bit));
     }
     return order;
 }

@@ -7,6 +7,19 @@
 layout(set = 0, binding = 0) uniform sampler2D resolved;
 // Grade + AgX, baked by grade_lut.comp (which writes it at binding 2).
 layout(set = 0, binding = 1) uniform sampler3D gradeLut;
+// The brightness around each place (local_light.comp): its sum, and of how much.
+layout(set = 0, binding = 3) uniform sampler3D localLight;
+
+// The brightness its bins cover, exposed: log2 from here on, this many.
+const float kLocalLightLow = -12.0;
+const float kLocalLightRange = 20.0;
+const uint kLocalLightBins = 32u;
+
+// 0-1: where in them a colour lies.
+float localLightPlace(vec3 color) {
+    float luminance = max(dot(color, vec3(0.2126, 0.7152, 0.0722)), 1e-6);
+    return clamp((log2(luminance) - kLocalLightLow) / kLocalLightRange, 0.0, 1.0);
+}
 
 layout(buffer_reference, std430) buffer HistogramBuffer {
     uint bins[kHistogramBins];
@@ -35,4 +48,7 @@ layout(push_constant) uniform PostConstants {
     float duskFade;
     float duskMost;
     float glare;
+    float localFrom;
+    float localHighlights;
+    float localShadows;
 } post;
