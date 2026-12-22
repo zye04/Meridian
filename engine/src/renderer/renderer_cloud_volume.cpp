@@ -86,8 +86,7 @@ void Renderer::Impl::readCloudMoment(const GrownLayer &layer, CloudMoment &momen
       }
     }
   }
-  std::copy(volume.wind.moves.begin(), volume.wind.moves.end(),
-            texels + size_t{layer.atlas.width} * layer.atlas.height * layer.atlas.depth);
+  std::copy(volume.wind.moves.begin(), volume.wind.moves.end(), bytes + layer.windAt);
 }
 
 // The moment `index`, loading if it wasn't there, in the place of the one that
@@ -142,12 +141,10 @@ void Renderer::Impl::placeClouds(uint32_t which, double seconds) {
     submitNow([&](VkCommandBuffer cmd) {
       constexpr VkPipelineStageFlags2 kReaders =
           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-      const VkDeviceSize windAt =
-          layer.bufferBytes + VkDeviceSize{layer.atlas.width} * layer.atlas.height * layer.atlas.depth;
       const std::pair<const Image *, VkBufferImageCopy> copies[] = {
           {&moment.bricks, {layer.bufferBytes, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, layer.atlas}},
           {&moment.wind,
-           {windAt, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {},
+           {layer.windAt, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {},
             {std::max(layer.head.windAcross, 1u), std::max(layer.head.windAcross, 1u),
              std::max(layer.head.windUp, 1u)}}}};
       for (const auto &[image, region] : copies) {
@@ -340,6 +337,7 @@ void Renderer::Impl::createCloudLayer(uint32_t which, const std::filesystem::pat
   layer.times = times;
   layer.length = files.size() > 1 ? times.back() + r.cloudSettings.loopFade : 0.0f;
   const VkDeviceSize texels = VkDeviceSize{layer.atlas.width} * layer.atlas.height * layer.atlas.depth;
+  layer.windAt = (layer.bufferBytes + texels + 15) / 16 * 16;
   const VkExtent3D wind{std::max(gpu.windAcross, 1u), std::max(gpu.windAcross, 1u),
                         std::max(gpu.windUp, 1u)};
   constexpr VkImageUsageFlags kLoaded = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -352,12 +350,12 @@ void Renderer::Impl::createCloudLayer(uint32_t which, const std::filesystem::pat
                                    VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
                                        VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                                    0);
+    const VkDeviceSize staged = layer.windAt + VkDeviceSize{wind.width} * wind.height * wind.depth * 4;
     moment.staging = r.createBuffer(
-        layer.bufferBytes + texels + VkDeviceSize{wind.width} * wind.height * wind.depth * 4,
+        staged,
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-    std::memset(moment.staging.mapped, 0,
-                layer.bufferBytes + texels + size_t{wind.width} * wind.height * wind.depth * 4);
+    std::memset(moment.staging.mapped, 0, staged);
     const uint32_t texture = layer.firstTexture + static_cast<uint32_t>(i);
     r.writeTexture(texture, moment.bricks.view, r.linearSampler);
     r.writeTexture(texture + 3, moment.wind.view, r.textureSampler);

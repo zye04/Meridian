@@ -70,3 +70,7 @@ The other skies, each about ten minutes long:
     python3 cirrus.py ci.bin streaks
     PS=100000 RIM=0 ROOT=8000 STATE=0 START=900 \
         ./refine-ice ci.bin sky 1024 128 25 25 6600 12800 12800 1500.5 10
+
+    # Thunderstorms, 38.4 km wide at 75 m, for a sky seen from afar:
+    NB=1 DAMP=.5 ./simulate storm 256 160 150 125 1500 st150.bin
+    DAMP=.5 START=600 EVERY=10 ./simulate storm 512 200 75 100 1200.5 sky st150.bin

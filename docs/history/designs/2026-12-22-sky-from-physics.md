@@ -194,8 +194,9 @@ Measured or seen, not solved. How to solve them is not decided.
 - From 5000 m the 6.4 km block repeats in visible rows.
 - A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even
   shares a tenth of a thick cloud stayed opaque to the end and then vanished).
-- Storms with anvils grow in the solver, seen only at 150 to 300 m cells. The
-  weather doesn't choose among skies, and with grown clouds it no longer sets the
+- Storms (38.4 km at 75 m) hold up from afar only; near ones are smooth, and the
+  one storm repeats. A finer one doesn't fit the GPU.
+- The weather doesn't choose among skies, and with grown clouds it no longer sets the
   cover.
 - Low clouds under a high layer are lit by a clear sky's light, not that layer's.
 - The light grid takes tens of frames to settle when the sun jumps. At DLSS

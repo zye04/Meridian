@@ -644,7 +644,9 @@ struct Renderer::Impl {
     float length = 0.0f;
     GpuCloudVolume head;
     VkExtent3D atlas{};
+    // In a moment's staging buffer the bricks start at bufferBytes, the wind here.
     VkDeviceSize bufferBytes = 0;
+    VkDeviceSize windAt = 0;
     // Sun depth, then light from the sun and the sky: as gathered, then
     // filtered; the clouds as they are now, and the blocks that hold any.
     std::array<Image, 7> light{};

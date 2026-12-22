@@ -1,6 +1,8 @@
 // Moist air with ice and precipitation over a thinning atmosphere (anelastic). After Khairoutdinov & Randall 2003:
 // prognostic velocity, frozen moist static energy / cp, non-precipitating water, precipitating water; the rest is diagnosed.
 // args: case N K dx dz seconds out [restart]; cases: bomex arm dycoms alto storm
+// environment: EVERY s writes moments for the engine, OUT.0000.clouds and on, the first after START s (refine.cu); DAMP: see refine.cu, 1 by default
+#include "pack.h"
 #include <cufft.h>
 #include <algorithm>
 #include <array>
@@ -16,7 +18,7 @@
 #define CK(x) do{auto e_=(x);if(int(e_)){fprintf(stderr,"error %d at line %d\n",int(e_),__LINE__);exit(1);}}while(0)
 #define HD __host__ __device__
 constexpr float g=9.81f,cp=1004,Lc=2.5e6f,Lf=.334e6f,Rd=287,Rv=461.5f;constexpr int Q=6; // u v w h qt qp
-struct G{int N,K;float dx,dz,Uf,Vf,sh,lh,ust,zs,F0,F1,Nd;float *P,*rho,*rf,*uG,*vG,*sub,*cool,*dry,*mb,*mh,*mq,*T,*qn,*rad;};
+struct G{int N,K;float damp;float dx,dz,Uf,Vf,sh,lh,ust,zs,F0,F1,Nd;float *P,*rho,*rf,*uG,*vG,*sub,*cool,*dry,*mb,*mh,*mq,*T,*qn,*rad;};
 struct S{float*f[Q];};
 __device__ inline size_t I(const G&c,int i,int j,int k){return (size_t(k)*c.N+(j&(c.N-1)))*c.N+(i&(c.N-1));}
 HD inline float cl(float x){return x<0?0:x>1?1:x;}
@@ -33,10 +35,12 @@ __global__ void kDiag(G c,S s){EACH diag(s.f[3][x],s.f[4][x],s.f[5][x],(k+.5f)*c
 __device__ inline float tv(const G&c,const S&s,size_t x){float n=c.qn[x];return c.T[x]*(1+.61f*(s.f[4][x]-n)-n-s.f[5][x]);}
 __global__ void kRad(G c){int i=blockIdx.x*blockDim.x+threadIdx.x,j=blockIdx.y*blockDim.y+threadIdx.y;if(i>=c.N||j>=c.N)return;float tot=0;for(int k=0;k<c.K;++k)tot+=c.rho[k]*c.qn[I(c,i,j,k)]*c.dz;float below=0,F=c.F0*expf(-85*tot)+c.F1;for(int k=0;k<c.K;++k){size_t x=I(c,i,j,k);below+=c.rho[k]*c.qn[x]*c.dz;float n=c.F0*expf(-85*fmaxf(0.f,tot-below))+c.F1*expf(-85*below);c.rad[x]=-(n-F)/(c.rho[k]*cp*c.dz);F=n;}}
 __global__ void kRows(G c,S s,double*o){int j=blockIdx.x*blockDim.x+threadIdx.x,k=blockIdx.y;if(j>=c.N)return;double a=0,b=0,q=0;for(int i=0;i<c.N;++i){size_t x=I(c,i,j,k);a+=tv(c,s,x);b+=s.f[3][x];q+=s.f[4][x];}double*r=o+3*(size_t(k)*c.N+j);r[0]=a;r[1]=b;r[2]=q;}
+template<class F>__device__ inline float glide(F&&q,int o,float v,float d){float a=q(o-3),b=q(o-2),c=q(o-1),e=q(o),f=q(o+1),h=q(o+2);return (a+h-8*(b+f)+37*(c+e))/60-(v>=0?d:-d)*(h-a+5*(b-f)+10*(e-c))/60;}
 template<class A,class B>__device__ inline float flux(const G&c,int k,A&&q,B&&,float ue,float uw,float vn,float vs,float wt,float wb){auto X=[&](int o){return q(o,0,0);};auto Y=[&](int o){return q(0,o,0);};auto Z=[&](int o){return q(0,0,o);};return -(ue*edge(X,1,ue)-uw*edge(X,0,uw)+vn*edge(Y,1,vn)-vs*edge(Y,0,vs))/c.dx-(wt*edge(Z,1,wt)-wb*edge(Z,0,wb))/c.dz;}
+template<class A>__device__ inline float gliding(const G&c,A&&q,float ue,float uw,float vn,float vs,float wt,float wb){auto X=[&](int o){return q(o,0,0);};auto Y=[&](int o){return q(0,o,0);};auto Z=[&](int o){return q(0,0,o);};float d=c.damp;return -(ue*glide(X,1,ue,d)-uw*glide(X,0,uw,d)+vn*glide(Y,1,vn,d)-vs*glide(Y,0,vs,d))/c.dx-(wt*glide(Z,1,wt,d)-wb*glide(Z,0,wb,d))/c.dz;}
 template<int AX>__device__ float mom(const G&c,const S&s,int i,int j,int k){const float*f=s.f[AX];auto q=[&](int a,int b,int e){int kk=k+e;if(AX==2){if(kk<=0||kk>=c.K)return 0.f;}else kk=kk<0?0:kk>=c.K?c.K-1:kk;return f[I(c,i+a,j+b,kk)];};
  auto A=[&](int h,int a,int b,int e){auto H=[&](int ii,int jj,int kz){if(h==2&&(kz<=0||kz>=c.K))return 0.f;int kc=kz<0?0:kz>=c.K?c.K-1:kz;return s.f[h][I(c,ii,jj,kc)]*(h==2?c.rf[kc]:1.f);};return .5f*(H(i+a,j+b,k+e)+H(i+a-(AX==0),j+b-(AX==1),k+e-(AX==2)));};
- float r=1/(AX==2?c.rf[k]:c.rho[k]);return flux(c,k,q,0,A(0,1,0,0),A(0,0,0,0),A(1,0,1,0),A(1,0,0,0),A(2,0,0,1)*r,A(2,0,0,0)*r);}
+ float r=1/(AX==2?c.rf[k]:c.rho[k]);if(c.damp<1)return gliding(c,q,A(0,1,0,0),A(0,0,0,0),A(1,0,1,0),A(1,0,0,0),A(2,0,0,1)*r,A(2,0,0,0)*r);return flux(c,k,q,0,A(0,1,0,0),A(0,0,0,0),A(1,0,1,0),A(1,0,0,0),A(2,0,0,1)*r,A(2,0,0,0)*r);}
 __device__ float sca(const G&c,const S&s,const float*f,int i,int j,int k){float b0=f[I(c,i,j,k)];auto q=[&](int a,int b,int e){int kk=k+e;kk=kk<0?0:kk>=c.K?c.K-1:kk;return f[I(c,i+a,j+b,kk)]-b0;};
  float uw=s.f[0][I(c,i,j,k)],ue=s.f[0][I(c,i+1,j,k)],vs=s.f[1][I(c,i,j,k)],vn=s.f[1][I(c,i,j+1,k)],r=1/c.rho[k],wb=k?s.f[2][I(c,i,j,k)]*c.rf[k]*r:0,wt=k+1<c.K?s.f[2][I(c,i,j,k+1)]*c.rf[k+1]*r:0;
  return flux(c,k,q,0,ue,uw,vn,vs,wt,wb)-b0*((ue-uw+vn-vs)/c.dx+(wt-wb)/c.dz);}
@@ -58,10 +62,12 @@ __global__ void kTri(G c,cufftComplex*p,float*cc){int i=blockIdx.x*blockDim.x+th
 __global__ void kGrad(G c,S s,float*p){EACH float n=1.f/(float(c.N)*c.N),h=p[x];s.f[0][x]-=n*(h-p[I(c,i-1,j,k)])/c.dx;s.f[1][x]-=n*(h-p[I(c,i,j-1,k)])/c.dx;if(k)s.f[2][x]-=n*(h-p[I(c,i,j,k-1)])/c.dz;else s.f[2][x]=0;}
 __global__ void kMax(G c,S s,float*o){int j=blockIdx.x*blockDim.x+threadIdx.x,k=blockIdx.y;if(j>=c.N)return;float m=0,w=0,t=0,q=0;for(int i=0;i<c.N;++i){size_t x=I(c,i,j,k);m=fmaxf(m,fmaxf(fmaxf(fabsf(s.f[0][x]),fabsf(s.f[1][x]))/c.dx,fabsf(s.f[2][x])/c.dz));w=fmaxf(w,s.f[2][x]);t+=c.qn[x]*c.rho[k]*c.dz;q=fmaxf(q,c.qn[x]);}float*r=o+4*(size_t(k)*c.N+j);r[0]=m;r[1]=w;r[2]=t;r[3]=q;}
 __global__ void kExt(G c,S s,float*o){EACH float q=c.qn[x],a=wn(c.T[x]),rh=c.rho[k],lw=rh*q*a,iw=rh*q*(1-a),pw=rh*s.f[5][x],r=fmaxf(cbrtf(3*lw/(4*3.14159f*1000*c.Nd)),3e-6f);o[x]=1.5f*(lw/(1000*r)+iw/(917*3e-5f)+pw/(wp(c.T[x])>.5f?1000*5e-4f:500*3e-4f));}
+__global__ void kWind(G c,S s,float*o){int n=c.N/4,i=blockIdx.x*blockDim.x+threadIdx.x,j=blockIdx.y*blockDim.y+threadIdx.y,k=blockIdx.z;if(i>=n||j>=n)return;float u=0,v=0,w=0;for(int a=0;a<64;++a){int x=4*i+a%4,y=4*j+a/4%4,z=4*k+a/16;u+=s.f[0][I(c,x,y,z)]+s.f[0][I(c,x+1,y,z)];v+=s.f[1][I(c,x,y,z)]+s.f[1][I(c,x,y+1,z)];w+=s.f[2][I(c,x,y,z)]+(z+1<c.K?s.f[2][I(c,x,y,z+1)]:0);}float*q=o+3*((size_t(k)*n+j)*n+i);q[0]=u/128;q[1]=w/128;q[2]=v/128;}
 using Pr=std::vector<std::pair<float,float>>;
 float at(const Pr&t,float z){for(size_t i=1;i<t.size();++i)if(z<=t[i].first){float f=(z-t[i-1].first)/(t[i].first-t[i-1].first);return t[i-1].second+f*(t[i].second-t[i-1].second);}return t.back().second;}
 template<class T>T*gpu(size_t n){T*p;CK(cudaMalloc(&p,n*sizeof(T)));return p;}
 int main(int ac,char**av){std::string cs=av[1];G c{};int N=c.N=atoi(av[2]),K=c.K=atoi(av[3]);c.dx=atof(av[4]);c.dz=atof(av[5]);float secs=atof(av[6]);size_t n=size_t(N)*N*K;float top=K*c.dz;
+ c.damp=getenv("DAMP")?atof(getenv("DAMP")):1;const float every=getenv("EVERY")?atof(getenv("EVERY")):0;float shot=getenv("START")?atof(getenv("START")):0;int shots=0;
  c.zs=top*.85f;c.Nd=1.5e8f;std::vector<float> th(K),qt(K),uG(K),vG(K),sub(K),cool(K),dry(K),P(K),rho(K),rf(K+1),mb(K),mh(K),mq(K);float ps=101500,noise=.1f,nz=1600;bool bub=false;
  for(int k=0;k<K;++k){float z=(k+.5f)*c.dz;
   static const float AQ=getenv("MOIST")?atof(getenv("MOIST")):5.2f;
@@ -91,6 +97,7 @@ int main(int ac,char**av){std::string cs=av[1];G c{};int N=c.N=atoi(av[2]),K=c.K
  auto T0=std::chrono::steady_clock::now();double t=0,rep=0;int step=0;project();kDiag<<<D,B>>>(c,s);
  while(t<secs){kMax<<<Dr,Br>>>(c,s,mx);CK(cudaMemcpy(hm.data(),mx,hm.size()*4,cudaMemcpyDeviceToHost));float m=0,w=0,wat=0;int ht=0,lo=K;for(int k=0;k<K;++k){float q=0;for(int j=0;j<N;++j){float*v=&hm[4*(size_t(k)*N+j)];m=std::max(m,v[0]);w=std::max(w,v[1]);wat+=v[2];q=std::max(q,v[3]);}if(q>1e-5f){ht=k;lo=std::min(lo,k);}}if(!(m<1e3f)){printf("blew up at %g\n",t);return 1;}float dt=std::min({.12f*c.dx,6.f,.7f/m});
   if(t>=rep){rep+=secs/8;printf("%s t %5.0f step %d dt %.2f cloud %.0f-%.0f m water %.1f g/m2 wmax %.1f wall %.0f s\n",cs.c_str(),t,step,dt,lo<K?(lo+.5f)*c.dz:0,ht*c.dz,wat/(N*N)*1000,w,std::chrono::duration<double>(std::chrono::steady_clock::now()-T0).count());fflush(stdout);}
+  if(every>0&&t>=shot){shot+=every;clouds::Wind wd{N/4,K/4,4*c.dx,4*c.dz,{}};wd.v.resize(3*size_t(N/4)*(N/4)*(K/4));kWind<<<dim3((N/4+31)/32,(N/4+7)/8,K/4),B>>>(c,s,r.f[0]);CK(cudaMemcpy(wd.v.data(),r.f[0],wd.v.size()*4,cudaMemcpyDeviceToHost));kDiag<<<D,B>>>(c,s);kExt<<<D,B>>>(c,s,r.f[0]);CK(cudaMemcpy(h.data(),r.f[0],n*4,cudaMemcpyDeviceToHost));for(auto&v:h)v-=1e-6f;char nm[32];snprintf(nm,32,".%04d.clouds",shots++);clouds::pack(std::string(av[7])+nm,h.data(),N,K,c.dx,c.dz,0,wd,float(t),3e-5f);fflush(stdout);}
   for(int q=0;q<Q;++q)CK(cudaMemcpy(a.f[q],s.f[q],n*4,cudaMemcpyDeviceToDevice));const float A[3]={0,.75f,1.f/3};
   for(int st=0;st<3;++st){kDiag<<<D,B>>>(c,s);if(c.F0>0)kRad<<<D1,B>>>(c);kRows<<<Dr,Br>>>(c,s,rows);{ // needs mb only on the host
     CK(cudaMemcpy(hr.data(),rows,hr.size()*8,cudaMemcpyDeviceToHost));}for(int k=0;k<K;++k){double e[3]={0,0,0};for(int j=0;j<N;++j)for(int q=0;q<3;++q)e[q]+=hr[3*(size_t(k)*N+j)+q];double v=1./(double(N)*N);mb[k]=e[0]*v;mh[k]=e[1]*v;mq[k]=e[2]*v;}put(c.mb,mb);put(c.mh,mh);put(c.mq,mq);kRhs<<<D,B>>>(c,s,r);kStep<<<D,B>>>(c,s,a,r,A[st],dt);project();}
