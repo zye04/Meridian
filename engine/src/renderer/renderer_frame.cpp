@@ -1372,6 +1372,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   vkCmdResetQueryPool(cmd, impl_->timestampPool, firstQuery, kMaxPassTimes + 1);
   vkCmdWriteTimestamp2(cmd, VK_PIPELINE_STAGE_2_NONE, impl_->timestampPool,
                        firstQuery);
+  impl_->uploadClouds(cmd);
   // Closes the named pass: it spans from the previous timestamp to here.
   uint32_t passCount = 0;
   auto endPass = [&](const char *name) {

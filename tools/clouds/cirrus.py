@@ -48,11 +48,13 @@ wide = patches(1500, 1.0)
 layer = ((z > 8650) & (z < 9350))[:, None, None]
 q = (full * wet)[:, None, None] * (1 + 0.10 * layer * wide)
 if streaks:
-    pockets = np.maximum(patches(220, 0.0) - 1.4, 0) * np.clip(0.2 + 0.9 * wide, 0, 1.8)
+    # Ragged, of many sizes: round ones alike grew rows of saucers.
+    rough = (patches(220, 0.0) + 0.8 * patches(130, 0.0) + 0.7 * patches(500, 0.0)) / 1.46
+    pockets = np.maximum(rough - 1.3, 0) * np.clip(0.2 + 0.9 * wide, 0, 1.8)
     layer = np.exp(-0.5 * ((z - 9250) / 120) ** 2)[:, None, None]
     q = full[:, None, None] * (wet[:, None, None] + 1.8 * layer * pockets)
 q = np.maximum(q, 0)
-h = (T + 9.81 * z / 1004)[:, None, None] + (0.02 if streaks else 0.15) * layer * np.stack([patches(150, 0.3) for _ in range(K)])
+h = (T + 9.81 * z / 1004)[:, None, None] + (0.08 if streaks else 0.15) * layer * np.stack([patches(150, 0.3) for _ in range(K)])
 one = np.ones((K, N, N), np.float32)
 with open(sys.argv[1], "wb") as f:
     np.array([N, K], np.int32).tofile(f)

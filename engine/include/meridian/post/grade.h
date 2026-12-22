@@ -60,6 +60,9 @@ constexpr float kHighlightChromaMinChroma[2] = {0.004f, 0.008f};
 constexpr float kHighlightChromaMaxScale = 4.0f;
 // Times over white by which Grade::hueHold has faded to 1 / e.
 constexpr float kHueHoldBleach = 8.0f;
+// Of the light over white, what a camera's channels take of each other's: a glare
+// goes to white, not to pure yellow.
+constexpr float kCameraLeak = 0.06f;
 
 // OKLab of a linear Rec.709 colour, as the grade computes it (through
 // Rec.2020); for checks of the LUT.

@@ -638,8 +638,9 @@ struct Renderer::Impl {
     Buffer buffer; // GpuCloudVolume, then the index
     // Mapped: the buffer's bytes, the bricks as the image's rows, the wind.
     Buffer staging;
-    // Fills the staging buffer; the moment is drawable once uploaded.
+    // Fills the staging buffer; the moment is drawable once all of it is uploaded.
     std::future<void> loading;
+    uint32_t uploaded = 0; // of kCloudUploads
   };
   // One height's clouds; see GpuCloudLayer.
   struct GrownLayer {
@@ -734,6 +735,8 @@ struct Renderer::Impl {
   static void readCloudMoment(const GrownLayer &layer, CloudMoment &moment, int index);
   CloudMoment &cloudMoment(GrownLayer &layer, int index, int now);
   void placeClouds(uint32_t layer, double seconds);
+  void uploadCloudMoment(VkCommandBuffer cmd, const GrownLayer &layer, CloudMoment &moment, uint32_t parts);
+  void uploadClouds(VkCommandBuffer cmd);
   void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection, uint32_t layer);
   // The light inside the grown clouds, a pass or more per frame.
   void drawCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);

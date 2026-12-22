@@ -287,7 +287,9 @@ Vec3 cameraDisplay(Vec3 rec709, float straight, float hueHold) {
   const auto curve = [&](float x) {
     return x < knee ? x : knee + rest * (1.0f - std::exp((knee - x) / rest));
   };
-  const Vec3 light = componentwise(rec709, [](float x) { return std::max(x, 0.0f); });
+  Vec3 light = componentwise(rec709, [](float x) { return std::max(x, 0.0f); });
+  const float over = kCameraLeak * std::max((light.x + light.y + light.z) / 3.0f - 1.0f, 0.0f);
+  light = {light.x + over, light.y + over, light.z + over};
   const Vec3 each = componentwise(light, curve);
   // Near the brightest channel, but smooth where two are alike: the crease of a
   // plain maximum drew contour lines in white clouds through the LUT.

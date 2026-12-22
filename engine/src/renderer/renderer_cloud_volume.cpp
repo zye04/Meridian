@@ -5,6 +5,7 @@
 #include "renderer_impl.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -30,6 +31,7 @@ constexpr uint32_t kLightGroup = 4;
 // Must match kCloudAirBlock in cloud_volume.glsl.
 constexpr uint32_t kAirBlock = 8;
 constexpr uint32_t kLightBindings = 7;
+constexpr uint32_t kCloudUploads = 32; // parts, one a frame
 // Of the way light goes in the thickest cloud of a series, as much as a cell of its
 // light may span.
 constexpr float kThinLightCell = 0.4f;
@@ -111,6 +113,7 @@ Renderer::Impl::CloudMoment &Renderer::Impl::cloudMoment(GrownLayer &layer, int 
       found->loading.wait();
     }
     found->index = index;
+    found->uploaded = 0;
     CloudMoment &moment = *found;
     moment.loading = std::async(std::launch::async,
                                 [&layer, &moment, index] { readCloudMoment(layer, moment, index); });
@@ -118,7 +121,74 @@ Renderer::Impl::CloudMoment &Renderer::Impl::cloudMoment(GrownLayer &layer, int 
   return *found;
 }
 
-// Uploads what loaded, asks for what comes next, and tells the shaders which
+// Up to `parts` more of the moment's kCloudUploads; waits for it to load.
+void Renderer::Impl::uploadCloudMoment(VkCommandBuffer cmd, const GrownLayer &layer,
+                                       CloudMoment &moment, uint32_t parts) {
+  constexpr VkPipelineStageFlags2 kReaders =
+      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
+  const Image *images[] = {&moment.bricks, &moment.wind};
+  if (moment.loading.valid()) {
+    moment.loading.get();
+    check(vmaFlushAllocation(allocator, moment.staging.allocation, 0, VK_WHOLE_SIZE),
+          "vmaFlushAllocation");
+  }
+  if (moment.uploaded == 0) {
+    for (const Image *image : images) {
+      transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
+                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kReaders, 0,
+                            VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
+    }
+  }
+  const uint32_t to = std::min(moment.uploaded + parts, kCloudUploads);
+  const uint32_t low = layer.atlas.depth * moment.uploaded / kCloudUploads;
+  const uint32_t high = layer.atlas.depth * to / kCloudUploads;
+  moment.uploaded = to;
+  if (high > low) {
+    const VkBufferImageCopy slab{
+        layer.bufferBytes + VkDeviceSize{layer.atlas.width} * layer.atlas.height * low, 0, 0,
+        {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {0, 0, static_cast<int32_t>(low)},
+        {layer.atlas.width, layer.atlas.height, high - low}};
+    vkCmdCopyBufferToImage(cmd, moment.staging.buffer, moment.bricks.image,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &slab);
+  }
+  if (to < kCloudUploads) {
+    return;
+  }
+  const VkBufferImageCopy wind{layer.windAt, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {},
+                               {std::max(layer.head.windAcross, 1u), std::max(layer.head.windAcross, 1u),
+                                std::max(layer.head.windUp, 1u)}};
+  vkCmdCopyBufferToImage(cmd, moment.staging.buffer, moment.wind.image,
+                         VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &wind);
+  for (const Image *image : images) {
+    transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT,
+                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
+                          VK_ACCESS_2_TRANSFER_WRITE_BIT, kReaders,
+                          VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
+  }
+  memoryBarrier(cmd, kReaders, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+  const VkBufferCopy head{0, 0, layer.bufferBytes};
+  vkCmdCopyBuffer(cmd, moment.staging.buffer, moment.buffer.buffer, 1, &head);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kReaders,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+}
+
+// A part a frame of a moment that has loaded, well before it is drawn: all at
+// once held a frame up by 30 ms.
+void Renderer::Impl::uploadClouds(VkCommandBuffer cmd) {
+  for (uint32_t i = 0; i < clouds.grownLayers; ++i) {
+    for (CloudMoment &moment : grown[i].moments) {
+      if (moment.index >= 0 && moment.uploaded < kCloudUploads &&
+          (!moment.loading.valid() ||
+           moment.loading.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+        uploadCloudMoment(cmd, grown[i], moment, 1);
+        return;
+      }
+    }
+  }
+}
+
+// Asks for what comes next, and tells the shaders which
 // moments they are between.
 void Renderer::Impl::placeClouds(uint32_t which, double seconds) {
   GrownLayer &layer = grown[which];
@@ -136,39 +206,9 @@ void Renderer::Impl::placeClouds(uint32_t which, double seconds) {
   }
   const auto drawable = [&](int index) -> CloudMoment & {
     CloudMoment &moment = cloudMoment(layer, index, now);
-    if (!moment.loading.valid()) {
-      return moment;
+    if (moment.uploaded < kCloudUploads) { // the first ones, or the clock jumped
+      submitNow([&](VkCommandBuffer cmd) { uploadCloudMoment(cmd, layer, moment, kCloudUploads); });
     }
-    moment.loading.get();
-    check(vmaFlushAllocation(allocator, moment.staging.allocation, 0, VK_WHOLE_SIZE),
-          "vmaFlushAllocation");
-    submitNow([&](VkCommandBuffer cmd) {
-      constexpr VkPipelineStageFlags2 kReaders =
-          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT;
-      const std::pair<const Image *, VkBufferImageCopy> copies[] = {
-          {&moment.bricks, {layer.bufferBytes, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {}, layer.atlas}},
-          {&moment.wind,
-           {layer.windAt, 0, 0, {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1}, {},
-            {std::max(layer.head.windAcross, 1u), std::max(layer.head.windAcross, 1u),
-             std::max(layer.head.windUp, 1u)}}}};
-      for (const auto &[image, region] : copies) {
-        transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, kReaders, 0,
-                              VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT});
-        vkCmdCopyBufferToImage(cmd, moment.staging.buffer, image->image,
-                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-        transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT,
-                              VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_2_COPY_BIT,
-                              VK_ACCESS_2_TRANSFER_WRITE_BIT, kReaders,
-                              VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
-      }
-      memoryBarrier(cmd, kReaders, 0, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-      const VkBufferCopy head{0, 0, layer.bufferBytes};
-      vkCmdCopyBuffer(cmd, moment.staging.buffer, moment.buffer.buffer, 1, &head);
-      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kReaders,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-    });
     return moment;
   };
   placed.volume = drawable(now).buffer.address;
@@ -478,7 +518,10 @@ void Renderer::Impl::destroyCloudVolume() {
 void Renderer::Impl::drawCloudLight(VkCommandBuffer cmd, const FrameData &frame,
                                     Vec3 sunDirection) {
   for (uint32_t i = 0; i < clouds.grownLayers; ++i) {
-    drawCloudLight(cmd, frame, sunDirection, i);
+    // Once lit they take turns: clouds change over seconds.
+    if (!grown[i].lightStarted || frameNumber % clouds.grownLayers == i) {
+      drawCloudLight(cmd, frame, sunDirection, i);
+    }
   }
 }
 

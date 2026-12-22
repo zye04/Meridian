@@ -218,9 +218,37 @@ between moments (within 5 %), the grid's own size and the feeding were not.
 give the surface its measured fractal dimension, 2.35. How much, place by place,
 comes from the grown wind: how far eddies one cell wide have turned in the few
 minutes air spends in a cloud (`markWindTurbulence`): median 0.8 in cumulus, 0.4
-in altocumulus and storms, 0.1 in cirrus, whose falling ice stays silky. The
-clouds pass went from about 60 to 100 ms and more at native 1440p: for the
-performance pass.
+in altocumulus and storms, 0.1 in cirrus, whose falling ice stays silky.
+
+## The performance pass (2026-12-22, morning)
+RTX 4080, two layers (cumulus under cirrus), moving, native 1440p, three views:
+
+| | clouds | their light |
+|---|---|---|
+| before | 144 to 197 ms | 67 to 81 ms |
+| after | 19 to 28 ms | 2 to 7 ms |
+
+At DLSS Quality 10 to 13 ms, and 21 to 25 ms for the whole frame with the ground
+path traced. What did it, each held against the full march (mean difference under
+1 of 255 but for the first, 1.2 to 2, mostly its noise):
+- One pixel of each 2 x 2 a frame, in turns, into the full history
+  (`sky.cloud-block`). One of 16 leaves far edges speckled.
+- Rays took 130 to 170 steps through clear air and 75 through dry parts of
+  bricks for 25 that met water. Near cloud the eddies' reach had them crawl at
+  half a cell; they stride two now, and two half cells where a brick is dry.
+- Steps as long as the thinnest cloud allows (0.2 of the way light goes in the
+  thickest): cirrus had cost more than cumulus. Its light grid likewise.
+- The light: cells of 25 m, not 12.5; the layers take turns; the depth to the sun
+  is a pass of its own (it was read while written).
+- A new moment went up in one go with the GPU waited for: a frame of 55 to 63 ms
+  every few seconds. It goes up in 32 parts now, one a frame; the worst frame in
+  32 s is 31 ms, the median 26.
+- The first steps toward the sun stay fine whatever the grid, or crevices blur.
+
+A review by another model (Gemini) found: clouds past the horizon missing from
+inside the layer, light left where cloud had been, tile corners wrong far west of
+the wind's offset, clouds' haze without the second light, falling ice leaving its
+heat behind, stars bunched toward a cube's corners. All fixed.
 
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
@@ -230,11 +258,11 @@ Measured or seen, not solved. How to solve them is not decided.
 - The weather doesn't choose among skies, and with grown clouds it no longer sets the
   cover.
 - Low clouds under a high layer are lit by a clear sky's light, not that layer's.
-- The light grid takes tens of frames to settle when the sun jumps. At DLSS
-  Quality (1440p out) the clouds pass is 4.4 ms and the light 6 to 12 ms on
-  top until it settles, then nothing. Native is not measured.
-- The view from inside the layer (the band above) has not been looked at with
-  the grown clouds.
+- The light grid takes tens of frames to settle when the sun jumps.
+- Low clouds in the earth's shadow at dusk are lit by the mean of the sky, not
+  warm from one side and cold from above: they look flat.
+- Up close (under 500 m or so) the insides of cumulus are smooth: the eddies
+  roughen edges more than shading.
 - The moon and the stars stand still: nothing moves them with the clock yet, and
   the stars are not the real ones.
 
