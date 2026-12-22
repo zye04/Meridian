@@ -103,6 +103,16 @@ struct Renderer::Impl {
   // From setWeather; the history is copied to the frame's buffer in draw.
   GpuWind wind;
   GpuWind previousWind;
+  // What shapes it (setTerrain, setPlacement, setWindSources), its GPU copy
+  // and last frame's.
+  WindField windField;
+  Air air;
+  GpuWindField gpuWindField, previousWindField;
+  Buffer windLand, windCover;
+  void uploadWindLand(const Heightfield &field);
+  void buildWindCover(std::span<const Prototype> prototypes);
+  // The frame's wind under this sun, into the frame's buffer.
+  void updateWind(FrameData &frame, Vec3 sunDirection);
   GpuWeather weather;
   std::array<WeatherHistorySample, kWeatherHistoryCapacity> weatherHistory{};
   // Wind offset and time from setWeather, the map window from draw.
@@ -855,6 +865,8 @@ struct Renderer::Impl {
   struct Plant {
     std::vector<uint32_t> meshes;
     std::vector<MovingPart> parts;
+    float height = 0.0f;   // m above its foot
+    float leafArea = 0.0f; // m^2, one side
     // Its triangles again, sorted by part, then mesh: per pair, a run of
     // `indices` (without the mesh's vertexOffset).
     struct Range {

@@ -50,6 +50,10 @@ enum class DebugView : uint32_t {
   // grey where none reaches or the sun shadows are ray traced. The band
   // where two of them blend shows both colours.
   Cascades,
+  // The wind 2 m above the ground, gusts included: blue calm, green 5 m/s,
+  // red 20 m/s and over, with arrows the way it blows; dark where it is slack
+  // behind plants. Sky black.
+  Wind,
   Count,
 };
 

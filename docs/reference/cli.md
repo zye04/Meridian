@@ -110,7 +110,9 @@ dragged, tabbed and closed (Window menu: show them again, Reset layout).
   (everything above the baseline; default `presets/session-TIME.json`),
   `camera [X Y Z YAW PITCH]`, `select [X Y]` (render pixels; default the
   centre), `debug-view NAME`, `filter solo|hide instance|material ID |
-  clear`, `capture [FILE.png]`, `weather PRESET [SECONDS]`, `time
+  clear`, `capture [FILE.png]`, `weather PRESET [SECONDS]`, `wind
+  SPEED[,FROM[,GUSTINESS]] [SECONDS]`, `wind-source
+  [X,Y,Z,RADIUS,OUTWARD[,SWIRL]]` (nothing: removes them), `time
   [SECONDS|freeze|run]`, `reload-shaders`, `restart`, `quit`. Double quotes keep spaces in a
   word; `#` at the start of a word starts a comment. Every line run and its
   result also print to stdout; Up/Down walk the history. The Details
@@ -223,7 +225,7 @@ to match.
 
 `F5` cycles the debug views (none, base-color, lod, stretch, sun,
 ambient, specular, luminance, normal, roughness, motion, depth,
-cascades); `--debug-view <name>` starts with one
+cascades, wind); `--debug-view <name>` starts with one
 (captures too). A view replaces the
 tonemapped frame with render-sized data read before the upscaler (no
 DLSS/TAA smear): `base-color` the diffuse albedo the shading used (base
@@ -273,7 +275,9 @@ blue. `cascades`: the sun shadow map a surface reads, by its distance (near
 a map's edge the surface may already read the next): red, orange, yellow,
 green, cyan, blue, violet, pink from the finest to the coarsest, both
 colours where two blend, darker where the surface is steep; grey where none
-reaches and with `--shadows rt`. The sky is black in all but `motion` and
+reaches and with `--shadows rt`. `wind`: the wind 2 m above the ground, gusts
+included: blue calm, green 5 m/s, red 20 m/s and over, arrows the way it
+blows. The sky is black in all but `motion` and
 `depth`.
 
 `F7` freezes the game clock (wind, clouds, weather; `--freeze-time` starts
@@ -462,7 +466,11 @@ Weather: `--weather clear|fair|scattered|broken|overcast` (default `fair`; scatt
 `--time-scale X` (game seconds per real second), `--weather-front
 SECONDS` (blend from the start preset to overcast over that many game
 seconds; the change enters at the front line 60 km upwind and travels
-with the wind). Capture runs print the exposure (EV100), the sky
+with the wind), `--wind SPEED[,FROM[,GUSTINESS]]` (the preset's wind
+changed: m/s 10 m above open ground, degrees it comes from clockwise from
+north, 0 .. 1 with 0.3 a neutral atmosphere's gusts), `--wind-source
+X,Y,Z,RADIUS,OUTWARD[,SWIRL]` (repeatable: air blown out of or around a
+point, m and m/s). Capture runs print the exposure (EV100), the sky
 irradiance with clouds and clear (x sun), the open-ground illuminance (lux) that bounds the exposure (the shade bound, exposure.comp: at most 3 EV over an open landscape's, on the displayed image, so a grade file's `exposureEv` darkens open views but not shade held at the bound), and the weather at the camera (coverage,
 type, wind speed and the direction it comes from, gustiness, game time).
 `--clouds off` skips the cloud march, composite, cloud shadows and sky

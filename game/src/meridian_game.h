@@ -29,6 +29,8 @@ struct MeridianOptions : meridian::app::GameOptions {
   std::string weather = "fair";
   // Blends from the start weather to overcast over this many game seconds.
   std::optional<float> weatherFront;
+  std::string wind; // parseWind; empty: the weather's own
+  std::vector<meridian::WindSource> windSources;
 };
 
 class MeridianGame final : public meridian::app::Game {
@@ -71,6 +73,7 @@ private:
   float valleyFloorKm_ = 0.0f;
   meridian::Lighting lighting_;
   meridian::Weather weather_{1, meridian::weatherPreset("fair")};
+  std::vector<meridian::WindSource> windSources_;
   GradePanel gradePanel_{{}, {}, {}};
 };
 

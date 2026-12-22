@@ -815,19 +815,22 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   for (size_t i = 0; i < data.vertices.size(); ++i) {
     packed[i] = packVertex(data.vertices[i], quantization);
   }
-  std::memcpy(stagingBytes + stagingOffsets[1], data.indices.data(), indexBytes);
+  const auto stage = [&](size_t part, const void *source, size_t bytes) {
+    if (bytes > 0) {
+      std::memcpy(stagingBytes + stagingOffsets[part], source, bytes);
+    }
+  };
+  stage(1, data.indices.data(), indexBytes);
   if (clusterCount > 0) {
-    std::memcpy(stagingBytes + stagingOffsets[2], clusterInfos.data(), clusterBytes);
-    std::memcpy(stagingBytes + stagingOffsets[3], lod.vertices.data(),
-                clusterVertexBytes);
-    std::memcpy(stagingBytes + stagingOffsets[4], clusterTriangles.data(),
-                clusterTriangleBytes);
-    std::memcpy(stagingBytes + stagingOffsets[5], nodeInfos.data(), nodeBytes);
-    std::memcpy(stagingBytes + stagingOffsets[6], levelInfos.data(), levelBytes);
+    stage(2, clusterInfos.data(), clusterBytes);
+    stage(3, lod.vertices.data(), clusterVertexBytes);
+    stage(4, clusterTriangles.data(), clusterTriangleBytes);
+    stage(5, nodeInfos.data(), nodeBytes);
+    stage(6, levelInfos.data(), levelBytes);
     if (brickCount > 0) {
-      std::memcpy(stagingBytes + stagingOffsets[7], voxelBricks.data(), brickBytes);
-      std::memcpy(stagingBytes + stagingOffsets[8], lod.voxels.data(), voxelBytes);
-      std::memcpy(stagingBytes + stagingOffsets[9], lod.voxelAxis.data(), axisBytes);
+      stage(7, voxelBricks.data(), brickBytes);
+      stage(8, lod.voxels.data(), voxelBytes);
+      stage(9, lod.voxelAxis.data(), axisBytes);
       // Each voxel's place in its brick, in bits 24-29 of its axis word (free
       // but in a folded voxel's all-ones word, so set, not or-ed):
       // voxel_bricks.comp reads it (voxelIndex) instead of selecting the n-th

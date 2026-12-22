@@ -789,15 +789,14 @@ AaSettings Renderer::antiAliasing() const { return impl_->aaSettings; }
 void Renderer::setWeather(const Weather &weather) {
   const WeatherState &state = weather.current();
   GpuWind &wind = impl_->wind;
+  impl_->air = airOf(weather, 0.0f); // updateWind knows the sun
   wind.direction[0] = state.wind.direction.x;
   wind.direction[1] = state.wind.direction.z;
   wind.speed10m = state.wind.speed10m;
   wind.gustiness = state.wind.gustiness;
-  const Vec3 offset = weather.windOffset(10.0f);
-  wind.offset[0] = offset.x;
-  wind.offset[1] = offset.z;
-  wind.gustPhase = static_cast<float>(
-      std::fmod(weather.time() * kGustPhaseRate, kGustPhasePeriod));
+  wind.offset[0] = impl_->air.offsetX;
+  wind.offset[1] = impl_->air.offsetZ;
+  wind.travel = impl_->air.travel;
   wind.time = static_cast<float>(std::fmod(weather.time(), kWindTimePeriod));
 
   GpuClouds &clouds = impl_->clouds;
@@ -1262,6 +1261,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                         static_cast<uint32_t>((impl_->frameNumber - impl_->cutFrame) % voxelPhases) << 8 |
                         voxelPhases << 16;
   extractFrustumPlanes(scene.currentViewProjection, scene.frustumPlanes);
+  impl_->updateWind(frame, lighting.sunDirection);
   scene.wind = impl_->wind;
   scene.previousWind = impl_->previousWind;
   impl_->previousWind = impl_->wind;

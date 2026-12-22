@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <numbers>
 #include <stdexcept>
 #include <string>
@@ -32,6 +33,41 @@ std::pair<double, double> offsetAloft(double x, double z, float altitude) {
 }
 
 } // namespace
+
+WindState parseWind(std::string_view text, WindState wind) {
+  float values[3] = {};
+  int count = 0;
+  const std::string all(text);
+  for (size_t at = 0; at <= all.size() && count < 3; ++count) {
+    const size_t end = std::min(all.find(',', at), all.size());
+    const std::string part = all.substr(at, end - at);
+    char *rest = nullptr;
+    values[count] = std::strtof(part.c_str(), &rest);
+    if (part.empty() || *rest != '\0' || !std::isfinite(values[count])) {
+      count = 0;
+      break;
+    }
+    at = end + 1;
+    if (end == all.size()) {
+      ++count;
+      break;
+    }
+  }
+  if (count == 0 || std::count(all.begin(), all.end(), ',') != count - 1 || values[0] < 0.0f ||
+      values[0] > 60.0f || values[2] < 0.0f || values[2] > 1.0f) {
+    throw std::invalid_argument("wind takes SPEED[,FROM[,GUSTINESS]]: 0..60 m/s, degrees "
+                                "clockwise from north, 0..1");
+  }
+  wind.speed10m = values[0];
+  if (count > 1) {
+    const float from = values[1] * std::numbers::pi_v<float> / 180.0f;
+    wind.direction = {-std::sin(from), 0.0f, std::cos(from)};
+  }
+  if (count > 2) {
+    wind.gustiness = values[2];
+  }
+  return wind;
+}
 
 WeatherState weatherPreset(std::string_view name) {
   WeatherState state;

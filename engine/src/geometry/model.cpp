@@ -643,8 +643,9 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
     }
   }
 
+  const std::vector<uint8_t> leaves = foliageOf(asset, primitives);
   const std::vector<MovingParts> moving =
-      movingParts(path, primitives, foliageOf(asset, primitives), plants, kMaxMovingParts);
+      movingParts(path, primitives, leaves, plants, kMaxMovingParts);
   if (!moving.empty()) {
     std::vector<MeshId> all;
     for (const auto &list : meshes) {
@@ -653,7 +654,8 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
     const size_t step = all.size() / moving.size();
     for (size_t i = 0; i < moving.size(); ++i) {
       renderer.setMovingParts(std::span(all).subspan(i * step, step),
-                              std::span(primitives).subspan(i * step, step), moving[i]);
+                              std::span(primitives).subspan(i * step, step),
+                              std::span(leaves).subspan(i * step, step), moving[i]);
     }
   }
 

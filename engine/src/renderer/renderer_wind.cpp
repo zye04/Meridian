@@ -1,4 +1,5 @@
-// Plants moving in the wind (moving_parts.h), in the ray tracing structures.
+// The wind field on the GPU (wind_field.h, wind.glsl), and the plants moving
+// in it (moving_parts.h) in the ray tracing structures.
 // Every part of a plant has a BLAS that never changes; each frame,
 // moving_pose.comp writes one TLAS record per part of the plants near the
 // camera and one per plant beyond, and the TLAS is built anew. Triangles stay
@@ -6,8 +7,11 @@
 #include "pipeline_registry.h"
 #include "renderer_impl.h"
 
+#include <meridian/math/half.h>
+
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <stdexcept>
 
@@ -24,11 +28,25 @@ VkDeviceSize alignUp(VkDeviceSize value, VkDeviceSize to) { return (value + to -
 } // namespace
 
 void Renderer::setMovingParts(std::span<const MeshId> meshes, std::span<const MeshData> data,
+                              std::span<const uint8_t> foliage,
                               const MovingParts &parts) {
-  if (meshes.size() != data.size() || data.size() != parts.partOfTriangle.size()) {
+  if (meshes.size() != data.size() || data.size() != parts.partOfTriangle.size() ||
+      foliage.size() != data.size()) {
     throw std::runtime_error("setMovingParts: one mesh list per part list");
   }
-  Impl::Plant plant{.meshes = {}, .parts = parts.parts, .ranges = {}, .indices = {}};
+  Impl::Plant plant;
+  plant.parts = parts.parts;
+  for (size_t m = 0; m < data.size(); ++m) {
+    const std::vector<Vertex> &vertices = data[m].vertices;
+    for (const Vertex &v : vertices) {
+      plant.height = std::max(plant.height, v.position.y);
+    }
+    for (size_t i = 0; foliage[m] != 0 && i + 2 < data[m].indices.size(); i += 3) {
+      const Vec3 a = vertices[data[m].indices[i]].position;
+      plant.leafArea += 0.5f * length(cross(vertices[data[m].indices[i + 1]].position - a,
+                                            vertices[data[m].indices[i + 2]].position - a));
+    }
+  }
   for (MeshId mesh : meshes) {
     plant.meshes.push_back(mesh.index);
   }
@@ -414,6 +432,190 @@ void Renderer::Impl::recordMovingPlants(VkCommandBuffer cmd, FrameData &frame, b
                 VK_ACCESS_2_SHADER_READ_BIT);
   plantsMoving = move;
   buildTlas(cmd, frame);
+}
+
+void Renderer::setWindSources(std::span<const WindSource> sources) {
+  const size_t count = std::min<size_t>(sources.size(), kMaxWindSources);
+  impl_->windField.sources.assign(sources.begin(), sources.begin() + ptrdiff_t(count));
+}
+
+Vec3 Renderer::windAt(Vec3 position) const {
+  const float ground = impl_->heightfield.samples.empty()
+                           ? 0.0f
+                           : impl_->heightfield.heightAt(position.x, position.z);
+  return impl_->windField.at(impl_->air, position, std::max(position.y - ground, 0.0f));
+}
+
+void Renderer::Impl::uploadWindLand(const Heightfield &field) {
+  const auto start = std::chrono::steady_clock::now();
+  destroyBuffer(windLand);
+  destroyBuffer(windCover);
+  windField.cover = {};
+  windField.land = field.samples.empty() ? WindLand{} : bakeWindLand(field);
+  gpuWindField = {};
+  const WindLand &land = windField.land;
+  if (land.size == 0) {
+    return;
+  }
+  const auto halves = [](float a, float b) {
+    return uint32_t(floatToHalf(a)) | uint32_t(floatToHalf(b)) << 16;
+  };
+  std::vector<GpuWindLand> texels(land.flow.size());
+  for (size_t i = 0; i < texels.size(); ++i) {
+    texels[i].flowXX = halves(land.flow[i][0], land.flow[i][1]);
+    texels[i].flowZZ = halves(land.flow[i][2], land.flow[i][3]);
+    texels[i].slope = halves(land.slope[i][0], land.slope[i][1]);
+    for (uint32_t d = 0; d < 8; ++d) {
+      texels[i].open[d / 4] |= uint32_t(std::lround(land.open[i][d] * 255.0f)) << (8 * (d % 4));
+    }
+  }
+  windLand = uploadStorage(texels.data(), texels.size() * sizeof(GpuWindLand));
+  gpuWindField.landPeriod[0] = land.periodX;
+  gpuWindField.landPeriod[1] = land.periodZ;
+  gpuWindField.landSize = land.size;
+  gpuWindField.land = windLand.address;
+  std::printf("Wind over the land: %u x %u cells of %.1f m, %.0f ms\n", land.size, land.size,
+              land.periodX / float(land.size),
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                  .count());
+}
+
+// The plants placed at load; streamed ones and what the game adds count as
+// the ground's roughness.
+void Renderer::Impl::buildWindCover(std::span<const Prototype> prototypes) {
+  const auto start = std::chrono::steady_clock::now();
+  destroyBuffer(windCover);
+  windField.cover = {};
+  gpuWindField.cover = 0;
+  gpuWindField.coverWidth = gpuWindField.coverHeight = 0;
+  std::vector<std::array<float, 2>> covers;
+  bool any = false;
+  for (const Prototype &prototype : prototypes) {
+    std::array<float, 2> &cover = covers.emplace_back();
+    for (const Plant &plant : plants) {
+      if (std::equal(plant.meshes.begin(), plant.meshes.end(), prototype.meshes.begin(),
+                     prototype.meshes.end(),
+                     [](uint32_t a, MeshId b) { return a == b.index; })) {
+        cover = {plant.height, plant.leafArea};
+        any = true;
+        break;
+      }
+    }
+  }
+  if (!any || placedCount == 0) {
+    return;
+  }
+  // Cells of 8 m, or as many as 1024 a side.
+  const float extentX = float(heightfield.width - 1) * heightfield.spacing;
+  const float extentZ = float(heightfield.height - 1) * heightfield.spacing;
+  WindCoverConstants push;
+  push.cell = std::max(8.0f, std::max(extentX, extentZ) / 1024.0f);
+  push.width = uint32_t(std::ceil(extentX / push.cell));
+  push.height = uint32_t(std::ceil(extentZ / push.cell));
+  push.origin[0] = -0.5f * extentX;
+  push.origin[1] = -0.5f * extentZ;
+  const size_t cellCount = size_t{push.width} * push.height;
+  Buffer table = uploadStorage(covers.data(), covers.size() * sizeof(covers[0]));
+  Buffer sums = createBuffer(cellCount * 2 * sizeof(uint32_t),
+                             VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
+                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+                                 VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                             VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
+                                 VMA_ALLOCATION_CREATE_MAPPED_BIT);
+  push.placed = placedInstances.address;
+  push.plants = table.address;
+  push.cells = sums.address;
+  push.count = placedCount;
+  const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push)};
+  VkPipelineLayoutCreateInfo layoutInfo{};
+  layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  layoutInfo.pushConstantRangeCount = 1;
+  layoutInfo.pPushConstantRanges = &range;
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  check(vkCreatePipelineLayout(device.device, &layoutInfo, nullptr, &layout),
+        "vkCreatePipelineLayout");
+  VkPipeline pipeline = createComputePipeline(device.device, "wind_cover.comp", layout);
+  constexpr uint32_t kGroups = 65535; // per dispatch, at least (Vulkan's limit)
+  submitNow([&](VkCommandBuffer cmd) {
+    vkCmdFillBuffer(cmd, sums.buffer, 0, VK_WHOLE_SIZE, 0);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
+    for (uint32_t first = 0; first < placedCount; first += kGroups * 64) {
+      WindCoverConstants batch = push;
+      batch.placed = placedInstances.address + VkDeviceSize{first} * sizeof(PlacedInstance);
+      batch.count = std::min(placedCount - first, kGroups * 64);
+      vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(batch), &batch);
+      vkCmdDispatch(cmd, (batch.count + 63) / 64, 1, 1);
+    }
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT,
+                  VK_ACCESS_2_HOST_READ_BIT);
+  });
+  check(vmaInvalidateAllocation(allocator, sums.allocation, 0, VK_WHOLE_SIZE),
+        "vmaInvalidateAllocation");
+  const auto *data = static_cast<const uint32_t *>(sums.mapped);
+  std::vector<Canopy> canopy(cellCount);
+  uint32_t covered = 0;
+  double leaves = 0.0, heights = 0.0;
+  for (size_t i = 0; i < cellCount; ++i) {
+    const float area = float(data[2 * i]) / 16.0f;
+    if (area > 0.0f) {
+      canopy[i] = {float(data[2 * i + 1]) / 16.0f / area, area / (push.cell * push.cell)};
+      ++covered;
+      leaves += canopy[i].leafArea;
+      heights += canopy[i].height;
+    }
+  }
+  destroyBuffer(sums);
+  destroyBuffer(table);
+  destroyPipeline(device.device, pipeline);
+  vkDestroyPipelineLayout(device.device, layout, nullptr);
+
+  windField.cover = bakeWindCover(canopy, push.width, push.height, push.cell, push.origin[0],
+                                  push.origin[1]);
+  const WindCover &cover = windField.cover;
+  windCover = uploadStorage(cover.air.data(), cover.air.size() * sizeof(uint32_t));
+  gpuWindField.coverOrigin[0] = cover.originX;
+  gpuWindField.coverOrigin[1] = cover.originZ;
+  gpuWindField.coverWidth = cover.width;
+  gpuWindField.coverHeight = cover.height;
+  gpuWindField.coverCell = cover.cell;
+  gpuWindField.cover = windCover.address;
+  std::printf("Wind in the cover: %u x %u cells of %.1f m, %.0f %% covered (mean height %.1f m, "
+              "leaf area %.1f), %.0f ms\n",
+              cover.width, cover.height, cover.cell, 100.0 * covered / double(cellCount),
+              heights / std::max(covered, 1u), leaves / std::max(covered, 1u),
+              std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start)
+                  .count());
+}
+
+void Renderer::Impl::updateWind(FrameData &frame, Vec3 sunDirection) {
+  air.heating = slopeHeating(sunDirection.y, weather.coverage);
+  wind.heating = air.heating;
+  gpuWindField.sourceCount = uint32_t(windField.sources.size());
+  for (size_t i = 0; i < windField.sources.size(); ++i) {
+    const WindSource &s = windField.sources[i];
+    gpuWindField.sources[i] = {{s.position.x, s.position.y, s.position.z, s.radius},
+                               {s.velocity.x, s.velocity.y, s.velocity.z, s.outward},
+                               {s.swirl, 0.0f, 0.0f, 0.0f}};
+  }
+  // Land and cover are the same for both; a replaced one's buffer is gone.
+  previousWindField.land = gpuWindField.land;
+  previousWindField.cover = gpuWindField.cover;
+  if (previousWindField.landSize != gpuWindField.landSize ||
+      previousWindField.coverWidth != gpuWindField.coverWidth || !historyValid) {
+    previousWindField = gpuWindField;
+  }
+  auto *fields = static_cast<GpuWindField *>(frame.windField.mapped);
+  fields[0] = gpuWindField;
+  fields[1] = previousWindField;
+  check(vmaFlushAllocation(allocator, frame.windField.allocation, 0, VK_WHOLE_SIZE),
+        "vmaFlushAllocation");
+  previousWindField = gpuWindField;
+  wind.field = frame.windField.address;
+  previousWind.field = frame.windField.address + sizeof(GpuWindField);
 }
 
 } // namespace meridian

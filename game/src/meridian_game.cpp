@@ -48,7 +48,12 @@ meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &optio
 void MeridianGame::startView(app::App &app, const app::GameOptions &base) {
   const auto &options = static_cast<const MeridianOptions &>(base);
   startLook(app, options);
-  weather_ = meridian::Weather(1, meridian::weatherPreset(options.weather));
+  meridian::WeatherState start = meridian::weatherPreset(options.weather);
+  if (!options.wind.empty()) {
+    start.wind = meridian::parseWind(options.wind, start.wind);
+  }
+  weather_ = meridian::Weather(1, start);
+  windSources_ = options.windSources;
   if (options.weatherFront) {
     weather_.setTarget(meridian::weatherPreset("overcast"), *options.weatherFront);
   }
@@ -115,6 +120,7 @@ void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
 void MeridianGame::update(app::App &app) {
   weather_.update(app.clock.seconds);
   app.renderer.setWeather(weather_);
+  app.renderer.setWindSources(windSources_);
 }
 
 void MeridianGame::registerCommands(app::App &app) {
@@ -134,6 +140,38 @@ void MeridianGame::registerCommands(app::App &app) {
          weather_.setTarget(meridian::weatherPreset(args[0]), seconds);
          return ctl::Result{true, "weather -> " + args[0] + " over " + std::to_string(seconds) +
                                       " game s"};
+       }});
+  app.commands.add(
+      {"wind-source", "[X,Y,Z,RADIUS,OUTWARD[,SWIRL]]",
+       "adds air blown out of or around a point (m, m/s); nothing: removes them all",
+       [this](std::span<const std::string> args) {
+         try {
+           if (args.empty()) {
+             windSources_.clear();
+           } else {
+             windSources_.push_back(meridian::parseWindSource(args[0]));
+           }
+         } catch (const std::invalid_argument &error) {
+           return ctl::Result{false, error.what()};
+         }
+         return ctl::Result{true, std::to_string(windSources_.size()) + " wind sources"};
+       }});
+  app.commands.add(
+      {"wind", "SPEED[,FROM[,GUSTINESS]] [SECONDS]",
+       "blends the wind to m/s at 10 m, degrees it comes from, 0..1 (default over 5 s)",
+       [this](std::span<const std::string> args) {
+         const float seconds = args.size() > 1 ? std::stof(args[1]) : 5.0f;
+         if (args.empty() || !(seconds > 0.0f)) {
+           return ctl::Result{false, "wind takes SPEED[,FROM[,GUSTINESS]] and seconds"};
+         }
+         meridian::WeatherState target = weather_.current();
+         try {
+           target.wind = meridian::parseWind(args[0], target.wind);
+         } catch (const std::invalid_argument &error) {
+           return ctl::Result{false, error.what()};
+         }
+         weather_.setTarget(target, seconds);
+         return ctl::Result{true, "wind -> " + args[0]};
        }});
 }
 
@@ -168,6 +206,8 @@ void MeridianGame::printStats(const app::App &app) const {
               "%.0f deg, gustiness %.2f (game time %.0f s)\n",
               here.coverage, here.type, here.wind.speed10m, from, here.wind.gustiness,
               app.clock.seconds);
+  const meridian::Vec3 local = app.renderer.windAt(app.camera.position);
+  std::printf("Wind right at the camera: %.3f %.3f %.3f m/s\n", local.x, local.y, local.z);
 }
 
 std::vector<std::string> MeridianGame::writeLook(const std::filesystem::path &directory) const {

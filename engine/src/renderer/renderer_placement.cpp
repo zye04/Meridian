@@ -619,6 +619,7 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
   }
 
   r.buildPlacedTlas(prototypes, allLayers, bounds);
+  r.buildWindCover(prototypes);
 
   if (kEnableValidation) {
     const VkDeviceSize instanceBytes = VkDeviceSize{total} * sizeof(PlacedInstance);

@@ -26,6 +26,11 @@ struct WeatherState {
   WindState wind;
 };
 
+// Changes the speed (m/s at 10 m) and, where given, where the wind comes from
+// (degrees clockwise from north, -z) and its gustiness: "SPEED[,FROM
+// [,GUSTINESS]]"; throws on anything else.
+WindState parseWind(std::string_view text, WindState wind);
+
 // clear, fair, scattered, broken, overcast; throws on any other name.
 WeatherState weatherPreset(std::string_view name);
 

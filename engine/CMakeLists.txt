@@ -139,6 +139,7 @@ foreach(source
 endforeach()
 add_shader(moving_pose.comp moving_select.comp SELECT)
 add_shader(moving_pose.comp moving_pose.comp)
+add_shader(wind_cover.comp wind_cover.comp)
 add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})
 add_shader(mesh.frag mesh_masked.frag ALPHA_MASK ${MARCH_DEFINES})
 add_shader(mesh.frag mesh_masked_depth.frag ALPHA_MASK DEPTH_ONLY)
@@ -235,7 +236,7 @@ add_library(meridian STATIC
     src/terrain/terrain.cpp
     src/terrain/terrain_channels.cpp
     src/geometry/texture.cpp
-    src/sky/weather.cpp
+    src/sky/weather.cpp src/sky/wind_field.cpp
     src/core/vulkan_memory_allocator.cpp
     src/core/window.cpp
     src/control/settings.cpp

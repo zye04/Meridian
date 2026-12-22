@@ -134,7 +134,16 @@ engine/src/renderer/         renderer internals:
                            trace and albedo feedback dispatches
   renderer_reference.cpp   reference path tracer: accumulation buffers,
                            its pipeline, the per-frame dispatch, noise
-  renderer_wind.cpp        plants moving in the TLAS: one BLAS per rigid part
+  renderer_wind.cpp        the wind field (sky/wind_field.h; wind.glsl is the
+                           same on the GPU): one question, the wind here now,
+                           for everything. Weather x land (linear flow over
+                           hills baked for all directions, lee shelter for 8,
+                           slope breezes under the sun) x cover (leaf area of
+                           the placed plants, drag and recovery along 8
+                           directions) + eddies with the measured strength
+                           and spectrum, carried by the wind + local sources
+                           (setWindSources). Seen with --debug-view wind.
+                           And plants moving in the TLAS: one BLAS per part
                            (geometry/moving_parts.h cuts any plant mesh into
                            them, cached as <model>.parts), posed every frame
                            by moving_pose.comp; moving.glsl is the pose, also

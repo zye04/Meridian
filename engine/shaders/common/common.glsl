@@ -408,19 +408,51 @@ struct Terrain {
     float swardFarDistance;
 };
 
-// Must match GpuWind in C++; functions in wind.glsl. The 10 m wind (direction
-// it blows toward, xz); offset is the time integral of its velocity (m).
+// What shapes the wind (wind.glsl): WindLand, WindCover and the sources.
+// Must match GpuWindLand, GpuWindSource and GpuWindField in C++.
+struct WindLandTexel {
+    uint flowXX; // half floats: Txx, Txz
+    uint flowZZ; // Tzz, height over the surroundings
+    uint slope;
+    uint open0, open4;
+};
+layout(buffer_reference, std430) readonly buffer WindLandBuffer {
+    WindLandTexel texels[];
+};
+layout(buffer_reference, std430) readonly buffer WindCoverBuffer {
+    uint air[];
+};
+struct WindSource {
+    vec4 positionRadius;
+    vec4 velocityOutward;
+    vec4 swirl;
+};
+layout(buffer_reference, std430) readonly buffer WindFieldBuffer {
+    vec2 landPeriod;
+    vec2 coverOrigin;
+    uint landSize; // 0: flat
+    uint coverWidth, coverHeight; // 0: open ground
+    float coverCell;
+    WindLandBuffer land;
+    WindCoverBuffer cover;
+    uint sourceCount;
+    uint pad0, pad1, pad2;
+    WindSource sources[16];
+};
+
+// Must match GpuWind in C++; functions in wind.glsl. The weather's 10 m wind
+// (direction it blows toward, xz), and how far its eddies have been carried
+// (offset) and have aged (travel), in meters.
 struct Wind {
     vec2 direction;
     float speed10m;
     float gustiness;
     vec2 offset;
-    float gustPhase;
-    float shearExponent;
-    float veer;
-    float veerAltitude;
-    float gustPhasePeriod;
+    float travel;
     float time; // s, wrapping every kWindTimePeriod
+    WindFieldBuffer field;
+    float heating;
+    float pad;
 };
 const float kWindTimePeriod = 1024.0;
 

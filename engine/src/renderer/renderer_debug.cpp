@@ -16,7 +16,7 @@ namespace {
 constexpr const char *kViewNames[] = {"none",     "base-color", "lod",      "stretch",
                                        "sun",      "ambient",    "specular", "luminance",
                                        "normal",   "roughness",  "motion",   "depth",
-                                       "cascades"};
+                                       "cascades", "wind"};
 static_assert(std::size(kViewNames) == size_t(DebugView::Count));
 
 constexpr VkImageUsageFlags kDebugTargetUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
@@ -32,8 +32,9 @@ struct DebugViewPush {
   uint32_t renderSize[2] = {};
   uint32_t targetSize[2] = {};
   float cascadeRadii[kShadowCascades] = {}; // 0: not used
+  VkDeviceAddress scene = 0;
 };
-static_assert(sizeof(DebugViewPush) == 40 + 4 * kShadowCascades);
+static_assert(offsetof(DebugViewPush, scene) == 40 + 4 * kShadowCascades);
 
 // The luminance view's colour per EV from -5 to +5 (sRGB); must match
 // kEvColors in debug_view.frag.
@@ -249,6 +250,7 @@ void Renderer::Impl::destroyDebugTargets() {
 }
 
 void Renderer::Impl::drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent2D extent) {
+  const VkDeviceAddress scene = frames[frameNumber % kFramesInFlight].sceneBuffer.address;
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, debugPipeline);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, debugLayout, 0, 1, &debugSet,
                           0, nullptr);
@@ -259,6 +261,7 @@ void Renderer::Impl::drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent
   DebugViewPush push;
   push.clusterLevels = debugClusterLevels.address;
   push.debugLight = debugLight.address;
+  push.scene = scene;
   push.view = uint32_t(view);
   push.renderSize[0] = renderExtent.width;
   push.renderSize[1] = renderExtent.height;

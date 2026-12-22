@@ -334,24 +334,45 @@ inline GpuTerrainLayer toGpu(const TerrainLayer &layer) {
           {layer.albedoScale[0], layer.albedoScale[1], layer.albedoScale[2]}};
 }
 
-// Gusts (wind.glsl): the phase advances this many noise cells per game second
-// and wraps at the noise's period along it (passed in GpuWind).
-constexpr double kGustPhaseRate = 0.25;
-constexpr double kGustPhasePeriod = 256.0;
+// Must match WindLandTexel, WindSource and WindFieldBuffer in common.glsl:
+// WindField (wind_field.h) for the shaders.
+struct GpuWindLand {
+  uint32_t flowXX = 0, flowZZ = 0, slope = 0;
+  uint32_t open[2] = {};
+};
+static_assert(sizeof(GpuWindLand) == 20);
+struct GpuWindSource {
+  float positionRadius[4] = {};
+  float velocityOutward[4] = {};
+  float swirl[4] = {};
+};
+struct GpuWindField {
+  float landPeriod[2] = {1.0f, 1.0f};
+  float coverOrigin[2] = {};
+  uint32_t landSize = 0;
+  uint32_t coverWidth = 0, coverHeight = 0;
+  float coverCell = 1.0f;
+  VkDeviceAddress land = 0;
+  VkDeviceAddress cover = 0;
+  uint32_t sourceCount = 0;
+  uint32_t pad[3] = {};
+  GpuWindSource sources[kMaxWindSources];
+};
+static_assert(offsetof(GpuWindField, land) == 32);
+static_assert(offsetof(GpuWindField, sources) == 64);
+static_assert(kMaxWindSources == 16);
 
-// Must match Wind in common.glsl (see wind.glsl). The 10 m wind; offset is
-// the integral of its velocity (Weather::windOffset at 10 m).
+// Must match Wind in common.glsl (see wind.glsl): Air (wind_field.h).
 struct GpuWind {
   float direction[2] = {1.0f, 0.0f};
   float speed10m = 0.0f;
   float gustiness = 0.0f;
   float offset[2] = {};
-  float gustPhase = 0.0f;
-  float shearExponent = kWindShearExponent;
-  float veer = kWindVeer;
-  float veerAltitude = kWindVeerAltitude;
-  float gustPhasePeriod = static_cast<float>(kGustPhasePeriod);
+  float travel = 0.0f;
   float time = 0.0f; // s, wrapping every kWindTimePeriod
+  VkDeviceAddress field = 0; // GpuWindField, in the frame's buffer
+  float heating = 0.0f;
+  float pad = 0.0f;
 };
 static_assert(sizeof(GpuWind) == 48);
 // Must match kWindTimePeriod in common.glsl.
@@ -1072,6 +1093,17 @@ struct MovingPoseConstants {
 static_assert(sizeof(MovingPoseConstants) == 112);
 static_assert(offsetof(MovingPoseConstants, camera) == 48);
 
+// Must match the push constants in wind_cover.comp.
+struct WindCoverConstants {
+  VkDeviceAddress placed = 0;
+  VkDeviceAddress plants = 0;
+  VkDeviceAddress cells = 0;
+  uint32_t count = 0;
+  uint32_t width = 0, height = 0;
+  float cell = 0.0f;
+  float origin[2] = {};
+};
+
 // Far field (renderer_far_forest.cpp). Must match FarCell in farfield.glsl.
 // Per placement cell: the canopy's extent over all levels (bottom > top
 // when empty), how many of the cell's instances (the start of its run) are
@@ -1577,6 +1609,7 @@ struct FrameData {
   bool countersPending = false;
   // GpuWeather::history: kWeatherHistoryCapacity WeatherHistorySamples.
   Buffer weatherHistory;
+  Buffer windField; // two GpuWindField: this frame's, the last one's
   // The streamed slots to update this frame (StreamUpdate), CPU-written;
   // per frame so the CPU never overwrites a list an earlier frame still reads.
   Buffer streamUpdates;

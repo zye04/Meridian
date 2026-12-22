@@ -1,8 +1,10 @@
 #version 460
 #extension GL_GOOGLE_include_directive : require
-#extension GL_EXT_buffer_reference : require
 #define DEBUG_ID_CONSTANTS_ONLY
 #include "debug_id.glsl"
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "wind.glsl"
 
 // A debug view (meridian::DebugView) in place of the tonemap: reads the
 // render-sized scene attachments at the nearest render pixel, so nothing is
@@ -33,6 +35,7 @@ layout(push_constant) uniform Push {
     uvec2 renderSize;
     uvec2 targetSize;
     float cascadeRadii[kCascades];
+    SceneBuffer scene;
 } pc;
 
 layout(location = 0) out vec4 outColor;
@@ -49,6 +52,7 @@ const uint kViewRoughness = 9u;
 const uint kViewMotion = 10u;
 const uint kViewDepth = 11u;
 const uint kViewCascades = 12u;
+const uint kViewWind = 13u;
 
 const float kStillMotion = 0.01; // render pixels: below is rounding
 const float kFullMotion = 32.0;  // render pixels
@@ -124,6 +128,26 @@ vec3 cascadesColor(float metres) {
     return vec3(0.25);
 }
 
+// An arrow per square of ground, larger ones farther away.
+vec3 windColor(vec3 at, float metres) {
+    vec2 xz = at.xz;
+    Wind wind = pc.scene.wind;
+    vec2 here = windAt(wind, at, 2.0).xz;
+    float speed = length(here);
+    vec3 color = hsv(0.66 * (1.0 - sqrt(min(speed / 20.0, 1.0))), 0.9,
+                     0.25 + 0.75 * min(speed / 1.5, 1.0));
+    float size = exp2(ceil(log2(max(metres * 0.06, 1.0))));
+    vec2 centre = (floor(xz / size) + 0.5) * size;
+    vec2 v = windAt(wind, vec3(centre.x, at.y, centre.y), 2.0).xz;
+    float strength = length(v);
+    vec2 along = v / max(strength, 1e-4);
+    vec2 p = (xz - centre) / size;
+    p = vec2(dot(p, along), dot(p, vec2(-along.y, along.x)));
+    float reach = 0.42 * min(0.3 + strength / 6.0, 1.0);
+    float width = p.x > reach - 0.16 ? 0.55 * (reach - p.x) : 0.025;
+    return abs(p.x) < reach && abs(p.y) < width ? vec3(1.0) : color;
+}
+
 void main() {
     ivec2 pixel = ivec2(gl_FragCoord.xy * vec2(pc.renderSize) / vec2(pc.targetSize));
     pixel = min(pixel, ivec2(pc.renderSize) - 1);
@@ -163,6 +187,15 @@ void main() {
             color = cascadesColor(metres) * (0.35 + 0.65 * facing);
         }
         outColor = vec4(color, 1.0);
+        return;
+    }
+    if (pc.view == kViewWind) {
+        uvec4 id = texelFetch(debugId, pixel, 0);
+        vec2 ndc = (vec2(pixel) + 0.5) / vec2(pc.renderSize) * 2.0 - 1.0;
+        vec4 ray = inverse(pc.scene.currentViewProjection) * vec4(ndc, 1.0, 1.0);
+        float metres = uintBitsToFloat(id.z);
+        vec3 at = pc.scene.cameraPosition + normalize(ray.xyz / ray.w) * metres;
+        outColor = vec4(id.x >> 24u == kDebugSky ? vec3(0.0) : windColor(at, metres), 1.0);
         return;
     }
     if (pc.view >= kViewStretch) {

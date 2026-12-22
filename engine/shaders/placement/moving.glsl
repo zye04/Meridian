@@ -20,16 +20,16 @@ vec3 applyRigid(Rigid r, vec3 p) {
     return rotateByQuaternion(r.q, p) + r.t;
 }
 
-// The wind one plant stands in, in its own frame.
+// The wind one plant stands in.
 struct PlantWind {
-    vec3 along;
-    vec3 across;
-    float speed10m; // gust included
-    float baseHeight;
+    AirColumn air;
+    vec4 rotation; // the plant's
+    vec3 position;
     float scale;
     float time;
+    float strength;
     uint seed;
-    float shearExponent;
+    WindFieldBuffer field;
     // How far the parts beyond the stem move, 0..1: they rest before the
     // distance where the plant becomes one piece again.
     float detail;
@@ -37,16 +37,15 @@ struct PlantWind {
 
 PlantWind plantWind(MovingBuffer moving, Wind w, PlacedInstance placed, uint seed, vec3 camera) {
     vec3 position = vec3(placed.positionX, placed.positionY, placed.positionZ);
-    vec4 q = placedRotation(placed);
-    vec4 back = vec4(-q.xyz, q.w);
     PlantWind p;
-    p.along = rotateByQuaternion(back, vec3(w.direction.x, 0.0, w.direction.y));
-    p.across = rotateByQuaternion(back, vec3(-w.direction.y, 0.0, w.direction.x));
-    p.speed10m = w.speed10m * (1.0 + gust(w, position.xz)) * moving.strength;
+    p.air = airColumn(w, position.xz);
+    p.rotation = placedRotation(placed);
+    p.position = position;
     p.scale = placedScale(placed);
     p.time = w.time;
+    p.strength = moving.strength;
     p.seed = seed;
-    p.shearExponent = w.shearExponent;
+    p.field = w.field;
     p.detail = 1.0 - smoothstep(0.6, 0.95, distance(position, camera) / max(moving.reach, 1e-3));
     return p;
 }
@@ -57,21 +56,51 @@ float swingPhase(float frequency, float time, float offset) {
     return 6.2831853 * fract(round(frequency * kWindTimePeriod) / kWindTimePeriod * time + offset);
 }
 
-// The part's own turn as a rotation vector (rad), relative to its parent.
+float partHash(uint seed, uint axis, uint salt) {
+    return float(windHash(uvec3(seed, axis, salt)).x >> 8u) / 16777216.0;
+}
+
+// Two swings of nearly one frequency: they grow and fade together in bouts,
+// like a branch kept going by random pushes. Unit variance.
+float swing(float frequency, float time, float offset) {
+    return sin(swingPhase(frequency, time, offset)) +
+           sin(swingPhase(frequency * 1.09, time, 7.0 * offset));
+}
+
+// The part's own turn as a rotation vector (rad), relative to its parent. As
+// structures are designed for gusts (Davenport 1967): it leans with the wind
+// and with eddies slower than itself, and swings at its own frequency with
+// what the turbulence carries there.
 vec3 partTurn(PlantWind wind, MovingPart part) {
-    float speed = wind.speed10m *
-                  pow(max(part.pivot.y * wind.scale, 1.0) / 10.0, wind.shearExponent);
-    float bend = part.compliance * 0.6 * speed * speed; // half the air's density x u^2
-    float offset = gustHash(ivec3(int(wind.seed), int(part.axis), 7));
-    float other = gustHash(ivec3(int(wind.seed), int(part.axis), 11));
-    // Gusts rock a branch at its own frequency, more the slower it is
-    // (turbulence carries less energy at high frequencies), in bouts.
-    float response = 1.0 / sqrt(1.0 + 0.5 * part.frequency * part.frequency);
-    float bouts = 0.65 + 0.35 * sin(swingPhase(part.frequency * 0.17, wind.time, other));
-    float along = 0.7 + 0.6 * response * bouts * sin(swingPhase(part.frequency, wind.time, offset));
-    float across = 0.45 * response * bouts *
-                   sin(swingPhase(part.frequency * 1.13, wind.time, other));
-    vec3 turn = cross(part.toLoad, wind.along * along + wind.across * across) * bend;
+    vec3 above = rotateByQuaternion(wind.rotation, part.pivot) * wind.scale;
+    float height = max(above.y, 0.1);
+    // A slow part misses the gusts that pass faster than it can follow.
+    float passing = length(wind.air.mean) / (kEddySizes[3] * part.frequency);
+    vec3 v = columnWind(wind.air, height, 1.0 / (1.0 + passing * passing));
+    if (wind.field.sourceCount > 0u) {
+        v += sourceWind(wind.field, wind.position + above);
+    }
+    v *= wind.strength;
+    float speed = length(v);
+    if (speed < 1e-3) {
+        return vec3(0.0);
+    }
+    float profile = coverProfile(wind.air.cover, height);
+    vec3 stir = columnStir(wind.air, height, profile) * wind.strength;
+    // Kaimal's spectrum at the part's frequency, over the total; damped to
+    // 8 % of critical by its leaves (Moore and Maguire 2004: 5-15 %).
+    float n = part.frequency * height / speed;
+    float response = sqrt(9.8 * 18.2 * n / pow(1.0 + 33.0 * n, 5.0 / 3.0));
+    float along = swing(part.frequency, wind.time, partHash(wind.seed, part.axis, 7u));
+    float across = swing(part.frequency * 1.13, wind.time, partHash(wind.seed, part.axis, 11u));
+    vec3 forward = v / speed;
+    vec3 side = normalize(vec3(-forward.z, 1e-4, forward.x));
+    // Half the air's density times the speed squared, and its change with
+    // the turbulence.
+    vec3 push = 0.6 * speed *
+                (v + 2.0 * response * (forward * (stir.x * along) + side * (0.5 * stir.z * across)));
+    push = rotateByQuaternion(vec4(-wind.rotation.xyz, wind.rotation.w), push);
+    vec3 turn = cross(part.toLoad, push) * part.compliance;
     // Leaves fold and branches stiffen as they bend.
     const float kMost = 0.2;
     float angle = length(turn);

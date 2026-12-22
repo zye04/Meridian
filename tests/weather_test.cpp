@@ -265,3 +265,16 @@ TEST_CASE("history lookup clamps at both ends") {
   CHECK(weather.stateAt(east * 400000.0f).coverage ==
         doctest::Approx(history.front().coverage));
 }
+
+TEST_CASE("weather: a wind from text") {
+  const meridian::WindState start{{1.0f, 0.0f, 0.0f}, 3.0f, 0.3f};
+  const meridian::WindState speed = meridian::parseWind("7.5", start);
+  CHECK(speed.speed10m == 7.5f);
+  CHECK(speed.direction.x == 1.0f);
+  const meridian::WindState all = meridian::parseWind("4,270,0.6", start);
+  CHECK(all.direction.x == doctest::Approx(1.0f)); // from the west, toward the east
+  CHECK(all.gustiness == 0.6f);
+  for (const char *bad : {"", "x", "-1", "3,", "3,90,0.5,1", "3,90,2", "1e9"}) {
+    CHECK_THROWS(meridian::parseWind(bad, start));
+  }
+}

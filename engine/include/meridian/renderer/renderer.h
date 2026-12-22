@@ -6,6 +6,7 @@
 #include <meridian/post/grade.h>
 #include <meridian/math/mat4.h>
 #include <meridian/geometry/mesh.h>
+#include <meridian/sky/wind_field.h>
 #include <meridian/terrain/terrain.h>
 #include <meridian/geometry/texture.h>
 #include <meridian/post/upscaler.h>
@@ -727,9 +728,15 @@ public:
   bool saveDebugView(DebugView view, const std::filesystem::path &path);
   // The meshes of one plant and how it moves in the wind (loadGltf calls
   // it). Prototypes made of these meshes sway in the ray tracing structures.
-  // `data`: what the meshes were uploaded from.
+  // `data`: what the meshes were uploaded from; `foliage`: which are leaves.
   void setMovingParts(std::span<const MeshId> meshes, std::span<const MeshData> data,
+                      std::span<const uint8_t> foliage,
                       const MovingParts &parts);
+  // The wind now at a world position, m/s: what the plants there feel.
+  Vec3 windAt(Vec3 position) const;
+  // Air set moving by anything but the weather, until the next call; at most
+  // kMaxWindSources, the rest are left out.
+  void setWindSources(std::span<const WindSource> sources);
   // Names reported by pick (loadGltf sets the glTF names).
   void setMeshName(MeshId mesh, std::string name);
   void setMaterialName(MaterialId material, std::string name);
