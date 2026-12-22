@@ -395,6 +395,24 @@ Tried and dropped:
 - Leaves without an alpha test in ray tracing (opacity micromaps' most): nothing. Ours are
   geometry, not cut-out pictures.
 
+### Where a cloud ray's time goes (2026-12-22, night)
+Counted per ray at Quality (scattered and broken sky): 114 and 117 steps; 55 and 67 close looks
+(wind, eddies, bricks), of which 36 and 60 find no cloud; 20 and 8 samples in cloud. In fair and
+scattered skies 18 of the 20 are in the high clouds. Of the lanes of a group 62 % are busy at a
+step, half in cloud. Steps taken: a twentieth of the rays over 255, the longest 640.
+
+Timed apart: no rays, 0.0 ms; a few thousand, 1.5 ms at 64 steps at most, 2.7 at 192, 3.0 without a
+limit; all of them 6.0. The haze before the clouds: nothing.
+
+Each of these left the picture as it was and the time too, within 0.4 ms either way:
+- A map of clear air at 25 m, with each place's own turbulence: a third fewer close looks
+  (`near-map.patch` in the work folder).
+- Hops through clear air in a loop of their own, 4, 8 or 16 at a time.
+- Rays in lists by what they cost the last time, the dearest first (`by-cost.patch`).
+
+So neither the looks that find nothing, nor waiting for each other, nor the order are what it
+costs: the samples in cloud are. Fewer of those is what is left.
+
 ## Open
 Measured or seen, not solved, not solved. How to solve them is not decided.
 - A storm's rain ends in faint upright edges where its tile does, seen against the light
