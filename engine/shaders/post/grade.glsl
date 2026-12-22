@@ -3,7 +3,7 @@
 #ifndef GRADE_GLSL
 #define GRADE_GLSL
 
-const uint kGradeLutSize = 65u;
+const uint kGradeLutSize = 129u;
 const float kLutMinEv = -12.47393;
 const float kLutMaxEv = 8.0;
 

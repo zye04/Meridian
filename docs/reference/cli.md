@@ -24,9 +24,9 @@ names as in `grade.h` plus `sunAzimuthDegrees`, `sunElevationDegrees`,
 `haze`, `fovDegrees`, `bloomIntensity`, `bloomScatter`, `effect*` keys; missing keys keep the built-in grade and look), which **interactive runs load at
 startup** (explicit `--sun`, `--haze` and `--bloom` still win); capture runs ignore it so gates stay deterministic.
 `--grade FILE` loads a grade file in any run (A/B captures of a tuned
-look). The built-in grade (`kStartingGrade`, meridian_game.cpp; decisions.md
-"Starting grade from the tone match") is 7000 K, EV -0.8, offset 0.010,
-contrast 1.4, greens 0 deg x1.2, blues x0.6, highlight chroma 0 (off);
+look). The built-in grade (`kStartingGrade`, meridian_game.cpp;
+history/designs/2026-12-22-sky-from-physics.md) is a camera's curve, straight to
+0.65 of white, slope 1.008, offset -0.008, saturation 1.2, blues -10 deg;
 the previous look is `--haze summer --grade tools/grades/starting-2026-11-28.json`
 (both flags: the grade file carries no haze; 6504 K, EV 0, no offset,
 greens -10 deg x1.5) for A/B. A grade file's `highlightChroma` (0..1, default 0 = AgX as is; G panel
@@ -182,19 +182,34 @@ Save writes the value the file was loaded with.
 
 | Key | Values | Default | Phase | Old flag | What it does |
 |---|---|---|---|---|---|
+| `exposure.adaptation` | 0.01 .. 100 | `1.5` | live |  | How fast the exposure follows the light (1/s). |
+| `exposure.bias` | -5 .. 5 | `0.8` | live |  | EV brighter than putting the picture's mean at grey would be. |
+| `exposure.daylight-bias` | -5 .. 5 | `0` | live |  | EV brighter than that reading. |
+| `exposure.daylight-meter` | on, off | `on` | live |  | Never darker than a light meter's reading in the open, so white clouds stay white. |
+| `exposure.dusk-fade` | 0 .. 1 | `0.2` | live |  | EV darker for each halving of the light under exposure.dusk-from. |
+| `exposure.dusk-from` | 1 .. 120000 | `20000` | live |  | Daylight (lux) under which the picture darkens toward night. |
+| `exposure.dusk-most` | 0 .. 10 | `2.5` | live |  | Most EV that takes away. |
+| `exposure.highest` | -10 .. 24 | `18` | live |  | EV100 the exposure never goes over. |
+| `exposure.highlights` | 0.1 .. 100 | `2` | live |  | The brightest twentieth of the picture stays under this (white is about 3). |
+| `exposure.lowest` | -10 .. 20 | `-6` | live |  | EV100 the exposure never goes under. |
+| `exposure.shade-lift` | 0 .. 12 | `3` | live |  | EV the exposure may rise over the open landscape's, in shade. |
 | `forest.patches` | on, off | `off` | load: baked by setPlacement while the scene loads | `--forest-patches` | Bakes forest patches: each cell's trees as 4 m voxel clusters, drawn instead of the trees where a 4 m voxel projects under the voxel LOD threshold. |
 | `geometry.visibility-buffer` | on, off | `off` | rebuild: recreates the render targets and scene pipelines, which resets temporal history | `--visibility` | Cluster lists draw depth and a visibility id, shaded once per pixel by a fullscreen resolve. |
 | `lighting.sky-reflection` | mix, filtered, horizon, filtered-horizon | `mix` | live | `--sky-reflection` | The sharp sky in the ambient reflection: mix blends it with the probes' rough irradiance; filtered keeps it only below roughness 0.4; horizon also occludes reflections a normal map tilts below the surface. |
 | `path-tracing.bounces` | 1 .. 16 | `4` | live |  | Surfaces a path visits before it stops; fewer is faster and darker in deep shade. |
 | `path-tracing.cap` | 0 .. 1000 | `16` | live |  | Most exposed luminance one path's indirect light may add (grey is 0.18): lower is calmer and loses light. 0: no cap. |
-| `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |
-| `wind.reach` | 0 .. 500 | `60` | live |  | Plants this near (m) move branch by branch; beyond it only their stems sway. The cost grows with it. |
-| `wind.strength` | 0 .. 10 | `1` | live |  | Times the weather's wind speed, for plants only. |
 | `path-tracing.samples` | 1 .. 8 | `1` | live |  | Paths per render pixel and frame. The cost grows with it, the noise shrinks. |
 | `renderer.path-tracing` | on, off | `off` | rebuild: recreates the render targets and the upscaler, which resets temporal history | `--path-tracing` | The whole scene path traced instead of rasterized, denoised by DLSS Ray Reconstruction (which it turns on). F9 switches. Needs --ray-tracing on, or this setting on, at launch. |
 | `shadows.cascade-blend` | 0.05 .. 0.75 | `0.15` | live | `--cascade-blend` | Share of each sun cascade's radius over which it cross-fades into the next, coarser one. A narrow band shows as a step from soft to sharp shadows. |
 | `sky.cloud-base-light` | 0 .. 2 | `0` | live | `--effects cloud-base-light` | Light deep inside clouds and at their bases (0 = off). |
+| `sky.cloud-light-frames` | 1 .. 64 | `2` | live |  | Frames one pass of the light inside moving clouds takes. More is cheaper and lags. |
+| `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
+| `sky.cloud-skylight` | 0 .. 8 | `1` | live |  | Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns their shade toward the sky's color. |
+| `sky.cloud-steps` | 64 .. 2048 | `768` | live |  | Most steps along a view ray through grown clouds. Too few cut far clouds off. |
 | `voxels.brick-hiz` | on, off | `off` | live | `--effects voxel-brick-hiz` | Voxel bricks tested against the depth pyramid: phase 0 against last frame's, its rejects retested in phase 1 against this frame's. |
+| `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |
+| `wind.reach` | 0 .. 500 | `60` | live |  | Plants this near (m) move branch by branch; beyond it only their stems sway. The cost grows with it. |
+| `wind.strength` | 0 .. 10 | `1` | live |  | Times the weather's wind speed, for plants only. |
 
 ## Path tracing
 
@@ -473,8 +488,9 @@ X,Y,Z,RADIUS,OUTWARD[,SWIRL]` (repeatable: air blown out of or around a
 point, m and m/s). Capture runs print the exposure (EV100), the sky
 irradiance with clouds and clear (x sun), the open-ground illuminance (lux) that bounds the exposure (the shade bound, exposure.comp: at most 3 EV over an open landscape's, on the displayed image, so a grade file's `exposureEv` darkens open views but not shade held at the bound), and the weather at the camera (coverage,
 type, wind speed and the direction it comes from, gustiness, game time).
-`--cloud-volume FILE.clouds` replaces the noise clouds with ones grown ahead of
-time by `tools/clouds` (one moment of them so far, drifting with the wind).
+`--cloud-volume PATH` replaces the noise clouds with ones grown ahead of time by
+`tools/clouds`: a `.clouds` file is one moment of them, a folder of those a
+series, played by game time and over again.
 `--clouds off` skips the cloud march, composite, cloud shadows and sky
 capture (A/B). Ambient light (diffuse irradiance, the specular sky
 fallback) includes the clouds through the sky capture, taken at the

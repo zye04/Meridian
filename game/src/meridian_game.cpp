@@ -14,19 +14,17 @@ namespace ctl = meridian::control;
 
 namespace {
 
-// A starting look matched to the Chlorophyll Engine frames
-// (assets/reference/chlorophyll, decisions.md "Starting grade from the tone
-// match"): warmer white and a lower exposure deepen the shaded forest, the
-// offset lifts the blacks as theirs are, the greens keep their hue (the light1
-// leaves already sit near the reference) and the blues band takes the sky's
-// blue out of the shade.
+// The game's look: a camera's curve, so clouds keep their shading (AgX brought
+// them all close to one white), the blacks pulled down to where AgX had them in
+// the forest, and the sky's blue turned back from violet, which the curve leaves
+// it at. docs/history/designs/2026-12-22-sky-from-physics.md has the numbers;
+// tools/grades/camera-2026-12-22.json is the same as a file.
 const meridian::Grade kStartingGrade{
-    .temperatureKelvin = 7000.0f,
-    .exposureEv = -0.8f,
-    .offset = {0.010f, 0.010f, 0.010f},
-    .contrast = 1.4f,
-    .greens = {.hueShiftDegrees = 0.0f, .saturation = 1.2f},
-    .blues = {.hueShiftDegrees = 0.0f, .saturation = 0.6f}};
+    .slope = {1.008f, 1.008f, 1.008f},
+    .offset = {-0.008f, -0.008f, -0.008f},
+    .saturation = 1.2f,
+    .blues = {.hueShiftDegrees = -10.0f, .saturation = 1.0f},
+    .straight = 0.65f};
 
 } // namespace
 
@@ -39,7 +37,11 @@ std::optional<int> MeridianGame::runTool(const app::GameOptions &base) {
 }
 
 meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &options) {
-  World world = buildWorld(app.renderer, static_cast<const MeridianOptions &>(options).world);
+  const auto &own = static_cast<const MeridianOptions &>(options);
+  World world = buildWorld(app.renderer, own.world);
+  if (own.clouds) {
+    app.renderer.setGrownClouds(*own.clouds);
+  }
   terrain_ = std::move(world.terrain);
   valleyFloorKm_ = valleyFloorKm(terrain_);
   return world.start;

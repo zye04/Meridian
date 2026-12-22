@@ -38,7 +38,7 @@ VkDescriptorType cloudMarchDescriptorType(uint32_t binding) {
                                                       : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 }
 
-// The cloud march resolution: [0] quarter, [1] half of the screen, rounded up.
+// The cloud march resolution: [0] a quarter of the screen, rounded up, [1] all of it.
 VkExtent2D cloudTargetExtent(VkExtent2D screen, uint32_t resolution) {
   const uint32_t divisor = resolution == 0 ? 4 : 1;
   return {(screen.width + divisor - 1) / divisor, (screen.height + divisor - 1) / divisor};
@@ -355,6 +355,7 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
   push.flatBase = effects.cloudFlatBase;
   push.sunMarch = effects.cloudSunMarch ? 1u : 0u;
   push.forwardDiffuse = effects.cloudForwardDiffuse;
+  push.skylight = cloudSettings.skylight;
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, skyCapturePipeline);
   const uint32_t texels = partial ? kSkyCaptureResolution / 2 : kSkyCaptureResolution;
@@ -437,7 +438,7 @@ void Renderer::Impl::destroyCloudTargets() {
 }
 
 // Inside the local layer or within kCloudLayerMargin of it, the march runs
-// at half resolution: clouds fill the view up close, where quarter
+// at full resolution: clouds fill the view up close, where quarter
 // resolution would blur them.
 bool Renderer::Impl::cameraInCloudLayer(Vec3 cameraPosition) const {
   constexpr float kCloudLayerMargin = 250.0f;
@@ -489,6 +490,8 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame,
   push.sunMarch = effects.cloudSunMarch ? 1u : 0u;
   push.forwardDiffuse = effects.cloudForwardDiffuse;
   push.cirrusVeil = effects.cloudCirrusVeil;
+  push.steps = static_cast<uint32_t>(cloudSettings.steps);
+  push.skylight = cloudSettings.skylight;
   cloudHistoryResolution = r;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);

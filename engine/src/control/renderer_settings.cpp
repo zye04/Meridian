@@ -104,6 +104,56 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0.0f, 10.0f}},
       &S::plantWind);
 
+  const auto exposure = [&r](const char *key, const char *doc, Range range, float Exposure::*field) {
+    add(r, {.key = key, .doc = doc, .range = range}, &S::exposure, field);
+  };
+  exposure("exposure.adaptation", "How fast the exposure follows the light (1/s).", {0.01f, 100.0f},
+           &Exposure::adaptation);
+  exposure("exposure.lowest", "EV100 the exposure never goes under.", {-10.0f, 20.0f},
+           &Exposure::lowestEv);
+  exposure("exposure.highest", "EV100 the exposure never goes over.", {-10.0f, 24.0f},
+           &Exposure::highestEv);
+  exposure("exposure.bias", "EV brighter than putting the picture's mean at grey would be.",
+           {-5.0f, 5.0f}, &Exposure::bias);
+  exposure("exposure.highlights",
+           "The brightest twentieth of the picture stays under this (white is about 3).",
+           {0.1f, 100.0f}, &Exposure::highlights);
+  exposure("exposure.shade-lift", "EV the exposure may rise over the open landscape's, in shade.",
+           {0.0f, 12.0f}, &Exposure::shadeLift);
+  add(r,
+      {.key = "exposure.daylight-meter",
+       .doc = "Never darker than a light meter's reading in the open, so white clouds stay white."},
+      &S::exposure, &Exposure::daylightMeter);
+  exposure("exposure.daylight-bias", "EV brighter than that reading.", {-5.0f, 5.0f},
+           &Exposure::daylightBias);
+  exposure("exposure.dusk-from", "Daylight (lux) under which the picture darkens toward night.",
+           {1.0f, 120000.0f}, &Exposure::duskFrom);
+  exposure("exposure.dusk-fade", "EV darker for each halving of the light under exposure.dusk-from.",
+           {0.0f, 1.0f}, &Exposure::duskFade);
+  exposure("exposure.dusk-most", "Most EV that takes away.", {0.0f, 10.0f}, &Exposure::duskMost);
+
+  add(r,
+      {.key = "sky.cloud-skylight",
+       .doc = "Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns "
+              "their shade toward the sky's color.",
+       .range = Range{0.0f, 8.0f}},
+      &S::cloudSettings, &CloudSettings::skylight);
+  add(r,
+      {.key = "sky.cloud-steps",
+       .doc = "Most steps along a view ray through grown clouds. Too few cut far clouds off.",
+       .range = Range{64, 2048}},
+      &S::cloudSettings, &CloudSettings::steps);
+  add(r,
+      {.key = "sky.cloud-light-frames",
+       .doc = "Frames one pass of the light inside moving clouds takes. More is cheaper and lags.",
+       .range = Range{1, 64}},
+      &S::cloudSettings, &CloudSettings::lightFrames);
+  add(r,
+      {.key = "sky.cloud-light-memory",
+       .doc = "Passes the light inside moving clouds remembers. More is smoother and lags.",
+       .range = Range{1, 512}},
+      &S::cloudSettings, &CloudSettings::lightMemory);
+
   add(r,
       {.key = "forest.patches",
        .doc = "Bakes forest patches: each cell's trees as 4 m voxel clusters, drawn instead of "

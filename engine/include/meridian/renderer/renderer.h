@@ -250,6 +250,45 @@ struct Bloom {
   float scatter = 0.7f;
 };
 
+// How the camera meters. The defaults are a careful photographer's; a game with
+// a look of its own sets others.
+struct Exposure {
+  float adaptation = 1.5f; // how fast it follows the light (1/s)
+  float lowestEv = -6.0f;  // EV100 it never leaves
+  float highestEv = 18.0f;
+  float bias = 0.8f; // EV brighter than putting the picture's mean at grey would be
+  // The brightest twentieth of the picture stays under this (white is about 3).
+  float highlights = 2.0f;
+  // EV the exposure may rise over the open landscape's, in shade.
+  float shadeLift = 3.0f;
+  // By day it never falls under what a light meter reads in the open, so that
+  // white clouds stay white however many there are; this many EV brighter.
+  bool daylightMeter = true;
+  float daylightBias = 0.0f;
+  // Dusk stays darker than day: from `duskFrom` lux down, `duskFade` EV for each
+  // halving of the light, at most `duskMost` EV.
+  float duskFrom = 20000.0f;
+  float duskFade = 0.2f;
+  float duskMost = 2.5f;
+
+  bool operator==(const Exposure &) const = default;
+};
+
+// Clouds grown ahead of time: their light, and what their picture costs. The
+// defaults are true to nature, then put the picture first.
+struct CloudSettings {
+  // Times the sky's own light in them. 1 is what the atmosphere gives; more
+  // turns shade and thin cloud toward the sky's color.
+  float skylight = 1.0f;
+  int steps = 768; // most along one view ray
+  // While the clouds change: frames a pass of their light over the whole grid
+  // takes, and passes it remembers. Fewer follow faster, with more noise.
+  int lightFrames = 2;
+  int lightMemory = 32;
+
+  bool operator==(const CloudSettings &) const = default;
+};
+
 // Live toggles for the effects whose look is subtle, for A/B in the grading
 // panel. The defaults are the normal rendering.
 struct Effects {
@@ -413,8 +452,9 @@ public:
   // On by default; off skips the cloud march and composite (for A/B).
   void setCloudsEnabled(bool enabled);
   // Clouds grown ahead of time (cloud_volume.h) in place of the noise ones,
-  // over the terrain's mean height (setTerrain first).
-  void setCloudVolume(const CloudVolume &volume);
+  // over the terrain's mean height (setTerrain first): a file, or a folder of
+  // the moments of a series, played in the order of their names and over again.
+  void setGrownClouds(const std::filesystem::path &path);
 
   // deltaSeconds: time since the previous frame, which paces exposure
   // adaptation. Pass a fixed step for repeatable output.
@@ -789,6 +829,8 @@ struct RendererSettings {
   bool plantsMove = true;
   float plantReach = 60.0f;
   float plantWind = 1.0f; // times the weather's wind speed
+  Exposure exposure;
+  CloudSettings cloudSettings;
 
   bool operator==(const RendererSettings &) const = default;
 };

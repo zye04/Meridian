@@ -22,4 +22,16 @@ layout(push_constant) uniform PostConstants {
     SkyIrradianceBuffer skyIrradiance;
     // Effects::exposureShade (exposure.comp).
     float exposureShade;
+    // Exposure (renderer.h has what each does).
+    float adaptation;
+    float lowestEv;
+    float highestEv;
+    float bias;
+    float highlights;
+    float shadeLift;
+    uint daylightMeter;
+    float daylightBias;
+    float duskFrom;
+    float duskFade;
+    float duskMost;
 } post;

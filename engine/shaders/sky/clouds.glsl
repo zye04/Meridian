@@ -262,8 +262,7 @@ float cloudDensity(vec3 world, float lod, bool fine, out float heightFraction) {
     heightFraction = 0.0;
     if (cloudsAreGrown()) { // over the noise clouds' extinction: may pass 1
         CloudVolumeBuffer volume = pc.scene.clouds.volume;
-        return cloudVolumeExtinction(volume, cloudVolumePoint(world), int(clamp(lod, 0.0, 3.0))) /
-               kCloudExtinction;
+        return cloudAir(volume, cloudVolumePoint(world)) / kCloudExtinction;
     }
     vec4 weather = weatherMapAt(world);
     float coverage = weather.r;
@@ -401,11 +400,12 @@ const vec2 kCloudShadowCrossingLength = vec2(4900.0, 1550.0);
 
 float cloudShadowFallback(vec3 world, bool marched) {
     if (cloudsAreGrown()) {
-        Clouds c = pc.scene.clouds;
-        CloudVolumeBuffer volume = c.volume;
-        float travelled;
-        return exp(-cloudWalk(volume, cloudVolumePoint(world), pc.scene.sunDirection, int(c.volumeLevels) - 1,
-                              0.5, 20.0, 60000.0, 32, travelled));
+        CloudVolumeBuffer volume = pc.scene.clouds.volume;
+        vec3 p = cloudVolumePoint(world);
+        vec3 sun = pc.scene.sunDirection;
+        // From below: where the ray to the sun enters the clouds' grid.
+        p += sun * (max(volume.bottom - p.y, 0.0) / max(sun.y, 0.02));
+        return p.y > volume.top ? 1.0 : exp(-cloudSunDepth(volume, p));
     }
     WeatherSample here = weatherAt(pc.scene, vec3(world.x, 0.0, world.z));
     vec2 layer = cloudLayer(here.type, here.coverage);

@@ -637,7 +637,7 @@ void addTransmittedAmbient(inout Shading sh, vec3 transmitted, float occlusion) 
 
 // Aerial perspective: haze between the camera and the point as displayed
 // (`relativePosition` is the flat world's). `transmittance` is what the haze
-// lets through of the light from the point.
+// lets through of the light from the point, on average over the colors.
 vec3 applyAerialPerspective(vec3 luminance, vec3 relativePosition, float coverage,
                             out float transmittance) {
     float distanceKm = length(displayedPosition(pc.scene, relativePosition).xyz) * 0.001 *
@@ -650,10 +650,11 @@ vec3 applyAerialPerspective(vec3 luminance, vec3 relativePosition, float coverag
         slice = 0.5;
     }
     float w = sqrt(slice / kAerialPerspectiveSlices);
-    vec4 haze = textureLod(aerialPerspectiveLut,
-                           vec3(SHADING_PIXEL * pc.scene.inverseResolution, w), 0.0);
-    transmittance = mix(1.0, haze.a, weight);
-    return luminance * transmittance + haze.rgb * (weight * coverage);
+    vec3 haze, through;
+    aerialPerspective(SHADING_PIXEL * pc.scene.inverseResolution, w, haze, through);
+    through = mix(vec3(1.0), through, weight);
+    transmittance = dot(through, vec3(1.0 / 3.0));
+    return luminance * through + haze * (weight * coverage);
 }
 
 #endif

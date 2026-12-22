@@ -5,10 +5,18 @@
 
 // Aerial perspective: in-scattered light and transmittance between the camera
 // and points along each view ray, in a 32^3 camera-aligned volume. Slices are
-// spaced quadratically, 4 km apart at the far end.
+// spaced quadratically, 4 km apart at the far end. The volume is two deep:
+// the light in the first 32 slices, what the air lets through, by color, in
+// the next 32.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 layout(set = 0, binding = 7, rgba32f) uniform writeonly image3D aerialPerspectiveOut;
+
+void store(ivec3 voxel, vec3 luminance, vec3 transmittance) {
+    imageStore(aerialPerspectiveOut, voxel, vec4(luminance, 1.0));
+    imageStore(aerialPerspectiveOut, voxel + ivec3(0, 0, int(kAerialPerspectiveSlices)),
+               vec4(transmittance, 1.0));
+}
 
 void main() {
     ivec3 voxel = ivec3(gl_GlobalInvocationID);
@@ -37,12 +45,12 @@ void main() {
     if (length(position) >= pc.scene.atmosphere.topRadius) {
         vec3 previous = position;
         if (!moveToTopAtmosphere(position, direction)) {
-            imageStore(aerialPerspectiveOut, voxel, vec4(0.0, 0.0, 0.0, 1.0));
+            store(voxel, vec3(0.0), vec3(1.0));
             return;
         }
         float distanceToAtmosphere = length(previous - position);
         if (tMax < distanceToAtmosphere) {
-            imageStore(aerialPerspectiveOut, voxel, vec4(0.0, 0.0, 0.0, 1.0));
+            store(voxel, vec3(0.0), vec3(1.0));
             return;
         }
         tMax = max(0.0, tMax - distanceToAtmosphere);
@@ -52,7 +60,5 @@ void main() {
     ScatteringResult result = integrateScatteredLuminance(
         position, direction, pc.scene.sunDirection, sampleCount, false, true, true,
         false, tMax);
-    // Stored as luminance and mean transmittance.
-    float transmittance = dot(spectrumToRgb(result.transmittance), vec3(1.0 / 3.0));
-    imageStore(aerialPerspectiveOut, voxel, vec4(spectrumToRgb(result.luminance), transmittance));
+    store(voxel, spectrumToRgb(result.luminance), spectrumToRgb(result.transmittance));
 }

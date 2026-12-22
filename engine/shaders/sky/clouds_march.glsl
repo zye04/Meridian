@@ -173,6 +173,9 @@ struct CloudMarch {
     float distance;
 };
 
+// Times the sky's light in grown clouds (CloudSettings::skylight).
+float cloudSkylight = 1.0;
+
 // The march through grown clouds: empty air is jumped, steps are half a cell
 // of the level that fits the ray's width (cloudTexelAngle), and the light is
 // the sun's through the cloud, sharp nearby, plus the grid's.
@@ -186,7 +189,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
     vec2 phases = dropletPhases(dot(sun, direction));
     float bottomKm = pc.scene.atmosphere.bottomRadius;
     vec3 groundSun = transmittanceToSun(bottomKm + kPlanetRadiusOffset, sun.y) * max(sun.y, 0.0);
-    vec3 sky = ambient / kPi;
+    vec3 sky = cloudSkylight * ambient / kPi;
     vec3 ground = pc.scene.atmosphere.groundAlbedo * (groundSun * (1.0 - c.groundCoverage) + ambient) / kPi;
     float lastLevel = float(c.volumeLevels) - 1.0;
     // Not the step's jitter: the two would go together.
@@ -206,14 +209,16 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         vec3 local = vec3(direction.x, dot(direction, up), direction.z);
         vec3 world = cloudPoint(rel, radius);
         vec3 p = cloudVolumePoint(world);
-        CloudPlace place = cloudPlace(volume, p, level);
-        if (place.entry >= kCloudBrickClear) {
+        CloudSpot spot = cloudSpot(volume, p, level);
+        if (cloudSpotClear(spot)) {
             // The planet's curve bends the ray in the block's frame: no
             // jump so long that it could miss a brick.
-            t = sampleT + clamp(cloudGap(volume, place, local, level), 0.1, 4000.0);
+            t = sampleT + clamp(cloudSpotGap(volume, spot, local, level), 0.1, 4000.0);
             continue;
         }
-        float sigma = cloudBrickExtinction(volume, place);
+        cloudSmooth = level == 0 && t * cloudTexelAngle < volume.levels[0].cell;
+        float sigma = cloudSpotExtinction(volume, spot);
+        cloudSmooth = false;
         if (sigma > 1e-6) {
             float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
             vec3 sunLight = transmittanceToSun(sampleRadius, dot(sun, up));

@@ -282,6 +282,14 @@ Vec3 agxDisplay(Vec3 rec709) {
   return apply(kRec2020ToRec709, v);
 }
 
+Vec3 cameraDisplay(Vec3 rec709, float straight) {
+  const float knee = std::clamp(straight, 0.01f, 0.99f), rest = 1.0f - knee;
+  return componentwise(rec709, [&](float x) {
+    x = std::max(x, 0.0f);
+    return x < knee ? x : knee + rest * (1.0f - std::exp((knee - x) / rest));
+  });
+}
+
 float shaperEncode(float x) {
   return std::clamp((std::log2(std::max(x, 1e-10f)) - kLutMinEv) /
                         (kLutMaxEv - kLutMinEv),
@@ -294,7 +302,8 @@ float shaperDecode(float t) {
 
 Vec3 gradeDisplay(const Grade &grade, Vec3 rec709) {
   Vec3 graded = gradeColor(grade, apply(kRec709ToRec2020, rec709));
-  Vec3 display = agxDisplay(apply(kRec2020ToRec709, graded));
+  const Vec3 light = apply(kRec2020ToRec709, graded);
+  Vec3 display = grade.straight > 0.0f ? cameraDisplay(light, grade.straight) : agxDisplay(light);
   return restoreHighlightChroma(display, graded, grade.highlightChroma);
 }
 
@@ -492,8 +501,9 @@ std::string gradeToJson(const Grade &g) {
   appendBand(out, "greens", g.greens, false);
   appendBand(out, "blues", g.blues, false);
   appendBand(out, "browns", g.browns, false);
-  out += "  \"highlightChroma\": ";
-  appendNumber(out, g.highlightChroma);
+  appendField(out, "highlightChroma", g.highlightChroma);
+  out += "  \"straight\": ";
+  appendNumber(out, g.straight);
   out += "\n";
   out += "}\n";
   return out;
@@ -513,6 +523,7 @@ Grade gradeFromJson(std::string_view json, const Grade &base) {
   readBand(json, "blues", g.blues);
   readBand(json, "browns", g.browns);
   readNumber(json, "highlightChroma", g.highlightChroma);
+  readNumber(json, "straight", g.straight);
   return g;
 }
 

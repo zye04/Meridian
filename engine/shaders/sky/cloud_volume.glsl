@@ -8,8 +8,11 @@
 
 const float kCloudPi = 3.14159265;
 const float kCloudBrickCells = 8.0;
-const float kCloudBrickSamples = 9.0;
+const float kCloudBrickSamples = 11.0; // one before the cells, two after
 const uint kCloudBrickClear = 0x80000000u;
+// Samples below this are clear air, by how much water it lacks: cut after
+// filtering, cloud thinner than a cell stays whole.
+const float kCloudZero = 64.0 / 255.0;
 
 // Where a point falls in one level: the brick's index entry, its unwrapped
 // coordinates and the point's place among the level's samples (x, z, up).
@@ -35,21 +38,47 @@ CloudPlace cloudPlace(CloudVolumeBuffer volume, vec3 p, int level) {
     return place;
 }
 
+// Set by the view march where a cell is wider than a pixel: the samples between
+// are then found by a cubic B-spline, not straight lines, whose kinks hatched
+// soft cloud with the grid.
+bool cloudSmooth = false;
+
 // Extinction (1/m) in a brick that holds cloud.
 float cloudBrickExtinction(CloudVolumeBuffer volume, CloudPlace place) {
     uvec3 slots = uvec3(volume.atlasX, volume.atlasY, volume.atlasZ);
     uvec3 slot = uvec3(place.entry % slots.x, place.entry / slots.x % slots.y,
                        place.entry / (slots.x * slots.y));
     vec3 local = place.at - vec3(place.brick) * kCloudBrickCells;
-    vec3 uvw = (vec3(slot) * kCloudBrickSamples + local + 0.5) / (vec3(slots) * kCloudBrickSamples);
-    float code = textureLod(textures3D[volume.atlas], uvw, 0.0).r;
+    vec3 origin = vec3(slot) * kCloudBrickSamples + 1.5;
+    vec3 size = vec3(slots) * kCloudBrickSamples;
+    float code;
+    if (cloudSmooth) {
+        // Eight straight-line fetches, placed and weighed to sum 4^3 samples
+        // (Sigg and Hadwiger 2005).
+        vec3 base = min(floor(local), kCloudBrickCells - 1.0);
+        vec3 f = local - base;
+        vec3 g = 1.0 - f;
+        vec3 w0 = g * g * g / 6.0;
+        vec3 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+        vec3 w3 = f * f * f / 6.0;
+        vec3 low = w0 + w1;
+        vec3 high = 1.0 - low;
+        vec3 a = (origin + base - 1.0 + w1 / low) / size;
+        vec3 b = (origin + base + 1.0 + w3 / high) / size;
+        code = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            bvec3 far = bvec3((i & 1) != 0, (i & 2) != 0, (i & 4) != 0);
+            vec3 weight = mix(low, high, far);
+            code += weight.x * weight.y * weight.z *
+                    textureLod(textures3D[volume.atlas], mix(a, b, far), 0.0).r;
+        }
+    } else {
+        code = textureLod(textures3D[volume.atlas], (origin + local) / size, 0.0).r;
+    }
+    code = max(code - kCloudZero, 0.0) / (1.0 - kCloudZero);
     return code * code * volume.peak;
 }
 
-float cloudVolumeExtinction(CloudVolumeBuffer volume, vec3 p, int level) {
-    CloudPlace place = cloudPlace(volume, p, level);
-    return place.entry >= kCloudBrickClear ? 0.0 : cloudBrickExtinction(volume, place);
-}
 
 // How far (m) the ray from a place without cloud runs before it can meet any:
 // to the edge of the box of bricks known to be clear around it.
@@ -71,6 +100,74 @@ float cloudGap(CloudVolumeBuffer volume, CloudPlace place, vec3 direction, int l
     return min(t.x, min(t.y, t.z));
 }
 
+// The clouds between two moments of their series: each point looks back along
+// the wind into the one before and ahead into the one after.
+struct CloudSpot {
+    CloudPlace before;
+    CloudPlace after;
+};
+
+bool cloudsMove() {
+    return pc.scene.clouds.volumePhase >= 0.0;
+}
+
+vec3 cloudWind(CloudVolumeBuffer volume, vec3 p) {
+    float up = float(volume.windUp); // the sampler repeats; up mustn't
+    vec3 uvw = vec3(p.xz / (float(volume.windAcross) * volume.windCell),
+                    clamp((p.y - volume.windFloor) / volume.windCellUp, 0.5, up - 0.5) / up);
+    return textureLod(textures3D[volume.wind], uvw, 0.0).xyz * volume.windPeak;
+}
+
+CloudSpot cloudSpot(CloudVolumeBuffer volume, vec3 p, int level) {
+    CloudSpot spot;
+    if (!cloudsMove()) {
+        spot.before = cloudPlace(volume, p, level);
+        spot.after = spot.before;
+        return spot;
+    }
+    CloudVolumeBuffer next = pc.scene.clouds.volumeNext;
+    float phase = pc.scene.clouds.volumePhase;
+    vec3 move = mix(cloudWind(volume, p), cloudWind(next, p), phase) * volume.interval;
+    spot.before = cloudPlace(volume, p - move * phase, level);
+    spot.after = cloudPlace(next, p + move * (1.0 - phase), level);
+    return spot;
+}
+
+bool cloudSpotClear(CloudSpot spot) {
+    return spot.before.entry >= kCloudBrickClear && spot.after.entry >= kCloudBrickClear;
+}
+
+// Extinction (1/m) at a spot.
+float cloudSpotExtinction(CloudVolumeBuffer volume, CloudSpot spot) {
+    float before = spot.before.entry >= kCloudBrickClear ? 0.0 : cloudBrickExtinction(volume, spot.before);
+    if (!cloudsMove()) {
+        return before;
+    }
+    CloudVolumeBuffer next = pc.scene.clouds.volumeNext;
+    float after = spot.after.entry >= kCloudBrickClear ? 0.0 : cloudBrickExtinction(next, spot.after);
+    return mix(before, after, pc.scene.clouds.volumePhase);
+}
+
+// How far (m) the ray from a clear spot runs before it can meet cloud. The wind
+// differs along the way: less what that can shift the clouds by.
+const float kCloudWindSpread = 0.35;
+
+float cloudSpotGap(CloudVolumeBuffer volume, CloudSpot spot, vec3 direction, int level) {
+    float gap = cloudGap(volume, spot.before, direction, level);
+    if (!cloudsMove()) {
+        return gap;
+    }
+    CloudVolumeBuffer next = pc.scene.clouds.volumeNext;
+    gap = min(gap, cloudGap(next, spot.after, direction, level));
+    float shift = kCloudWindSpread * volume.windPeak * volume.interval;
+    return gap >= 1e8 ? gap : max(gap - shift, 0.5 * volume.levels[level].cellUp);
+}
+
+float cloudVolumeExtinction(CloudVolumeBuffer volume, vec3 p, int level) {
+    CloudSpot spot = cloudSpot(volume, p, level);
+    return cloudSpotExtinction(volume, spot);
+}
+
 // Walks from p until the optical depth reaches `target`, the clouds end or
 // `reach` (m) or the steps run out. Returns the optical depth passed; travelled: how far it got,
 // at the target if reached. Steps are half a cell of the level.
@@ -81,9 +178,9 @@ float cloudWalk(CloudVolumeBuffer volume, vec3 p, vec3 direction, int level, flo
     float t = 0.0;
     for (int i = 0; i < steps && t < reach; ++i) {
         vec3 q = p + direction * (t + jitter * ds);
-        CloudPlace place = cloudPlace(volume, q, level);
-        if (place.entry >= kCloudBrickClear) {
-            float gap = cloudGap(volume, place, direction, level);
+        CloudSpot spot = cloudSpot(volume, q, level);
+        if (cloudSpotClear(spot)) {
+            float gap = cloudSpotGap(volume, spot, direction, level);
             if (gap >= 1e8) {
                 t = reach;
                 break;
@@ -91,7 +188,7 @@ float cloudWalk(CloudVolumeBuffer volume, vec3 p, vec3 direction, int level, flo
             t += gap + 0.01;
             continue;
         }
-        float passed = cloudBrickExtinction(volume, place) * ds;
+        float passed = cloudSpotExtinction(volume, spot) * ds;
         if (depth + passed >= target) {
             travelled = t + ds * (target - depth) / passed;
             return target;
@@ -102,6 +199,9 @@ float cloudWalk(CloudVolumeBuffer volume, vec3 p, vec3 direction, int level, flo
     travelled = min(t, reach);
     return depth;
 }
+
+// Cells along a side of the blocks cloud_light_air.comp marks.
+const int kCloudAirBlock = 8;
 
 // Water droplets 16 um across (Jendersie and d'Eon 2023): a spike along the
 // light with weight 1 - w, and Draine's phase function with weight w.
@@ -163,6 +263,13 @@ vec2 cloudScattered(CloudVolumeBuffer volume, vec3 p, vec3 direction) {
     float sun = dot(textureLod(textures3D[volume.sunScattered], uvw, 0.0), basis);
     float sky = dot(textureLod(textures3D[volume.skyScattered], uvw, 0.0), basis);
     return vec2(max(sun, 0.0), clamp(sky, 0.0, 1.0));
+}
+
+// Extinction (1/m) now, as coarse as the light grid: one fetch, where many ask.
+float cloudAir(CloudVolumeBuffer volume, vec3 p) {
+    return p.y < volume.bottom || p.y > volume.top
+               ? 0.0
+               : textureLod(textures3D[volume.air], cloudLightUv(volume, p), 0.0).r;
 }
 
 // A world point in the block's frame.

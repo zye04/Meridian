@@ -28,6 +28,7 @@ const int kCaptureMaxSteps = 48;
 
 void main() {
     cloudBaseLight = pc.baseLight;
+    cloudSkylight = pc.skylight;
     cloudTexelAngle = cloudsAreGrown() ? 2.0 / float(imageSize(skyCapture).x) : 0.0;
     cloudFlatBase = pc.flatBase;
     cloudSunMarch = pc.sunMarch != 0u;

@@ -131,6 +131,7 @@ foreach(source
     terrain.mesh terrain_normals.comp scan.comp cell_cull.comp tlas_fill.comp
     grade_lut.comp sharpen.comp contact_shadows.comp gi_screen.comp gi_screen_filter.comp
     cloud_noise.comp weather_map.comp cloud_light.comp cloud_light_filter.comp
+    cloud_light_air.comp
     clouds_march.comp clouds_resolve.comp clouds_composite.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag

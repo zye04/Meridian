@@ -169,6 +169,8 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
   } else if (arg == "--weather") {
     options.weather = args.text();
     meridian::weatherPreset(options.weather); // throws on an unknown name, before anything loads
+  } else if (arg == "--cloud-volume") {
+    options.clouds = args.text();
   } else if (arg == "--wind") {
     options.wind = args.text();
     meridian::parseWind(options.wind, {});
@@ -236,7 +238,7 @@ std::string_view MeridianGame::optionHelp() const {
   return "--sun x y z, --grade file.json, --haze clear|clean|summer|summer-hazy, --fov degrees, "
          "--bloom intensity scatter, --effects name=value,..., --look clearings|clearings-shade, "
          "--weather clear|fair|scattered|broken|overcast, --weather-front seconds, "
-         "--wind SPEED[,FROM[,GUSTINESS]], "
+         "--cloud-volume PATH, --wind SPEED[,FROM[,GUSTINESS]], "
          "--wind-source X,Y,Z,RADIUS,OUTWARD[,SWIRL], "
          "--terrain file.height, --trees, --tree-palette name|none, --plant file.gltf, --plant-variants, "
          "--forest-picks all|open|domes, --forest-rule real|clearings, --forest-footprint m, "

@@ -31,6 +31,7 @@ layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
 layout(set = 0, binding = 0, r16f) uniform image3D sunDepth;
 layout(set = 0, binding = 1, rgba16f) uniform image3D sunRaw;
 layout(set = 0, binding = 2, rgba16f) uniform image3D skyRaw;
+layout(set = 0, binding = 6, r8) uniform readonly image3D blocks;
 
 const int kSunSteps = 160;
 const int kRaySteps = 96;
@@ -43,6 +44,56 @@ const int kTurns = 24;
 const vec2 kReduced = vec2(0.235, 0.42);
 // Cells of the grid's level this far (bricks) from cloud never light any.
 const uint kNearCloud = 1u;
+
+// cloudWalk through the grid cloud_light_air.comp filled.
+float airWalk(CloudVolumeBuffer volume, vec3 p, vec3 direction, float jitter, float target,
+              int steps, out float travelled) {
+    vec3 cell = vec3(volume.lightCell, volume.lightCell, volume.lightCellUp);
+    vec3 at = vec3(p.xz, p.y - volume.bottom) / cell;
+    vec3 go = vec3(direction.xz, direction.y) / cell; // cells per metre
+    ivec3 count = imageSize(blocks);
+    vec3 grid = vec3(imageSize(sunDepth));
+    float ds = 0.5 * volume.lightCellUp;
+    float depth = 0.0;
+    float t = 0.0;
+    travelled = 1e6;
+    for (int i = 0; i < steps; ++i) {
+        vec3 q = at + go * (t + jitter * ds);
+        ivec3 block = ivec3(floor(q / float(kCloudAirBlock)));
+        if ((block.z < 0 && go.z <= 0.0) || (block.z >= count.z && go.z >= 0.0)) {
+            return depth;
+        }
+        bool inside = block.z >= 0 && block.z < count.z;
+        ivec2 wrapped = block.xy % count.xy;
+        wrapped += count.xy * ivec2(lessThan(wrapped, ivec2(0)));
+        if (!inside || imageLoad(blocks, ivec3(wrapped, block.z)).r == 0.0) {
+            // On to the block's far side (from outside, to the grid's).
+            vec3 lo = vec3(block) * float(kCloudAirBlock);
+            vec3 hi = lo + float(kCloudAirBlock);
+            if (!inside) {
+                lo = vec3(-1e9, -1e9, grid.z);
+                hi = vec3(1e9, 1e9, 0.0);
+                t += max((go.z > 0.0 ? hi.z - q.z : lo.z - q.z) / go.z, 0.0) + 0.5 * ds;
+                continue;
+            }
+            vec3 edge = (mix(lo, hi, vec3(greaterThan(go, vec3(0.0)))) - q) /
+                        mix(go, vec3(1e-9), vec3(lessThan(abs(go), vec3(1e-9))));
+            edge = mix(edge, vec3(1e9), vec3(lessThan(abs(go), vec3(1e-9))));
+            t += max(min(edge.x, min(edge.y, edge.z)), 0.0) + 0.02;
+            continue;
+        }
+        vec3 uvw = vec3(q.xy / grid.xy, clamp(q.z, 0.5, grid.z - 0.5) / grid.z);
+        float passed = textureLod(textures3D[volume.air], uvw, 0.0).r * ds;
+        if (depth + passed >= target) {
+            travelled = t + ds * (target - depth) / passed;
+            return target;
+        }
+        depth += passed;
+        t += ds;
+    }
+    travelled = t;
+    return depth;
+}
 
 uvec4 pcg4d(uvec4 v) {
     v = v * 1664525u + 1013904223u;
@@ -89,11 +140,12 @@ void main() {
     if ((uint(id.x) + 3u * uint(id.y) + 5u * uint(id.z)) % pc.share != pc.pass % pc.share) {
         return;
     }
-    float depth = cloudWalk(volume, corner + 0.5 * cell, sun, level, 0.5, 1e9, 1e6, kSunSteps, travelled);
+    float depth = airWalk(volume, corner + 0.5 * cell, sun, 0.5, 1e9, kSunSteps, travelled);
     imageStore(sunDepth, id, vec4(min(depth, 1000.0)));
 
-    CloudPlace here = cloudPlace(volume, corner + 0.5 * cell, level);
-    if (here.entry >= kCloudBrickClear && (here.entry & 0xffffu) > kNearCloud) {
+    CloudSpot here = cloudSpot(volume, corner + 0.5 * cell, level);
+    if (cloudSpotClear(here) &&
+        min(here.before.entry & 0xffffu, here.after.entry & 0xffffu) > kNearCloud) {
         return;
     }
     uvec4 start = uvec4(id, 0xffffffffu);
@@ -117,7 +169,7 @@ void main() {
     float share = kDropletWide.z;
     for (int turn = 0; turn < kTurns; ++turn) {
         float target = -log(max(1.0 - v.y, 1e-7)) / share;
-        if (cloudWalk(volume, at, direction, level, v.z, target, 1e6, kRaySteps, travelled) < target) {
+        if (airWalk(volume, at, direction, v.z, target, kRaySteps, travelled) < target) {
             light.y += direction.y > 0.0 ? 1.0 : 0.0;
             break;
         }

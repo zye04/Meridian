@@ -474,9 +474,20 @@ struct GpuCloudVolume {
   float bottom = 0.0f;
   float top = 0.0f;
   float peak = 0.0f;
+  // The wind the clouds move in (CloudWind), its texture; `interval`: seconds to
+  // the series' next moment.
+  uint32_t wind = 0;
+  uint32_t windAcross = 0;
+  uint32_t windUp = 0;
+  float windCell = 1.0f;
+  float windCellUp = 1.0f;
+  float windFloor = 0.0f;
+  float windPeak = 0.0f;
+  float interval = 0.0f;
+  uint32_t air = 0;
   CloudVolumeLevel levels[kMaxCloudLevels];
 };
-static_assert(sizeof(GpuCloudVolume) == 160);
+static_assert(sizeof(GpuCloudVolume) == 220);
 
 // Must match the push constants in cloud_light.comp.
 struct CloudLightConstants {
@@ -530,9 +541,10 @@ struct GpuClouds {
   // their block starts (world xz, m).
   VkDeviceAddress volume = 0;
   uint32_t volumeLevels = 0;
-  uint32_t volumePad = 0;
+  // How far (0-1) from that moment of the clouds to the next; below 0: still.
+  float volumePhase = -1.0f;
   float volumeOffset[2] = {};
-  float volumePad2[2] = {};
+  VkDeviceAddress volumeNext = 0;
 };
 static_assert(sizeof(GpuClouds) == 192);
 static_assert(offsetof(GpuClouds, volume) == 160);
@@ -1435,7 +1447,7 @@ struct SkyIrradiance {
   float irradiance[3];
   float openIlluminance = 0.0f;
   float clearIrradiance[3];
-  float pad1 = 0.0f;
+  float daylight = 0.0f;
 };
 static_assert(sizeof(SkyIrradiance) == 32);
 
@@ -1468,10 +1480,22 @@ struct PostConstants {
   VkDeviceAddress skyIrradiance = 0;
   // Effects::exposureShade.
   float exposureShade = 0.0f;
+  // Exposure (renderer.h).
+  float adaptation = 0;
+  float lowestEv = 0;
+  float highestEv = 0;
+  float bias = 0;
+  float highlights = 0;
+  float shadeLift = 0;
+  uint32_t daylightMeter = 0;
+  float daylightBias = 0;
+  float duskFrom = 0;
+  float duskFade = 0;
+  float duskMost = 0;
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);
-static_assert(sizeof(PostConstants) == 48);
+static_assert(sizeof(PostConstants) == 88);
 
 // Must match GradeBuffer in grade_lut.comp: Grade with the white balance as
 // a matrix and the exposure as a scale, both computed on the CPU.
@@ -1487,8 +1511,10 @@ struct GpuGrade {
   // Greens, blues, browns: centre and half-width (degrees), hue shift
   // (degrees), saturation.
   float bands[3][4] = {};
+  float straight = 0.0f; // Grade::straight
+  float pad[3] = {};
 };
-static_assert(sizeof(GpuGrade) == 160);
+static_assert(sizeof(GpuGrade) == 176);
 
 // Must match the push_constant block in grade_lut.comp.
 struct GradeConstants {
@@ -1563,9 +1589,13 @@ struct CloudConstants {
   uint32_t sunMarch = 0;
   // Effects::cloudForwardDiffuse (the view march and the sky capture).
   float forwardDiffuse = 0.0f;
+  // CloudSettings::steps (the view march through grown clouds).
+  uint32_t steps = 0;
+  // CloudSettings::skylight (the view march and the sky capture).
+  float skylight = 1.0f;
   float pad = 0.0f;
 };
-static_assert(sizeof(CloudConstants) == 56);
+static_assert(sizeof(CloudConstants) == 64);
 
 // Must match Material in common.glsl.
 constexpr uint32_t kNoTexture = 0xFFFFFFFFu;

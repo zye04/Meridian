@@ -91,6 +91,7 @@ GpuGrade toGpu(const Grade &grade) {
   gpu.contrast = grade.contrast;
   gpu.saturation = grade.saturation;
   gpu.highlightChroma = grade.highlightChroma;
+  gpu.straight = grade.straight;
   const std::pair<const HueBand *, float> bands[] = {
       {&grade.greens, kGreensHue},
       {&grade.blues, kBluesHue},
@@ -690,6 +691,8 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->plantsMove = next.plantsMove;
   impl_->plantReach = next.plantReach;
   impl_->plantWind = next.plantWind;
+  impl_->exposure = next.exposure;
+  impl_->cloudSettings = next.cloudSettings;
   if (next.pathTracing != impl_->pathTracing) {
     setPathTracing(next.pathTracing);
   }
@@ -709,6 +712,8 @@ RendererSettings Renderer::settings() const {
   s.plantsMove = impl_->plantsMove;
   s.plantReach = impl_->plantReach;
   s.plantWind = impl_->plantWind;
+  s.exposure = impl_->exposure;
+  s.cloudSettings = impl_->cloudSettings;
   return s;
 }
 
@@ -838,6 +843,7 @@ void Renderer::setWeather(const Weather &weather) {
     const Vec3 start = weather.windOffsetModulo(kCloudWindAltitude, double{impl_->cloudVolumeSize});
     clouds.volumeOffset[0] = start.x;
     clouds.volumeOffset[1] = start.z;
+    impl_->placeClouds(weather.time());
     clouds.groundCoverage = impl_->cloudVolumeShade;
     impl_->cameraCloudLayer[0] = clouds.stratusBottom;
     impl_->cameraCloudLayer[1] = clouds.cumulusTop;
@@ -2024,6 +2030,18 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.exposureCompensation = camera.exposureCompensation;
   postConstants.gradeExposureEv = impl_->grade.exposureEv;
   postConstants.exposureShade = impl_->effects.exposureShade;
+  const Exposure &meter = impl_->exposure;
+  postConstants.adaptation = meter.adaptation;
+  postConstants.lowestEv = meter.lowestEv;
+  postConstants.highestEv = std::max(meter.highestEv, meter.lowestEv);
+  postConstants.bias = meter.bias;
+  postConstants.highlights = meter.highlights;
+  postConstants.shadeLift = meter.shadeLift;
+  postConstants.daylightMeter = meter.daylightMeter ? 1 : 0;
+  postConstants.daylightBias = meter.daylightBias;
+  postConstants.duskFrom = meter.duskFrom;
+  postConstants.duskFade = meter.duskFade;
+  postConstants.duskMost = meter.duskMost;
   postConstants.skyIrradiance = impl_->skyIrradianceBuffer.address;
 
   // --- Auto-exposure: histogram of the resolved frame, then adaptation.

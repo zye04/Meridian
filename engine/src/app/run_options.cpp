@@ -244,8 +244,6 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
     options.timeScale = args.number();
   } else if (arg == "--clouds") {
     options.clouds = args.onOff();
-  } else if (arg == "--cloud-volume") {
-    options.cloudVolumePath = args.text();
   } else if (arg == "--dump-weather-map") {
     options.weatherMapPath = args.text();
   } else if (arg == "--debug-view") {

@@ -12,24 +12,18 @@ layout(local_size_x = 1) in;
 
 const float kLowPercentile = 0.1;
 const float kHighPercentile = 0.9;
-const float kMinEv100 = -6.0;
-const float kMaxEv100 = 18.0;
-const float kAdaptationSpeed = 1.5;
 // K = 12.5 and the 1.2 saturation factor put the mean log luminance at
 // 0.104 of the white point, 0.8 EV under 18% grey: photos and games read
-// as underexposed there, so the target is raised to put the mean at grey.
-const float kMeanToGreyEv = 0.8;
-// Highlights: the exposure never puts the 95th percentile above this
-// (pre-exposed; AgX reaches white at ~3), so dark-foliage views don't blow
-// out the sky behind them. The Chlorophyll frames keep cloud tops at OKLCh
-// L ~0.87.
+// as underexposed there, so Exposure::bias raises it.
+// Highlights: the exposure never puts this percentile above
+// Exposure::highlights (pre-exposed; AgX reaches white at ~3), so dark-foliage
+// views don't blow out the sky behind them.
 const float kHighlightPercentile = 0.95;
 // Effects::exposureShade: a forest interior's sky gaps and sunflecks cover
 // ~11 % of the frame at the plain meter's exposure (clearings forest pose);
 // a camera or an eye exposes for the interior and lets them clip. Open
 // views have none over white at their meter, so they do not move.
 const float kShadeHighlightPercentile = 0.85;
-const float kHighlightMax = 2.0;
 // Shade: the exposure never rises more than this above the one an open,
 // sunlit landscape would meter at the camera's light
 // (SkyIrradianceBuffer.openIlluminance). Mean-to-grey metering alone lifts
@@ -44,7 +38,10 @@ const float kHighlightMax = 2.0;
 // compensation curve): full where the meter sits above the bound, fading
 // to none where the bound holds.
 const float kOpenReflectance = 0.09;
-const float kMaxShadeLiftEv = 3.0;
+// Daylight: what a light meter measures the open by. Averaged to grey instead, a
+// sky full of white clouds came out grey: they are the brightest thing there is,
+// and belong two stops and more above it (Exposure::daylightMeter).
+const float kGreyCard = 0.18;
 
 void main() {
     uint total = 0u;
@@ -81,17 +78,23 @@ void main() {
     if (weightSum > 0.0) {
         // EV100 = log2(L * S / K) with ISO S = 100 and calibration K = 12.5.
         target = logSum / weightSum + log2(100.0 / 12.5) -
-                 kMeanToGreyEv;
+                 post.bias;
         // exposure = 1 / (1.2 * 2^EV100), so L * exposure <= max.
         float openLuminance = kOpenReflectance / 3.14159265 * post.skyIrradiance.openIlluminance;
-        float openEv = log2(max(openLuminance, 1e-6) * 100.0 / 12.5) - kMeanToGreyEv;
-        target = max(target, highlightLog - log2(1.2 * kHighlightMax));
-        target = max(target, openEv - kMaxShadeLiftEv - post.exposureShade + post.gradeExposureEv) - post.exposureCompensation;
-        target = clamp(target, kMinEv100, kMaxEv100);
+        float openEv = log2(max(openLuminance, 1e-6) * 100.0 / 12.5) - post.bias;
+        target = max(target, highlightLog - log2(1.2 * post.highlights));
+        float daylight = max(post.skyIrradiance.daylight, 1e-6);
+        if (post.daylightMeter != 0u) {
+            float cardEv = log2(kGreyCard / 3.14159265 * daylight * 100.0 / 12.5) - post.bias;
+            target = min(target, cardEv - post.daylightBias);
+        }
+        target += clamp(post.duskFade * log2(post.duskFrom / daylight), 0.0, post.duskMost);
+        target = max(target, openEv - post.shadeLift - post.exposureShade + post.gradeExposureEv) - post.exposureCompensation;
+        target = clamp(target, post.lowestEv, post.highestEv);
     }
 
     float ev100 = current + (target - current) *
-                  (1.0 - exp(-post.deltaSeconds * kAdaptationSpeed));
+                  (1.0 - exp(-post.deltaSeconds * post.adaptation));
     post.exposure.ev100 = ev100;
     // The luminance that saturates a sensor at this EV maps to 1.0.
     post.exposure.exposure = 1.0 / (1.2 * exp2(ev100));

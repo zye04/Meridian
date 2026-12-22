@@ -41,6 +41,11 @@ struct Grade {
   // lightness (none below kHighlightChromaLightness.x, all from .y), hue
   // kept: 0 = AgX as is, 1 = the full saturation back.
   float highlightChroma = 0.0f;
+  // The display curve. 0: AgX, soft over a wide range. Above 0: a camera's,
+  // straight up to this share of white, then rolling off to it. AgX brings
+  // everything over half of white close together, which flattens what is mostly
+  // that bright: clouds, snow.
+  float straight = 0.0f;
 };
 
 // Display OKLab lightness and chroma over which highlightChroma fades in
@@ -64,7 +69,10 @@ Vec3 gradeColor(const Grade &grade, Vec3 rec2020);
 // Rec.709 out (not clamped).
 Vec3 agxDisplay(Vec3 rec709);
 
-// The whole display transform the LUT bakes: grade, AgX, highlight chroma.
+// The same with a camera's curve (Grade::straight, over 0).
+Vec3 cameraDisplay(Vec3 rec709, float straight);
+
+// The whole display transform the LUT bakes: grade, curve, highlight chroma.
 Vec3 gradeDisplay(const Grade &grade, Vec3 rec709);
 
 // The LUT's log2 shaper, over a range past AgX's +4.03 EV clamp so a
@@ -75,7 +83,7 @@ float shaperDecode(float t);
 
 // Texel (i, j, k) at index i + N * (j + N * k) holds the graded AgX output
 // for shaper coordinates (i, j, k) / (N - 1) of the AgX-inset colour.
-constexpr uint32_t kGradeLutSize = 65;
+constexpr uint32_t kGradeLutSize = 129;
 std::vector<std::array<float, 4>> bakeGradeLut(const Grade &grade);
 
 // The tonemap's lookup: inset, shaper, trilinear.

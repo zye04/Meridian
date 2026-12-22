@@ -519,7 +519,20 @@ layout(buffer_reference, std430) readonly buffer CloudVolumeBuffer {
     float bottom;
     float top;
     float peak;
-    CloudLevel levels[4];
+    // The wind the clouds move in, in the texture table: its cells, their size
+    // and lowest floor (m), the speed (m/s) of 1 in the texture; seconds to the
+    // series' next moment.
+    uint wind;
+    uint windAcross;
+    uint windUp;
+    float windCell;
+    float windCellUp;
+    float windFloor;
+    float windPeak;
+    float interval;
+    // The clouds as they are now on the light grid, in the texture table.
+    uint air;
+    CloudLevel levels[5];
     uint index[];
 };
 
@@ -558,9 +571,10 @@ struct Clouds {
     // (world xz, m; moves with the wind).
     CloudVolumeBuffer volume;
     uint volumeLevels;
-    uint volumePad;
+    // How far (0-1) from this moment of the clouds to the next; below 0: still.
+    float volumePhase;
     vec2 volumeOffset;
-    vec2 volumePad2;
+    CloudVolumeBuffer volumeNext;
 };
 
 #include "terrain_detail.glsl"

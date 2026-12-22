@@ -43,6 +43,16 @@ layout(set = 0, binding = 1) uniform sampler2D multiScatteringLut;
 layout(set = 0, binding = 2) uniform sampler2D skyViewLut;
 layout(set = 0, binding = 3) uniform sampler3D aerialPerspectiveLut;
 
+// The air between the camera and a point: the light it adds (sun illuminance
+// 1) and what it lets through, by color, `depth` (0-1) of the way into the
+// volume's slices.
+void aerialPerspective(vec2 uv, float depth, out vec3 luminance, out vec3 transmittance) {
+    float edge = 0.5 / kAerialPerspectiveSlices;
+    float w = 0.5 * clamp(depth, edge, 1.0 - edge);
+    luminance = textureLod(aerialPerspectiveLut, vec3(uv, w), 0.0).rgb;
+    transmittance = textureLod(aerialPerspectiveLut, vec3(uv, 0.5 + w), 0.0).rgb;
+}
+
 // World units are meters with y = 0 at sea level.
 vec3 atmospherePosition(vec3 worldPosition) {
     vec3 p = worldPosition * 0.001;

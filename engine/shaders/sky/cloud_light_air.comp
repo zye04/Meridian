@@ -1,0 +1,57 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+
+// Must match CloudLightConstants in C++.
+layout(push_constant) uniform CloudLightConstants {
+    SceneBuffer scene;
+    uint pass; // 0: the clouds, 1: the blocks that hold any
+    float weight;
+    uint share;
+    uint pad;
+} pc;
+
+#include "material.glsl"
+layout(set = 1, binding = 1) uniform sampler3D textures3D[];
+#include "cloud_volume.glsl"
+
+// The clouds as they are now, on the light grid, so cloud_light.comp's many
+// rays read one texture instead of blending two moments at every step; then
+// which blocks of kCloudAirBlock^3 cells hold any, so they jump the others.
+
+layout(local_size_x = 4, local_size_y = 4, local_size_z = 4) in;
+
+layout(set = 0, binding = 5, r16f) uniform image3D air;
+layout(set = 0, binding = 6, r8) uniform writeonly image3D blocks;
+
+void main() {
+    ivec3 id = ivec3(gl_GlobalInvocationID);
+    ivec3 size = imageSize(air);
+    if (pc.pass == 0u) {
+        if (any(greaterThanEqual(id, size))) {
+            return;
+        }
+        CloudVolumeBuffer volume = pc.scene.clouds.volume;
+        vec3 cell = vec3(volume.lightCell, volume.lightCellUp, volume.lightCell);
+        vec3 p = (vec3(id.x, id.z, id.y) + 0.5) * cell + vec3(0.0, volume.bottom, 0.0);
+        imageStore(air, id, vec4(cloudVolumeExtinction(volume, p, int(volume.lightLevel))));
+        return;
+    }
+    if (any(greaterThanEqual(id, imageSize(blocks)))) {
+        return;
+    }
+    // A cell more on every side: filtering reaches into the next block.
+    float most = 0.0;
+    for (int z = -1; z <= kCloudAirBlock; ++z) {
+        for (int y = -1; y <= kCloudAirBlock; ++y) {
+            for (int x = -1; x <= kCloudAirBlock; ++x) {
+                ivec3 at = id * kCloudAirBlock + ivec3(x, y, z);
+                at.xy = (at.xy + size.xy) % size.xy;
+                at.z = clamp(at.z, 0, size.z - 1);
+                most = max(most, imageLoad(air, at).r);
+            }
+        }
+    }
+    imageStore(blocks, id, vec4(most > 0.0 ? 1.0 : 0.0));
+}

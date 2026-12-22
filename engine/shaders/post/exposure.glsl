@@ -26,6 +26,9 @@ layout(buffer_reference, std430) buffer SkyIrradianceBuffer {
     // exposure's lower bound.
     float openIlluminance;
     vec3 clearIrradiance;
+    // What a light meter held toward the sun in the open reads (lux), no
+    // cloud shadow: what the exposure of daylight views is set by.
+    float daylight;
 };
 
 // The histogram covers log2 luminance from 2^-10 (deep night) to 2^20

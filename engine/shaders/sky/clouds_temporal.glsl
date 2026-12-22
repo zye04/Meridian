@@ -29,6 +29,10 @@ layout(push_constant) uniform CloudConstants {
     uint sunMarch;
     // Forward diffuse light (cloudForwardDiffuse in clouds_march.glsl).
     float forwardDiffuse;
+    // Most steps through grown clouds (CloudSettings).
+    uint steps;
+    // Times the sky's light in grown clouds (CloudSettings).
+    float skylight;
     float pad;
 } pc;
 

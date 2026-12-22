@@ -123,6 +123,23 @@ TEST_CASE("identity grade is identity") {
   }
 }
 
+TEST_CASE("a camera's curve is straight, then rolls off to white") {
+  for (float x : {0.0f, 0.1f, 0.5f, 0.6f}) {
+    CHECK(near(meridian::cameraDisplay({x, x, x}, 0.65f), {x, x, x}, 1e-6f));
+  }
+  float last = 0.6f;
+  for (float x : {0.7f, 1.0f, 2.0f, 5.0f}) { // rises, and never past white
+    const float y = meridian::cameraDisplay({x, x, x}, 0.65f).x;
+    CHECK(y > last);
+    CHECK(y <= 1.0f);
+    last = y;
+  }
+  meridian::Grade grade;
+  grade.straight = 0.65f;
+  CHECK(meridian::gradeFromJson(meridian::gradeToJson(grade), {}).straight == doctest::Approx(0.65f));
+  CHECK(near(meridian::gradeDisplay(grade, {0.3f, 0.3f, 0.3f}), {0.3f, 0.3f, 0.3f}, 1e-4f));
+}
+
 TEST_CASE("white balance") {
   auto identity = meridian::whiteBalanceMatrix(6504.0f, 0.0f);
   for (int i = 0; i < 9; ++i)

@@ -2,8 +2,8 @@
 
 Replaces the noise clouds (2026-11-19-clouds-weather-design.md) and the
 three-wavelength atmosphere. Status: the atmosphere is built. Grown clouds are
-in the engine behind `--cloud-volume`, one kind of sky, one moment of it; the
-noise clouds are still the default. What is open is listed at the end.
+in the engine behind `--cloud-volume`, one kind of sky, moving; the noise
+clouds are still the default. What is open is listed at the end.
 
 ## Why
 The noise clouds read as smooth lumps: one size, no common base, no crisp
@@ -92,12 +92,84 @@ moment of a 6.4 km block at 12.5 m (12 MB), repeated sideways, drifting.
   narrow bell (kept) 0.068, 0.30; wide bell 0.061, 0.29. The reference is soft
   up close too: the crispness missing is the clouds' own 12.5 m detail.
 
+## Finer clouds, softer edges, motion (2026-12-22, later)
+The user's rule for this phase: realism first, whatever it costs; speed after,
+without losing any of it.
+
+Against real photos at the same angular scale, near clouds had 4-8x too little
+contrast in detail of 2-4 px and 2-4x at 4-8 px; from 16 px they matched. The
+same cloud at 25, 12 and 6 m (path traced): 1.5-1.8x more fine contrast per
+halving. Noise added below the grid: none.
+
+- `refine.cu` grows simulate's clouds on at a finer grid: 46 bytes a cell, so
+  the whole 6.4 km block fits at 6.25 m (319 M cells, 14.7 GB), 1.5 s of wall
+  per simulated second. One cloud alone fits at 3.1 m.
+- Droplets: mixing with dry air takes droplets away and leaves the rest near
+  their size, so extinction follows the water (it followed its 2/3 power).
+  This frays the edges; it shows even at 12 m.
+- The bricks keep how much water clear air lacks, below zero, and cut after
+  filtering. Zeros there turned sheets thinner than a cell into rows of beads.
+  Not the cause: heat and water carried by separate WENO weights (carrying them
+  together changed nothing measurable; kept, as mixing demands it).
+- Motion: a series of moments 5 s apart, each with its wind at 25 m. A point
+  looks back along the wind into one moment and ahead into the next. Halfway
+  between two it looks as sharp as either.
+- The light traces through the clouds blended once a frame on its own grid
+  (cloud_light_air.comp); blending at every step of every light ray took over a
+  second a frame. The new pass is built but its cost is not measured yet.
+- Haze: one transmittance for all colors turned far clouds blue against a tan
+  sky. Now by color, for clouds and ground.
+- Exposure: never below what a light meter gives in the open. Averaging a sky
+  of white clouds to grey made them grey (150-165 of 255; photos 200-240).
+- The grade's table was 65 steps over 20 stops, which banded clear sky: 129.
+
+## Less liquid (2026-12-22, evening)
+The user on the 6 m sky: "unquestionably better", still "smokey/liquidy". Two
+causes found:
+
+- WENO on the motion wiped out small eddies: against k^-5/3, 39 % of the energy
+  was left at 4 cells and 18 % at 3, so curls stayed clean, as ink in water.
+  Central sixth order plus half of fifth order upwind's damping (`DAMP=.5`):
+  126 % and 103 %. The user liked the result at once.
+- The box's closed floor at 812 m starved the clouds: updrafts fell from 9.6 to
+  7.3 m/s in 4 minutes. A 12.5 m run down to the ground now feeds the fine one
+  through its floor (SLICES, BELOW).
+
+Also: samples between cells come from a cubic B-spline up close; straight lines
+hatched soft cloud with the grid. Bricks grew to 11^3 samples for it.
+
+The offline renderer's stand-in sky lights clouds with 0.46 of the sun in blue;
+the engine's atmosphere gives 0.13. The user liked the bluer shade, so it is a
+setting (`sky.cloud-skylight`), 1 by default.
+
+Engine and game: exposure (`Exposure`) and the clouds' light and cost
+(`CloudSettings`) are engine structs with defaults, registered as settings.
+Which sky to load is the game's option.
+
+## The curve, not the clouds (2026-12-22, night)
+The same cloud in the engine and in the offline renderer, same view: their
+linear light agrees (against the lit body: shade 0.476 and 0.482, lower body
+0.79 and 0.82). The engine's picture still looked solid and liquid: AgX put
+everything from half of white up at nearly one level, which is where clouds
+live. `Grade::straight` is a camera's curve instead, straight to that share of
+white and then rolling off (0: AgX). Alone it washed the
+ground out (the forest's darkest twentieth went from 2 to 20 of 255, with
+`--haze summer-hazy` to 32), so the game's grade also pulls the blacks down and
+turns the blue back from violet:
+
+| | forest darkest 5 % | middle | sd | cloud sd |
+|---|---|---|---|---|
+| AgX | 2 | 26 | 28 | 21 |
+| camera curve alone | 20 | 47 | 22 | 31 |
+| the game's grade now | 1 | 37 | 26 | 32 |
+
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
-- Close clouds look soft. The user judged a wider light filter "overly soft"
-  and liked the texture before it, but that texture was mostly noise.
+- Closer than about 1 km the 6.25 m cells show. 3 m for a whole sky doesn't fit
+  the GPU in one piece.
 - From 5000 m the 6.4 km block repeats in visible rows.
-- The clouds drift but don't change shape.
+- The series is 65 s and then turns into its start over 5 s. Not yet watched
+  live, only in stills.
 - One kind of sky is in the engine. Stratocumulus (DYCOMS) and storms with
   anvils grow in the solver; storms were only seen at 150 to 300 m cells.
   Altocumulus and cirrus have no atmosphere set up. The weather doesn't choose
@@ -109,7 +181,8 @@ Measured or seen, not solved. How to solve them is not decided.
   the grown clouds.
 - The rest of the sky: dusk is too bright (exposure), there is no moon, stars
   or airglow, the haze is not shaded by clouds.
-- A 6.25 m, 3.2 km block was being grown when this was written; not judged.
+- Clouds nearly overhead still show smooth tongues: 6 m runs out there.
+- Moving clouds flicker faintly every second frame, as their light takes two.
 
 ## Checking against the reference
 Capture the engine with `--freeze-time --game-time 0` (the block then starts

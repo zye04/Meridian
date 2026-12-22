@@ -110,8 +110,6 @@ struct RunOptions {
   // Game seconds per real second (time-lapse).
   float timeScale = 1.0f;
   bool clouds = true;
-  // Clouds grown ahead of time (cloud_volume.h) in place of the noise ones.
-  std::optional<std::filesystem::path> cloudVolumePath;
   // Saves the weather map after the last frame (debug).
   std::optional<std::filesystem::path> weatherMapPath;
   DebugView debugView = DebugView::None;

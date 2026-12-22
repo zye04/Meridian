@@ -4,13 +4,12 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
-#include <iterator>
 #include <stdexcept>
 
 namespace meridian {
 namespace {
 
-// Must match pack.py.
+// Must match tools/clouds/pack.h.
 struct Header {
   char magic[4];
   uint32_t version;
@@ -19,6 +18,13 @@ struct Header {
   uint32_t entries;
   float peak;
   float shade;
+  uint32_t windAcross;
+  uint32_t windUp;
+  float windCell;
+  float windCellUp;
+  float windFloor;
+  float windPeak;
+  float seconds;
 };
 
 int wrapped(int v, int n) { return ((v % n) + n) % n; }
@@ -81,14 +87,18 @@ float CloudVolume::extinction(float x, float y, float z, uint32_t l) const {
       const float f = local[i] - static_cast<float>(cell);
       const uint32_t high = (corner >> i) & 1;
       weight *= high ? f : 1.0f - f;
-      sample = sample * kCloudBrickSamples + cell + high;
+      sample = sample * kCloudBrickSamples + 1 + cell + high;
     }
     code += weight * static_cast<float>(samples[size_t{entry} * kCloudBrickBytes + sample]) / 255.0f;
   }
+  code = std::max(code - kCloudZero, 0.0f) / (1.0f - kCloudZero);
   return code * code * peak;
 }
 
-CloudVolume parseCloudVolume(std::span<const uint8_t> bytes) {
+namespace {
+
+// `whole`: false for a file cut off after the index.
+CloudVolume parse(std::span<const uint8_t> bytes, bool whole) {
   size_t at = 0;
   auto read = [&](void *to, size_t size) {
     if (size > bytes.size() - at) {
@@ -99,8 +109,8 @@ CloudVolume parseCloudVolume(std::span<const uint8_t> bytes) {
   };
   Header header{};
   read(&header, sizeof(header));
-  if (std::memcmp(header.magic, "MCLD", 4) != 0 || header.version != 1) {
-    throw std::runtime_error("cloud volume: not a cloud file of version 1");
+  if (std::memcmp(header.magic, "MCLD", 4) != 0 || header.version != 5) {
+    throw std::runtime_error("cloud volume: not a cloud file of version 5");
   }
   if (header.levels == 0 || header.levels > kMaxCloudLevels || !(header.peak > 0.0f)) {
     throw std::runtime_error("cloud volume: bad header");
@@ -118,9 +128,16 @@ CloudVolume parseCloudVolume(std::span<const uint8_t> bytes) {
     }
     entries += uint64_t{level.across} * level.across * level.up;
   }
+  if (header.windAcross > 1024 || header.windUp > 1024 ||
+      (header.windAcross == 0) != (header.windUp == 0) ||
+      (header.windAcross > 0 && !(header.windCell > 0.0f && header.windCellUp > 0.0f))) {
+    throw std::runtime_error("cloud volume: bad wind");
+  }
+  const size_t windBytes = size_t{header.windAcross} * header.windAcross * header.windUp * 4;
   const size_t left = bytes.size() - at;
   if (entries != header.entries ||
-      entries * sizeof(uint32_t) + uint64_t{header.bricks} * kCloudBrickBytes != left) {
+      entries * sizeof(uint32_t) + uint64_t{header.bricks} * kCloudBrickBytes + windBytes != left &&
+          whole) {
     throw std::runtime_error("cloud volume: the size doesn't match the header");
   }
   volume.index.resize(entries);
@@ -130,18 +147,47 @@ CloudVolume parseCloudVolume(std::span<const uint8_t> bytes) {
       throw std::runtime_error("cloud volume: bad index entry");
     }
   }
+  volume.seconds = header.seconds;
+  volume.wind = {header.windAcross, header.windUp,    header.windCell, header.windCellUp,
+                 header.windFloor,  header.windPeak, {}};
+  if (!whole) {
+    return volume;
+  }
   volume.samples.resize(size_t{header.bricks} * kCloudBrickBytes);
   read(volume.samples.data(), volume.samples.size());
+  volume.wind.moves.resize(windBytes);
+  read(volume.wind.moves.data(), windBytes);
   return volume;
 }
 
-CloudVolume loadCloudVolume(const std::filesystem::path &path) {
-  std::ifstream file(path, std::ios::binary);
+std::vector<uint8_t> firstBytes(const std::filesystem::path &path, size_t most) {
+  std::ifstream file(path, std::ios::binary | std::ios::ate);
   if (!file) {
     throw std::runtime_error("cloud volume: cannot open " + path.string());
   }
-  const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
-  return parseCloudVolume(bytes);
+  std::vector<uint8_t> bytes(std::min(static_cast<size_t>(file.tellg()), most));
+  file.seekg(0);
+  file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  return bytes;
+}
+
+} // namespace
+
+CloudVolume parseCloudVolume(std::span<const uint8_t> bytes) { return parse(bytes, true); }
+
+CloudVolume loadCloudVolume(const std::filesystem::path &path) {
+  return parse(firstBytes(path, SIZE_MAX), true);
+}
+
+CloudVolume loadCloudVolumeIndex(const std::filesystem::path &path) {
+  Header header{};
+  const std::vector<uint8_t> head = firstBytes(path, sizeof(header));
+  if (head.size() == sizeof(header)) {
+    std::memcpy(&header, head.data(), sizeof(header));
+  }
+  return parse(firstBytes(path, sizeof(header) + size_t{header.levels} * sizeof(CloudVolumeLevel) +
+                                    size_t{header.entries} * sizeof(uint32_t)),
+               false);
 }
 
 } // namespace meridian
