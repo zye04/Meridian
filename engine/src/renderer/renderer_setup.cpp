@@ -719,7 +719,7 @@ void Renderer::Impl::createAtmosphere() {
                                  VK_IMAGE_ASPECT_COLOR_BIT);
   multiScatteringLut = createImage(kLutFormat, {32, 32, 1}, kLutUsage,
                                    VK_IMAGE_ASPECT_COLOR_BIT);
-  skyViewLut = createImage(kLutFormat, {192, 108, 1}, kLutUsage,
+  skyViewLut = createImage(kLutFormat, {kSkyViewSize[0], kSkyViewSize[1], 1}, kLutUsage,
                            VK_IMAGE_ASPECT_COLOR_BIT);
   aerialPerspectiveLut = createImage(kLutFormat, {32, 32, 64}, kLutUsage,
                                      VK_IMAGE_ASPECT_COLOR_BIT);

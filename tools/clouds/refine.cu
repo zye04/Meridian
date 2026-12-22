@@ -15,6 +15,8 @@
 // A box whose floor hangs over the ground needs the air below it. Run IN on
 // coarse first, down to the ground, with SLICES=FILE FLOOR=Z0 (and WARMTH K m/s,
 // VAPOUR m/s: the ground's fluxes); then the fine box with BELOW=FILE.
+// GLOW, GLOWBELOW: heat (W/m2) the clouds' top gives off to the sky and their base
+// takes from below; SINKING: the air's divergence (1/s). Layer clouds need them.
 // DAMP: how much of an upwind scheme's damping the motion gets; 0.5 keeps the
 // energy of small eddies about right, 1 is WENO.
 // Environment: PS the ground's pressure (Pa), ND droplets per m3, SEED, STATE=0 to write the extinction alone,
@@ -47,7 +49,7 @@ constexpr int kFields = 5; // u v w h q
 
 struct Grid {
   int N, K;
-  float dx, dz, z0, rim, damping, warmth, vapour;
+  float dx, dz, z0, rim, damping, warmth, vapour, glow, glowBelow, sinking;
   // Per level: pressure, density at centres and at floors, and the outside air.
   float *P, *rho, *rhoFloor, *mean[kFields], *meanTv;
 };
@@ -203,7 +205,30 @@ __global__ void kLift(Grid c, State s, float *lift) {
   float tv = T * (1 + .61f * (s.f[4][x] - q) - q);
   lift[x] = kG * (tv - c.meanTv[k]) / c.meanTv[k];
 }
-__global__ void kSlopes(Grid c, State s, State r, const float *lift, float keep) {
+// Cooling (K/s) by the heat a cloud layer's top gives off to the sky, and the
+// little its base takes from the ground (Stevens et al. 2005): it is what keeps
+// stratocumulus turning over.
+__global__ void kGlow(Grid c, State s, float *cooling) {
+  const int i = blockIdx.x * blockDim.x + threadIdx.x, j = blockIdx.y * blockDim.y + threadIdx.y;
+  if (i >= c.N || j >= c.N) return;
+  constexpr float kAbsorb = 85; // m2/kg of cloud water
+  float all = 0, T, q;
+  for (int k = 0; k < c.K; ++k) {
+    const size_t x = at(c, i, j, k);
+    diagnose(s.f[3][x], s.f[4][x], c.z0 + (k + .5f) * c.dz, c.P[k], T, q);
+    cooling[x] = c.rho[k] * q * c.dz;
+    all += cooling[x];
+  }
+  float below = 0, last = c.glow * expf(-kAbsorb * all) + c.glowBelow;
+  for (int k = 0; k < c.K; ++k) {
+    const size_t x = at(c, i, j, k);
+    below += cooling[x];
+    const float up = c.glow * expf(-kAbsorb * fmaxf(all - below, 0.f)) + c.glowBelow * expf(-kAbsorb * below);
+    cooling[x] = -(up - last) / (c.rho[k] * kCp * c.dz);
+    last = up;
+  }
+}
+__global__ void kSlopes(Grid c, State s, State r, const float *lift, const float *cooling, float keep) {
   EACH float held = hold(c, i, j, k), v[kFields];
   v[0] = momentum<0>(c, s, i, j, k);
   v[1] = momentum<1>(c, s, i, j, k);
@@ -214,6 +239,12 @@ __global__ void kSlopes(Grid c, State s, State r, const float *lift, float keep)
   if (!k) { // warmth and vapour from the ground, where the box reaches it
     v[3] += c.warmth / c.dz;
     v[4] += c.vapour / c.dz;
+  }
+  if (cooling) v[3] += cooling[x];
+  if (c.sinking > 0 && k && k + 1 < c.K) { // the wide, slow sinking of fair weather
+    const float down = c.sinking * (c.z0 + (k + .5f) * c.dz) / c.dz;
+    v[3] += down * (c.mean[3][k + 1] - c.mean[3][k]);
+    v[4] += down * (c.mean[4][k + 1] - c.mean[4][k]);
   }
   for (int q = 0; q < kFields; ++q)
     r.f[q][x] = keep * r.f[q][x] + v[q] - held * (s.f[q][x] - c.mean[q][k]);
@@ -375,6 +406,9 @@ int main(int count, char **args) {
   c.damping = option("DAMP", .5f);
   c.warmth = option("WARMTH", 0);
   c.vapour = option("VAPOUR", 0);
+  c.glow = option("GLOW", 0);
+  c.glowBelow = option("GLOWBELOW", 0);
+  c.sinking = option("SINKING", 0);
   c.rim = option("RIM", .12f * N * c.dx);
   const size_t n = size_t(N) * N * K, M = size_t(N / 2 + 1) * N * K;
   std::string out = args[2];
@@ -399,6 +433,7 @@ int main(int count, char **args) {
   auto *spectrum = gpu<cufftComplex>(M);
   float *pressure = reinterpret_cast<float *>(spectrum), *ratio = gpu<float>(M);
   float *lift = pressure; // never needed at once
+  float *cooling = c.glow > 0 ? gpu<float>(n) : nullptr;
   std::vector<std::vector<float>> mean0(kFields, std::vector<float>(k0)), mean(kFields, std::vector<float>(K));
   CHECK(fseek(in, 16 + m0 * 4, SEEK_SET));
   uint32_t noise = uint32_t(option("SEED", 1)) * 2654435761u + 1;
@@ -508,6 +543,7 @@ int main(int count, char **args) {
   CHECK(cufftSetWorkArea(back, work));
 
   const dim3 block(32, 8), all((N + 31) / 32, (N + 7) / 8, K), columns((N / 2 + 1 + 31) / 32, (N + 7) / 8);
+  const dim3 columnsAll((N + 31) / 32, (N + 7) / 8);
   const dim3 rowBlock(64), rows((N + 63) / 64, K);
   float *fast = gpu<float>(2 * size_t(N) * K);
   std::vector<float> fastest(2 * size_t(N) * K);
@@ -628,9 +664,10 @@ int main(int count, char **args) {
       fflush(stdout);
     }
     const float A[3] = {0, -5.f / 9, -153.f / 128}, B[3] = {1.f / 3, 15.f / 16, 8.f / 15};
+    if (cooling) kGlow<<<columnsAll, block>>>(c, s, cooling); // slow enough for once a step
     for (int stage = 0; stage < 3; ++stage) {
       kLift<<<all, block>>>(c, s, lift);
-      kSlopes<<<all, block>>>(c, s, r, lift, A[stage]);
+      kSlopes<<<all, block>>>(c, s, r, lift, cooling, A[stage]);
       kStep<<<all, block>>>(c, s, r, B[stage] * dt);
       if (stage == 2) feed(t + dt);
       project();

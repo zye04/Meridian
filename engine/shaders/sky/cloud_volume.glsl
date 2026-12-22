@@ -145,7 +145,17 @@ float cloudSpotExtinction(CloudVolumeBuffer volume, CloudSpot spot) {
     }
     CloudVolumeBuffer next = pc.scene.clouds.volumeNext;
     float after = spot.after.entry >= kCloudBrickClear ? 0.0 : cloudBrickExtinction(next, spot.after);
-    return mix(before, after, pc.scene.clouds.volumePhase);
+    float phase = pc.scene.clouds.volumePhase;
+    if (volume.interval <= 0.0) {
+        // The series' end dissolves into its start. A tenth of a thick cloud is
+        // still opaque: by even shares the old ones stood whole to the end, then
+        // vanished. By fourth powers each thins out for a third of the time.
+        vec2 share = vec2(1.0 - phase, phase);
+        share *= share;
+        share *= share;
+        return dot(share, vec2(before, after));
+    }
+    return mix(before, after, phase);
 }
 
 // How far (m) the ray from a clear spot runs before it can meet cloud. The wind

@@ -456,6 +456,8 @@ constexpr double kCloudShadowSize = 30720.0;
 // The sky capture (sky_capture.comp): an octahedral map of the whole sphere
 // around the camera; each frame updates one texel of every 2x2 block.
 constexpr uint32_t kSkyCaptureResolution = 64;
+// The sky-view table (kSkyViewLutSize in atmosphere.glsl).
+constexpr uint32_t kSkyViewSize[2] = {384, 432};
 
 // The head of the grown clouds' buffer; the index entries follow. Must match
 // CloudVolumeBuffer in common.glsl.

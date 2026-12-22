@@ -1443,7 +1443,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
 
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     impl_->skyViewLutPipeline);
-  vkCmdDispatch(cmd, (192 + 7) / 8, (108 + 7) / 8, 1);
+  vkCmdDispatch(cmd, (kSkyViewSize[0] + 7) / 8, (kSkyViewSize[1] + 7) / 8, 1);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                     impl_->aerialPerspectiveLutPipeline);
   vkCmdDispatch(cmd, 32 / 8, 32 / 8, 32);

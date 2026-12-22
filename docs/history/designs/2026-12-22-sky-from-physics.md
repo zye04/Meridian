@@ -121,7 +121,9 @@ halving. Noise added below the grid: none.
   sky. Now by color, for clouds and ground.
 - Exposure: never below what a light meter gives in the open. Averaging a sky
   of white clouds to grey made them grey (150-165 of 255; photos 200-240).
-- The grade's table was 65 steps over 20 stops, which banded clear sky: 129.
+- The grade's table was 65 steps over 20 stops, which banded clear sky: 129. The
+  sky-view table banded it too, a row every 65 pixels: 384 x 432 now. What is
+  left is under 0.7 of 255.
 
 ## Less liquid (2026-12-22, evening)
 The user on the 6 m sky: "unquestionably better", still "smokey/liquidy". Two
@@ -178,7 +180,8 @@ What makes them soft is not found.
 ## Open
 Measured or seen, not solved. How to solve them is not decided.
 - From 5000 m the 6.4 km block repeats in visible rows.
-- A series ends by dissolving into its start (`sky.cloud-loop-fade`).
+- A series ends by dissolving into its start (`sky.cloud-loop-fade`, by fourth powers: by even
+  shares a tenth of a thick cloud stayed opaque to the end and then vanished).
 - One kind of sky is in the engine. Stratocumulus (DYCOMS) and storms with
   anvils grow in the solver; storms were only seen at 150 to 300 m cells.
   Altocumulus and cirrus have no atmosphere set up. The weather doesn't choose

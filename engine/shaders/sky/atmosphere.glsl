@@ -21,7 +21,9 @@ const float kPlanetRadiusOffset = 0.01;
 
 const vec2 kTransmittanceLutSize = vec2(256.0, 64.0);
 const float kMultiScatteringLutSize = 32.0;
-const vec2 kSkyViewLutSize = vec2(192.0, 108.0);
+// At 192 x 108 its rows, some 65 pixels apart on screen, showed as faint bands
+// of hue in clear sky. Must match kSkyViewSize in gpu_types.h.
+const vec2 kSkyViewLutSize = vec2(384.0, 432.0);
 const float kAerialPerspectiveSlices = 32.0;
 const float kAerialPerspectiveKmPerSlice = 4.0;
 
