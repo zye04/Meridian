@@ -366,6 +366,10 @@ void Renderer::Impl::destroyImage(Image &image) {
   image = {};
 }
 
+bool Renderer::hasTexture(uint64_t contentKey) const {
+  return impl_->texturesByContent.contains(contentKey);
+}
+
 TextureId Renderer::uploadTexture(uint64_t contentKey,
                                   const std::function<TextureData()> &load) {
   if (auto it = impl_->texturesByContent.find(contentKey); it != impl_->texturesByContent.end()) {

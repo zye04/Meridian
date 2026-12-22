@@ -231,8 +231,9 @@ void main() {
     vec2 currentWeight = pc.inLayer != 0u ? kCurrentWeightInLayer : kCurrentWeight;
     float motion = length((previousUv - uv) * vec2(size));
     float w = mix(currentWeight.x, currentWeight.y, min(motion / kMovingTexels, 1.0));
-    // Seen less often, each look counts for more: for the frames missed in half.
-    w = fresh ? 1.0 - pow(1.0 - w, 0.5 + 0.5 * float(block * block) * float(cloudEvery(state))) : 0.0;
+    // Seen less often, each look counts for more: for the frames missed in half. Not
+    // for those missed because nothing changes: the looks' noise would stay as dots.
+    w = fresh ? 1.0 - pow(1.0 - w, 0.5 + 0.5 * float(block * block) * float(pc.rests)) : 0.0;
     vec4 resolved = mix(history, current, w);
     float currentOpacity = (1.0 - current.a) * w;
     float historyOpacity = (1.0 - history.a) * (1.0 - w);

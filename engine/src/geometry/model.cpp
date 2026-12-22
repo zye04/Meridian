@@ -5,15 +5,18 @@
 #include <mikktspace.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <future>
 #include <map>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <thread>
 #include <variant>
 
 namespace meridian {
@@ -241,6 +244,23 @@ public:
                std::filesystem::path directory)
       : renderer_(renderer), asset_(asset), directory_(std::move(directory)) {}
 
+  // Starts on a texture `get` will ask for: transcoding one takes up to a second, and
+  // others can go on beside it.
+  void read(const fastgltf::TextureInfo *info, ColorSpace colorSpace) {
+    if (info == nullptr || !asset_.textures[info->textureIndex].basisuImageIndex) {
+      return; // get says so
+    }
+    const auto key = std::make_pair(*asset_.textures[info->textureIndex].basisuImageIndex, colorSpace);
+    if (cache_.contains(key) || reading_.contains(key)) {
+      return;
+    }
+    std::vector<uint8_t> bytes = imageBytes(asset_, asset_.images[key.first], directory_);
+    const uint64_t content = contentKey(bytes, colorSpace);
+    if (!renderer_.hasTexture(content)) {
+      reading_.emplace(key, loadKtx2Async(std::move(bytes), colorSpace));
+    }
+  }
+
   std::optional<TextureId> get(const fastgltf::TextureInfo *info,
                                ColorSpace colorSpace) {
     if (info == nullptr) {
@@ -258,7 +278,12 @@ public:
     const std::vector<uint8_t> bytes =
         imageBytes(asset_, asset_.images[*texture.basisuImageIndex], directory_);
     TextureId id = renderer_.uploadTexture(contentKey(bytes, colorSpace),
-                                           [&] { return loadKtx2(bytes, colorSpace); });
+                                           [&] {
+                                             const auto read = reading_.find(key);
+                                             return read != reading_.end() ? read->second.get()
+                                                                           : loadKtx2(bytes, colorSpace);
+                                           });
+    reading_.erase(key);
     cache_.emplace(key, id);
     return id;
   }
@@ -268,6 +293,7 @@ private:
   const fastgltf::Asset &asset_;
   std::filesystem::path directory_;
   std::map<std::pair<size_t, ColorSpace>, TextureId> cache_;
+  std::map<std::pair<size_t, ColorSpace>, std::future<TextureData>> reading_;
 };
 
 template <typename T>
@@ -469,21 +495,44 @@ std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
                                          const std::filesystem::path &path,
                                          bool *cached = nullptr) {
   const std::filesystem::path directory = path.parent_path();
-  std::vector<MeshData> primitives;
+  std::vector<const fastgltf::Primitive *> sources;
   for (const fastgltf::Mesh &mesh : asset.meshes) {
     for (const fastgltf::Primitive &primitive : mesh.primitives) {
-      const fastgltf::Material *material =
-          primitive.materialIndex ? &asset.materials[*primitive.materialIndex] : nullptr;
-      const UvTransform uvTransform =
-          material ? materialUvTransform(*material) : UvTransform{};
-      primitives.push_back(loadPrimitive(asset, primitive, uvTransform,
-                                         material && material->normalTexture.has_value()));
-      primitives.back().leaf =
-          material && keepsLeafArea(material->alphaMode == fastgltf::AlphaMode::Opaque,
-                                    material->doubleSided,
-                                    material->diffuseTransmission
-                                        ? material->diffuseTransmission->diffuseTransmissionFactor
-                                        : 0.0f);
+      sources.push_back(&primitive);
+    }
+  }
+  std::vector<MeshData> primitives(sources.size());
+  const auto load = [&](size_t i) {
+    const fastgltf::Primitive &primitive = *sources[i];
+    const fastgltf::Material *material =
+        primitive.materialIndex ? &asset.materials[*primitive.materialIndex] : nullptr;
+    const UvTransform uvTransform =
+        material ? materialUvTransform(*material) : UvTransform{};
+    primitives[i] = loadPrimitive(asset, primitive, uvTransform,
+                                  material && material->normalTexture.has_value());
+    primitives[i].leaf =
+        material && keepsLeafArea(material->alphaMode == fastgltf::AlphaMode::Opaque,
+                                  material->doubleSided,
+                                  material->diffuseTransmission
+                                      ? material->diffuseTransmission->diffuseTransmissionFactor
+                                      : 0.0f);
+  };
+  { // on all processors: a tree has millions of vertices
+    std::atomic<size_t> next = 0;
+    const size_t workers = std::min<size_t>(sources.size(), std::max(std::thread::hardware_concurrency(), 1u));
+    std::vector<std::future<void>> working;
+    for (size_t w = 0; w < workers; ++w) {
+      working.push_back(std::async(std::launch::async, [&] {
+        for (size_t i = next++; i < sources.size(); i = next++) {
+          load(i);
+        }
+      }));
+    }
+    for (std::future<void> &worker : working) {
+      worker.wait();
+    }
+    for (std::future<void> &worker : working) {
+      worker.get(); // throws what it threw
     }
   }
   VoxelInputs voxels;
@@ -573,6 +622,16 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
   const std::filesystem::path directory = path.parent_path();
 
   TextureCache textures(renderer, asset, directory);
+  for (const fastgltf::Material &m : asset.materials) {
+    textures.read(textureInfo(m.pbrData.baseColorTexture), ColorSpace::Srgb);
+    textures.read(textureInfo(m.pbrData.metallicRoughnessTexture), ColorSpace::Linear);
+    textures.read(textureInfo(m.normalTexture), ColorSpace::Linear);
+    textures.read(textureInfo(m.occlusionTexture), ColorSpace::Linear);
+    textures.read(textureInfo(m.emissiveTexture), ColorSpace::Srgb);
+    if (m.diffuseTransmission) {
+      textures.read(textureInfo(m.diffuseTransmission->diffuseTransmissionColorTexture), ColorSpace::Srgb);
+    }
+  }
   std::vector<MaterialId> materials;
   for (const fastgltf::Material &m : asset.materials) {
     MaterialData material;

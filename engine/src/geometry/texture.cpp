@@ -109,13 +109,26 @@ TextureData loadKtx2(const std::filesystem::path &path, ColorSpace colorSpace) {
   return loadKtx2(readFile(path), colorSpace);
 }
 
-std::future<TextureData> loadKtx2Async(std::filesystem::path path, ColorSpace colorSpace) {
+namespace {
+
+template <typename Source>
+std::future<TextureData> loadInTurn(Source source, ColorSpace colorSpace) {
   static std::counting_semaphore<> processors(std::max(std::thread::hardware_concurrency(), 3u) - 1);
-  return std::async(std::launch::async, [path = std::move(path), colorSpace] {
+  return std::async(std::launch::async, [source = std::move(source), colorSpace] {
     processors.acquire();
     const std::unique_ptr<void, void (*)(void *)> done(&processors, [](void *) { processors.release(); });
-    return loadKtx2(path, colorSpace);
+    return loadKtx2(source, colorSpace);
   });
+}
+
+} // namespace
+
+std::future<TextureData> loadKtx2Async(std::filesystem::path path, ColorSpace colorSpace) {
+  return loadInTurn(std::move(path), colorSpace);
+}
+
+std::future<TextureData> loadKtx2Async(std::vector<uint8_t> file, ColorSpace colorSpace) {
+  return loadInTurn(std::move(file), colorSpace);
 }
 
 } // namespace meridian

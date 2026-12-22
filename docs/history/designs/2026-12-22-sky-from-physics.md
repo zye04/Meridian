@@ -313,15 +313,43 @@ much as the mean.
   the history isn't held to them: they left speckles on cloud edges.
 - A ray that took many samples in cloud has its mean: its steps grow, twice as long after 48
   (`kCloudManySteps`): 0.6 ms.
-- Skies' memory is made and given back on threads of their own; the ground's textures are
-  transcoded on all processors.
+- A block that rests because nothing changes gives its looks no more weight for it: their noise
+  stayed as a pattern of dots in dim, even cloud. The mean error didn't show it, the eye did.
+- Skies' memory is made and given back on threads of their own; textures and the parts of
+  models are read on all processors.
 
-What the clouds' pass still takes is mostly its longest rays: with a sixteenth of the rays it
-still takes 4.3 ms. Reading the steps toward the sun together, not one after another, gained
-nothing; neither did three times longer ones.
+Flying a minute's route (stand, turn, fly, forest, climb, above) while the weather turns:
+
+| | mean | 1 % low | 0.5 % low | worst frame |
+|---|---|---|---|---|
+| before | 72 fps | 51 | 50 | 22 ms |
+| after | 83 fps | 64 | 63 | 17 ms |
+
+Six still views, whole frame: DLSS Balanced 11.0 to 12.6 ms, Performance 9.0 to 10.2 ms.
+
+- The clouds' light goes over the grid twice a second, not four times (`sky.cloud-light-rate`):
+  0.5 ms; after 8 s of moving clouds no further from the quickest rate than noise.
+
+What is left, measured apart (scattered, from above, broken): the march 6.6, 4.6 and 5.9 ms, the
+clouds' light 1.8 at four times a second. With next to no rays the march still takes 3.2 to 3.8:
+its longest rays, one step after another, the GPU nearly idle. The bounced rays and the light
+beside it fill some of that.
+
+Tried and dropped:
+- Looking for cloud in a loop of its own, so that rays of a group light their samples together:
+  the same picture, 1.6 times slower. Rays differ too much in how far they look.
+- Reading the steps toward the sun together, not one after another; three times longer ones;
+  blocks listed along Morton's curve: nothing gained.
+- Steps up to three times longer where the last sample was all but clear: 0.2 to 0.9 ms, but a
+  fifth more error, twice as much where it is worst.
+
+Not tried: the march on a compute queue of its own, beside the frame's other work, from the
+depth of the frame before. That would hide the longest rays' time instead of shortening it.
 
 ## Open
 Measured or seen, not solved, not solved. How to solve them is not decided.
+- A storm's rain ends in faint upright edges where its tile does, seen against the light
+  under an anvil (at the finest march too), and is a little darker at normal steps than at fine ones.
 - Exposure: one mean for the whole picture. Over a dark hillside sunlit clouds burn out; a limit
   that saves them takes a third of the forest interior's brightness. It wants local exposure.
 - Cirrus and cirrocumulus are grown at 25 m, cumulus at 6: no fine fibres in them.

@@ -307,7 +307,7 @@ struct CloudSettings {
   // While the clouds change: how often a second their light is gone over, and how
   // many times it remembers. More follows faster and costs more, whatever the
   // frame rate; fewer remembered, more noise.
-  float lightRate = 4.0f;
+  float lightRate = 2.0f;
   // Their light is kept in a grid with cells at least this wide (m). Read when
   // the series loads.
   float lightCell = 20.0f;
@@ -439,6 +439,7 @@ public:
   // one copy. The key is complete only while what `load()` and the upload
   // produce depends on nothing but those bytes and the colour space.
   TextureId uploadTexture(uint64_t contentKey, const std::function<TextureData()> &load);
+  bool hasTexture(uint64_t contentKey) const;
 
   MaterialId createMaterial(const MaterialData &material);
 
