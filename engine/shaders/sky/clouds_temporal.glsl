@@ -52,20 +52,28 @@ layout(push_constant) uniform CloudConstants {
     uint restMost;
     // The shares of all frames so far, added up (modulo 8).
     float shares;
+    // Which layers are marched, a bit each.
+    uint layers;
+    // High clouds far above have a picture of their own (clouds_march.comp): 0 there is
+    // none, 1 this is it, 2 it goes with this one.
+    uint far;
 } pc;
 
-// What is known of a block: how many times it was marched (16 bits), the last frame
+// What is known of a block: how many times it was marched (15 bits), the last frame
 // it was (14 bits), and how many times its share of frames is halved.
 uint cloudBlockTurn(uint state) {
-    return state & 0xffffu;
+    return state & 0x7fffu;
 }
+
+// Set while all of a block of the far clouds' picture is hidden (clouds_plan.comp).
+const uint kCloudBlockHidden = 0x8000u;
 
 bool cloudBlockFresh(uint state) {
     return (state >> 16u & 0x3fffu) == (pc.scene.frameIndex & 0x3fffu);
 }
 
 uint cloudBlockState(uint turn, uint halved) {
-    return (turn & 0xffffu) | (pc.scene.frameIndex & 0x3fffu) << 16u | halved << 30u;
+    return (turn & 0x7fffu) | (pc.scene.frameIndex & 0x3fffu) << 16u | halved << 30u;
 }
 
 // Whether a block has its turn: as the shares add up, each block's comes round once

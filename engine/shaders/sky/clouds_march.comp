@@ -102,7 +102,7 @@ void main() {
     // At the texel's center, not the jittered ray's: with whole-texel
     // jitter a texel over a silhouette would flip between cut and not cut
     // from frame to frame, and the resolve would drop its history.
-    float depth = textureLod(sceneDepth, (vec2(id) + 0.5) / vec2(size), 0.0).r;
+    float depth = pc.far == 1u ? 0.0 : textureLod(sceneDepth, (vec2(id) + 0.5) / vec2(size), 0.0).r;
     if (depth > 0.0) {
         mat4 view = pc.scene.view;
         vec3 forward = -vec3(view[0][2], view[1][2], view[2][2]);
@@ -127,6 +127,9 @@ void main() {
     float opacitySum = 0.0;
     for (int i = 0; i < layers && transmittance > 0.0; ++i) {
         grownLayer = order[i];
+        if ((pc.layers >> uint(grownLayer) & 1u) == 0u) {
+            continue; // the other picture's
+        }
         vec2 span = spans[i];
         // Scene geometry in front of or inside the layer: no cloud information
         // behind it (flagged for the resolve and composite).

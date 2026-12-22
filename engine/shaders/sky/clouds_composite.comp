@@ -21,6 +21,9 @@ layout(set = 2, binding = 6, r32f) uniform readonly image2D resolvedDepth;
 layout(set = 2, binding = 7, rgba16f) uniform image2D hdr;
 layout(set = 2, binding = 8, rg16f) uniform writeonly image2D motion;
 layout(set = 2, binding = 10, r8) uniform image2D transparencyMask;
+// The far clouds' picture (clouds_temporal.glsl's `far`), as resolved.
+layout(set = 2, binding = 12) uniform sampler2D farColor;
+layout(set = 2, binding = 13) uniform sampler2D farDepth;
 
 // Cloud opacity above which the motion target gets the clouds' motion.
 const float kMotionOpacity = 0.5;
@@ -150,11 +153,8 @@ void main() {
             }
         }
     }
-    if (weightSum <= 0.0) {
-        return;
-    }
-    vec4 cloud = cloudSum / weightSum;
-    if (ringClamp) {
+    vec4 cloud = weightSum > 0.0 ? cloudSum / weightSum : vec4(0.0, 0.0, 0.0, 1.0);
+    if (ringClamp && weightSum > 0.0) {
         cloud = clamp(cloud, lowest, highest);
         // Outline: unsharp mask of the resolved clouds against the wider
         // blur. The opacity hardens the outer silhouette; the luminance per
@@ -178,16 +178,33 @@ void main() {
         }
     }
     cloud = vec4(max(cloud.rgb, 0.0), clamp(cloud.a, 0.0, 1.0));
+    float cloudAt = depthWeight > 0.0 ? depthSum / depthWeight : 0.0;
+    // The camera is far below them, and no ground reaches so high: every surface hides
+    // them, whatever their picture still holds there.
+    if (pc.far == 2u && sceneDistance == kSky) {
+        float farAt = texelFetch(farDepth, pixel, 0).r;
+        vec4 far = texelFetch(farColor, pixel, 0);
+        far = vec4(max(far.rgb, 0.0), clamp(far.a, 0.0, 1.0));
+        if (farAt > 0.0) { // the nearer over the other
+            bool before = cloudAt > 0.0 && cloudAt < farAt;
+            vec4 front = before ? cloud : far;
+            vec4 back = before ? far : cloud;
+            float a = 1.0 - front.a;
+            float b = front.a * (1.0 - back.a);
+            cloudAt = a + b > 0.0 ? ((before ? cloudAt : farAt) * a + (before ? farAt : cloudAt) * b) / (a + b) : 0.0;
+            cloud = vec4(front.rgb + front.a * back.rgb, front.a * back.a);
+        }
+    }
     vec4 background = imageLoad(hdr, pixel);
     imageStore(hdr, pixel, vec4(cloud.rgb + background.rgb * cloud.a, background.a));
     // Cloud coverage over the scene, for the upscaler (like blended surfaces).
     float mask = imageLoad(transparencyMask, pixel).r;
     imageStore(transparencyMask, pixel, vec4(max(mask, 1.0 - cloud.a)));
 
-    if (1.0 - cloud.a > kMotionOpacity && depthWeight > 0.0) {
+    if (1.0 - cloud.a > kMotionOpacity && cloudAt > 0.0) {
         vec3 direction = cloudRay(uv);
         vec4 currentClip = pc.scene.currentViewProjection * vec4(direction, 0.0);
-        vec4 previousClip = cloudPreviousClip(direction, depthSum / depthWeight);
+        vec4 previousClip = cloudPreviousClip(direction, cloudAt);
         imageStore(motion, pixel,
                    vec4((previousClip.xy / previousClip.w - currentClip.xy / currentClip.w) * 0.5,
                         0.0, 0.0));

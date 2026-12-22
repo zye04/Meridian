@@ -22,6 +22,9 @@ layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 2, binding = 5, rgba16f) uniform readonly image2D resolvedColor;
 layout(set = 2, binding = 6, r32f) uniform readonly image2D resolvedDepth;
 layout(set = 2, binding = 7, rgba16f) uniform image2D hdr;
+// The far clouds' picture (clouds_temporal.glsl's `far`), as resolved.
+layout(set = 2, binding = 12) uniform sampler2D farColor;
+layout(set = 2, binding = 13) uniform sampler2D farDepth;
 
 const float kReach = 80.0; // km
 
@@ -51,6 +54,11 @@ void main() {
     float behind = clamp(imageLoad(resolvedColor, texel).a, 0.0, 1.0);
     float cloudAt = imageLoad(resolvedDepth, texel).r;
     cloudAt = 0.001 * (cloudAt < 0.0 ? -1.0 - cloudAt : cloudAt);
+    if (pc.far == 2u && depth <= 0.0) {
+        float farAt = 0.001 * textureLod(farDepth, uv, 0.0).r;
+        behind *= farAt > 0.0 ? clamp(textureLod(farColor, uv, 0.0).a, 0.0, 1.0) : 1.0;
+        cloudAt = cloudAt > 0.0 ? cloudAt : farAt;
+    }
 
     if (cloudAt > 0.0) {
         // No farther than what shows through needs, by degrees: an end that jumped

@@ -34,6 +34,7 @@ const vec2 kCurrentWeightInLayer = vec2(0.04, 0.25);
 // Motion (texels per frame) at which the weight is the moving one.
 const float kMovingTexels = 0.5;
 const float kVarianceGamma = 2.0;
+const float kFarShare = 0.5;
 // Clouds that differ by less than this around a pixel, and from what was there
 // before (shares of their brightness, or of what shows through), are looked at half
 // as often, a quarter, an eighth.
@@ -90,6 +91,11 @@ shared bool aroundSky[kAround * kAround]; // looked past every surface
 shared ivec2 aroundTurn[kAround * kAround]; // the pixel of its block
 shared uint aroundState[kAround * kAround];
 
+// Far clouds are marched as if nothing stood before them.
+bool skyAt(ivec2 pixel) {
+    return pc.far == 1u || texelFetch(sceneDepth, pixel, 0).r == 0.0;
+}
+
 void main() {
     ivec2 size = imageSize(cloudColor);
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
@@ -103,7 +109,7 @@ void main() {
         aroundDepth[i] = imageLoad(cloudDepth, p).r;
         aroundState[i] = imageLoad(blockState, p).r;
         aroundTurn[i] = cloudTurn(cloudBlockTurn(aroundState[i]));
-        aroundSky[i] = texelFetch(sceneDepth, min(p * block + aroundTurn[i], size - 1), 0).r == 0.0;
+        aroundSky[i] = skyAt(min(p * block + aroundTurn[i], size - 1));
     }
     barrier();
     if (any(greaterThanEqual(id, size))) {
@@ -117,7 +123,7 @@ void main() {
     // The nearest texel that looked past the same kind of thing, sky or surface.
     int like = own;
     if (!fresh) {
-        bool sky = texelFetch(sceneDepth, id, 0).r == 0.0;
+        bool sky = skyAt(id);
         float nearest = 1e9;
         for (int y = -1; y <= 1; ++y) {
             for (int x = -1; x <= 1; ++x) {
@@ -233,7 +239,10 @@ void main() {
     float w = mix(currentWeight.x, currentWeight.y, min(motion / kMovingTexels, 1.0));
     // Seen less often, each look counts for more: for the frames missed in half. Not
     // for those missed because nothing changes: the looks' noise would stay as dots.
-    w = fresh ? 1.0 - pow(1.0 - w, 0.5 + 0.5 * float(block * block) / pc.share) : 0.0;
+    // The far clouds' come rarely: in a view that moves each would take the place of all
+    // before, noise and all.
+    float share = pc.far == 1u ? mix(pc.share, max(pc.share, kFarShare), min(motion / kMovingTexels, 1.0)) : pc.share;
+    w = fresh ? 1.0 - pow(1.0 - w, 0.5 + 0.5 * float(block * block) / share) : 0.0;
     vec4 resolved = mix(history, current, w);
     float currentOpacity = (1.0 - current.a) * w;
     float historyOpacity = (1.0 - history.a) * (1.0 - w);

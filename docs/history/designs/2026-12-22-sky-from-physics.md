@@ -413,6 +413,30 @@ Each of these left the picture as it was and the time too, within 0.4 ms either 
 So neither the looks that find nothing, nor waiting for each other, nor the order are what it
 costs: the samples in cloud are. Fewer of those is what is left.
 
+### High clouds in a picture of their own (2026-12-22, night)
+Without any high clouds the pinned flight ran at 101 fps at Quality and 52 at native, against 87
+and 45: they had most of the samples in cloud. Seen from far below (2 km and more) they now have
+a picture of their own (`sky.cloud-far`, `farCloudLayer`), marched as if nothing stood before
+them, each pixel looked at twice a second (`sky.cloud-far-looks`), not eight times, and laid
+behind or over the others by distance.
+
+| pinned benchmark | mean | 1 % low | 0.5 % low | worst frame |
+|---|---|---|---|---|
+| native, before | 45 fps | 36 | 36 | 29.2 ms |
+| native, after | 49 | 36 | 36 | 29.2 |
+| Quality, before | 87 | 66 | 65 | 15.9 |
+| Quality, after | 93 | 66 | 66 | 16.4 |
+
+Mean error against every pixel in every frame (of 255), before and after: scattered 0.54 and 0.64,
+straight up 0.47 and 0.66, ground 0.45 and 0.48, turning 0.71 and 0.91, walking in the forest 1.59
+and 1.44; where it is worst, about as before. 65 MB more at Quality.
+
+- Half as fine and four times as often costs the same and blurs the fibres (0.86, sharpness 0.97).
+- What a turn uncovers has its turn at once; by its place in line the edge stayed wrong.
+- In a view that moves a look counts no more for being rare, or its noise replaces all before.
+- No surface ever shows them: no ground here reaches so high, and what their picture holds behind
+  one may be old.
+
 ## Open
 Measured or seen, not solved, not solved. How to solve them is not decided.
 - A storm's rain ends in faint upright edges where its tile does, seen against the light

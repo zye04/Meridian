@@ -212,6 +212,16 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0, 3}},
       &S::cloudSettings, &CloudSettings::rest);
   add(r,
+      {.key = "sky.cloud-far",
+       .doc = "High clouds seen from far below have a picture of their own, looked at less often. Off: "
+              "they are marched with the others."},
+      &S::cloudSettings, &CloudSettings::far);
+  add(r,
+      {.key = "sky.cloud-far-looks",
+       .doc = "Times a second each pixel of that picture is looked at.",
+       .range = Range{0.5f, 240.0f}},
+      &S::cloudSettings, &CloudSettings::farLooks);
+  add(r,
       {.key = "sky.cloud-steps",
        .doc = "Most steps along a view ray through grown clouds. Too few cut far clouds off.",
        .range = Range{64, 2048}},

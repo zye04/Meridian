@@ -307,6 +307,11 @@ struct CloudSettings {
   float looks = 8.0f;
   // Times that is halved, at most, where clouds are even and change little (0-3).
   int rest = 2;
+  // High clouds seen from far below have a picture of their own, each pixel of it looked
+  // at so many times a second: they hardly move across the sky, and in fair weather most
+  // of the time went to them.
+  bool far = true;
+  float farLooks = 2.0f;
   int steps = 768; // most along one view ray
   float stride = 1.0f; // times how far apart they are in cloud
   int raySteps = 8; // along one, for their shadows through the haze; 0: none

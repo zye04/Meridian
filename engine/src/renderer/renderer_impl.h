@@ -653,15 +653,22 @@ struct Renderer::Impl {
   // One set per resolution and parity (scene depth, the march targets, the
   // history to read and the one to write, HDR and motion); the march,
   // resolve and composite share the layout.
-  std::array<Image, 2> cloudColor;
-  std::array<Image, 2> cloudDepth;
-  std::array<Image, 2> cloudBlocks; // what is known of each block (clouds_temporal.glsl)
+  // By resolution (cloudTargetExtent); the last is the far clouds'.
+  std::array<Image, 3> cloudColor;
+  std::array<Image, 3> cloudDepth;
+  std::array<Image, 3> cloudBlocks; // what is known of each block (clouds_temporal.glsl)
   Buffer cloudMarchList; // CloudMarchList
+  Buffer cloudFarList;
+  double cloudFarShares = 0.0; // CloudConstants::shares, of the far clouds'
+  uint64_t cloudFarSince = 0; // the frame their picture began at, and the last it had
+  uint64_t cloudFarFrame = 0;
+  int farCloudLayer(Vec3 cameraPosition) const;
+  void planClouds(VkCommandBuffer cmd, const CloudConstants &push, uint32_t r, VkBuffer list);
   VkPipeline cloudPlanPipeline = VK_NULL_HANDLE;
-  std::array<std::array<Image, 2>, 2> cloudHistory;
-  std::array<std::array<Image, 2>, 2> cloudHistoryDepth;
+  std::array<std::array<Image, 2>, 3> cloudHistory;
+  std::array<std::array<Image, 2>, 3> cloudHistoryDepth;
   VkDescriptorSetLayout cloudMarchSetLayout = VK_NULL_HANDLE;
-  std::array<VkDescriptorSet, 4> cloudMarchSets{};
+  std::array<VkDescriptorSet, 6> cloudMarchSets{};
   std::array<VkDescriptorSet, 4> starSets{}; // the same, over the upscaled picture
   VkPipelineLayout cloudMarchLayout = VK_NULL_HANDLE;
   VkPipeline cloudMarchPipeline = VK_NULL_HANDLE;

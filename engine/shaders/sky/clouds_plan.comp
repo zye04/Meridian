@@ -12,7 +12,22 @@
 layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 2, binding = 2, r32f) uniform readonly image2D cloudDepth;
-layout(set = 2, binding = 11, r32ui) uniform readonly uimage2D blockState;
+layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 2, binding = 11, r32ui) uniform uimage2D blockState;
+
+// Whether the sky shows anywhere around a block of the far clouds' picture: they are
+// marched as if nothing stood before them, but not where all of it is hidden.
+bool skyAround(ivec2 block, ivec2 size) {
+    const float kAround = 0.01; // of the picture: what a turn uncovers next
+    vec2 from = vec2(block * int(pc.block)) / vec2(size) - kAround;
+    vec2 to = vec2((block + 1) * int(pc.block)) / vec2(size) + kAround;
+    for (int i = 0; i < 25; ++i) {
+        if (textureLod(sceneDepth, mix(from, to, vec2(i % 5, i / 5) / 4.0), 0.0).r == 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
 
 shared uint due[64];
 shared uint found;
@@ -26,7 +41,21 @@ void main() {
     ivec2 block = ivec2(gl_GlobalInvocationID.xy);
     ivec2 blocks = (imageSize(cloudDepth) + int(pc.block) - 1) / int(pc.block);
     if (all(lessThan(block, blocks))) {
-        if (cloudBlockDue(imageLoad(blockState, block).r, cloudBlockOrder(block))) {
+        uint state = imageLoad(blockState, block).r;
+        bool open = pc.far != 1u || skyAround(block, imageSize(cloudDepth));
+        if (!open) {
+            imageStore(blockState, block, uvec4(state & 0x3fffffffu | kCloudBlockHidden));
+        }
+        // What the last frame didn't show has its turn at once: it can't wait for one
+        // that comes twice a second.
+        bool now = false;
+        if (pc.far == 1u) {
+            vec2 at = (vec2(block) + 0.5) * float(pc.block) / vec2(imageSize(cloudDepth));
+            vec4 before = cloudPreviousClip(cloudRay(at), 0.0);
+            now = (state & kCloudBlockHidden) != 0u ||
+                  any(greaterThan(abs(before.xy), vec2(before.w)));
+        }
+        if (open && (now || cloudBlockDue(state, cloudBlockOrder(block)))) {
             due[atomicAdd(found, 1u)] = uint(block.x) | uint(block.y) << 16u;
         }
     }

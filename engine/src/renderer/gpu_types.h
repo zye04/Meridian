@@ -1713,8 +1713,10 @@ struct CloudConstants {
   // CloudSettings::rest.
   uint32_t restMost = 0;
   float shares = 0.0f; // of all frames so far, modulo 8
+  uint32_t layers = ~0u; // marched, a bit each
+  uint32_t far = 0; // of the far clouds' picture: 1 this is it, 2 it goes with this
 };
-static_assert(sizeof(CloudConstants) == 80);
+static_assert(sizeof(CloudConstants) == 88);
 
 // Must match Material in common.glsl.
 constexpr uint32_t kNoTexture = 0xFFFFFFFFu;

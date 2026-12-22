@@ -14,6 +14,9 @@ layout(local_size_x = 8, local_size_y = 8) in;
 layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
 layout(set = 2, binding = 5, rgba16f) uniform readonly image2D resolvedColor;
 layout(set = 2, binding = 7, rgba16f) uniform image2D picture;
+// The far clouds' picture (clouds_temporal.glsl's `far`), as resolved.
+layout(set = 2, binding = 12) uniform sampler2D farColor;
+layout(set = 2, binding = 13) uniform sampler2D farDepth;
 
 void main() {
     ivec2 size = imageSize(picture);
@@ -28,6 +31,7 @@ void main() {
     float through = 1.0;
     if (pc.inLayer < 2u) { // clouds are on
         through = imageLoad(resolvedColor, ivec2(uv * vec2(imageSize(resolvedColor)))).a;
+        through *= pc.far == 2u ? clamp(textureLod(farColor, uv, 0.0).a, 0.0, 1.0) : 1.0;
     }
     vec3 direction = cloudRay(uv);
     vec3 camera = atmospherePosition(pc.scene.cameraPosition);

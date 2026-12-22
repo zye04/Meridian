@@ -32,14 +32,17 @@ void buildMips3d(VkCommandBuffer cmd, VkImage image, uint32_t size, uint32_t lev
   }
 }
 
-constexpr uint32_t kCloudMarchBindings = 12;
+constexpr uint32_t kCloudMarchBindings = 14;
+constexpr uint32_t kFarClouds = 2; // cloudTargetExtent's, for their own picture
 
 VkDescriptorType cloudMarchDescriptorType(uint32_t binding) {
-  return binding == 0 || binding == 3 || binding == 4 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                                                      : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+  return binding == 0 || binding == 3 || binding == 4 || binding > 11
+             ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+             : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
 }
 
-// The cloud march resolution: [0] a quarter of the screen, rounded up, [1] all of it.
+// The cloud march resolution: [0] a quarter of the screen, rounded up, [1] all of it,
+// [2] too, for the far clouds.
 VkExtent2D cloudTargetExtent(VkExtent2D screen, uint32_t resolution) {
   const uint32_t divisor = resolution == 0 ? 4 : 1;
   return {(screen.width + divisor - 1) / divisor, (screen.height + divisor - 1) / divisor};
@@ -107,11 +110,11 @@ void Renderer::Impl::createClouds() {
   check(vkCreateDescriptorSetLayout(dev, &setLayoutInfo, nullptr, &cloudSetLayout),
         "vkCreateDescriptorSetLayout");
   // The generator set, then a march and a star set per resolution and parity.
-  const VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kCloudBindings + 8 * 9},
-                                            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8 * 3}};
+  const VkDescriptorPoolSize poolSizes[] = {{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kCloudBindings + 10 * 9},
+                                            {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10 * 5}};
   VkDescriptorPoolCreateInfo poolInfo{};
   poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  poolInfo.maxSets = 9;
+  poolInfo.maxSets = 11;
   poolInfo.poolSizeCount = 2;
   poolInfo.pPoolSizes = poolSizes;
   check(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &cloudPool), "vkCreateDescriptorPool");
@@ -191,12 +194,13 @@ void Renderer::Impl::createClouds() {
   setLayoutInfo.pBindings = marchBindings;
   check(vkCreateDescriptorSetLayout(dev, &setLayoutInfo, nullptr, &cloudMarchSetLayout),
         "vkCreateDescriptorSetLayout");
-  const VkDescriptorSetLayout marchSetLayouts[] = {cloudMarchSetLayout, cloudMarchSetLayout,
-                                                   cloudMarchSetLayout, cloudMarchSetLayout};
-  allocInfo.descriptorSetCount = 4;
-  allocInfo.pSetLayouts = marchSetLayouts;
+  std::array<VkDescriptorSetLayout, 6> marchSetLayouts;
+  marchSetLayouts.fill(cloudMarchSetLayout);
+  allocInfo.descriptorSetCount = static_cast<uint32_t>(cloudMarchSets.size());
+  allocInfo.pSetLayouts = marchSetLayouts.data();
   check(vkAllocateDescriptorSets(dev, &allocInfo, cloudMarchSets.data()),
         "vkAllocateDescriptorSets");
+  allocInfo.descriptorSetCount = static_cast<uint32_t>(starSets.size());
   check(vkAllocateDescriptorSets(dev, &allocInfo, starSets.data()), "vkAllocateDescriptorSets");
   // Sets 0 and 1 as in the scene layout (atmosphere LUTs, bindless).
   const VkDescriptorSetLayout marchLayouts[] = {atmosphereSetLayout, materialSetLayout,
@@ -398,7 +402,7 @@ void Renderer::Impl::createCloudTargets() {
   }
   constexpr VkImageUsageFlags kUsage = VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
   std::vector<const Image *> images;
-  for (uint32_t r = 0; r < 2; ++r) {
+  for (uint32_t r = 0; r < cloudColor.size(); ++r) {
     const VkExtent2D size = cloudTargetExtent(renderExtent, r);
     const VkExtent3D extent{size.width, size.height, 1};
     cloudColor[r] = createImage(kHdrFormat, extent, kUsage, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -412,11 +416,13 @@ void Renderer::Impl::createCloudTargets() {
       images.insert(images.end(), {&cloudHistory[r][i], &cloudHistoryDepth[r][i]});
     }
   }
-  cloudMarchList = createBuffer(16 + VkDeviceSize{4} * renderExtent.width * renderExtent.height,
-                                VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-                                    VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-                                    VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                                0);
+  for (Buffer *list : {&cloudMarchList, &cloudFarList}) {
+    *list = createBuffer(16 + VkDeviceSize{4} * renderExtent.width * renderExtent.height,
+                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
+                             VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                         0);
+  }
+  cloudFarFrame = 0;
   submitNow([&](VkCommandBuffer cmd) {
     for (const Image *image : images) {
       transitionImage(cmd, {image->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED,
@@ -427,7 +433,7 @@ void Renderer::Impl::createCloudTargets() {
   });
   cloudHistoryResolution = 2;
   // Set r * 2 + i writes history i and reads the other one.
-  for (uint32_t r = 0; r < 2; ++r) {
+  for (uint32_t r = 0; r < cloudColor.size(); ++r) {
     for (uint32_t i = 0; i < 2; ++i) {
       VkDescriptorImageInfo infos[kCloudMarchBindings] = {
           {nearestSampler, depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
@@ -441,7 +447,9 @@ void Renderer::Impl::createCloudTargets() {
           {VK_NULL_HANDLE, motion.view, VK_IMAGE_LAYOUT_GENERAL},
           {VK_NULL_HANDLE, skyCapture.view, VK_IMAGE_LAYOUT_GENERAL},
           {VK_NULL_HANDLE, transparencyMask.view, VK_IMAGE_LAYOUT_GENERAL},
-          {VK_NULL_HANDLE, cloudBlocks[r].view, VK_IMAGE_LAYOUT_GENERAL}};
+          {VK_NULL_HANDLE, cloudBlocks[r].view, VK_IMAGE_LAYOUT_GENERAL},
+          {linearSampler, cloudHistory[kFarClouds][i].view, VK_IMAGE_LAYOUT_GENERAL},
+          {nearestSampler, cloudHistoryDepth[kFarClouds][i].view, VK_IMAGE_LAYOUT_GENERAL}};
       VkWriteDescriptorSet writes[kCloudMarchBindings]{};
       for (uint32_t b = 0; b < kCloudMarchBindings; ++b) {
         writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
@@ -452,6 +460,9 @@ void Renderer::Impl::createCloudTargets() {
         writes[b].pImageInfo = &infos[b];
       }
       vkUpdateDescriptorSets(device.device, kCloudMarchBindings, writes, 0, nullptr);
+      if (r == kFarClouds) {
+        continue; // the stars go by the whole picture's
+      }
       infos[7].imageView = output.view;
       for (VkWriteDescriptorSet &write : writes) {
         write.dstSet = starSets[r * 2 + i];
@@ -464,9 +475,10 @@ void Renderer::Impl::createCloudTargets() {
 void Renderer::Impl::destroyCloudTargets() {
   if (cloudMarchList.buffer != VK_NULL_HANDLE) {
     destroyBuffer(cloudMarchList);
+    destroyBuffer(cloudFarList);
     cloudMarchList = {};
   }
-  for (uint32_t r = 0; r < 2; ++r) {
+  for (uint32_t r = 0; r < cloudColor.size(); ++r) {
     if (cloudColor[r].image != VK_NULL_HANDLE) {
       destroyImage(cloudColor[r]);
       destroyImage(cloudDepth[r]);
@@ -486,6 +498,42 @@ bool Renderer::Impl::cameraInCloudLayer(Vec3 cameraPosition) const {
   constexpr float kCloudLayerMargin = 250.0f;
   return cameraPosition.y > cameraCloudLayer[0] - kCloudLayerMargin &&
          cameraPosition.y < cameraCloudLayer[1] + kCloudLayerMargin;
+}
+
+// The layer that has a picture of its own: high clouds, the topmost, seen from far
+// below. None: -1.
+int Renderer::Impl::farCloudLayer(Vec3 cameraPosition) const {
+  if (!cloudSettings.far || clouds.grownLayers == 0 || grownFamilies.empty()) {
+    return -1;
+  }
+  const uint32_t top = clouds.grownLayers - 1;
+  const GpuCloudLayer &layer = grownGpu.layers[top];
+  if (layer.levels == 0 || grownFamilies[grownLayerFamily[top]].height != CloudHeight::High) {
+    return -1;
+  }
+  // Farther to begin than to go on, or a flight along the edge would switch each frame.
+  const bool had = cloudFarFrame + 1 == frameNumber;
+  const float below = had ? 2000.0f : 2500.0f; // m
+  return cameraPosition.y < layer.bottom - below ? static_cast<int>(top) : -1;
+}
+
+// Lists the blocks whose turn it is, for the dispatch that marches them.
+void Renderer::Impl::planClouds(VkCommandBuffer cmd, const CloudConstants &push, uint32_t r, VkBuffer list) {
+  constexpr VkPipelineStageFlags2 kCompute = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
+  const VkDescriptorSet sets[] = {atmosphereSet, materialSet, cloudMarchSets[r * 2 + frameNumber % 2]};
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0, nullptr);
+  vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+  constexpr std::array<uint32_t, 4> kNone{0, 1, 1, 0};
+  memoryBarrier(cmd, kCompute | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                VK_ACCESS_2_TRANSFER_WRITE_BIT);
+  vkCmdUpdateBuffer(cmd, list, 0, sizeof(kNone), kNone.data());
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kCompute,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  const VkExtent2D size = cloudTargetExtent(renderExtent, r);
+  const uint32_t plan = 8 * push.block;
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudPlanPipeline);
+  vkCmdDispatch(cmd, (size.width + plan - 1) / plan, (size.height + plan - 1) / plan, 1);
 }
 
 // After the late scene pass, all compute: the march into this resolution's
@@ -523,8 +571,10 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec
                                   cloudMarchSets[r * 2 + frameNumber % 2]};
   CloudConstants push;
   push.sceneBuffer = frame.sceneBuffer.address;
-  // A new resolution starts its history over.
-  push.historyValid = historyValid && r == cloudHistoryResolution ? 1 : 0;
+  const int farLayer = farCloudLayer(cameraPosition);
+  const bool hadFar = cloudFarFrame + 1 == frameNumber;
+  // A new resolution starts its history over, as do layers that change pictures.
+  push.historyValid = historyValid && r == cloudHistoryResolution && hadFar == (farLayer >= 0) ? 1 : 0;
   push.inLayer = r;
   push.outline = effects.cloudOutline;
   push.footprint = effects.cloudFootprint ? 1 : 0;
@@ -558,48 +608,72 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec
   push.restMost = clouds.grownLayers > 0 && settled ? static_cast<uint32_t>(std::clamp(cloudSettings.rest, 0, 3)) : 0;
   push.list = cloudMarchList.address;
   cloudHistoryResolution = r;
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
-                          nullptr);
-  vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+  // The far clouds' picture is made the same way, at its own pace.
+  CloudConstants far = push;
+  if (farLayer >= 0) {
+    push.layers = ~(1u << farLayer);
+    push.far = 2;
+    far.layers = 1u << farLayer;
+    far.far = 1;
+    far.historyValid = historyValid && hadFar ? 1 : 0;
+    cloudFarSince = far.historyValid != 0 ? cloudFarSince : frameNumber;
+    cloudFarFrame = frameNumber;
+    const bool seen = far.historyValid != 0 &&
+                      frameNumber - std::max({cutFrame, cloudBlockSince, cloudFarSince}) >= kSettled;
+    far.share = seen ? std::clamp(cloudSettings.farLooks * std::min(cloudFrameSeconds, kLongest) *
+                                      static_cast<float>(far.block * far.block),
+                                  1.0f / 64.0f, 1.0f)
+                     : 1.0f;
+    cloudFarShares = std::fmod(cloudFarShares + double{far.share}, 8.0);
+    far.shares = static_cast<float>(cloudFarShares);
+    far.restMost = seen ? static_cast<uint32_t>(std::clamp(cloudSettings.rest, 0, 3)) : 0;
+    far.list = cloudFarList.address;
+  }
+  const VkDescriptorSet farSets[] = {atmosphereSet, materialSet,
+                                     cloudMarchSets[kFarClouds * 2 + frameNumber % 2]};
+  const auto use = [&](const VkDescriptorSet *which, const CloudConstants &constants) {
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, which, 0, nullptr);
+    vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants), &constants);
+  };
   const VkExtent2D size = cloudTargetExtent(renderExtent, r);
-  // Which blocks to march.
-  constexpr std::array<uint32_t, 4> kNone{0, 1, 1, 0};
-  memoryBarrier(cmd, kCompute | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                VK_ACCESS_2_TRANSFER_WRITE_BIT);
-  vkCmdUpdateBuffer(cmd, cloudMarchList.buffer, 0, sizeof(kNone), kNone.data());
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, kCompute, kStorage);
-  const uint32_t plan = 8 * push.block;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudPlanPipeline);
-  vkCmdDispatch(cmd, (size.width + plan - 1) / plan, (size.height + plan - 1) / plan, 1);
+  planClouds(cmd, push, r, cloudMarchList.buffer);
+  if (farLayer >= 0) {
+    planClouds(cmd, far, kFarClouds, cloudFarList.buffer);
+  }
   memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 kCompute | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT);
   const VkPipeline march = clouds.grownLayers > 0 ? cloudMarchGrownPipeline : cloudMarchPipeline;
-  for (VkPipeline pipeline : {march, cloudResolvePipeline}) {
-    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pipeline);
-    if (pipeline == march) {
-      vkCmdDispatchIndirect(cmd, cloudMarchList.buffer, 0);
-    } else {
-      vkCmdDispatch(cmd, (size.width + 7) / 8, (size.height + 7) / 8, 1);
-    }
-    const bool cut = pipeline == march && pathsCut();
-    if (cut) {
-      // The paths' bounced rays, and those that remember light for the next frame,
-      // fill the time the longest rays through the clouds take on their own.
-      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pathBouncePipeline);
-      vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
-      updateRadianceCache(cmd, scenePush);
-    }
-    if (pipeline == march && clouds.grownLayers > 0) { // so does the clouds' light
-      workOnCloudLight(cmd, frame);
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
-                              nullptr);
-      vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-    }
-    memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute, kStorage);
-    endPass(cut ? "clouds + bounces" : pipeline == march ? "clouds" : "cloud resolve");
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, march);
+  if (farLayer >= 0) {
+    use(farSets, far);
+    vkCmdDispatchIndirect(cmd, cloudFarList.buffer, 0);
   }
+  use(sets, push);
+  vkCmdDispatchIndirect(cmd, cloudMarchList.buffer, 0);
+  const bool cut = pathsCut();
+  if (cut) {
+    // The paths' bounced rays, and those that remember light for the next frame,
+    // fill the time the longest rays through the clouds take on their own.
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pathBouncePipeline);
+    vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
+    updateRadianceCache(cmd, scenePush);
+  }
+  if (clouds.grownLayers > 0) { // so does the clouds' light
+    workOnCloudLight(cmd, frame);
+  }
+  memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute, kStorage);
+  endPass(cut ? "clouds + bounces" : "clouds");
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudResolvePipeline);
+  if (farLayer >= 0) {
+    use(farSets, far);
+    vkCmdDispatch(cmd, (size.width + 7) / 8, (size.height + 7) / 8, 1);
+  }
+  use(sets, push);
+  vkCmdDispatch(cmd, (size.width + 7) / 8, (size.height + 7) / 8, 1);
+  memoryBarrier(cmd, kCompute, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, kCompute,
+                kStorage | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
+  endPass("cloud resolve");
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudCompositePipeline);
   vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
   endPass("cloud composite");
@@ -620,6 +694,7 @@ void Renderer::Impl::drawStars(VkCommandBuffer cmd, const FrameData &frame) {
   CloudConstants push;
   push.sceneBuffer = frame.sceneBuffer.address;
   push.inLayer = cloudsEnabled ? r : 2; // 2: no clouds
+  push.far = cloudFarFrame == frameNumber ? 2 : 0;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);

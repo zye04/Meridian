@@ -222,6 +222,8 @@ Save writes the value the file was loaded with.
 | `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
 | `sky.cloud-looks` | 1 .. 240 | `8` | live |  | Times a second each pixel's clouds are looked at, at 60 frames a second and more; slower frames do no more work each. Fewer is faster and slower to settle after a turn. |
 | `sky.cloud-rest` | 0 .. 3 | `2` | live |  | Times that is halved, at most, where clouds are even and change little: edges, and what comes into view, keep all of it. 0: looks everywhere alike. |
+| `sky.cloud-far` | on, off | `on` | live |  | High clouds seen from far below have a picture of their own, looked at less often. Off: they are marched with the others. |
+| `sky.cloud-far-looks` | 0.5 .. 240 | `2` | live |  | Times a second each pixel of that picture is looked at. |
 | `sky.cloud-loop-fade` | 0.1 .. 600 | `20` | load: read when the clouds load |  | Seconds the end of a cloud series takes to dissolve into its start. |
 | `sky.cloud-ray-steps` | 0 .. 256 | `8` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |
 | `sky.cloud-skylight` | 0 .. 8 | `1` | live |  | Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns their shade toward the sky's color. |
