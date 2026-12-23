@@ -46,7 +46,7 @@ constexpr uint32_t kBuildsAtOnce = 64;  // structures in one frame
 constexpr uint32_t kLooks = 5;          // along a square's side, to know how far it is
 constexpr VkDeviceSize kKeptBytes = VkDeviceSize{kTileTexels + 2} * (kTileTexels + 2) * 8; // the texels and one around them
 constexpr uint32_t kMadeWide = kTileTexels + 2 * (kTexelsPerCell * kNetAround + 2 * kMeanReach); // points along a side, with all around
-constexpr VkDeviceSize kScratchBytes = kKeptBytes + VkDeviceSize{(kMadeWide + 1) / 2} * ((kMadeWide + 1) / 2) * 4 / 256 * 256 + 256;
+constexpr VkDeviceSize kScratchBytes = kKeptBytes + (VkDeviceSize{(kMadeWide + 1) / 2} * ((kMadeWide + 1) / 2) + 33 * 33 + 9 * 9 + 1) * 4 / 256 * 256 + 256; // and every other point further out; the highest places
 constexpr VkDeviceSize kTexelBytes = VkDeviceSize{(kTileTexels + 3) / 4} * ((kTileTexels + 3) / 4) * kBlockBytes + VkDeviceSize{kTileCells + 1} * (kTileCells + 1) * 12 + (33 * 33 + 9 * 9 + 1) * 4; // the smooth land under every corner; the highest of every 16 texels, 64, and all
 // Rounded up: what two threads read never shares a piece of cache the device may handle whole.
 constexpr VkDeviceSize kCornerBytes = (VkDeviceSize{kNetCorners} * kNetCorners * sizeof(TileCorner) + 255) / 256 * 256;
@@ -1157,7 +1157,8 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
   vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   constexpr uint32_t kGroups = (kTileTexels + 7) / 8;
   vkCmdDispatch(cmd, kGroups, kGroups, count);
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, growth); // (beside the texels: neither reads what the other writes)
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, growth);
   vkCmdDispatch(cmd, 5, 5, count);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,

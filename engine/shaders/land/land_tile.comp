@@ -10,7 +10,7 @@
 // of the points around it, so that a larger tile's surface is a smaller one's without what its
 // triangles are too large for. Then, once there is a place for them (FINISH), the texels:
 // colour, and direction from the points around; and (STANDS) how much of every kind of plant and
-// stone stands where, for painting those that are too small to be there.
+// stone stands where, for painting those that are too small to be there; the highest places with it.
 layout(set = 0, binding = 1) uniform sampler2D textures[];
 #include "land_make.glsl"
 
@@ -24,6 +24,10 @@ const int kAround = kEach * kNetAround + 2 * kMeanReach, kWide = kTexels + 2 * k
 
 layout(buffer_reference, std430, buffer_reference_align = 8) buffer Scratch { uvec2 v[]; }; // height and seams, colour
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Heights { float v[]; };
+// Behind them the highest of every 16 x 16 texels, of every 64 x 64 and of all, as kept in scratch
+// memory: every group of texels brings its own, so that no thread goes over many while the GPU waits.
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Tops { uint v[]; };
+const int kTopsFrom = kHalf * kHalf, kTops = 33 * 33 + 9 * 9 + 1;
 struct Corner { // must match TileCorner
     float height;
     float land;
@@ -47,6 +51,9 @@ layout(push_constant) uniform Constants {
     uvec2 jobs;
 } pc;
 
+const int kBlocks = (kTexels + 3) >> 2;
+float heightOf(uvec2 kept) { return (float(kept.x & 0xFFFFFu) / 1048575.0 * 2.0 - 1.0) * kDeepest; }
+
 vec2 octahedral(vec3 n) { // packRockNormal()
     n /= abs(n.x) + abs(n.y) + abs(n.z);
     return n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
@@ -57,6 +64,10 @@ void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy) - kAround;
     if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(kWide)))) {
         return;
+    }
+    int first = int(gl_GlobalInvocationID.y) * kWide + int(gl_GlobalInvocationID.x);
+    if (first < kTops) { // (not in the next pass: it reads these heights, and does so slowly if it writes any)
+        Tops(Jobs(pc.jobs).jobs[gl_WorkGroupID.z].heights).v[kTopsFrom + first] = 0u;
     }
     bool even = ((p.x | p.y) & 1) == 0, kept = min(p.x, p.y) >= -1 && max(p.x, p.y) <= kTexels; // the texels, and one around them
     if (!even && !kept) {
@@ -99,11 +110,15 @@ void main() {
 vec4 standCauses(vec2 p) { return causesAt(p); }
 void main() {
     uvec2 c = gl_GlobalInvocationID.xy;
+    make = LandMake(pc.make);
+    Job job = Jobs(pc.jobs).jobs[gl_WorkGroupID.z];
+    uint top = c.y * 40u + c.x;
+    if (top < uint(kTops)) {
+        Texels(job.texels).v[kBlocks * kBlocks * 8 + (kCells + 1) * (kCells + 1) * 3 + top] = floatBitsToUint(heightOf(uvec2(Tops(job.heights).v[kTopsFrom + top], 0u)));
+    }
     if (any(greaterThanEqual(c, uvec2(kStandCorners)))) {
         return;
     }
-    make = LandMake(pc.make);
-    Job job = Jobs(pc.jobs).jobs[gl_WorkGroupID.z];
     // (Nothing finer than half the way to the next one.)
     float wide = job.cell, altitude = landRise(vec2(job.x + float(c.x) * 2.0 * wide, -(job.y + float(c.y) * 2.0 * wide)), wide).x, ragged = altitude;
     vec2 xz = vec2(job.x + float(c.x) * 2.0 * wide, -(job.y + float(c.y) * 2.0 * wide));
@@ -130,8 +145,6 @@ void main() {
     Texels(job.texels).v[to + words - 1u] = packSnorm2x16(grownDrift(xz, wide) / kDriftMost);
 }
 #else
-float heightOf(uvec2 kept) { return (float(kept.x & 0xFFFFFu) / 1048575.0 * 2.0 - 1.0) * kDeepest; }
-
 float slope(float before, float here, float after, float cell, bool plain) {
     float a = (here - before) / cell, b = (after - here) / cell, middle = 0.5 * (a + b);
     if (plain) {
@@ -151,11 +164,11 @@ float slope(float before, float here, float after, float cell, bool plain) {
 // texels before and beyond it (7 bits for the outer ones, and 6), which way it goes (8 bits), the height (12 bits) and the direction on
 // either side (6 bits each way), and how far off its side's each texel is (4 bits). Its two heights stand the other way
 // round, the higher first, with what else there is to say below them (reliefBlock, land_relief.glsl).
-const int kBlocks = (kTexels + 3) >> 2;
 shared vec4 colours[64];
 shared vec2 ways[64];
 shared vec3 outs[64];
 shared float heights[64];
+shared uint tops[64];
 
 uint shares(float t[16]) {
     uint bits = 0u;
@@ -355,7 +368,25 @@ void main() {
     colours[gl_LocalInvocationIndex] = colour;
     ways[gl_LocalInvocationIndex] = octahedral(vec3(n.x, -n.z, n.y));
     heights[gl_LocalInvocationIndex] = here;
+    // (With the far edge of the group: what is between two is as high as either.)
+    uint highest_ = scratch.v[k].x & 0xFFFFFu;
+    bool right = column == 7u, over = gl_LocalInvocationID.y == 7u;
+    highest_ = right ? max(highest_, scratch.v[k + 1].x & 0xFFFFFu) : highest_;
+    highest_ = over ? max(highest_, scratch.v[k + kKept].x & 0xFFFFFu) : highest_;
+    highest_ = right && over ? max(highest_, scratch.v[k + kKept + 1].x & 0xFFFFFu) : highest_;
+    tops[gl_LocalInvocationIndex] = highest_;
     barrier();
+    if (gl_LocalInvocationIndex == 0u) {
+        uint top = 0u;
+        for (int i = 0; i < 64; ++i) {
+            top = max(top, tops[i]);
+        }
+        ivec2 square = ivec2(gl_WorkGroupID.xy);
+        Tops all_ = Tops(job.heights);
+        atomicMax(all_.v[kTopsFrom + (square.y >> 1) * 33 + (square.x >> 1)], top);
+        atomicMax(all_.v[kTopsFrom + 33 * 33 + (square.y >> 3) * 9 + (square.x >> 3)], top);
+        atomicMax(all_.v[kTopsFrom + 33 * 33 + 9 * 9], top);
+    }
     ivec2 whole = ivec2(gl_GlobalInvocationID.xy);
     if (all(lessThan(whole, ivec2(kTexels))) && ((whole.x | whole.y) & (kEach - 1)) == 0) {
         ivec2 c = whole / kEach;
@@ -367,29 +398,6 @@ void main() {
     }
     if (any(notEqual(gl_LocalInvocationID.xy & 3u, uvec2(0u))) || any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(kTexels)))) {
         return;
-    }
-    // The highest of every 16 and of every 64 texels, their far edges with them, and of all.
-    int above = kBlocks * kBlocks * 8 + (kCells + 1) * (kCells + 1) * 3;
-    for (int each = 16; each <= 64; each *= 4) {
-        if (((whole.x | whole.y) & (each - 1)) == 0) {
-            float top = -1e9;
-            for (int j = whole.y; j <= min(whole.y + each, kTexels - 1); ++j) {
-                for (int i = whole.x; i <= min(whole.x + each, kTexels - 1); ++i) {
-                    top = max(top, heightOf(scratch.v[(j + 1) * kKept + i + 1]));
-                }
-            }
-            ivec2 c = whole / each;
-            Texels(job.texels).v[above + (each == 16 ? c.y * 33 + c.x : 33 * 33 + c.y * 9 + c.x)] = floatBitsToUint(top);
-        }
-    }
-    if (whole == ivec2(0)) {
-        float top = -1e9;
-        for (int j = 0; j < kTexels; j += 2) { // (what is a texel wide may be missed: the walk only ends a little early)
-            for (int i = 0; i < kTexels; i += 2) {
-                top = max(top, heightOf(scratch.v[(j + 1) * kKept + i + 1]));
-            }
-        }
-        Texels(job.texels).v[above + 33 * 33 + 9 * 9] = floatBitsToUint(top);
     }
     vec4 low = vec4(1.0), high = vec4(0.0), mean = vec4(0.0), with_ = vec4(0.0);
     vec2 least = vec2(1.0), most = vec2(-1.0);
