@@ -241,7 +241,7 @@ add_library(meridian STATIC
     src/voxels/voxelize.cpp
     src/far_forest/forest_patch.cpp
     src/post/grade.cpp
-    src/geometry/model.cpp src/geometry/moving_parts.cpp src/geometry/stray.cpp
+    src/geometry/model.cpp src/geometry/moving_parts.cpp src/geometry/stray.cpp src/geometry/far_shape.cpp
     src/placement/placement.cpp
     src/lighting/shadow_cascades.cpp
     src/renderer/pipeline_registry.cpp

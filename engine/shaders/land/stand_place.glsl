@@ -39,7 +39,8 @@ struct Stand { // must match GpuStand
     float sway;      // how easily the wind bends it
     float beside;    // so many times more of it right beside a large stone
     uint stones;     // the kind of those, and 1; 0: they don't matter to it
-    float spare[2];
+    uint far;        // FarShapes: the mean of its shapes
+    float squares;   // the mean of their sizes squared
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 
@@ -50,7 +51,8 @@ struct StandMesh { // must match GpuStandMesh
     uint customIndex;
     float look[3];   // this shape's colour from afar
     float stray;     // from the finest one of its shape, m at size 1
-    float spare[3];
+    uint far;        // FarShapes: what is left of its shape from afar
+    float spare[2];
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandMeshes { StandMesh v[]; };
 
@@ -89,6 +91,8 @@ vec3 grownTint(vec2 p, float wide, float uneven) {
     return max(vec3(1.0 + uneven * (tone + 0.9 * dry), 1.0 + uneven * (tone + 0.15 * dry), 1.0 + uneven * (tone - 0.3 * dry)), 0.2);
 }
 
+// What stands on the land, for rays that look for nothing else (standsInTheWay).
+const uint kStandMask = 0x02u; // kNonCasterMask elsewhere: what blends, which no ray looks for
 // At the end of its range a thing is seen by ever fewer rays: these bits of their masks (four
 // kinds of rays, 0x10 to 0x80). The others see it painted. `part`: how far, of its range.
 const uint kAllSee = 0xF0u;

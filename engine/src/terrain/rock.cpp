@@ -115,7 +115,7 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
     float sum = 0.0f;
     for (size_t b = 0; b < each; ++b) {
       for (size_t a = 0; a < each; ++a) {
-        sum += odd[(y % kLoud * each + b) * size_ + x % kLoud * each + a];
+        sum += odd[(y % kLoud * each + b) % size_ * size_ + (x % kLoud * each + a) % size_]; // a scan may be smaller than the table
       }
     }
     return sum / static_cast<float>(each * each);

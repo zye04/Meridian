@@ -76,8 +76,15 @@ void main() {
 
     vec3 value;
     if (pc.mode == kReferenceAlbedo) {
-        RayHit hit = traceClosest(origin, direction, kRayLength, kSeenMask);
-        value = hit.hit ? diffuseAlbedo(hit, hitSurface(hit, direction)) : vec3(0.5);
+        pathPixel = pixel;
+        seenBit = 0x10u << (pcg3d(uvec3(pixel, PATH_FRAME * 64u + 60u)).y >> 30u);
+        reliefSeen = true;
+        RayHit hit = traceClosest(origin, direction, kRayLength, kSeenMask | seenBit);
+        value = vec3(0.5);
+        if (hit.hit) { // what leaves a leaf's back counts, as in the played tracer's guide
+            Lobes l = hitLobes(hit, hitSurface(hit, direction));
+            value = l.diffuse + l.transmitted;
+        }
     } else {
         PathStart start;
         uint maxBounces = pc.mode != kReferenceRadiance ? 256u : 16u;

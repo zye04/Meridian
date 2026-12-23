@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <meridian/geometry/far_shape.h>
 #include <meridian/geometry/stray.h>
 #include <meridian/geometry/mesh.h>
 #include <meridian/geometry/model.h>
@@ -72,4 +73,48 @@ TEST_CASE("stray: how far a simpler shape is from the finest one") {
   const std::vector<Vec3> away{{0.5f, 3.0f, 0.5f}, {3.0f, 0.0f, 0.5f}};
   CHECK(strayFrom(std::span(away).first(1), flat.first, flat.second) == doctest::Approx(3.0f));
   CHECK(strayFrom(std::span(away).last(1), flat.first, flat.second) == doctest::Approx(2.0f));
+}
+
+TEST_CASE("far shape: a plant measured on its triangles") {
+  using namespace meridian;
+  // 40 upright blades of 1 x 20 cm in a ring of 10 cm, half of each below the ground.
+  MeshData mesh;
+  std::vector<Vec3> places;
+  for (int i = 0; i < 40; ++i) {
+    const float turn = 6.2831853f * static_cast<float>(i) / 40.0f;
+    const Vec3 at{0.1f * std::cos(turn), 0.0f, 0.1f * std::sin(turn)}, side{-0.005f * std::sin(turn), 0.0f, 0.005f * std::cos(turn)};
+    for (const Vec3 p : {at - side + Vec3{0, -0.2f, 0}, at + side + Vec3{0, -0.2f, 0}, at - side + Vec3{0, 0.2f, 0}, at + side + Vec3{0, 0.2f, 0}}) {
+      Vertex v;
+      v.position = p;
+      mesh.vertices.push_back(v);
+      places.push_back(p);
+    }
+    const auto from = static_cast<uint32_t>(4 * i);
+    for (const uint32_t k : {0u, 1u, 2u, 2u, 1u, 3u}) {
+      mesh.indices.push_back(from + k);
+    }
+  }
+  MeshLook look;
+  look.colour = {0.1f, 0.2f, 0.05f};
+  look.through = 0.4f;
+  const FarShape s = farShape(mesh, places, look);
+  CHECK(s.tall == doctest::Approx(0.2f));
+  CHECK(s.radius == doctest::Approx(0.1f).epsilon(0.03));
+  CHECK(s.upward < 0.05f); // they stand
+  CHECK(s.above < 0.0005f);
+  CHECK(s.through == 0.4f);
+  CHECK(s.colour[0][1] == doctest::Approx(0.2f));
+  CHECK(s.colour[7][2] == doctest::Approx(0.05f));
+  // From beside: blades of 40 x 1 x 20 cm, each as wide as it is turned, some behind others.
+  CHECK(s.beside > 0.6f * 0.2f * 0.2f);
+  CHECK(s.beside < 0.2f * 0.21f);
+  // All of the leaf over the ground is in its rings and layers.
+  float leaf = 0.0f;
+  for (size_t k = 0; k < FarShape::kLayers; ++k) {
+    for (size_t r = 0; r < FarShape::kRings; ++r) {
+      const float ring = s.radius / FarShape::kRings;
+      leaf += s.leaf[k * FarShape::kRings + r] * 3.1415927f * ring * ring * static_cast<float>(2 * r + 1) * s.tall / FarShape::kLayers;
+    }
+  }
+  CHECK(leaf == doctest::Approx(40 * 0.01f * 0.2f).epsilon(0.12));
 }

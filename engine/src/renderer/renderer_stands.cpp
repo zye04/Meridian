@@ -6,8 +6,10 @@
 #include "renderer_impl.h"
 #include "vulkan_util.h"
 
+#include <meridian/geometry/far_shape.h>
 #include <meridian/geometry/model.h>
 #include <meridian/geometry/stray.h>
+#include <meridian/math/half.h>
 #include <meridian/terrain/ground_cover.h>
 
 #include <cmath>
@@ -24,7 +26,7 @@ struct LandStands {
   Renderer::Impl &r;
   std::vector<GroundStand> kinds;
   std::vector<float> extents; // of each kind, m at size 1
-  Buffer stands, meshes, tints, counter;
+  Buffer stands, meshes, tints, fars, counter;
   std::array<Buffer, kFramesInFlight> counted;
   std::array<bool, kFramesInFlight> used{};
   uint32_t lately = 0; // the most there were in the last second or so
@@ -33,7 +35,7 @@ struct LandStands {
 };
 
 LandStands::~LandStands() {
-  for (Buffer *buffer : {&stands, &meshes, &tints, &counter, &counted[0], &counted[1]}) {
+  for (Buffer *buffer : {&stands, &meshes, &tints, &fars, &counter, &counted[0], &counted[1]}) {
     r.destroyBuffer(*buffer);
   }
   if (layout != VK_NULL_HANDLE) {
@@ -41,6 +43,47 @@ LandStands::~LandStands() {
     vkDestroyPipelineLayout(r.device.device, layout, nullptr);
   }
 }
+
+namespace {
+
+uint32_t halves(float a, float b) { return uint32_t{floatToHalf(a)} | uint32_t{floatToHalf(b)} << 16; }
+
+GpuFarShape packed(const FarShape &s) {
+  GpuFarShape to;
+  to.head = {halves(s.radius, s.tall), halves(s.upward, s.through), halves(s.above, s.beside), halves(s.thinAbove, s.thinBeside)};
+  for (size_t i = 0; i < to.leaf.size(); ++i) {
+    to.leaf[i] = halves(s.leaf[2 * i], s.leaf[2 * i + 1]);
+  }
+  for (size_t i = 0; i < to.colour.size(); ++i) {
+    for (size_t c = 0; c < 3; ++c) {
+      to.colour[i] |= static_cast<uint32_t>(std::sqrt(std::clamp(s.colour[i][c], 0.0f, 1.0f)) * 255.0f + 0.5f) << (8 * c);
+    }
+  }
+  return to;
+}
+
+// What a kind's shapes are on average, for where they can't be told apart.
+FarShape meanOf(std::span<const FarShape> shapes) {
+  FarShape mean;
+  mean.upward = mean.thinAbove = mean.thinBeside = 0.0f;
+  const float share = 1.0f / static_cast<float>(shapes.size());
+  for (const FarShape &s : shapes) {
+    for (const auto field : {&FarShape::radius, &FarShape::tall, &FarShape::upward, &FarShape::through, &FarShape::above, &FarShape::beside, &FarShape::thinAbove, &FarShape::thinBeside}) {
+      mean.*field += share * s.*field;
+    }
+    for (size_t i = 0; i < s.leaf.size(); ++i) {
+      mean.leaf[i] += share * s.leaf[i];
+    }
+    for (size_t i = 0; i < s.colour.size(); ++i) {
+      for (size_t c = 0; c < 3; ++c) {
+        mean.colour[i][c] += share * s.colour[i][c];
+      }
+    }
+  }
+  return mean;
+}
+
+} // namespace
 
 void Renderer::setStands(const std::filesystem::path &path) {
   Impl &r = *impl_;
@@ -53,6 +96,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
   std::vector<GpuStand> stands;
   std::vector<GpuStandMesh> meshes;
   std::vector<std::array<float, 4>> tints;
+  std::vector<GpuFarShape> fars(1); // 0: none
   std::map<std::string, Model> models;
   for (const GroundStand &kind : kinds) {
     const std::filesystem::path file = path.parent_path() / kind.models;
@@ -87,13 +131,11 @@ void Renderer::setStands(const std::filesystem::path &path) {
     }
     std::ranges::copy(kind.steepness, to.steepness);
     std::ranges::copy(kind.debris, to.debris);
-    std::ranges::copy(kind.look, to.look);
-    to.wide = kind.wide;
-    to.dense = kind.dense;
     std::ranges::copy(kind.water, to.water);
     std::ranges::copy(kind.stream, to.stream);
     std::ranges::copy(kind.altitude, to.altitude);
     std::vector<Vec3> finest;
+    std::vector<FarShape> shapes;
     float extent = 0.0f;
     for (size_t i = 0; i < model.drawItems.size(); ++i) {
       if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
@@ -118,7 +160,6 @@ void Renderer::setStands(const std::filesystem::path &path) {
       one.low = middle - half;
       one.high = middle + half;
       one.structure = mesh.blas.address;
-      std::ranges::copy(to.meshCount / to.levels < kind.looks.size() ? kind.looks[to.meshCount / to.levels] : kind.look, one.look);
       const uint32_t mask = mesh.alphaMode == AlphaMode::Blend ? kNonCasterMask : kShadowCasterMask | kWholeMask;
       if (item.mesh.index >= kStandMeshes) {
         throw std::runtime_error("too many meshes for what stands on the land");
@@ -142,10 +183,18 @@ void Renderer::setStands(const std::filesystem::path &path) {
           least = {std::min(least.x, v.x), std::min(least.y, v.y), std::min(least.z, v.z)};
           most = {std::max(most.x, v.x), std::max(most.y, v.y), std::max(most.z, v.z)};
         }
+        // From afar: what stands over the ground.
+        std::vector<Vec3> over = finest;
+        for (Vec3 &v : over) {
+          v.y -= least.y + kind.sunk * (most.y - least.y);
+        }
+        shapes.push_back(farShape(data, over, model.looks.at(item.mesh.index - model.firstMesh)));
+        fars.push_back(packed(shapes.back()));
         extent += std::max({most.x - least.x, (most.y - least.y) * (1.0f - kind.sunk), most.z - least.z});
       } else {
         one.stray = std::max(strayFrom(finest, standing(data), data.indices), meshes[meshes.size() - 2].stray); // never less than the one before
       }
+      one.far = static_cast<uint32_t>(fars.size() - 1) * (sizeof(GpuFarShape) / 4);
       ++to.meshCount;
     }
     if (to.meshCount % to.levels != 0) {
@@ -154,6 +203,29 @@ void Renderer::setStands(const std::filesystem::path &path) {
     if (to.meshCount > 0) {
       to.extent = extent / static_cast<float>(to.meshCount / to.levels);
       made->extents.push_back(to.extent);
+      const FarShape mean = meanOf(shapes);
+      to.far = static_cast<uint32_t>(fars.size()) * (sizeof(GpuFarShape) / 4);
+      fars.push_back(packed(mean));
+      to.wide = mean.radius;
+      for (int i = 0; i < 64; ++i) { // standIn() in stand_place.glsl: most are small
+        const float size = to.low * std::pow(to.high / to.low, std::pow((static_cast<float>(i) + 0.5f) / 64.0f, 2.2f));
+        to.squares += (size * size - to.squares) / static_cast<float>(i + 1);
+      }
+      const auto look = [&](const FarShape &s, float *look_) { // its colour from afar, where it is painted as a whole
+        for (size_t c = 0; c < 3; ++c) {
+          float sum = 0.0f;
+          for (const auto &layer : s.colour) {
+            sum += layer[c] / static_cast<float>(s.colour.size());
+          }
+          look_[c] = sum * kind.tint[c];
+        }
+      };
+      look(mean, to.look);
+      for (uint32_t i = 0; i < to.meshCount; ++i) {
+        look(shapes[i / to.levels], meshes[to.firstMesh + i].look);
+      }
+      std::printf("  %s: %.2f m wide, %.2f m tall, covers %.3f m2 from above, %.3f from beside, leaves %.2f upward, %.2f of the light through, colour %.3f %.3f %.3f\n", kind.models.c_str(), 2.0f * mean.radius,
+                  mean.tall, mean.above, mean.beside, mean.upward, mean.through, to.look[0], to.look[1], to.look[2]);
       stands.push_back(to);
       tints.push_back({kind.tint[0], kind.tint[1], kind.tint[2], kind.vary});
       tints.push_back({kind.grain, kind.uneven, kind.sunk, kind.sway});
@@ -174,6 +246,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
   made->stands = give(stands);
   made->meshes = give(meshes);
   made->tints = give(tints);
+  made->fars = give(fars);
   made->counter = r.createBuffer(sizeof(GpuStandView), kStorage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
   for (Buffer &buffer : made->counted) {
     buffer = r.createBuffer(16, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
@@ -201,6 +274,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
 
 VkDeviceAddress Renderer::Impl::standTints() const { return stands ? stands->tints.address : 0; }
 VkDeviceAddress Renderer::Impl::standShapes() const { return stands ? stands->meshes.address : 0; }
+VkDeviceAddress Renderer::Impl::standFars() const { return stands ? stands->fars.address : 0; }
 std::pair<VkDeviceAddress, uint32_t> Renderer::Impl::standKinds() const {
   return stands ? std::pair{stands->stands.address, static_cast<uint32_t>(stands->kinds.size())} : std::pair{VkDeviceAddress{0}, 0u};
 }

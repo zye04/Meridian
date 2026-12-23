@@ -158,6 +158,7 @@ void main() {
         if (s.uneven > 0.0 && far > kPlantsBounce) {
             mask &= ~0x08u;
         }
+        mask |= seen == kAllSee && l == last ? kStandMask : 0u;
         if (kinds == 0u || mask == 0u) {
             continue;
         }

@@ -1276,8 +1276,16 @@ struct GpuLandLook {
   uint32_t whole = 0; // tiles cover all the land there is: rays needn't look for it elsewhere
   uint32_t relief = 1; // LandSettings::relief
   uint32_t spare = 0;
+  VkDeviceAddress fars = 0; // GpuFarShape, one after the other
 };
-static_assert(sizeof(GpuLandLook) == 120);
+static_assert(sizeof(GpuLandLook) == 128);
+// FarShape (far_shape.h) in 44 numbers. Must match farOf() in path_tracing.glsl.
+struct GpuFarShape {
+  std::array<uint32_t, 4> head{};    // two halves each: radius, tall; upward, through; above, beside; thinned for either
+  std::array<uint32_t, 32> leaf{};   // two halves each, ring by ring, layer after layer
+  std::array<uint32_t, 8> colour{};  // of each layer, square roots, unorm8
+};
+static_assert(sizeof(GpuFarShape) == 176);
 // Must match land_stands.comp.
 struct GpuStand {
   float every = 1, often = 1, low = 1, high = 1, extent = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
@@ -1288,7 +1296,8 @@ struct GpuStand {
   float look[3] = {}, wide = 0;
   float sway = 0, beside = 0;
   uint32_t stones = 0;
-  float spare[2] = {};
+  uint32_t far = 0;   // GpuFarShapes: the mean of its shapes
+  float squares = 1;  // the mean of their sizes squared
 };
 static_assert(sizeof(GpuStand) == 176);
 struct GpuStandMesh {
@@ -1298,7 +1307,8 @@ struct GpuStandMesh {
   uint32_t customIndex = 0;
   float look[3] = {};
   float stray = 0; // from the finest one of its shape, m at size 1 (stray.h)
-  float spare[3] = {};
+  uint32_t far = 0; // of its shape, what is left of it from afar
+  float spare[2] = {};
 };
 static_assert(sizeof(GpuStandMesh) == 96);
 struct GpuStandPush {

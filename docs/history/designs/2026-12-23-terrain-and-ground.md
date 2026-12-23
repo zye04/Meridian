@@ -486,6 +486,19 @@ written in the land's file, measured by a script, and should be measured on load
 
 Open: two ledges within one block are still rough (fine combs on thin beds); teeth at the foot of walls the sun grazes; the tops are bare and clean, real ones carry rubble and dust; soil still ends in a thick lip.
 
+## Plants from afar, measured (2026-12-23, night)
+- **On loading, every plant is measured** (`farShape`): how much leaf by height and distance from its middle (8 x 8), which way its leaves look (the mean square of their directions along up), their colour by height, how much light goes
+  through them, what they cover from above and from beside. `look`, `looks`, `wide` and `dense` are gone from the land's file.
+- **A ray of the eye integrates through that** (`throughPlants`), front first, with no dice for what is there: a tuft grows soft by itself as it gets small. Only which of the places it sees is shaded, is chance, as with real blades.
+- **How leaves send light on follows from their directions** (`farShine`, `farGloss`: closed forms, exact for leaves that look every way), half of their other light comes from below. The fitted curves (`growthShine`, `stoodShine`) are gone, and
+  so is the shared light of near blades (`bladeShare`): every blade has its own.
+- **Real things far away had no shadow at their foot.** Light starts 3 to 12 texels over the ground, clear of its triangles; at 60 m that is higher than grass. A short ray from the ground itself now asks for what stands there (`sunSeen`).
+  Found because the painted ones, by physics alone, were darker than the real ones.
+- In the reference tracer, painted against real, from above, two views: light 0.97 to 1.03 (0.83 to 0.94 at first), detail of a pixel 0.78 to 0.92. As played, from above, 5 pixels: 32 and 53 % of the patches off by over 1.5 of 255, the worst by 6
+  and 9 (62 and 57 %, by 12 and 9, before): what is left is mostly how the denoiser draws the real ones.
+- A table over the rock's scan was read past its end where a scan is smaller than 256 texels: a test failed now and then.
+- **Cost: 1 to 2 ms** (to the cliff 17.0, 15.2, 16.2; meadow 17.9, 17.8, 18.3; river 19.5; from above, all grass, path tracing alone takes 10 to 11 ms). For the performance pass.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

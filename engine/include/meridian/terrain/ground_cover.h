@@ -60,10 +60,6 @@ struct GroundStand {
   std::string name;
   float sway = 0.0f;        // how easily the wind bends it: grass 1, a bush 0.2
   float uneven = 0.0f;      // it grows in darker and lighter, greener and drier drifts
-  std::array<float, 3> look{}; // its colour from afar, where it is painted on the land
-  std::vector<std::array<float, 3>> looks; // each shape's own; none: all as `look`
-  float wide = 0.0f;        // half its width at size 1, m; 0: it is not painted
-  float dense = 1.0f;       // the share of that its leaves cover
   float grain = 0.0f;       // it is of the rock: what is finer than this, m at size 1, comes from the rock's scan
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
 };

@@ -1112,6 +1112,7 @@ struct Renderer::Impl {
   float plantsSway() const { return plantsMove ? plantWind : 0.0f; }
   VkDeviceAddress standTints() const;
   VkDeviceAddress standShapes() const;
+  VkDeviceAddress standFars() const;
   std::pair<VkDeviceAddress, uint32_t> standKinds() const;
   uint32_t recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye);
   VkDeviceAddress structureAddress(VkAccelerationStructureKHR handle) const;

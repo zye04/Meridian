@@ -1,12 +1,23 @@
 #pragma once
 
 #include <meridian/geometry/moving_parts.h>
+#include <meridian/geometry/texture.h>
 #include <meridian/renderer/renderer.h>
 
+#include <array>
 #include <filesystem>
+#include <memory>
 #include <vector>
 
 namespace meridian {
+
+// What a mesh's surface looks like, for measuring it.
+struct MeshLook {
+  std::shared_ptr<const CpuImage> picture; // its base colour, small; none: `colour` alone
+  std::array<float, 3> colour{1.0f, 1.0f, 1.0f}; // linear, times the picture
+  float cutoff = 0.0f;  // where the picture's alpha is less, there is nothing; 0: everywhere is something
+  float through = 0.0f; // the share of its light that goes through
+};
 
 // A loaded model: one draw item per mesh primitive instance, with transforms
 // in model space.
@@ -14,6 +25,7 @@ struct Model {
   std::vector<DrawItem> drawItems;
   // What was uploaded, one after another from this id on, if the caller asked to keep it.
   std::vector<MeshData> meshes;
+  std::vector<MeshLook> looks; // of each of them
   uint32_t firstMesh = 0;
 };
 

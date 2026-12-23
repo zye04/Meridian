@@ -738,6 +738,27 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
       }
     }
     model.meshes = std::move(primitives);
+    std::map<size_t, std::shared_ptr<const CpuImage>> pictures;
+    for (const fastgltf::Mesh &mesh : asset.meshes) {
+      for (const fastgltf::Primitive &primitive : mesh.primitives) {
+        MeshLook &look = model.looks.emplace_back();
+        if (!primitive.materialIndex) {
+          continue;
+        }
+        const fastgltf::Material &m = asset.materials[*primitive.materialIndex];
+        look.colour = {m.pbrData.baseColorFactor[0], m.pbrData.baseColorFactor[1], m.pbrData.baseColorFactor[2]};
+        look.cutoff = m.alphaMode == fastgltf::AlphaMode::Mask ? static_cast<float>(m.alphaCutoff) : m.alphaMode == fastgltf::AlphaMode::Blend ? 0.5f : 0.0f;
+        look.through = m.diffuseTransmission ? static_cast<float>(m.diffuseTransmission->diffuseTransmissionFactor) : 0.0f;
+        if (m.pbrData.baseColorTexture && asset.textures[m.pbrData.baseColorTexture->textureIndex].basisuImageIndex) {
+          const size_t image = *asset.textures[m.pbrData.baseColorTexture->textureIndex].basisuImageIndex;
+          auto &picture = pictures[image];
+          if (!picture) {
+            picture = std::make_shared<const CpuImage>(loadKtx2Rgba8(imageBytes(asset, asset.images[image], directory), 1024));
+          }
+          look.picture = picture;
+        }
+      }
+    }
   }
   return model;
 }

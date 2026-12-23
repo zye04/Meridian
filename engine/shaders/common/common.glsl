@@ -873,6 +873,7 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     uint whole; // tiles cover all the land there is
     uint relief;
     uint spare;
+    uvec2 fars; // FarShapes (path_tracing.glsl)
 };
 struct RadianceCache {
     RadianceKeys keys;
