@@ -99,7 +99,7 @@ float paintedGrowth = 0.0; // how much of the last place painted is plants
 // the real ones (scripts/same.sh in the night's folder).
 float growthShine(vec3 toEye, vec3 toSun) {
     float c = dot(toEye, toSun), apart = acos(clamp(c, -1.0, 1.0));
-    return 1.08 + 0.27 * c + 0.88 * exp(-apart / 0.3);
+    return 1.08 + 0.29 * c + 0.88 * exp(-apart / 0.3);
 }
 
 #ifdef SURFACE_FRAGMENT
@@ -120,6 +120,9 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     vec3 eye = pc.scene.cameraPosition;
     float far = distance(position, eye), rise = max(flat_, 0.08) / sqrt(max(1.0 - flat_ * flat_, 0.01));
     vec2 onward = direction.xz / max(length(direction.xz), 1e-4);
+    vec3 sun = sunDiskDirection(pc.scene, 0.5, 0.5);
+    vec2 sunward = sun.xz / max(length(sun.xz), 1e-4);
+    float sunRise = max(sun.y, 0.05) / max(length(sun.xz), 0.05);
     vec2 p = position.xz, at = clamp(p / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0), vec2(land.width, land.height) - 1.001);
     uvec2 corner = uvec2(at);
     vec2 f = at - vec2(corner);
@@ -160,7 +163,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
             leaves += wide < 0.4 ? 0.45 * noise(p * 5.0, 7403u) * (1.0 - smoothstep(0.12, 0.4, wide)) : 0.0;
             ivec2 first = ivec2(floor(p / s.every - 0.5));
             vec3 sum = vec3(0.0);
-            float most = 0.0;
+            float most = 0.0, open = 1.0;
             for (int n = 0; n < 4; ++n) {
                 Standing one = standIn(s, k, first + ivec2(n & 1, n >> 1));
                 if (one.luck >= share) {
@@ -172,17 +175,19 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
                     continue;
                 }
                 // It stands up: it hides what lies behind it.
-                vec2 off = p - one.at;
-                float behind = dot(off, onward);
-                off -= onward * clamp(behind, 0.0, min(0.8 * tall * one.size / rise, 0.6 * s.every));
-                float reach = s.wide * one.size, away = length(off) + 0.55 * reach * leaves, soft = 0.55 * reach + wide;
-                float here = s.dense * (1.0 - smoothstep(reach - 0.4 * soft, reach + 0.6 * soft, away));
-                shaded = max(shaded, s.dense * (1.0 - smoothstep(reach, 1.9 * reach + wide, away)));
+                vec2 off = p - one.at, shadow = off;
+                off -= onward * clamp(dot(off, onward), 0.0, min(0.8 * tall * one.size / rise, 0.6 * s.every));
+                float reach = s.wide * one.size, ragged = 0.55 * reach * leaves, soft = 0.45 * reach + wide;
+                float here = clamp(s.dense * (1.0 + 1.1 * leaves), 0.0, 1.0) * (1.0 - smoothstep(reach - 0.4 * soft, reach + 0.6 * soft, length(off) + ragged));
+                // And its shadow falls away from the sun.
+                shadow += sunward * clamp(-dot(shadow, sunward), 0.0, min(0.8 * tall * one.size / sunRise, 0.8 * s.every));
+                shaded = 1.0 - (1.0 - shaded) * (1.0 - s.dense * (1.0 - smoothstep(reach - 0.3 * soft, reach + 0.7 * soft, length(shadow) + ragged)));
                 float[3] own = StandMeshes(land.shapes).v[s.firstMesh + shapeOf(s, one.key) * s.levels].look;
                 sum += here * vec3(own[0], own[1], own[2]) * (1.0 + 0.3 * leaves);
                 most += here;
-                covered = max(covered, here);
+                open *= 1.0 - here;
             }
+            covered = 1.0 - open;
             look = mix(look, sum / max(most, 1e-4), apart * step(1e-4, most));
         }
         if (apart < 1.0) {
@@ -190,9 +195,9 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
             float area = s.dense * size * size * s.wide * (3.1416 * s.wide + 1.4 * tall / rise) / (s.every * s.every);
             float gone = bounced && grows ? 1.0 : smoothstep(0.78 * s.seen * s.low, s.seen * s.high, far), mean = gone * (1.0 - exp(-share * area));
             covered = mix(mean, covered, apart);
-            shaded = mix(0.0, shaded, apart);
+            shaded = mix(1.0 - exp(-gone * share * s.dense * size * size * s.wide * (3.1416 * s.wide + 1.4 * tall / sunRise) / (s.every * s.every)), shaded, apart);
         }
-        colour = mix(colour * (1.0 - 0.35 * shaded), look * (grows ? mix(vec3(1.0), grown, s.uneven) : vec3(1.0)), covered);
+        colour = mix(colour * (1.0 - 0.55 * shaded), look * (grows ? mix(vec3(1.0), grown, s.uneven) : vec3(1.0)), covered);
         paintedGrowth = mix(paintedGrowth, grows ? 1.0 : 0.0, covered);
     }
     return colour;
