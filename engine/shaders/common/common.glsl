@@ -801,7 +801,7 @@ layout(buffer_reference, std430) buffer PathRayBuffer {
 // The land near the eye (renderer_land.cpp).
 struct LandVertex { // TileNet::Vertex
     float position[3];
-    uint normal;
+    float height; // out of the smooth land
     uint cell; // where on the tile, in cells: -4 and 72 of them in 16 bits, east and north
 };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer LandVertices {
@@ -817,10 +817,13 @@ struct RockTexel { // must match RockTexel in rock.h
 layout(buffer_reference, std430) readonly buffer RockTexels {
     RockTexel texels[];
 };
-// Blocks of 4 x 4 texels, six numbers each (land_tile.comp): two colours as above, where between
+// Blocks of 4 x 4 texels, eight numbers each (land_tile.comp): two colours as above, where between
 // them each texel is (2 bits), least and most of its direction, octahedral around up (snorm8),
-// and where between those.
+// where between those, least and most of its height, and where between those. Then three numbers
+// for every corner of the triangles: the smooth land's altitude, the way out of it, their height.
+// Then the greatest height of every 16 x 16 texels, of every 64 x 64, and of all.
 const uint kTileTexels = 513u; // along a side
+const uint kTileBlocks = 129u;
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer TileTexels {
     uint v[];
 };

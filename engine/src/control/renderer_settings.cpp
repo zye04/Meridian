@@ -139,7 +139,7 @@ void registerRendererSettings(Registry &r) {
   add(r,
       {.key = "land.memory",
        .doc = "MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for "
-              "longest goes; if all is needed, everything gets a little coarser. 0: two sevenths of what "
+              "longest goes; if all is needed, everything gets a little coarser. 0: three eighths of what "
               "the GPU has. Read when a terrain is loaded.",
        .range = Range{0, 32768}},
       &S::land, &LandSettings::memoryMb);

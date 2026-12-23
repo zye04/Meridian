@@ -76,7 +76,7 @@ float furthestApart(const TileNet &left, const TileNet &right, float apart) {
       ++shared;
     }
   }
-  CHECK(shared >= static_cast<size_t>(kTileCells) / 2);
+  CHECK(shared >= static_cast<size_t>(kTileCells) / 4);
   return furthest;
 }
 
@@ -91,8 +91,12 @@ TEST_CASE("land: a net covers a plane") {
   TileNet net;
   CHECK(net.make(corners([](int, int) { return 0.003f; }), 0.0f, 0.01f));
   CHECK(sound(net));
-  // Its own cells and two around: two triangles each.
-  CHECK(net.indices.size() / 3 >= 2u * kTileCells * kTileCells);
+  // A plane needs few: every fourth corner, and one beyond on every side.
+  CHECK(net.indices.size() / 3 == 2u * 18 * 18);
+  TileNet rough; // something on it, and it has its own cells and two around: two triangles each
+  CHECK(rough.make(corners([](int i, int j) { return i == 20 && j == 20 ? 0.02f : 0.003f; }), 0.0f, 0.01f));
+  CHECK(sound(rough));
+  CHECK(rough.indices.size() / 3 >= 2u * kTileCells * kTileCells);
   for (const TileNet::Vertex &v : net.vertices) {
     const bool outer = std::min(v.x, -v.z) < -0.01f || std::max(v.x, -v.z) > 0.65f; // under the neighbours
     CHECK(std::abs(v.y - (outer ? 0.003f - kUnder * 0.01f : 0.003f)) < 1e-3f);
@@ -208,7 +212,7 @@ TEST_CASE("land: the same shape at every level of detail") {
         const float x = (steep ? 0.0f : 60.0f) - 32.0f * cell, z = 32.0f * cell;
         const TileNet coarse = net(x, z, cell), fine = net(x + 16.0f * cell, z - 16.0f * cell, 0.5f * cell);
         std::vector<float> apart;
-        for (size_t k = 0; k < fine.vertices.size(); k += fine.vertices.size() / 400) {
+        for (size_t k = 0; k < fine.vertices.size(); k += std::max<size_t>(fine.vertices.size() / 400, 1)) {
           const TileNet::Vertex &v = fine.vertices[k];
           const float east = static_cast<float>(v.cell & 0xffffu) / 65535.0f * TileNet::kCellSpan + TileNet::kCellFrom, north = static_cast<float>(v.cell >> 16) / 65535.0f * TileNet::kCellSpan + TileNet::kCellFrom;
           if (std::min(east, north) > 4.0f && std::max(east, north) < 60.0f) {
@@ -225,8 +229,9 @@ TEST_CASE("land: the same shape at every level of detail") {
     CAPTURE(steep);
     CAPTURE(cell);
     // Edges of rock are as round as the triangles are large, and cracks narrower than those are gone.
-    CHECK(half < (steep ? 0.2f : 0.03f));
-    CHECK(most < (steep ? 0.8f : 0.1f));
+    // On open land triangles may lie a quarter of a cell off (TileNet::make): texels have the rest.
+    CHECK(half < (steep ? 0.2f : 0.06f));
+    CHECK(most < (steep ? 0.8f : 0.27f));
     MESSAGE(std::string(steep ? "cliff " : "open "), cell, " m: half ", half, ", 97 % ", most, " cells");
   }
   std::filesystem::remove_all(dir);

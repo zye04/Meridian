@@ -881,7 +881,7 @@ struct LandSettings {
   bool stands = true; // the stones and plants on it
   float framesPerSecond = 72.0f; // to aim for, by how far things are seen; 0: exactly as asked
   float standsSeen = 1.0f; // how far they are seen, times what the land's file says
-  uint32_t memoryMb = 0; // of the GPU; 0: two sevenths of what it has, if so much is free
+  uint32_t memoryMb = 0; // of the GPU; 0: three eighths of what it has, if so much is free
   float coarser = 1.0f;  // all of it so many times coarser: to hold one level against the next
   bool operator==(const LandSettings &) const = default;
 };

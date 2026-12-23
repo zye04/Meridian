@@ -247,7 +247,7 @@ Save writes the value the file was loaded with.
 | `land.wait` | on, off | `off` | live |  | Each frame waits until all of the land near the eye is made: for pictures, not for playing. |
 | `land.check` | on, off | `off` | live |  | Compares the land the GPU makes with what the CPU makes of the same recipe, and prints how far they are apart when the terrain is let go. Slow. |
 | `land.budget` | 0.2 .. 20 | `1.5` | live |  | GPU milliseconds a frame for making land that is newly near; three times as many while much of what is in view is missing. |
-| `land.memory` | 0 .. 32768 | `0` | live |  | MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for longest goes; if all is needed, everything gets a little coarser. 0: two sevenths of what the GPU has. Read when a terrain is loaded. |
+| `land.memory` | 0 .. 32768 | `0` | live |  | MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for longest goes; if all is needed, everything gets a little coarser. 0: three eighths of what the GPU has. Read when a terrain is loaded. |
 | `land.coarser` | 1 .. 64 | `1` | live |  | All tiles of the land so many times coarser than the picture asks for: to hold one level of detail against the next (tools/land-levels.py). |
 | `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |
 | `wind.reach` | 0 .. 500 | `60` | live |  | Plants this near (m) move branch by branch; beyond it only their stems sway. The cost grows with it. |

@@ -26,7 +26,7 @@ struct Corner { // must match TileCorner
     float land;
     uint out_;
 };
-layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Corners { Corner v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Corners { Corner v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Texels { uint v[]; };
 
 struct Job { // must match GpuLandJob
@@ -103,11 +103,16 @@ float slope(float before, float here, float after, float cell, float whole, bool
     return mix(middle, (a * weightA + b * weightB) / (weightA + weightB), clamp(cells - 1.0, 0.0, 1.0));
 }
 
-// Texels are kept in blocks of 4 x 4, 24 bytes each (TileTexels, common.glsl): two colours and
-// where between them each texel is, and the same for its direction, octahedral around up.
+// Texels are kept in blocks of 4 x 4, 32 bytes each (TileTexels, common.glsl): two colours and
+// where between them each texel is, and the same for its direction, octahedral around up, and for
+// its height. Behind them, for every corner of the triangles, the smooth land there: its altitude,
+// the way out of it, and the height the triangles have.
+const int kBlocks = (kTexels + 3) >> 2;
+const float kDeepest = 8.0; // m: heights are kept as a share of it, as in ray_hit.glsl
 shared vec4 colours[64];
 shared vec2 ways[64];
 shared vec3 outs[64];
+shared float heights[64];
 
 uint shares(float t[16]) {
     uint bits = 0u;
@@ -144,12 +149,46 @@ void main() {
     vec3 n = normalize(cross(east, north));
     colours[gl_LocalInvocationIndex] = colour;
     ways[gl_LocalInvocationIndex] = octahedral(vec3(n.x, -n.z, n.y));
+    heights[gl_LocalInvocationIndex] = here.x;
     barrier();
+    ivec2 whole = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(whole, ivec2(kTexels))) && ((whole.x | whole.y) & (kEach - 1)) == 0) {
+        ivec2 c = whole / kEach;
+        Corner corner = Corners(job.corners).v[(c.y + kNetAround) * kCorners + c.x + kNetAround];
+        int to = kBlocks * kBlocks * 8 + (c.y * (kCells + 1) + c.x) * 3;
+        Texels(job.texels).v[to] = floatBitsToUint(corner.land);
+        Texels(job.texels).v[to + 1] = corner.out_;
+        Texels(job.texels).v[to + 2] = floatBitsToUint(corner.height);
+    }
     if (any(notEqual(gl_LocalInvocationID.xy & 3u, uvec2(0u))) || any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(kTexels)))) {
         return;
     }
+    // The highest of every 16 and of every 64 texels, their far edges with them, and of all.
+    int above = kBlocks * kBlocks * 8 + (kCells + 1) * (kCells + 1) * 3;
+    for (int each = 16; each <= 64; each *= 4) {
+        if (((whole.x | whole.y) & (each - 1)) == 0) {
+            float top = -1e9;
+            for (int j = whole.y; j <= min(whole.y + each, kTexels - 1); ++j) {
+                for (int i = whole.x; i <= min(whole.x + each, kTexels - 1); ++i) {
+                    top = max(top, scratch.v[(j + 1) * kKept + i + 1].x);
+                }
+            }
+            ivec2 c = whole / each;
+            Texels(job.texels).v[above + (each == 16 ? c.y * 33 + c.x : 33 * 33 + c.y * 9 + c.x)] = floatBitsToUint(top);
+        }
+    }
+    if (whole == ivec2(0)) {
+        float top = -1e9;
+        for (int j = 0; j < kTexels; j += 2) { // (what is a texel wide may be missed: the walk only ends a little early)
+            for (int i = 0; i < kTexels; i += 2) {
+                top = max(top, scratch.v[(j + 1) * kKept + i + 1].x);
+            }
+        }
+        Texels(job.texels).v[above + 33 * 33 + 9 * 9] = floatBitsToUint(top);
+    }
     vec4 low = vec4(1.0), high = vec4(0.0), mean = vec4(0.0), with_ = vec4(0.0);
     vec2 least = vec2(1.0), most = vec2(-1.0);
+    float lowest = 1e9, highest = -1e9;
     for (int i = 0; i < 16; ++i) {
         uint n = gl_LocalInvocationIndex + uint(i & 3) + 8u * uint(i >> 2);
         low = min(low, colours[n]);
@@ -157,6 +196,8 @@ void main() {
         mean += colours[n] / 16.0;
         least = min(least, ways[n]);
         most = max(most, ways[n]);
+        lowest = min(lowest, heights[n]);
+        highest = max(highest, heights[n]);
     }
     for (int i = 0; i < 16; ++i) { // which colours rise with green, and which fall
         vec4 off = colours[gl_LocalInvocationIndex + uint(i & 3) + 8u * uint(i >> 2)] - mean;
@@ -166,15 +207,16 @@ void main() {
     vec4 between = to - from;
     float along = max(dot(between, between), 1e-6);
     vec2 wide = max(most - least, vec2(1e-4));
-    float c[16], x[16], y[16];
+    float c[16], x[16], y[16], h[16];
     for (int i = 0; i < 16; ++i) {
         uint n = gl_LocalInvocationIndex + uint(i & 3) + 8u * uint(i >> 2);
         c[i] = dot(colours[n] - from, between) / along;
         x[i] = (ways[n].x - least.x) / wide.x;
         y[i] = (ways[n].y - least.y) / wide.y;
+        h[i] = (heights[n] - lowest) / max(highest - lowest, 1e-6);
     }
     ivec2 at = ivec2(gl_GlobalInvocationID.xy) >> 2;
-    int first = (at.y * ((kTexels + 3) >> 2) + at.x) * 6;
+    int first = (at.y * kBlocks + at.x) * 8;
     Texels texels = Texels(job.texels);
     texels.v[first] = packUnorm4x8(from);
     texels.v[first + 1] = packUnorm4x8(to);
@@ -182,5 +224,7 @@ void main() {
     texels.v[first + 3] = packSnorm4x8(vec4(least, most));
     texels.v[first + 4] = shares(x);
     texels.v[first + 5] = shares(y);
+    texels.v[first + 6] = packSnorm2x16(vec2(lowest, highest) / kDeepest);
+    texels.v[first + 7] = shares(h);
 }
 #endif

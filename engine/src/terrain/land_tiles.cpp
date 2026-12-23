@@ -8,6 +8,8 @@ namespace {
 
 constexpr float kTallest = 40.0f; // no step in rock is as high, m
 
+uint32_t packCell(float along) { return static_cast<uint32_t>(std::lround(std::clamp((along - TileNet::kCellFrom) / TileNet::kCellSpan, 0.0f, 1.0f) * 65535.0f)); }
+
 } // namespace
 
 GroundPoint LandShape::point(float x, float z, float cell, RockFace::Memory &memory) const {
@@ -28,7 +30,51 @@ TileCorner LandShape::corner(float x, float z, float cell, RockFace::Memory &mem
   return corner;
 }
 
+bool TileNet::makePlain(std::span<const TileCorner> corners, float base, float cell) {
+  const auto at = [&](int i, int j) -> const TileCorner & { return corners[static_cast<size_t>(j + kNetAround) * kNetCorners + static_cast<size_t>(i + kNetAround)]; };
+  const auto does = [&](int step) {
+    const float each = 1.0f / static_cast<float>(step), most = 0.25f * cell;
+    for (int j = 0; j <= kTileCells; ++j) {
+      for (int i = 0; i <= kTileCells; ++i) {
+        const int i0 = std::min(i / step * step, kTileCells - step), j0 = std::min(j / step * step, kTileCells - step);
+        const float a = static_cast<float>(i - i0) * each, b = static_cast<float>(j - j0) * each;
+        const auto between = [&](auto &&of) { return std::lerp(std::lerp(of(at(i0, j0)), of(at(i0 + step, j0)), a), std::lerp(of(at(i0, j0 + step)), of(at(i0 + step, j0 + step)), a), b); };
+        const float height = at(i, j).height - between([](const TileCorner &c) { return c.height; }), land = at(i, j).land - between([](const TileCorner &c) { return c.land; });
+        if (!(std::abs(height) + std::abs(land) <= most)) { // (no number: no)
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+  if (!does(2)) {
+    return false;
+  }
+  const int step = does(4) ? 4 : 2, across = kTileCells / step + 3;
+  vertices.clear();
+  indices.clear();
+  for (int j = 0; j < across; ++j) {
+    for (int i = 0; i < across; ++i) {
+      // One beyond the tile on every side, under the neighbours.
+      const int x = (i - 1) * step, y = (j - 1) * step;
+      const bool outer = i == 0 || j == 0 || i == across - 1 || j == across - 1;
+      const TileCorner &c = at(x, y);
+      const float height = c.height - (outer ? kUnder * cell : 0.0f), east = static_cast<float>(x) * cell, north = static_cast<float>(y) * cell;
+      const Vec3 place = Vec3{east, c.land - base, -north} + unpackRockNormal(c.out) * height;
+      vertices.push_back({place.x, place.y, place.z, height, packCell(static_cast<float>(x)) | packCell(static_cast<float>(y)) << 16});
+      if (i + 1 < across && j + 1 < across) {
+        const auto k = static_cast<uint32_t>(j * across + i), above = k + static_cast<uint32_t>(across);
+        indices.insert(indices.end(), {k, k + 1, above + 1, k, above + 1, above});
+      }
+    }
+  }
+  return true;
+}
+
 bool TileNet::make(std::span<const TileCorner> corners, float base, float cell) {
+  if (makePlain(corners, base, cell)) {
+    return true;
+  }
   const auto depth = [&](int i, int j) { return corners[static_cast<size_t>(j) * kNetCorners + i].height; };
   columns_.resize(static_cast<size_t>(kCells) * kCells);
   points_.clear();
@@ -70,7 +116,7 @@ bool TileNet::make(std::span<const TileCorner> corners, float base, float cell) 
           }
         }
         const Vec3 in = crossings > 0.0f ? sum * (1.0f / crossings) : Vec3{0.5f, 0.5f, 0.5f};
-        points_.push_back({Vec3{(static_cast<float>(i - kNetAround) + in.x) * cell, (static_cast<float>(j - kNetAround) + in.y) * cell, bottom + in.z * cell}, {}, {}, column.count > 4});
+        points_.push_back({Vec3{(static_cast<float>(i - kNetAround) + in.x) * cell, (static_cast<float>(j - kNetAround) + in.y) * cell, bottom + in.z * cell}, {}, column.count > 4});
       }
     }
   }
@@ -143,16 +189,6 @@ bool TileNet::make(std::span<const TileCorner> corners, float base, float cell) 
   for (Point &p : points_) {
     p.world = place(p.at, p.at.z);
   }
-  for (const auto &f : faces_) {
-    const Vec3 n = cross(points_[f[2]].world - points_[f[0]].world, points_[f[3]].world - points_[f[1]].world);
-    for (const uint32_t p : f) {
-      points_[p].normal = points_[p].normal + n;
-    }
-  }
-  for (Point &p : points_) {
-    const float size = length(p.normal);
-    p.normal = size > 0.0f ? p.normal * (1.0f / size) : Vec3{0.0f, 1.0f, 0.0f};
-  }
   // The tile's own faces and two cells around it, the outer ones under the neighbours.
   const float size = static_cast<float>(kTileCells) * cell, from = -2.01f * cell, to = size + 2.01f * cell;
   kept_.assign(points_.size(), ~0u);
@@ -170,9 +206,9 @@ bool TileNet::make(std::span<const TileCorner> corners, float base, float cell) 
         const Point &point = points_[p];
         const Vec3 began = began_[p];
         const bool outer = std::min(began.x, began.y) < -1.0f * cell || std::max(began.x, began.y) > size + cell;
-        const Vec3 at = outer ? place(point.at, point.at.z - kUnder * cell) : point.world;
-        const auto pack = [&](float along) { return static_cast<uint32_t>(std::lround(std::clamp((along / cell - kCellFrom) / kCellSpan, 0.0f, 1.0f) * 65535.0f)); };
-        vertices.push_back({at.x, at.y, at.z, packRockNormal(point.normal), pack(point.at.x) | pack(point.at.y) << 16});
+        const float height = point.at.z - (outer ? kUnder * cell : 0.0f);
+        const Vec3 at = outer ? place(point.at, height) : point.world;
+        vertices.push_back({at.x, at.y, at.z, height, packCell(point.at.x / cell) | packCell(point.at.y / cell) << 16});
       }
     }
     // Cut along the shorter diagonal.

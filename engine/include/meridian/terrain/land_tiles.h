@@ -58,12 +58,14 @@ class TileNet {
 public:
   struct Vertex {
     float x, y, z;   // in the world, from the tile's place
-    uint32_t normal; // octahedral, two snorm16
+    float height;    // out of the smooth land
     uint32_t cell;   // where on the tile: packCell()
   };
   // `corners`: kNetCorners squared, row by row to the north; the tile's place is its
   // south-western corner, at the altitude `base`. False: it would be larger than any tile may
   // be, and there is none.
+  // Where nothing stands out, a plain grid of every second or fourth corner does: what is lost is
+  // a quarter of a cell at most, two texels, and those have it (land_relief.glsl).
   bool make(std::span<const TileCorner> corners, float base, float cell);
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
@@ -72,12 +74,12 @@ public:
   static constexpr float kCellFrom = -4.0f, kCellSpan = 72.0f;
 
 private:
+  bool makePlain(std::span<const TileCorner> corners, float base, float cell);
   static constexpr int kCells = kNetCorners - 1;
   static constexpr size_t kMostPoints = 100000;
   struct Point {
     Vec3 at;     // east and north of the tile's place, m, and the height
     Vec3 world;  // from the tile's place
-    Vec3 normal; // in the world
     bool side;
   };
   struct Column {

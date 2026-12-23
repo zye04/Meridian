@@ -7,6 +7,7 @@
 #define LEAF_RAY_FLAGS gl_RayFlagsNoneEXT
 #endif
 #include "stand_place.glsl"
+#include "land_relief.glsl"
 
 struct RayHit {
     bool hit;
@@ -28,6 +29,8 @@ struct RayHit {
     vec3 stalk;  // what stands on the land: its axis, one metre of its own long; its foot is in objectPosition (x, height over it, z)
     vec4 soil;   // what lies on it, and how much of it that hides
     bool ground; // a tile of the land's soil
+    uint tile;   // of the land, and 1; 0: none, or not looked at closely
+    vec3 relief; // where on it (land_relief.glsl)
     float solid; // 1: a closed surface; less: soil and growth, whose hollows swallow its shine
 };
 
@@ -69,7 +72,7 @@ void tileTexel(uvec2 list, vec2 at, out vec4 colour, out vec2 way) {
     vec4 from, to, ways;
     for (int k = 0; k < 4; ++k) {
         uvec2 place = uvec2(clamp(corner + ivec2(k & 1, k >> 1), 0, int(kTileTexels) - 1));
-        uint block = ((place.y >> 2u) * ((kTileTexels + 3u) >> 2u) + (place.x >> 2u)) * 6u;
+        uint block = ((place.y >> 2u) * kTileBlocks + (place.x >> 2u)) * 8u;
         if (block != read) {
             read = block;
             TileTexels texels = TileTexels(list);
@@ -93,17 +96,17 @@ vec3 unpackRockMean(LandTile tile) {
     return c * c;
 }
 
-// The land at `local`, from its tile's place, and `cell` on the tile; `normal`: the triangles'
-// own, then the surface's. `longest`: how far the triangle draws a texel out. Where that is much
-// more than the tile is made for, on the sides of blocks, the scan is worn as seen from the side.
-void landTexel(LandTile tile, vec3 local, vec2 cell, float longest, inout vec3 normal, out vec3 colour, out float stone) {
+// The land at `local`, from its tile's place, and `at` on the tile in texels; `normal`: the
+// surface's as it lies there, then with its grain. `longest`: how far a texel is drawn out there.
+// Where that is much, on the sides of blocks, the scan is worn as seen from the side.
+void landTexel(LandTile tile, vec3 local, vec2 at, float longest, inout vec3 normal, out vec3 colour, out float stone) {
     vec4 front;
     vec2 way;
-    tileTexel(uvec2(tile.texels), cell * 8.0, front, way);
+    tileTexel(uvec2(tile.texels), at, front, way);
     vec3 n = fromOctahedral(way), frontNormal = vec3(n.x, n.z, -n.y);
     colour = front.rgb;
     stone = front.a;
-    float side = smoothstep(1.7, 3.0, longest / tile.drawn);
+    float side = smoothstep(1.7, 3.0, longest);
     if (side == 0.0) {
         normal = frontNormal;
         return;
@@ -203,21 +206,35 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     hit.instance = kPatchInstance;
     // Tiles are moved, not turned.
     vec3 p0 = vec3(v0.position[0], v0.position[1], v0.position[2]), e1 = vec3(v1.position[0], v1.position[1], v1.position[2]) - p0, e2 = vec3(v2.position[0], v2.position[1], v2.position[2]) - p0;
-    vec3 area = cross(e1, e2);
-    hit.geometricNormal = normalize(area);
-    hit.normal = normalize((1.0 - b.x - b.y) * fromOctahedral(unpackSnorm2x16(v0.normal)) +
-                           b.x * fromOctahedral(unpackSnorm2x16(v1.normal)) + b.y * fromOctahedral(unpackSnorm2x16(v2.normal)));
-    vec2 c0 = unpackUnorm2x16(v0.cell) * 72.0 - 4.0, c1 = unpackUnorm2x16(v1.cell) * 72.0 - 4.0 - c0, c2 = unpackUnorm2x16(v2.cell) * 72.0 - 4.0 - c0;
-    // How long a metre of the tile is on the triangle, at most: the larger of its map's two stretches.
-    float turned = c1.x * c2.y - c1.y * c2.x, metre = 8.0 * tile.step;
-    vec3 east = e1 * c2.y - e2 * c1.y, north = e2 * c1.x - e1 * c2.x;
-    float a = dot(east, east), d = dot(north, north), m = dot(east, north);
-    float longest = sqrt(0.5 * (a + d + sqrt((a - d) * (a - d) + 4.0 * m * m))) / (max(abs(turned), 1e-4) * metre), stone;
-    landTexel(tile, hit.position - vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]), c0 + b.x * c1 + b.y * c2, longest, hit.normal, hit.tint, stone);
+    hit.geometricNormal = normalize(cross(e1, e2));
+    vec3 weights = vec3(1.0 - b.x - b.y, b.x, b.y);
+    vec3 at = vec3((weights.x * unpackUnorm2x16(v0.cell) + weights.y * unpackUnorm2x16(v1.cell) + weights.z * unpackUnorm2x16(v2.cell)) * (8.0 * 72.0) - 8.0 * 4.0,
+                   dot(weights, vec3(v0.height, v1.height, v2.height)));
+    vec3 corner = vec3(tile.corner[0], tile.corner[1], tile.corner[2]);
+    // Where triangles are no larger than a pixel (8 texels), they are fine enough.
+    if (reliefSeen && 4.0 * groundFinest * hit.t < 8.0 * tile.step * tile.drawn) {
+        at = reliefHit(tile, at, direction, hit.t);
+        hit.tile = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase + 1u;
+        hit.relief = at;
+    }
+    ReliefGround g = reliefGround(tile, at);
+    if (hit.tile != 0u) {
+        hit.position = corner + reliefPlace(tile, at, g);
+        hit.t = dot(hit.position - origin, direction);
+    }
+    vec3 lies = reliefAt(tile.texels, at.xy);
+    hit.normal = normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
+    float stone;
+    landTexel(tile, hit.position - corner, at.xy, 1.0 / max(dot(hit.normal, g.out_), 0.05), hit.normal, hit.tint, stone);
     hit.ground = stone < 0.6; // nothing grows on bare rock
     hit.solid = landSolid(smoothstep(0.4, 0.7, stone));
     if (dot(hit.geometricNormal, direction) > 0.0) {
         hit.geometricNormal = -hit.geometricNormal;
+    }
+    // In the relief it is the surface's own that counts.
+    if (hit.tile != 0u && dot(lies.yz, lies.yz) >= 0.0) {
+        vec3 own = normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
+        hit.geometricNormal = dot(own, direction) < 0.0 ? own : hit.geometricNormal;
     }
     // On a stone's edge the finer direction may look away from the small triangle it is read
     // for; turned around, it would look into the ground.
@@ -236,6 +253,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.solid = 1.0;
     hit.soil = vec4(0.0);
     hit.ground = false;
+    hit.tile = 0u;
     hit.t = tMax;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), LEAF_RAY_FLAGS,

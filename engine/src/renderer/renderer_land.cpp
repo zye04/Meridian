@@ -36,10 +36,10 @@ double since(Clock::time_point start) { return std::chrono::duration<double, std
 
 constexpr float kFinest = 0.004f;       // the smallest cell, m on the slope
 constexpr float kMostDrawn = 8.0f;      // no slope is allowed for beyond this
-constexpr float kMostOff = 0.4f;        // pixels a tile's surface may be off
-constexpr VkDeviceSize kBlockBytes = 24; // 4 x 4 texels: land_tile.comp
+constexpr float kMostOff = 0.6f;        // pixels a tile's surface may be off
+constexpr VkDeviceSize kBlockBytes = 32; // 4 x 4 texels: land_tile.comp
 constexpr uint32_t kRays = 4;           // kinds of rays beside each other: seenBit in path_tracing.glsl
-constexpr uint32_t kTurn = 3;           // frames from one kind's taking a new choice of squares to the next's
+constexpr uint32_t kTurn = 4;           // frames from one kind's taking a new choice of squares to the next's
 constexpr float kAlways = 16.0f;        // squares of such cells, m, stay once they are there: something always covers the land
 constexpr uint32_t kMostSlots = 128;    // squares on their way at once
 constexpr uint32_t kBuildsAtOnce = 64;  // structures in one frame
@@ -47,7 +47,7 @@ constexpr uint32_t kLooks = 5;          // along a square's side, to know how fa
 constexpr VkDeviceSize kKeptBytes = VkDeviceSize{kTileTexels + 2} * (kTileTexels + 2) * 8; // the texels and one around them
 constexpr uint32_t kMadeWide = kTileTexels + 2 * (kTexelsPerCell * kNetAround + 2 * kMeanReach); // points along a side, with all around
 constexpr VkDeviceSize kScratchBytes = kKeptBytes + VkDeviceSize{(kMadeWide + 1) / 2} * ((kMadeWide + 1) / 2) * 4 / 256 * 256 + 256;
-constexpr VkDeviceSize kTexelBytes = VkDeviceSize{(kTileTexels + 3) / 4} * ((kTileTexels + 3) / 4) * kBlockBytes;
+constexpr VkDeviceSize kTexelBytes = VkDeviceSize{(kTileTexels + 3) / 4} * ((kTileTexels + 3) / 4) * kBlockBytes + VkDeviceSize{kTileCells + 1} * (kTileCells + 1) * 12 + (33 * 33 + 9 * 9 + 1) * 4; // the smooth land under every corner; the highest of every 16 texels, 64, and all
 // Rounded up: what two threads read never shares a piece of cache the device may handle whole.
 constexpr VkDeviceSize kCornerBytes = (VkDeviceSize{kNetCorners} * kNetCorners * sizeof(TileCorner) + 255) / 256 * 256;
 constexpr VkDeviceSize kStagingEach = VkDeviceSize{1} << 20; // for a square on its way; most take less
@@ -166,7 +166,8 @@ struct LandStream {
   void compare(const Slot &slot, std::span<const TileCorner> corners);
   void buildArrived(VkCommandBuffer cmd);
   void compact(VkCommandBuffer cmd, uint64_t completed);
-  void choose();
+  void choose(uint32_t kind);
+  void chooseInTurn();
   bool visit(int32_t node);
   void askFor(VkCommandBuffer cmd);
   void makeRoom();
@@ -210,14 +211,18 @@ struct LandStream {
   int32_t root = -1;
   std::vector<Node> nodes;
   std::vector<int32_t> freeNodes, drawn, open; // `open`: nothing covers them yet
-  // What each kind of rays meets. They take over what choose() picks in turns, so that no
-  // change is seen: a quarter of the rays at a time, and the surface is the same but for its sharpness.
+  // What each kind of rays meets. No detail comes at one distance: from one kind to the next it
+  // comes a fourth part of a doubling closer, so that on the way to a place there is always a
+  // little of the next size in the picture and never a moment it appears. They look in turns: a
+  // square that is late comes a quarter of the rays at a time too.
   struct Shown {
     std::vector<int32_t> nodes;
     bool whole = false;
   };
   std::array<Shown, kRays> shown;
   std::vector<int32_t> recorded;
+  uint32_t calmFor = 0;
+  float finer = 1.0f; // what the kind that looks asks for beyond the others
   std::vector<Request> requests;
   std::array<Slot, kMostSlots> slots;
   std::vector<uint32_t> freeSlots, arrived;
@@ -303,7 +308,7 @@ LandStream::~LandStream() {
 
 // Works out what lies where. Takes some seconds, on a thread of its own while the rest loads.
 void LandStream::prepare(std::filesystem::path path) {
-  // A fifth of the memory the GPU has, unless less is free or a number is asked for.
+  // Three eighths of the memory the GPU has, unless less is free or a number is asked for.
   VkPhysicalDeviceMemoryProperties memory{};
   vkGetPhysicalDeviceMemoryProperties(r.device.physical_device, &memory);
   std::array<VmaBudget, VK_MAX_MEMORY_HEAPS> budgets{};
@@ -316,7 +321,7 @@ void LandStream::prepare(std::filesystem::path path) {
     }
   }
   constexpr VkDeviceSize kLeast = VkDeviceSize{700} << 20;
-  cap = r.landSettings.memoryMb > 0 ? VkDeviceSize{r.landSettings.memoryMb} << 20 : std::min(size / 7 * 2, open / 2);
+  cap = r.landSettings.memoryMb > 0 ? VkDeviceSize{r.landSettings.memoryMb} << 20 : std::min(size / 8 * 3, open / 2);
   cap = std::max(cap, kLeast);
   finest = cap < (VkDeviceSize{2200} << 20) ? 1 : 0;
   slotCount = std::clamp(static_cast<uint32_t>(cap >> 25), 32u, kMostSlots);
@@ -498,9 +503,9 @@ void LandStream::makeGpuData() {
     const auto bytes = std::min(static_cast<VkDeviceSize>(static_cast<double>(room) * share), mostInOne - 65536) & ~VkDeviceSize{65535};
     to.make(own(r.createBuffer(bytes, usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, 0, 256)), bytes);
   };
-  pool(texels, 0.35, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-  pool(geometry, 0.25, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
-  pool(structures, 0.40, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+  pool(texels, 0.50, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+  pool(geometry, 0.19, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+  pool(structures, 0.31, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
   std::printf("Land: %.0f MiB for what doesn't change, %.0f for tiles\n", static_cast<double>(fixed) / (1 << 20), static_cast<double>(room) / (1 << 20));
 
   const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GpuLandPush)};
@@ -648,13 +653,13 @@ bool LandStream::visit(int32_t index) {
   const float seen = behind ? 1.8f : 1.0f;
   // Too coarse for its texels, or for its shape: cliffs and ridges ask for smaller triangles
   // than the open ground around them.
-  const float ratio = std::max(node->cell * node->drawn / (1.4f * angle), node->off / (kMostOff * pixel)) / (coarser * r.landSettings.coarser * seen * nearest);
-  node->ratio = ratio;
+  const float ratio = finer * std::max(node->cell * node->drawn / (1.4f * angle), node->off / (kMostOff * pixel)) / (coarser * r.landSettings.coarser * seen * nearest);
+  node->ratio = ratio / finer;
   node->behind = behind;
-  // One that was never made is as far off as its parent says, about: what is to mend a cliff
-  // mustn't wait behind all else.
-  const float guess = node->off == 0.0f && node->parent >= 0 ? 0.35f * nodes[static_cast<size_t>(node->parent)].off * ratio / std::max(node->cell * node->drawn / (1.4f * angle) * kMostOff * pixel, 1e-9f) : 0.0f;
-  const float urgency = std::max(ratio, guess) * (behind ? 0.25f : 1.0f);
+  // One that was never made is about as urgent as what stands in for it is bad: what is to mend
+  // a cliff mustn't wait behind all else.
+  const float worse = node->state == State::Missing && node->parent >= 0 ? 0.5f * finer * nodes[static_cast<size_t>(node->parent)].ratio : 0.0f;
+  const float urgency = std::max(ratio, worse) * (behind ? 0.25f : 1.0f);
   const size_t mark = drawn.size(), openMark = open.size();
   const auto childrenCover = [&] {
     bool all = true;
@@ -711,11 +716,10 @@ bool LandStream::visit(int32_t index) {
   return false;
 }
 
-void LandStream::choose() {
+void LandStream::choose(uint32_t kind) {
+  finer = std::exp2((static_cast<float>(kind) - 0.5f * (kRays - 1)) / kRays);
   drawn.clear();
   open.clear();
-  requests.clear();
-  freshNodes = 0;
   if (root < 0) {
     const float widest = r.heightfield.spacing * static_cast<float>(std::max(r.heightfield.width, r.heightfield.height));
     float cell = kFinest;
@@ -726,12 +730,34 @@ void LandStream::choose() {
     root = newNode(-half, -half, cell, -1);
   }
   visit(root);
-  worst = 1.0f;
   for (const int32_t index : drawn) {
     const Node &node = nodes[static_cast<size_t>(index)];
     worst = node.behind ? worst : std::max(worst, node.ratio);
   }
-  bare = static_cast<uint32_t>(std::ranges::count_if(open, [&](int32_t index) { return !nodes[static_cast<size_t>(index)].behind; }));
+  bare = std::max(bare, static_cast<uint32_t>(std::ranges::count_if(open, [&](int32_t index) { return !nodes[static_cast<size_t>(index)].behind; })));
+}
+
+void LandStream::chooseInTurn() {
+  requests.clear();
+  freshNodes = 0;
+  worst = 1.0f;
+  bare = 0;
+  const auto take = [&](uint32_t kind) {
+    shown[kind].nodes = drawn;
+    shown[kind].whole = open.empty() && !drawn.empty();
+  };
+  if (r.landSettings.wait || loading || !shown[0].whole) { // for pictures, and before there is anything to change from
+    for (uint32_t kind = 0; kind < kRays; ++kind) {
+      choose(kind);
+      take(kind);
+    }
+    return;
+  }
+  const uint32_t kind = static_cast<uint32_t>(tick / kTurn % kRays);
+  choose(kind);
+  if (tick % kTurn == 0) {
+    take(kind);
+  }
 }
 
 // Throws out what hasn't been of use for longest when the pools run full; if all of it is
@@ -748,21 +774,33 @@ void LandStream::makeRoom() {
       }
     }
   }
-  if (filled < 0.90f && !tight) {
-    if (filled < 0.70f && coarser > 1.0f) {
-      coarser = std::max(coarser * 0.998f, 1.0f);
-    }
-    return;
-  }
+  // How full the pools would be with only what is of use now, and what else there is.
   std::vector<std::pair<uint64_t, int32_t>> old;
+  std::array<VkDeviceSize, 3> needed{};
   for (size_t i = 0; i < nodes.size(); ++i) {
-    if (!nodes[i].free && nodes[i].state == State::Ready && nodes[i].seen + 20 < tick && nodes[i].cell < kAlways) {
-      old.push_back({nodes[i].seen, static_cast<int32_t>(i)});
+    const Node &node = nodes[i];
+    if (node.free || node.state != State::Ready) {
+      continue;
+    }
+    if (node.seen + kRays * kTurn + 4 < tick && node.cell < kAlways) {
+      old.push_back({node.seen, static_cast<int32_t>(i)});
+    } else {
+      needed[0] += node.tile.texels.size;
+      needed[1] += node.tile.geometry.size;
+      needed[2] += node.tile.structure.size;
     }
   }
+  const auto share = [](VkDeviceSize part, const Pool &of) { return static_cast<float>(static_cast<double>(part) / static_cast<double>(of.size)); };
+  const float need = std::max({share(needed[0], texels), share(needed[1], geometry), share(needed[2], structures)});
+  // Only what is needed makes the picture coarser; and it comes back as slowly as it went.
+  if (need > 0.90f || (tight && old.empty())) {
+    coarser = std::min(coarser * 1.005f, 4.0f);
+  } else if (need < 0.82f) {
+    coarser = std::max(coarser * 0.995f, 1.0f);
+  }
+  const bool full = filled > 0.90f || tight;
   tight = false;
-  if (old.empty()) {
-    coarser = std::min(coarser * 1.01f, 4.0f);
+  if (!full || old.empty()) {
     return;
   }
   const size_t count = std::min<size_t>(old.size(), 96);
@@ -778,6 +816,8 @@ void LandStream::makeRoom() {
 
 void LandStream::askFor(VkCommandBuffer cmd) {
   const uint32_t frame = static_cast<uint32_t>(tick % kFramesInFlight);
+  std::ranges::sort(requests, [](const Request &a, const Request &b) { return a.node != b.node ? a.node < b.node : a.urgency > b.urgency; }); // two kinds may ask for the same
+  requests.erase(std::ranges::unique(requests, {}, &Request::node).begin(), requests.end());
   const size_t count = std::min({requests.size(), static_cast<size_t>(perStep), freeSlots.size()});
   askedIn[frame] = static_cast<uint32_t>(count);
   if (count == 0) {
@@ -922,7 +962,7 @@ void LandStream::measure(Slot &slot, std::span<const TileCorner> grid) {
   for (const auto &[much, size] : drawn) {
     slot.drawn = much;
     sum += size;
-    if (sum > 0.8f * surface) {
+    if (sum > 0.97f * surface) { // the steepest parts are the first where something is lost
       break;
     }
   }
@@ -1168,13 +1208,6 @@ void LandStream::compact(VkCommandBuffer cmd, uint64_t completed) {
 }
 
 void LandStream::writeRecords(uint32_t frameSlot) {
-  const bool atOnce = r.landSettings.wait || loading || !shown[0].whole; // for pictures, and before there is anything to change from
-  for (uint32_t k = 0; k < kRays; ++k) {
-    if (atOnce || tick % (kRays * kTurn) == k * kTurn) {
-      shown[k].nodes = drawn;
-      shown[k].whole = open.empty() && !drawn.empty();
-    }
-  }
   recorded.clear();
   for (uint32_t k = 0; k < kRays; ++k) {
     for (const int32_t index : shown[k].nodes) {
@@ -1203,7 +1236,7 @@ void LandStream::writeRecords(uint32_t frameSlot) {
       record.transform.matrix[axis][3] = tile.place[static_cast<size_t>(axis)];
     }
     record.instanceCustomIndex = kLandBase + tile.table;
-    // Bounced light keeps to what the first kind meets.
+    // Bounced light keeps to what the first kind meets, the coarsest.
     record.mask = node.kinds == (1u << kRays) - 1 ? kShadowCasterMask | kWholeMask : node.kinds << 4 | ((node.kinds & 1u) != 0 ? kWholeMask : 0u);
     record.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     record.accelerationStructureReference = tile.address;
@@ -1228,11 +1261,12 @@ void LandStream::step(VkCommandBuffer cmd, uint64_t completed, uint32_t frameSlo
   buildArrived(cmd);
   compact(cmd, completed);
   makeRoom();
-  choose();
+  chooseInTurn();
   askFor(cmd);
   writeRecords(frameSlot);
   // Calm once everything wanted is there.
-  const bool calm = requests.empty() && evaluating.empty() && netting == 0 && arrived.empty() && freshNodes == 0;
+  calmFor = requests.empty() ? calmFor + 1 : 0; // of every kind
+  const bool calm = calmFor > (r.landSettings.wait || loading ? 0 : kRays * kTurn) && evaluating.empty() && netting == 0 && arrived.empty() && freshNodes == 0;
   if (calm && !settled) {
     stats.settledMs = static_cast<float>(since(unsettledSince));
   } else if (!calm && settled) {

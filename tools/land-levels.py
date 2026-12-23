@@ -4,10 +4,15 @@
 
   python3 -I tools/land-levels.py DIR VIEW... [--fov 110] [--width 2560] [--most 1.0]
 
-DIR holds what --capture-views with --capture-surfaces wrote: VIEW-1.png, VIEW-1-depth.pfm, VIEW-2..., VIEW-4...
-A tile is swapped when a coarser one would show; between -1 and -2 lies just what such a swap moves. Fails (exit 1)
+DIR holds what --capture-views with --capture-surfaces wrote: VIEW-1.png, VIEW-1-depth.pfm, VIEW-2..., the number
+being land.coarser. Each is held against the next larger one. From 1 to 2 every tile changes once: what a doubling of the
+distance does. By steps of 1.19, a fourth part of that, one sees what a single swap does: walking brings the same. Fails (exit 1)
 unless 99.9 % of the surface moves less than --most pixels at every swap. Beside it, the pictures: how far they are
-apart once both are blurred to the coarser one's sharpness, of 255. Writes DIR/VIEW-moved.png: black 0, white 4 pixels."""
+apart once both are blurred to the coarser one's sharpness, of 255.
+The eye doesn't take the mean of a picture: it finds the one place that changes. So both are also taken over patches of
+48 pixels, and the worst of them say how a swap looks: "worst patch" is the mean change of brightness in the worst one of
+a hundred and in the very worst, and where that is. Writes DIR/VIEW-moved.png (black 0, white 4 pixels) and
+DIR/VIEW-changed.png (the patches, white 16 of 255)."""
 import argparse
 import sys
 from concurrent.futures import ProcessPoolExecutor
@@ -79,10 +84,19 @@ def pictures(folder, one, other):
     return np.abs(a - b).mean(-1)
 
 
+PATCH = 48
+
+
+def patches(change):
+    """The mean over every patch."""
+    h, w = (v // PATCH * PATCH for v in change.shape)
+    return change[:h, :w].reshape(h // PATCH, PATCH, w // PATCH, PATCH).mean((1, 3))
+
+
 def work(job):
     folder, view, k, fov, width = job
-    m = moved(folder, f"{view}-{k}", f"{view}-{2 * k}", fov, width)
-    return view, k, m, pictures(folder, f"{view}-{k}", f"{view}-{2 * k}")
+    one, other = (f"{view}-{v}" for v in k)
+    return view, k, moved(folder, one, other, fov, width), pictures(folder, one, other)
 
 
 def main():
@@ -93,17 +107,23 @@ def main():
     parser.add_argument("--width", type=int, default=2560)
     parser.add_argument("--most", type=float, default=1.0)
     args = parser.parse_args()
-    jobs = [(args.folder, v, k, args.fov, args.width) for v in args.views for k in (1, 2, 4) if (args.folder / f"{v}-{2 * k}-depth.pfm").exists()]
+    jobs = []
+    for v in args.views:
+        k = sorted((p.name[len(v) + 1 : -len("-depth.pfm")] for p in args.folder.glob(f"{v}-*-depth.pfm")), key=float)
+        jobs += [(args.folder, v, pair, args.fov, args.width) for pair in zip(k, k[1:])]
     if not jobs:
         sys.exit("nothing to compare")
     fine = True
-    print(f"view         swap    moved, pixels: half   95%    99%  99.9%   over {args.most:g} px    picture, of 255: mean  99%")
+    print(f"view         swap    moved, pixels: half   95%    99%  99.9%   over {args.most:g} px    picture, of 255: mean   worst patch: 1 of 100, the worst  at")
     with ProcessPoolExecutor(min(len(jobs), 6)) as pool:
         for view, k, m, d in pool.map(work, jobs):
             q = np.nanpercentile(m, [50, 95, 99, 99.9])
+            c = patches(d)
+            y, x = np.unravel_index(c.argmax(), c.shape)
             fine &= bool(q[3] < args.most)
-            print(f"{view:12} {k}:{2 * k}  {'':17} {q[0]:6.2f} {q[1]:6.2f} {q[2]:6.2f} {q[3]:6.2f} {100 * np.nanmean(m > args.most):9.2f} %  {'':18} {d.mean():5.2f} {np.percentile(d, 99):5.2f}")
-            Image.fromarray(np.clip(np.nan_to_num(m) * 63.75, 0, 255).astype(np.uint8)).save(args.folder / f"{view}-{k}-moved.png")
+            print(f"{view:12} {":".join(k):11} {'':9} {q[0]:6.2f} {q[1]:6.2f} {q[2]:6.2f} {q[3]:6.2f} {100 * np.nanmean(m > args.most):9.2f} %  {'':18} {d.mean():5.2f} {'':12} {np.percentile(c, 99):7.1f} {c.max():11.1f}  {x * PATCH + PATCH // 2},{y * PATCH + PATCH // 2}")
+            Image.fromarray(np.clip(c * 16, 0, 255).astype(np.uint8)).resize((c.shape[1] * 8, c.shape[0] * 8), 0).save(args.folder / f"{view}-{k[0]}-changed.png")
+            Image.fromarray(np.clip(np.nan_to_num(m) * 63.75, 0, 255).astype(np.uint8)).save(args.folder / f"{view}-{k[0]}-moved.png")
     print("the same shape at every level" if fine else "NOT the same shape at every level")
     sys.exit(0 if fine else 1)
 

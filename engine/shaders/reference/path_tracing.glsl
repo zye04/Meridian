@@ -665,6 +665,15 @@ vec3 offsetAlong(RayHit hit, vec3 direction) {
     return hit.position + hit.geometricNormal * (dot(direction, hit.geometricNormal) >= 0.0 ? eps : -eps);
 }
 
+// Where a ray leaves a surface; false: what is finer than the triangles is in its way at once.
+bool leaves(RayHit hit, vec3 direction, out vec3 from) {
+    if (hit.tile == 0u) {
+        from = offsetAlong(hit, direction);
+        return true;
+    }
+    return reliefOpen(pc.scene.radiance.ground.tiles[hit.tile - 1u], hit.relief, direction, from);
+}
+
 // A surface a path has met, as it sends light back along it.
 struct PathSurface {
     Lobes lobes;
@@ -716,7 +725,8 @@ vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out
 #ifdef SURFACE_FRAGMENT
     facing = mix(facing, kFacing, 0.8 * bladeShare);
 #endif
-    return f * facing * sun * sunRayVisibility(offsetAlong(hit, L), L, coarse, mask);
+    vec3 from;
+    return leaves(hit, L, from) ? f * facing * sun * sunRayVisibility(from, L, coarse, mask) : vec3(0.0);
 }
 
 // Turns the path to where it goes on, by one lobe picked by its albedo; false:
@@ -849,6 +859,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         seenBit = bounce > 0u ? 0u : 0x10u << (pcg3d(uvec3(pixel, PATH_FRAME * 64u + 60u)).y >> 30u);
         mask = bounce > 0u ? kWholeMask : mask | seenBit;
 #endif
+        reliefSeen = bounce == 0u && groundFinest > 0.0;
         RayHit hit = traceClosest(origin, direction, kRayLength, mask);
         if (!hit.hit) {
             if (bounce == 0u && !skyBehind) {
@@ -876,6 +887,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         if (bounce == 0u && stoodBack > 0.0) { // a plant on this ground, before it
             hit.position -= direction * stoodBack;
             hit.t -= stoodBack;
+            hit.tile = 0u;
         }
 #else
         const float openSun = 1.0;
@@ -926,7 +938,11 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         if (!pathGoesOn(surface, random2(pixel, r + 1u), random2(pixel, r + 2u), direction, throughput)) {
             break;
         }
-        origin = offsetAlong(hit, direction);
+        if (!leaves(hit, direction, origin)) {
+            // It meets the other side of the hollow, of the same stuff, and leaves that.
+            throughput *= l.diffuse;
+            direction = cosineDirection(hit.geometricNormal, random2(pixel, r + 3u));
+        }
 #ifdef SURFACE_FRAGMENT
         if (hit.part != 0u && hit.instance >= kPlacedBase) {
             origin += toWholePlant(hit);
