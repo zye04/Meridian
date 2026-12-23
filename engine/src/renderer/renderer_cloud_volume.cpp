@@ -38,7 +38,7 @@ constexpr uint32_t kMostLightParts = 32;
 constexpr float kLeastLightTurns = 12.0f;
 // Clouds move much less than a cell of their light in this many seconds; the
 // stages of updateCloudAir.
-constexpr double kAirAge = 0.5;
+constexpr double kAirAge = 1.0;
 constexpr uint32_t kAirStages = 5;
 constexpr uint32_t kLightGroup = 4;
 // Must match kCloudAirBlock in cloud_volume.glsl.

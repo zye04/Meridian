@@ -323,7 +323,7 @@ struct CloudSettings {
   // While the clouds change: how often a second their light is gone over, and how
   // many times it remembers. More follows faster and costs more, whatever the
   // frame rate; fewer remembered, more noise.
-  float lightRate = 2.0f;
+  float lightRate = 1.0f;
   // Their light is kept in a grid with cells at least this wide (m). Read when
   // the series loads.
   float lightCell = 20.0f;
