@@ -131,6 +131,7 @@ struct RockPoint {
     float depth;
     vec3 colour;
     float shade;
+    vec4 seams; // how far its bed goes on down and up, and its block to either side, m
 };
 
 float edgeDepth(float d, float open, uint which, float along, Bed bed, uint bedKey, float broken, float ragged, float cell) {
@@ -298,7 +299,7 @@ RockPoint rockAt(float x, float y, vec3 tilt, float cell) {
     float across = x - blockX, u = chance(id, 20u) < 0.5 ? -across : across + 0.2, v = bed.bottom + bed.thickness + 0.05 - s;
     float turn = 0.05 * (chance(id, 24u) - 0.5);
     vec4 t = surfaceAt(make.worn, piece + vec2(u + turn * v, v - turn * u), cell);
-    return RockPoint(z + t.w, t.rgb * tint, dot(tint, vec3(0.2126, 0.7152, 0.0722)));
+    return RockPoint(z + t.w, t.rgb * tint, dot(tint, vec3(0.2126, 0.7152, 0.0722)), vec4(fromBottom, toTop, toLeft, toRight));
 }
 
 float within(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
@@ -383,8 +384,12 @@ LandFrame frameAt(vec2 p, float cell) {
     return f;
 }
 
-// GroundCover::rockAt()
-RockPoint rockOn(vec2 p, LandFrame f, float cell) {
+// Where on the way to the next point, `step_` further, the surface may jump: a seam between beds,
+// or between blocks. 2 and more: there is none near.
+float seamAhead(float step_, float behind, float ahead) { return step_ > 1e-6 ? ahead / step_ : step_ < -1e-6 ? behind / -step_ : 2.0; }
+
+// GroundCover::rockAt(). `seam`: seamAhead() to the points `cell` further east and north.
+RockPoint rockOn(vec2 p, LandFrame f, float cell, out vec2 seam) {
     const float kWays = 8.0;
     vec2 wide = landRise(p, max(8.0, cell)).yz;
     float turn = atan(-wide.y, -wide.x) / 6.2831853 * kWays, way = floor(turn + 0.5), beside = turn - way;
@@ -399,6 +404,12 @@ RockPoint rockOn(vec2 p, LandFrame f, float cell) {
         one.depth -= k == 0 ? 0.0 : 3.0 * ramp(0.5, 0.68, 1.0 - abs(beside));
         if (one.depth > best.depth) {
             best = one;
+            for (int to = 0; to < 2; ++to) {
+                vec2 way_ = to == 0 ? vec2(cell, 0.0) : vec2(0.0, -cell);
+                float beside_ = dot(way_, along), up = dot(f.rise, way_) - dot(dip, out_) * dot(way_, out_) - dot(dip, along) * beside_;
+                float bed = seamAhead(up, one.seams.x, one.seams.y), block = seamAhead(beside_, one.seams.z, one.seams.w);
+                seam[to] = bed < 1.0 ? bed : min(block, bed); // just beyond the next point by this reckoning: it bends, and may be before it
+            }
         }
     }
     best.depth -= make.rockMean;
@@ -409,6 +420,7 @@ struct GroundPoint {
     float height; // along LandFrame's out_
     vec3 colour;
     float shade;
+    vec2 seam;    // where on the way to the next point east and north it may jump; 2 and more: nowhere
 };
 
 // GroundCover::at()
@@ -419,10 +431,11 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     float steepness = e.x, debris = e.y, water = e.z, stream = e.w;
     float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], 0.3 * c.x + 0.7 * atan(length(f.broad)) * 57.29578 + 3.0 * layersTo(p, 0.17, 302u, 3, cell)); // its own relief makes the rim
     RockPoint rock;
+    vec2 seam = vec2(2.0);
     if (bare >= 0.02) {
-        rock = rockOn(p, f, cell);
+        rock = rockOn(p, f, cell, seam);
         if (bare > 0.98) { // nothing else shows
-            return GroundPoint(rock.depth, rock.colour, rock.shade);
+            return GroundPoint(rock.depth, rock.colour, rock.shade, seam);
         }
     }
     float rest = 1.0;
@@ -497,12 +510,12 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     shade /= weights;
     sum.w += 0.05 * (1.0 + layersTo(p, 0.6, 306u, 3, cell)); // low swells between the land's samples and the grains
     if (bare < 0.02) {
-        return GroundPoint(sum.w, sum.rgb, shade);
+        return GroundPoint(sum.w, sum.rgb, shade, vec2(2.0));
     }
     // Rock comes out of the soil block by block, and soil lies in its joints as long as there is any.
     float stone = rock.depth - 0.8 * (1.0 - bare), soil = sum.w - 1.8 * ramp(0.45, 1.0, bare), rim = max(0.012, 0.75 * cell);
     float w = ramp(-rim, rim, stone - soil);
-    return GroundPoint(mix(soil, stone, w), mix(sum.rgb, rock.colour, w), mix(shade, rock.shade, w));
+    return GroundPoint(mix(soil, stone, w), mix(sum.rgb, rock.colour, w), mix(shade, rock.shade, w), seam);
 }
 
 #endif

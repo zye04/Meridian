@@ -3,6 +3,7 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_nonuniform_qualifier : require
+#extension GL_EXT_control_flow_attributes : require
 // Tiles of the land, one a job (renderer_land.cpp), in three steps. First every point's height
 // over the smooth land and its colour, into scratch memory. Then (CORNERS) the triangles'
 // corners for the CPU, which lays the net of triangles over them (land_tiles.h): each the mean
@@ -15,11 +16,12 @@ layout(set = 0, binding = 1) uniform sampler2D textures[];
 layout(local_size_x = 8, local_size_y = 8) in;
 
 const int kCells = 64, kEach = 8, kTexels = kCells * kEach + 1, kNetAround = 4, kMeanReach = 2; // must match land_tiles.h
+const float kDeepest = 8.0; // m: heights are kept as a share of it, as in land_relief.glsl
 const int kKept = kTexels + 2, kCorners = kCells + 2 * kNetAround + 1;
 // The corners' means take every other point, as far out as the last corner's go.
 const int kAround = kEach * kNetAround + 2 * kMeanReach, kWide = kTexels + 2 * kAround, kHalf = (kWide + 1) / 2;
 
-layout(buffer_reference, std430, buffer_reference_align = 8) buffer Scratch { vec2 v[]; }; // height, colour's bits
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Scratch { uvec2 v[]; }; // height and seams, colour
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Heights { float v[]; };
 struct Corner { // must match TileCorner
     float height;
@@ -65,7 +67,9 @@ void main() {
     vec2 xz = vec2(job.x + float(p.x) * cell, -(job.y + float(p.y) * cell));
     GroundPoint ground = groundAt(xz, frameAt(xz, cell), cell);
     if (kept) {
-        Scratch(job.scratch).v[(p.y + 1) * kKept + p.x + 1] = vec2(ground.height, uintBitsToFloat(packUnorm4x8(vec4(sqrt(max(ground.colour, vec3(0.0))), 0.5 * ground.shade))));
+        uvec2 seam = uvec2(mix(vec2(63.0), clamp(ground.seam, 0.0, 1.0) * 62.0 + 0.5, lessThan(ground.seam, vec2(2.0))));
+        Scratch(job.scratch).v[(p.y + 1) * kKept + p.x + 1] = uvec2(uint((clamp(ground.height / kDeepest, -1.0, 1.0) * 0.5 + 0.5) * 1048575.0 + 0.5) | seam.x << 20u | seam.y << 26u,
+                                                                    packUnorm4x8(vec4(sqrt(max(ground.colour, vec3(0.0))), 0.5 * ground.shade)));
     }
     if (even) {
         ivec2 h = (p + kAround) >> 1;
@@ -91,24 +95,28 @@ void main() {
     Corners(job.corners).v[c.y * kCorners + c.x] = Corner(height, f.land, packSnorm2x16(octahedral(f.out_)));
 }
 #else
-float slope(float before, float here, float after, float cell, float whole, bool plain) {
+float heightOf(uvec2 kept) { return (float(kept.x & 0xFFFFFu) / 1048575.0 * 2.0 - 1.0) * kDeepest; }
+
+float slope(float before, float here, float after, float cell, bool plain) {
     float a = (here - before) / cell, b = (after - here) / cell, middle = 0.5 * (a + b);
     if (plain) {
         return middle;
     }
-    // Beside a step that has triangles of its own the direction comes from the side that is
-    // no step; smaller ones are only seen in it.
+    // Beside a step the direction comes from the side that is no step: a step is seen as one.
     float weightA = 1.0 / (0.1 + a * a * a * a), weightB = 1.0 / (0.1 + b * b * b * b);
-    float cells = max(abs(a), abs(b)) * cell / whole;
-    return mix(middle, (a * weightA + b * weightB) / (weightA + weightB), clamp(cells - 1.0, 0.0, 1.0));
+    return mix(middle, (a * weightA + b * weightB) / (weightA + weightB), clamp(max(abs(a), abs(b)) - 1.0, 0.0, 1.0));
 }
 
 // Texels are kept in blocks of 4 x 4, 32 bytes each (TileTexels, common.glsl): two colours and
 // where between them each texel is, and the same for its direction, octahedral around up, and for
 // its height. Behind them, for every corner of the triangles, the smooth land there: its altitude,
 // the way out of it, and the height the triangles have.
+// Where the surface jumps within a block, four heights between two would be no surface at all. Such
+// a block says where the edge runs instead: how far along each of five lines through it, or up to two
+// texels before and beyond it (7 bits for the outer ones, and 6), which way it goes (8 bits), the height (12 bits) and the direction on
+// either side (6 bits each way), and how far off its side's each texel is (4 bits). Its two heights stand the other way
+// round, the higher first, with what else there is to say below them (reliefBlock, land_relief.glsl).
 const int kBlocks = (kTexels + 3) >> 2;
-const float kDeepest = 8.0; // m: heights are kept as a share of it, as in ray_hit.glsl
 shared vec4 colours[64];
 shared vec2 ways[64];
 shared vec3 outs[64];
@@ -122,18 +130,180 @@ uint shares(float t[16]) {
     return bits;
 }
 
+// Which way an edge goes: from a place on it (`from`: along and over, in texels) it is followed to
+// either side as far as it goes on. The face between its two sides may be a metre for a texel of
+// the edge: four texels alone would leave it in stripes. The angle, and over how many lines.
+vec2 edgeGoes(Scratch scratch, bool turned, vec2 from, float most) {
+    float first = floor(from.x + 0.5), count = 0.0;
+    vec4 sum = vec4(0.0);
+    [[dont_unroll]] for (int way = -1; way <= 1; way += 2) {
+        float last = from.y, goes = 0.0;
+        [[dont_unroll]] for (int k = way < 0 ? 0 : 1; k <= 8; ++k) {
+            int c = int(first) + way * k, middle = int(floor(last + goes));
+            float nearest = 3.0, found = -1e9;
+            [[dont_unroll]] for (int j = middle - 3; j <= middle + 3; ++j) {
+                ivec2 a = turned ? ivec2(j, c) : ivec2(c, j), b = turned ? ivec2(j + 1, c) : ivec2(c, j + 1);
+                if (min(a.x, a.y) < 0 || max(b.x, b.y) > kTexels) {
+                    continue;
+                }
+                uvec2 one = scratch.v[(a.y + 1) * kKept + a.x + 1], other = scratch.v[(b.y + 1) * kKept + b.x + 1];
+                if (abs(heightOf(other) - heightOf(one)) < 0.4 * most) {
+                    continue;
+                }
+                uint seam = one.x >> (turned ? 20u : 26u) & 63u;
+                float place = float(j) + (seam == 63u ? 0.5 : float(seam) / 62.0);
+                if (abs(place - last - goes) < nearest) {
+                    nearest = abs(place - last - goes);
+                    found = place;
+                }
+            }
+            if (found < -1e8) {
+                break;
+            }
+            goes = k == 0 ? 0.0 : found - last;
+            last = found;
+            vec2 at = vec2(float(c) - first, found - from.y);
+            sum += vec4(at, at.x * at.x, at.x * at.y);
+            count += 1.0;
+        }
+    }
+    float wide = sum.z - sum.x * sum.x / max(count, 1.0);
+    return wide < 0.4 ? vec2(0.0) : vec2(atan((sum.w - sum.x * sum.y / count) / wide), count);
+}
+
+float heightAt(Scratch scratch, ivec2 q) {
+    q = clamp(q, ivec2(-1), ivec2(kTexels)) + 1;
+    return heightOf(scratch.v[q.y * kKept + q.x]);
+}
+
+// Writes the block over as one with an edge through it, if that is nearer to what is there.
+void packStep(Scratch scratch, Texels texels, int first, ivec2 at, float cell, float range) {
+    float h[25];
+    for (int i = 0; i < 25; ++i) {
+        h[i] = heightAt(scratch, at + ivec2(i % 5, i / 5));
+    }
+    // The largest jump, to the north or to the east.
+    float most = 0.0;
+    vec2 from = vec2(0.0);
+    bool east = false;
+    for (int i = 0; i < 20; ++i) {
+        float up = abs(h[i + 5] - h[i]), over = abs(h[(i % 5) * 5 + i / 5 + 1] - h[(i % 5) * 5 + i / 5]);
+        if (max(up, over) > most) {
+            most = max(up, over);
+            east = over > up;
+            from = east ? vec2(float(i / 5) + 0.5, float(i % 5)) : vec2(float(i % 5), float(i / 5) + 0.5);
+        }
+    }
+    if (most < 4.0 * cell) { // four heights will do: they are off by less than a texel
+        return;
+    }
+    // Which way the edge goes: from east to north.
+    vec2 start = vec2(at) + from, along = edgeGoes(scratch, false, start, most), up = edgeGoes(scratch, true, start.yx, most);
+    float angle = max(along.y, up.y) < 2.0 ? (east ? 1.5707963 : 0.0) : along.y >= up.y ? along.x : (up.x >= 0.0 ? 1.5707963 : -1.5707963) - up.x;
+    bool turned = abs(angle) > 0.7853982;
+    angle = turned ? (angle >= 0.0 ? 1.5707963 : -1.5707963) - angle : angle;
+    from = turned ? from.yx : from;
+    int next = turned ? 1 : 5, beside = turned ? 5 : 1;
+    ivec2 on = turned ? ivec2(1, 0) : ivec2(0, 1), aside = on.yx;
+    // Where it meets each of five lines, beyond the block too: the next one says the same there.
+    float rises = 0.0, goes = tan(angle);
+    int code[5];
+    for (int turn = 0; turn < 5; ++turn) {
+        int middle = clamp(int(from.x + 0.5), 0, 4), c = (middle + turn) % 5; // from where the jump is
+        float expected = from.y + goes * (float(c) - from.x), nearest = 2.5, found = -1e9;
+        for (int j = max(int(floor(expected)) - 2, -2); j <= min(int(floor(expected)) + 2, 5); ++j) {
+            ivec2 q = at + aside * c + on * j;
+            if (min(q.x, q.y) < -1 || max(q.x + on.x, q.y + on.y) > kTexels) {
+                continue;
+            }
+            float jump = heightAt(scratch, q + on) - heightAt(scratch, q);
+            if (abs(jump) < 0.4 * most || jump * rises < 0.0) {
+                continue;
+            }
+            uint seam = scratch.v[(q.y + 1) * kKept + q.x + 1].x >> (turned ? 20u : 26u) & 63u;
+            float place = float(j) + clamp(seam == 63u ? 0.5 : float(seam) / 62.0, 0.125, 0.875);
+            if (abs(place - expected) < nearest) {
+                nearest = abs(place - expected);
+                found = place;
+                rises = turn == 0 ? sign(jump) : rises;
+            }
+        }
+        if (found < -1e8) {
+            if (rises == 0.0) {
+                return;
+            }
+            // It isn't on this line: then all there is before it, or all beyond.
+            found = clamp(expected, -2.0, 5.9);
+            if (found > 0.0 && found < 4.0) {
+                float here = h[c * beside + 2 * next], near = h[middle * beside], far = h[middle * beside + 4 * next];
+                found = abs(here - near) < abs(here - far) ? 4.0 : 0.0;
+            }
+        }
+        int place = int(floor((found + 2.0) * 16.0 + 0.5));
+        code[c] = clamp(c == 0 || c == 4 ? place : (place + 1) & ~1, 0, c == 0 || c == 4 ? 127 : 126);
+    }
+    // In the inner corner lies the crack between the two: a texel of it, here and there, would only
+    // throw a comb of shadows. The side goes on there as it is one further.
+    for (int i = 0; i < 25; ++i) {
+        int c = turned ? i / 5 : i % 5, j = turned ? i % 5 : i / 5, away = 16 * j + 32 - code[c];
+        bool beyond = away >= 0;
+        if (beyond != (rises > 0.0) && (beyond ? away < 16 && j < 4 : away >= -16 && j > 0)) {
+            h[i] = h[i + (beyond ? next : -next)];
+        }
+    }
+    vec2 before = vec2(0.0), after = vec2(0.0);
+    for (int i = 0; i < 25; ++i) {
+        int c = turned ? i / 5 : i % 5, j = turned ? i % 5 : i / 5;
+        if (16 * j + 32 < code[c]) {
+            before += vec2(h[i], 1.0);
+        } else {
+            after += vec2(h[i], 1.0);
+        }
+    }
+    ivec2 levels = ivec2(floor(vec2(before.x / max(before.y, 1.0), after.x / max(after.y, 1.0)) / kDeepest * 2047.0 + 0.5));
+    if (before.y == 0.0 || after.y == 0.0 || float(levels.y - levels.x) * rises < 2.0) {
+        return;
+    }
+    vec2 sides = vec2(levels) / 2047.0 * kDeepest;
+    float off = 1e-4;
+    vec4 way[2] = vec4[2](vec4(0.0), vec4(0.0));
+    for (int i = 0; i < 16; ++i) {
+        int u = i & 3, v = i >> 2, c = turned ? v : u, j = turned ? u : v, side = 16 * j + 32 < code[c] ? 0 : 1;
+        off = max(off, abs(h[v * 5 + u] - sides[side]));
+        way[side] += vec4(ways[gl_LocalInvocationIndex + uint(u) + 8u * uint(v)], 1.0, 0.0);
+    }
+    if (off / 15.0 > range / 12.0) {
+        return;
+    }
+    vec2 first_ = way[0].z > 0.0 ? way[0].xy / way[0].z : way[1].xy / way[1].z, second = way[1].z > 0.0 ? way[1].xy / way[1].z : first_;
+    uint fine = uint(clamp(floor(-3.0 * log2(off)), 0.0, 31.0)), low = 0u, high = 0u;
+    float scale = exp2(-float(fine) / 3.0);
+    for (int i = 0; i < 16; ++i) {
+        int u = i & 3, v = i >> 2, c = turned ? v : u, j = turned ? u : v, side = 16 * j + 32 < code[c] ? 0 : 1;
+        uint share = uint(clamp((h[v * 5 + u] - sides[side]) / scale * 0.5 + 0.5, 0.0, 1.0) * 15.0 + 0.5);
+        low |= i < 8 ? share << (4 * i) : 0u;
+        high |= i < 8 ? 0u : share << (4 * (i - 8));
+    }
+    ivec4 both = ivec4(floor(clamp(vec4(first_, second), -1.0, 1.0) * 31.0 + 0.5)) & 63;
+    texels.v[first + 3] = uint(both.x | both.y << 6 | both.z << 12 | both.w << 18) | uint(int(floor(angle / 1.5707963 * 127.0 + 0.5)) & 255) << 24u;
+    texels.v[first + 4] = low;
+    texels.v[first + 5] = high;
+    texels.v[first + 6] = uint(max(levels.x, levels.y) * 16 & 0xFFF0) | (turned ? 1u : 0u) | (rises > 0.0 ? 2u : 0u) | (uint(min(levels.x, levels.y) * 16 & 0xFFF0) | fine >> 1u) << 16u | (fine & 1u) << 2u;
+    texels.v[first + 7] = uint(code[0]) | uint(code[1] >> 1) << 7u | uint(code[2] >> 1) << 13u | uint(code[3] >> 1) << 19u | uint(code[4]) << 25u;
+}
+
 void main() {
     make = LandMake(pc.make);
     Job job = Jobs(pc.jobs).jobs[gl_WorkGroupID.z];
     ivec2 p = min(ivec2(gl_GlobalInvocationID.xy), ivec2(kTexels - 1));
     Scratch scratch = Scratch(job.scratch);
     int k = (p.y + 1) * kKept + p.x + 1;
-    vec2 here = scratch.v[k];
-    vec4 colour = unpackUnorm4x8(floatBitsToUint(here.y));
+    float here = heightOf(scratch.v[k]);
+    vec4 colour = unpackUnorm4x8(scratch.v[k].y);
     bool plain = colour.a == 0.0; // its sides are no surface of their own
     float cell = job.cell / float(kEach);
-    float dx = slope(scratch.v[k - 1].x, here.x, scratch.v[k + 1].x, cell, job.cell, plain);
-    float dy = slope(scratch.v[k - kKept].x, here.x, scratch.v[k + kKept].x, cell, job.cell, plain);
+    float dx = slope(heightOf(scratch.v[k - 1]), here, heightOf(scratch.v[k + 1]), cell, plain);
+    float dy = slope(heightOf(scratch.v[k - kKept]), here, heightOf(scratch.v[k + kKept]), cell, plain);
     // The surface is the smooth land and `height` out of it: how it goes on to the east and to the
     // north, the turning of that way with it.
     vec2 xz = vec2(job.x + float(p.x) * cell, -(job.y + float(p.y) * cell));
@@ -143,13 +313,13 @@ void main() {
     vec3 east = vec3(1.0, f.rise.x, 0.0) + f.out_ * dx, north = vec3(0.0, -f.rise.y, -1.0) + f.out_ * dy;
     uint row = gl_LocalInvocationID.y * 8u, column = gl_LocalInvocationID.x;
     if (all(lessThan(gl_WorkGroupID.xy * 8u + 8u, uvec2(kTexels)))) { // (the last group is one texel wide)
-        east += here.x * (outs[row + 7u] - outs[row]) / (7.0 * cell);
-        north += here.x * (outs[56u + column] - outs[column]) / (7.0 * cell);
+        east += here * (outs[row + 7u] - outs[row]) / (7.0 * cell);
+        north += here * (outs[56u + column] - outs[column]) / (7.0 * cell);
     }
     vec3 n = normalize(cross(east, north));
     colours[gl_LocalInvocationIndex] = colour;
     ways[gl_LocalInvocationIndex] = octahedral(vec3(n.x, -n.z, n.y));
-    heights[gl_LocalInvocationIndex] = here.x;
+    heights[gl_LocalInvocationIndex] = here;
     barrier();
     ivec2 whole = ivec2(gl_GlobalInvocationID.xy);
     if (all(lessThan(whole, ivec2(kTexels))) && ((whole.x | whole.y) & (kEach - 1)) == 0) {
@@ -170,7 +340,7 @@ void main() {
             float top = -1e9;
             for (int j = whole.y; j <= min(whole.y + each, kTexels - 1); ++j) {
                 for (int i = whole.x; i <= min(whole.x + each, kTexels - 1); ++i) {
-                    top = max(top, scratch.v[(j + 1) * kKept + i + 1].x);
+                    top = max(top, heightOf(scratch.v[(j + 1) * kKept + i + 1]));
                 }
             }
             ivec2 c = whole / each;
@@ -181,7 +351,7 @@ void main() {
         float top = -1e9;
         for (int j = 0; j < kTexels; j += 2) { // (what is a texel wide may be missed: the walk only ends a little early)
             for (int i = 0; i < kTexels; i += 2) {
-                top = max(top, scratch.v[(j + 1) * kKept + i + 1].x);
+                top = max(top, heightOf(scratch.v[(j + 1) * kKept + i + 1]));
             }
         }
         Texels(job.texels).v[above + 33 * 33 + 9 * 9] = floatBitsToUint(top);
@@ -226,5 +396,6 @@ void main() {
     texels.v[first + 5] = shares(y);
     texels.v[first + 6] = packSnorm2x16(vec2(lowest, highest) / kDeepest);
     texels.v[first + 7] = shares(h);
+    packStep(scratch, texels, first, whole, cell, highest - lowest);
 }
 #endif

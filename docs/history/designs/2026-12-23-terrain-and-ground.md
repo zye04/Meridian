@@ -474,6 +474,18 @@ written in the land's file, measured by a script, and should be measured on load
 - Soil ends on rock as a thick round lip: `groundAt` takes the higher of the two.
 - The reference tracer (`--reference`) saw most tiles of the land not at all, since it had none of the four kinds of rays. It has now, with the plants, and with none of the played tracer's short cuts (`PATH_TRUTH`).
 
+## Ledges seen from above (2026-12-23, late)
+- **Heights in blocks of four steps can't hold a jump.** Where a ledge of 1.5 m lies within a block of 4 x 4 texels, all was rounded to half a metre: bristles, grooves, square holes. Such a block now says **where the edge runs** (land_tile.comp
+  `packStep`): how far along on five lines, up to two texels beyond the block, so that its neighbours say the same; which way it goes, found by following it over up to 17 lines; the height and the direction of both sides, and each texel's
+  difference from its side. In the same 32 bytes. The recipe tells how far on the next seam is, so the edge lies between texels where it belongs.
+- **The face between the two sides** (`reliefStep`) has its own direction, and wears the rock's scan at its place in space, in the tint of the rock it is of. Nothing is drawn out.
+- Learned on the way: four texels give no direction (the face is a metre for a texel of the edge: stripes in a low sun); lines cut off at a block's border leave fins that throw bars of shadow; a shader's cost was mostly the same code
+  copied in many times (`[[dont_unroll]]`, one way to read a height: 2.3 ms became 0.3 to 0.6).
+- Shape between levels as before (99.9 % within 0.9 to 1.4 pixels). Looked at from above at the cliff, and at six steep places high up chosen by chance.
+- **It costs 0.5 to 1.4 ms:** to the cliff 15.9, 14.8, 15.8; meadow 16.0, 16.2, 16.5; river 17.7. To be won back.
+
+Open: two ledges within one block are still rough (fine combs on thin beds); teeth at the foot of walls the sun grazes; the tops are bare and clean, real ones carry rubble and dust; soil still ends in a thick lip.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

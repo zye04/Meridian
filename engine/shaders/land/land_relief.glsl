@@ -7,6 +7,7 @@
 // square it crosses it in one step, so it may go far and still miss nothing.)
 #ifndef LAND_RELIEF_GLSL
 #define LAND_RELIEF_GLSL
+#extension GL_EXT_control_flow_attributes : enable
 
 const float kReliefDeepest = 8.0; // m, as kDeepest in land_tile.comp
 const int kReliefSteps = 24, kReliefSunSteps = 14, kReliefBounceSteps = 6; // bounced light is soft: what is near counts
@@ -16,41 +17,75 @@ const float kReliefFar = 160.0;     // and before what is in the way is left to 
 // The camera's rays look closely; bounced light takes the triangles for the surface.
 bool reliefSeen = false;
 
-float reliefTexel(TileTexels texels, ivec2 place) {
-    uvec2 p = uvec2(clamp(place, 0, int(kTileTexels) - 1));
-    uint block = ((p.y >> 2u) * kTileBlocks + (p.x >> 2u)) * 8u;
-    vec2 ends = unpackSnorm2x16(texels.v[block + 6u]) * kReliefDeepest;
-    return mix(ends.x, ends.y, float((texels.v[block + 7u] >> (2u * ((p.y & 3u) * 4u + (p.x & 3u)))) & 3u) / 3.0);
+// The heights of a block of 4 x 4 texels. Where the surface jumps within it, it is told where the
+// edge runs (packStep, land_tile.comp): on both sides of it the surface is whole, and between
+// them stands a face as sharp and as straight as the edge is.
+struct ReliefBlock {
+    vec2 ends;   // the least and the most of it; with an edge, the higher side and the lower one
+    uint bits;   // where between them each texel is; or how far on the edge is
+    uint kind;   // with an edge: more about it
+};
+bool reliefHasEdge(ReliefBlock b) { return b.ends.x > b.ends.y; }
+ReliefBlock reliefBlock(TileTexels texels, uint block) {
+    ReliefBlock b;
+    b.kind = texels.v[block + 6u];
+    b.bits = texels.v[block + 7u];
+    ivec2 ends = ivec2(bitfieldExtract(int(b.kind), 0, 16), int(b.kind) >> 16);
+    b.ends = ends.x > ends.y ? vec2(ends >> 4) * (kReliefDeepest / 2047.0) : max(vec2(ends) / 32767.0, -1.0) * kReliefDeepest;
+    return b;
 }
-
-// The surface's height at a place on the tile, in texels, and how it goes on to either side.
-vec3 reliefAt(TileTexels texels, vec2 at) {
-    ivec2 corner = ivec2(floor(at));
-    vec2 f = at - vec2(corner);
-    float a, b, c, d;
-    if (all(lessThan(corner & 3, ivec2(3))) && all(greaterThanEqual(corner, ivec2(0))) && all(lessThan(corner, ivec2(512)))) { // mostly all in one block
-        uint block = (uint(corner.y >> 2) * kTileBlocks + uint(corner.x >> 2)) * 8u, bits = texels.v[block + 7u] >> (2u * uint((corner.y & 3) * 4 + (corner.x & 3)));
-        vec2 ends = unpackSnorm2x16(texels.v[block + 6u]) * kReliefDeepest;
-        vec4 share = vec4(ends.x) + (ends.y - ends.x) / 3.0 * vec4(bits & 3u, (bits >> 2u) & 3u, (bits >> 8u) & 3u, (bits >> 10u) & 3u);
-        a = share.x;
-        b = share.y;
-        c = share.z;
-        d = share.w;
-    } else {
-        a = reliefTexel(texels, corner);
-        b = reliefTexel(texels, corner + ivec2(1, 0));
-        c = reliefTexel(texels, corner + ivec2(0, 1));
-        d = reliefTexel(texels, corner + 1);
-    }
-    return vec3(mix(mix(a, b, f.x), mix(c, d, f.x), f.y), mix(b - a, d - c, f.y), mix(c - a, d - b, f.x));
+uint reliefBlockAt(vec2 at) { // the block a place is in
+    uvec2 c = uvec2(clamp(at * 0.25, vec2(0.0), vec2(128.0)));
+    return (c.y * kTileBlocks + c.x) * 8u;
 }
-
-// A height within one block of 4 x 4 texels, read once for all a ray needs there. `at`: from its corner.
+bool reliefTurned(ReliefBlock b) { return (b.kind & 1u) != 0u; } // the edge runs north, not east
+bool reliefRises(ReliefBlock b) { return (b.kind & 2u) != 0u; }  // its higher side lies beyond it
+float reliefFine(ReliefBlock b) { return exp2(-float((b.kind >> 15u & 30u) | (b.kind >> 2u & 1u)) / 3.0); }
+// How far on the edge is at a place along the block, both in texels from its corner.
+float reliefLine(ReliefBlock b, uint i) { // 0 to 4; the edge may be up to two texels before the block, or beyond it
+    return float(i == 0u ? b.bits & 127u : i == 4u ? b.bits >> 25u : (b.bits >> (6u * i + 1u) & 63u) << 1u) / 16.0 - 2.0;
+}
+float reliefEdge(ReliefBlock b, float along) {
+    float c = clamp(along, 0.0, 3.999);
+    uint i = uint(c);
+    return mix(reliefLine(b, i), reliefLine(b, i + 1u), c - float(i));
+}
+float reliefSide(ReliefBlock b, vec2 at) { // the height of the side a place is on
+    vec2 q = reliefTurned(b) ? at.yx : at;
+    return (q.y >= reliefEdge(b, q.x)) == reliefRises(b) ? b.ends.x : b.ends.y;
+}
+// With an edge: how far off its side's height the four texels around a place are, -1 to 1.
+vec4 reliefOff(uvec2 fine, uvec2 first) {
+    uint row = first.y * 4u + first.x, low = row < 8u ? fine.x : fine.y, high = row + 4u < 8u ? fine.x : fine.y;
+    return vec4(low >> (4u * (row & 7u)) & 15u, low >> (4u * (row + 1u & 7u)) & 15u, high >> (4u * (row + 4u & 7u)) & 15u, high >> (4u * (row + 5u & 7u)) & 15u) / 7.5 - 1.0;
+}
+float reliefOffAt(uvec2 fine, vec2 at) {
+    vec2 p = clamp(at, 0.0, 2.999), f = fract(p);
+    vec4 off = reliefOff(fine, uvec2(p));
+    return mix(mix(off.x, off.y, f.x), mix(off.z, off.w, f.x), f.y);
+}
+// Without: a height within the block, for all a ray needs there. `at`: from its corner.
 float reliefIn(vec2 ends, uint bits, vec2 at) {
     vec2 p = clamp(at, 0.0, 2.999), f = fract(p);
     uint from = bits >> (2u * (uint(p.y) * 4u + uint(p.x)));
     vec4 share = vec4(from & 3u, (from >> 2u) & 3u, (from >> 8u) & 3u, (from >> 10u) & 3u);
     return ends.x + (ends.y - ends.x) / 3.0 * mix(mix(share.x, share.y, f.x), mix(share.z, share.w, f.x), f.y);
+}
+
+// The surface's height at a place on the tile, in texels, and how it goes on to either side (beside
+// an edge, on its own side of it).
+vec3 reliefAt(TileTexels texels, vec2 at) {
+    uint block = reliefBlockAt(at);
+    ReliefBlock b = reliefBlock(texels, block);
+    vec2 within = at - floor(clamp(at * 0.25, vec2(0.0), vec2(128.0))) * 4.0, p = clamp(within, 0.0, 2.999), f = fract(p);
+    vec4 h;
+    if (reliefHasEdge(b)) {
+        h = reliefSide(b, within) + reliefFine(b) * reliefOff(uvec2(texels.v[block + 4u], texels.v[block + 5u]), uvec2(p));
+    } else {
+        uint bits = b.bits >> (2u * (uint(p.y) * 4u + uint(p.x)));
+        h = b.ends.x + (b.ends.y - b.ends.x) / 3.0 * vec4(bits & 3u, (bits >> 2u) & 3u, (bits >> 8u) & 3u, (bits >> 10u) & 3u);
+    }
+    return vec3(mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y), mix(h.y - h.x, h.w - h.z, f.y), mix(h.z - h.x, h.w - h.y, f.x));
 }
 
 // The smooth land under a place on a tile.
@@ -106,12 +141,12 @@ bool reliefWalk(LandTile tile, vec3 from, vec3 direction, mat3 into, int level, 
         float ahead = min(max(min(to.x, to.y), 0.0) + 0.02 / fast, 2.0 * kReliefDeepest / max(abs(way.z), 1e-3));
         uvec2 c = uvec2(square);
         float highest;
-        vec2 ends;
+        ReliefBlock b;
         uint block;
         if (level == 0) {
             block = (min(c.y, 128u) * kTileBlocks + min(c.x, 128u)) * 8u;
-            ends = unpackSnorm2x16(tile.texels.v[block + 6u]) * kReliefDeepest;
-            highest = ends.y;
+            b = reliefBlock(tile.texels, block);
+            highest = reliefHasEdge(b) ? b.ends.x + reliefFine(b) : b.ends.y;
         } else {
             highest = uintBitsToFloat(tile.texels.v[kAbove + (level == 1 ? c.y * 33u + c.x : 33u * 33u + c.y * 9u + c.x)]);
         }
@@ -121,24 +156,38 @@ bool reliefWalk(LandTile tile, vec3 from, vec3 direction, mat3 into, int level, 
                 continue;
             }
             // Texel by texel.
-            float n = clamp(ceil(ahead * fast * 0.6), 1.0, 4.0), before = 0.0; // (a texel is less than a pixel of what is traced)
-            uint bits = tile.texels.v[block + 7u];
+            float n = clamp(ceil(ahead * fast * 0.6), 1.0, 4.0), before = 0.0, met = ahead / n; // (a texel is less than a pixel of what is traced)
             vec2 within = at.xy - square * 4.0;
-            for (float k = 1.0; k <= n; ++k) {
-                float s = ahead * k / n;
-                if (at.z + way.z * s < reliefIn(ends, bits, within + way.xy * s)) {
-                    for (int h = 0; h < 3; ++h) {
-                        float m = 0.5 * (before + s);
-                        if (at.z + way.z * m < reliefIn(ends, bits, within + way.xy * m)) {
-                            s = m;
-                        } else {
-                            before = m;
-                        }
-                    }
-                    at += way * before;
-                    return true;
+            bool edge = reliefHasEdge(b), found = false;
+            uvec2 fine = edge ? uvec2(tile.texels.v[block + 4u], tile.texels.v[block + 5u]) : uvec2(0u);
+            float much = edge ? reliefFine(b) : 0.0;
+            // Step by step until it is under the surface, then halfway back and forth.
+            int left = int(n), halves = edge ? 4 : 3;
+            [[dont_unroll]] for (int k = 0; k < 8 && (found ? halves > 0 : left > 0); ++k) {
+                float s = found ? 0.5 * (before + met) : met;
+                vec2 p = within + way.xy * s;
+                float height;
+                if (edge) {
+                    height = reliefSide(b, p) + much * reliefOffAt(fine, p);
+                } else {
+                    height = reliefIn(b.ends, b.bits, p);
                 }
-                before = s;
+                bool under = at.z + way.z * s < height;
+                if (found) {
+                    --halves;
+                    met = under ? s : met;
+                    before = under ? before : s;
+                } else if (under) {
+                    found = true;
+                } else {
+                    --left;
+                    before = s;
+                    met = s + ahead / n;
+                }
+            }
+            if (found) {
+                at += way * before;
+                return true;
             }
         } else if (level < 2) {
             ++level;
@@ -169,6 +218,38 @@ vec3 reliefOut;
 vec3 reliefFace;         // the way the surface looks
 float reliefWall = 0.0; // 1: an upright face
 
+// Whether a place on the surface is on the face of a step, between its two sides: which way the
+// face looks in the world, and on the tile the way to its higher side and the way along it.
+bool reliefStep(TileTexels texels, float step_, vec3 at, ReliefGround g, out vec3 face, out vec2 higher, out vec2 along) {
+    face = g.out_;
+    higher = along = vec2(0.0);
+    vec2 within = at.xy - floor(at.xy * 0.25) * 4.0, beyond = vec2(lessThan(vec2(3.6), within)) - vec2(lessThan(within, vec2(0.4)));
+    [[dont_unroll]] for (int k = 0; k < 3; ++k) { // by a block's border the edge may be the next one's
+        vec2 aside = k == 0 ? vec2(0.0) : k == 1 ? vec2(0.0, beyond.y) : vec2(beyond.x, 0.0);
+        if (k > 0 && aside == vec2(0.0)) {
+            continue;
+        }
+        vec2 corner = clamp(floor(at.xy * 0.25) + aside, vec2(0.0), vec2(128.0));
+        uint block = (uint(corner.y) * kTileBlocks + uint(corner.x)) * 8u;
+        ReliefBlock b = reliefBlock(texels, block);
+        bool turned = reliefTurned(b);
+        vec2 q = at.xy - 4.0 * corner;
+        q = turned ? q.yx : q;
+        if (!reliefHasEdge(b) || abs(q.y - reliefEdge(b, q.x)) > 0.4 || at.z > b.ends.x - 0.5 * step_ || at.z < b.ends.y + 0.5 * step_) {
+            continue;
+        }
+        float goes = float(int(texels.v[block + 3u]) >> 24) / 127.0 * 1.5707963;
+        along = vec2(cos(goes), sin(goes));
+        higher = vec2(-along.y, along.x) * (reliefRises(b) ? 1.0 : -1.0);
+        along = turned ? along.yx : along;
+        higher = turned ? higher.yx : higher;
+        face = normalize(cross(g.world[0] * along.x + g.world[1] * along.y, g.out_));
+        face = dot(face, g.world[0] * higher.x + g.world[1] * higher.y) > 0.0 ? -face : face;
+        return true;
+    }
+    return false;
+}
+
 float reliefHighest(TileTexels texels, vec2 at) { // of the 16 x 16 texels around a place
     uvec2 c = uvec2(clamp(at / 16.0, vec2(0.0), vec2(32.0)));
     return uintBitsToFloat(texels.v[kTileBlocks * kTileBlocks * 8u + 65u * 65u * 3u + c.y * 33u + c.x]);
@@ -192,7 +273,7 @@ vec3 reliefHit(LandTile tile, vec3 at, vec3 direction, float behind, out ReliefG
     vec3 found = at - way * back;
     // It has to begin outside: beside an upright face that may be nearer, or further off.
     const float kElse[4] = float[4](0.45, 0.15, 1.8, 3.0);
-    for (int i = 0; i < 4 && found.z < reliefAt(tile.texels, found.xy).x; ++i) {
+    [[dont_unroll]] for (int i = 0; i < 4 && found.z < reliefAt(tile.texels, found.xy).x; ++i) {
         found = at - way * min(max(back, 4.0 / fast) * kElse[i], 0.9 * behind);
     }
     back = dot(at - found, way) / max(dot(way, way), 1e-8);

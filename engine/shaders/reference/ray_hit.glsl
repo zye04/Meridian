@@ -70,19 +70,28 @@ void tileTexel(uvec2 list, vec2 at, out vec4 colour, out vec2 way) {
     way = vec2(0.0);
     uint read = ~0u, shares[3];
     vec4 from, to, ways;
+    bool edge;
+    TileTexels texels = TileTexels(list);
     for (int k = 0; k < 4; ++k) {
         uvec2 place = uvec2(clamp(corner + ivec2(k & 1, k >> 1), 0, int(kTileTexels) - 1));
         uint block = ((place.y >> 2u) * kTileBlocks + (place.x >> 2u)) * 8u;
         if (block != read) {
             read = block;
-            TileTexels texels = TileTexels(list);
             from = unpackUnorm4x8(texels.v[block]);
             to = unpackUnorm4x8(texels.v[block + 1u]);
-            ways = unpackSnorm4x8(texels.v[block + 3u]);
+            uint both = texels.v[block + 3u], ends = texels.v[block + 6u];
             shares = uint[3](texels.v[block + 2u], texels.v[block + 4u], texels.v[block + 5u]);
+            edge = bitfieldExtract(int(ends), 0, 16) > int(ends) >> 16;
+            ways = edge ? vec4(bitfieldExtract(int(both), 0, 6), bitfieldExtract(int(both), 6, 6), bitfieldExtract(int(both), 12, 6), bitfieldExtract(int(both), 18, 6)) / 31.0 : unpackSnorm4x8(both);
         }
         uint bit = 2u * ((place.y & 3u) * 4u + (place.x & 3u));
         vec3 share = vec3((shares[0] >> bit) & 3u, (shares[1] >> bit) & 3u, (shares[2] >> bit) & 3u) / 3.0;
+        if (edge) { // a direction for either side of it
+            ReliefBlock relief = reliefBlock(texels, block);
+            vec2 q = vec2(place & 3u);
+            q = reliefTurned(relief) ? q.yx : q;
+            share.yz = vec2(q.y >= reliefEdge(relief, q.x) ? 1.0 : 0.0);
+        }
         float weight = ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y);
         vec4 c = mix(from, to, share.x);
         colour += weight * vec4(c.rgb * c.rgb, 2.0 * c.a);
@@ -98,11 +107,18 @@ vec3 unpackRockMean(LandTile tile) {
 
 // The land at `local`, from its tile's place, and `at` on the tile in texels; `normal`: the
 // surface's as it lies there, then with its grain. `longest`: how far a texel is drawn out there.
-// Where that is much, on the sides of blocks, the scan is worn as seen from the side.
-void landTexel(LandTile tile, vec3 local, vec2 at, float longest, inout vec3 normal, out vec3 colour, out float stone) {
-    vec4 front;
+// Where that is much, on the sides of blocks, the scan is worn as seen from the side. `higher`,
+// `along`: where the place is on the face of a step, which has no texels of its own: the rock it
+// is of lies on its higher side, and its colour is what that has over some way along the edge.
+void landTexel(LandTile tile, vec3 local, vec2 at, vec2 higher, vec2 along, float longest, inout vec3 normal, out vec3 colour, out float stone) {
+    vec4 front = vec4(0.0);
     vec2 way;
-    tileTexel(uvec2(tile.texels), at, front, way);
+    bool face = along != vec2(0.0);
+    [[dont_unroll]] for (int k = face ? -1 : 0; k <= (face ? 1 : 0); ++k) {
+        vec4 one;
+        tileTexel(uvec2(tile.texels), face ? at + 2.0 * higher + 6.0 * float(k) * along : at, one, way);
+        front += face ? one / 3.0 : one;
+    }
     vec3 n = fromOctahedral(way), frontNormal = vec3(n.x, n.z, -n.y);
     colour = front.rgb;
     stone = front.a;
@@ -230,14 +246,20 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     }
     vec3 lies = reliefAt(tile.texels, at.xy);
     float steep = length(lies.yz) / (tile.step * tile.drawn);
-    if (hit.tile != 0u) {
+    vec3 face;
+    vec2 higher = vec2(0.0), along = vec2(0.0);
+    bool onStep = hit.tile != 0u && reliefStep(tile.texels, tile.step, at, g, face, higher, along);
+    if (hit.tile != 0u && !onStep) {
         // An upright face is a texel or two wide on the tile, and a stair where it runs across them:
         // it looks the way it goes over several.
         reliefWall = smoothstep(1.5, 4.0, steep);
         if (reliefWall > 0.0) {
             const float kOver = 2.5;
-            vec2 wide = vec2(reliefAt(tile.texels, at.xy + vec2(kOver, 0.0)).x - reliefAt(tile.texels, at.xy - vec2(kOver, 0.0)).x,
-                             reliefAt(tile.texels, at.xy + vec2(0.0, kOver)).x - reliefAt(tile.texels, at.xy - vec2(0.0, kOver)).x) / (2.0 * kOver);
+            vec2 wide = vec2(0.0);
+            [[dont_unroll]] for (int k = 0; k < 4; ++k) {
+                vec2 to = k < 2 ? vec2(k == 0 ? 1.0 : -1.0, 0.0) : vec2(0.0, k == 2 ? 1.0 : -1.0);
+                wide += to * (reliefAt(tile.texels, at.xy + kOver * to).x / (2.0 * kOver));
+            }
             // Between two heights there are only so many directions; the triangles', each the mean of
             // many texels, know it better, unless this is but a crack in something flat.
             float much = max(length(wide), 1e-6), broad = length(g.rise);
@@ -245,9 +267,9 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
             lies.yz = mix(lies.yz, wide, reliefWall);
         }
     }
-    hit.normal = normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
+    hit.normal = onStep ? face : normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
     float stone;
-    landTexel(tile, hit.position - corner, at.xy, 1.0 / max(dot(hit.normal, g.out_), 0.05), hit.normal, hit.tint, stone);
+    landTexel(tile, hit.position - corner, at.xy, higher, along, onStep ? 1e3 : 1.0 / max(dot(hit.normal, g.out_), 0.05), hit.normal, hit.tint, stone);
     hit.ground = stone < 0.6; // nothing grows on bare rock
     hit.solid = landSolid(smoothstep(0.4, 0.7, stone));
     if (dot(hit.geometricNormal, direction) > 0.0) {
@@ -255,7 +277,8 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     }
     // In the relief it is the surface's own that counts.
     if (hit.tile != 0u && dot(lies.yz, lies.yz) >= 0.0) {
-        vec3 own = normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
+        vec3 own = onStep ? face : normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
+        reliefWall = onStep ? 1.0 : reliefWall;
         hit.geometricNormal = dot(own, direction) < 0.0 ? own : hit.geometricNormal;
         reliefFace = own;
     }
