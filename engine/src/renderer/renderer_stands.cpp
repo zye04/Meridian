@@ -80,6 +80,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     std::ranges::copy(kind.debris, to.debris);
     std::ranges::copy(kind.look, to.look);
     to.wide = kind.wide;
+    to.dense = kind.dense;
     std::ranges::copy(kind.water, to.water);
     std::ranges::copy(kind.stream, to.stream);
     std::ranges::copy(kind.altitude, to.altitude);
@@ -106,6 +107,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
       one.low = middle - half;
       one.high = middle + half;
       one.structure = mesh.blas.address;
+      std::ranges::copy(to.meshCount / to.levels < kind.looks.size() ? kind.looks[to.meshCount / to.levels] : kind.look, one.look);
       const uint32_t mask = mesh.alphaMode == AlphaMode::Blend ? kNonCasterMask : kShadowCasterMask | kWholeMask;
       if (item.mesh.index >= kStandMeshes) {
         throw std::runtime_error("too many meshes for what stands on the land");
@@ -155,6 +157,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
 }
 
 VkDeviceAddress Renderer::Impl::standTints() const { return stands ? stands->tints.address : 0; }
+VkDeviceAddress Renderer::Impl::standShapes() const { return stands ? stands->meshes.address : 0; }
 std::pair<VkDeviceAddress, uint32_t> Renderer::Impl::standKinds() const {
   return stands ? std::pair{stands->stands.address, static_cast<uint32_t>(stands->kinds.size())} : std::pair{VkDeviceAddress{0}, 0u};
 }

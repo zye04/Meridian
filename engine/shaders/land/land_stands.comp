@@ -12,20 +12,12 @@ layout(set = 0, binding = 1) uniform sampler2D textures[];
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-struct StandMesh { // must match GpuStandMesh
-    vec4 rows[3];
-    uvec2 structure;
-    float low, high; // along y
-    uint customIndex;
-    uint spare[3];
-};
 struct TlasInstance {
     vec4 rows[3];
     uint customIndexMask;
     uint sbtOffsetFlags;
     uvec2 blasAddress;
 };
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandMeshes { StandMesh v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Records { TlasInstance v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counter { uint count; };
 
@@ -73,15 +65,18 @@ void main() {
         return;
     }
     float land = landAt(p);
-    if (one.luck >= standShare(s, push.stand, p, causesAt(p), land)) {
+    if (one.luck >= standShare(s, push.stand, p, causesAt(p), land, true)) {
         return;
     }
     float far = distance(vec3(p.x, land, p.y), push.eye);
     if (far >= range) {
         return;
     }
-    // It grows out of nothing where it is as small as a pixel or two.
-    float scale = size * (1.0 - smoothstep(0.85, 1.0, far / range));
+    uint seen = seenBy(key, far / range);
+    if (seen == 0u) {
+        return;
+    }
+    float scale = size;
     float ground = land + (far < 110.0 ? groundAt(p, land, clamp(0.25 * size, 0.02, 0.5)).height : 0.05);
 
     float reach = max(0.5 * size, 0.5 * make.heightsSpacing);
@@ -94,7 +89,7 @@ void main() {
     vec3 right = normalize(cross(up, vec3(sin(yaw), 0.0, cos(yaw))));
     mat3 turn = scale * mat3(right, up, cross(right, up));
 
-    uint shapes = s.meshCount / s.levels, shape = min(uint(chance(key, 9u) * float(shapes)), shapes - 1u);
+    uint shape = shapeOf(s, key);
     // Where one turns simpler differs a little from the next: no line runs through a meadow.
     float simpler = log2(max(far / (s.fine * size), 1e-3)) + 1.0 + 0.4 * (chance(key, 10u) - 0.5);
     StandMesh mesh = push.meshes.v[s.firstMesh + shape * s.levels + uint(clamp(simpler, 0.0, float(s.levels) - 1.0))];
@@ -110,7 +105,13 @@ void main() {
     for (int row = 0; row < 3; ++row) {
         record.rows[row] = vec4(linear[0][row], linear[1][row], linear[2][row], origin[row]);
     }
-    record.customIndexMask = mesh.customIndex;
+    uint mask = mesh.customIndex >> 24;
+    if (seen != kAllSee) {
+        mask = seen;
+    } else if (s.uneven > 0.0 && far > kPlantsBounce) {
+        mask &= ~0x08u; // kWholeMask
+    }
+    record.customIndexMask = (mesh.customIndex & 0xFFFFFFu) | (mask << 24);
     record.sbtOffsetFlags = 0x01000000u; // faces are not culled
     record.blasAddress = mesh.structure;
     push.records.v[at] = record;

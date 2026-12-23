@@ -39,6 +39,10 @@ const float kFarShadowDistance = 4000.0;
 // Alpha-masked geometry is non-opaque in the acceleration structure, so the
 // ray query reports each candidate hit; we accept it only where the base
 // color alpha times the vertex alpha (COLOR_0) passes the material's cutoff.
+// How wide the ray being traced is where it starts, and how much wider a metre on: leaves are
+// tested at that size. 0, 0: at their finest.
+vec2 alphaCone = vec2(0.0);
+
 bool alphaTestCandidate(rayQueryEXT query) {
     HitTriangle triangle =
         hitTriangle(pc.scene, rayQueryGetIntersectionInstanceCustomIndexEXT(query, false),
@@ -57,7 +61,12 @@ bool alphaTestCandidate(rayQueryEXT query) {
     Material m = pc.scene.materials.materials[mesh.materialIndex];
     float alpha = m.baseColorFactor.a * (w.x * v0.alpha + w.y * v1.alpha + w.z * v2.alpha);
     if (m.baseColorTexture != kNoTexture) {
-        alpha *= textureLod(textures[nonuniformEXT(m.baseColorTexture)], uv, 0.0).a;
+        float level = 0.0;
+        if (alphaCone.x + alphaCone.y > 0.0) {
+            float texels = float(textureSize(textures[nonuniformEXT(m.baseColorTexture)], 0).x) * mesh.uvPerMetre;
+            level = max(log2(max((alphaCone.x + alphaCone.y * rayQueryGetIntersectionTEXT(query, false)) * texels, 1e-6)), 0.0);
+        }
+        alpha *= textureLod(textures[nonuniformEXT(m.baseColorTexture)], uv, level).a;
     }
     return alpha >= m.alphaCutoff;
 }

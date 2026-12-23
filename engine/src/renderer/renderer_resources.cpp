@@ -751,6 +751,15 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   // culling. The box also quantizes the vertices.
   const VertexQuantization quantization = vertexQuantization(data.vertices);
   MeshInfo info;
+  { // what a leaf's texture level is found from (alphaTestCandidate)
+    double surface = 0.0, picture = 0.0;
+    for (size_t i = 0; i + 2 < data.indices.size(); i += 3) {
+      const Vertex &a = data.vertices[data.indices[i]], &b = data.vertices[data.indices[i + 1]], &c = data.vertices[data.indices[i + 2]];
+      surface += length(cross(b.position - a.position, c.position - a.position));
+      picture += std::abs((b.uvX - a.uvX) * (c.uvY - a.uvY) - (b.uvY - a.uvY) * (c.uvX - a.uvX));
+    }
+    info.uvPerMetre = static_cast<float>(std::sqrt(picture / std::max(surface, 1e-12)));
+  }
   info.boundsCenter = quantization.center;
   info.halfExtent = quantization.halfExtent;
   for (int k = 0; k < 2; ++k) {

@@ -913,8 +913,10 @@ struct MeshInfo {
   // uv = uvOffset + uvScale * the vertex's unorm16 pair (vertex_pack.h).
   float uvOffset[2] = {0.0f, 0.0f};
   float uvScale[2] = {1.0f, 1.0f};
+  float uvPerMetre = 0.0f; // on average over its surface, at size 1
+  float spare[3] = {};
 };
-static_assert(sizeof(MeshInfo) == 80);
+static_assert(sizeof(MeshInfo) == 96);
 
 // Must match ClusterInfo in common.glsl. See meridian::Cluster.
 struct ClusterInfo {
@@ -1264,17 +1266,18 @@ struct GpuLandLook {
   float wearMetres = 1.0f;
   VkDeviceAddress causes = 0; // GroundCover::causeTexels()
   VkDeviceAddress kinds = 0;  // GpuStand, all that stands on it
-  uint32_t kindCount = 0, spare = 0;
+  uint32_t kindCount = 0;
+  float seen = 1.0f; // LandSettings::standsSeen
+  VkDeviceAddress shapes = 0; // GpuStandMesh
 };
-static_assert(sizeof(GpuLandLook) == 96);
+static_assert(sizeof(GpuLandLook) == 104);
 // Must match land_stands.comp.
 struct GpuStand {
   float every = 1, often = 1, low = 1, high = 1, seen = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
   uint32_t firstMesh = 0, meshCount = 0;
   uint32_t levels = 1;
   float fine = 4;
-  float uneven = 0;
-  uint32_t spare = 0;
+  float uneven = 0, dense = 1;
   float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
   float look[3] = {}, wide = 0;
 };
@@ -1283,7 +1286,8 @@ struct GpuStandMesh {
   std::array<std::array<float, 4>, 3> rows{};
   VkDeviceAddress structure = 0;
   float low = 0, high = 0;
-  uint32_t customIndex = 0, spare[3] = {};
+  uint32_t customIndex = 0;
+  float look[3] = {};
 };
 static_assert(sizeof(GpuStandMesh) == 80);
 struct GpuStandPush {

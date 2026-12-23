@@ -198,6 +198,7 @@ struct LandStream {
 
   // Fixed while the land is.
   std::vector<Buffer> owned;
+  float seen = 1.0f; // what the far view knows of LandSettings::standsSeen
   Buffer make, look, wear, table, scratch, corners, jobs, buildScratch, sheets, staging;
   std::array<Buffer, kFramesInFlight> records;
   Pool texels, geometry, structures, stagingPool;
@@ -399,6 +400,7 @@ void LandStream::makeGpuData() {
   }
   lookData.colours = giveAll(farColours).address;
   lookData.stands = r.standTints();
+  lookData.shapes = r.standShapes();
   wear = giveAll(wearTexels);
   lookData.wear = wear.address;
   lookData.wearSize = rock->worn().size() >> finest;
@@ -1387,6 +1389,12 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
     return;
   }
   LandStream &l = *land;
+  if (l.seen != landSettings.standsSeen) { // the far view paints what isn't there any more
+    l.seen = landSettings.standsSeen;
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, seen), sizeof(float), &l.seen);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
+  }
   l.eye = camera.position;
   l.forward = camera.forward();
   // Texels are about a pixel of the finished picture, triangles four.

@@ -1089,6 +1089,7 @@ struct Renderer::Impl {
   std::shared_ptr<struct LandStands> stands;
   uint32_t standCount = 0; // two frames ago
   VkDeviceAddress standTints() const;
+  VkDeviceAddress standShapes() const;
   std::pair<VkDeviceAddress, uint32_t> standKinds() const;
   uint32_t recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye);
   VkDeviceAddress structureAddress(VkAccelerationStructureKHR handle) const;

@@ -33,6 +33,7 @@ const uint kSurfaces = 4u;
 const float kMostRadiance = 4.0; // a white surface square to the sun sends 0.32
 
 void main() {
+    alphaCone = vec2(0.01, 0.1); // bounced light: leaves need no finer edge
     uvec2 block = gl_GlobalInvocationID.xy;
     vec2 pick = random2(block, 60u);
     vec2 pixel = (vec2(block) + pick) * float(kRadianceBlock);

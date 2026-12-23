@@ -42,11 +42,17 @@ vec3 quickLight(RayHit hit, uvec2 pixel) {
         reflected = pc.scene.terrain.enabled == kGreyTerrain ? kGreyGround
                     : pc.scene.terrain.enabled == kMadeTerrain ? landColour(hit.position, 2.0, normal)
                     : swardColorAt(pc.scene.terrain, distance(hit.position, pc.scene.cameraPosition));
+        if (pc.scene.terrain.enabled == kMadeTerrain) {
+            reflected = paintStands(hit.position, vec3(0.0), 0.6, 2.0, reflected);
+        }
     } else {
         Material m = pc.scene.materials.materials[hit.materialIndex];
         vec3 color = m.baseColorFactor.rgb * hit.tint;
         if (m.baseColorTexture != kNoTexture) {
             color *= textureLod(textures[nonuniformEXT(m.baseColorTexture)], hit.uv, 4.0).rgb;
+        }
+        if (hit.ground) {
+            color = paintStands(hit.position, vec3(0.0), 0.6, 2.0, color);
         }
         reflected = color * (1.0 - m.diffuseTransmission) * (1.0 - m.metallicFactor);
         transmitted = m.diffuseTransmissionColor * hit.tint * m.diffuseTransmission;
@@ -67,6 +73,7 @@ vec3 quickLight(RayHit hit, uvec2 pixel) {
 const float kGroundFinest = 0.1;
 
 void main() {
+    alphaCone = vec2(0.01, 0.1); // bounced light: leaves need no finer edge
     uvec2 pixel = gl_GlobalInvocationID.xy;
     ivec2 size = imageSize(hdr);
     if (any(greaterThanEqual(pixel, uvec2(size)))) {

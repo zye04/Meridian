@@ -19,7 +19,7 @@ struct Stand { // must match GpuStand
     uint levels;
     float fine;
     float uneven;
-    uint spare;
+    float dense;     // the share of its width that its leaves cover
     float steepness[4];
     float debris[4];
     float water[4];
@@ -29,6 +29,15 @@ struct Stand { // must match GpuStand
     float wide;      // half of what it covers at size 1, m; 0: not painted
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
+
+struct StandMesh { // must match GpuStandMesh
+    vec4 rows[3];
+    uvec2 structure;
+    float low, high; // along y
+    uint customIndex;
+    float look[3];   // this shape's colour from afar
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandMeshes { StandMesh v[]; };
 
 struct Standing {
     uint key;
@@ -65,11 +74,34 @@ vec3 grownTint(vec2 p, float wide, float uneven) {
     return max(vec3(1.0 + uneven * (tone + 0.9 * dry), 1.0 + uneven * (tone + 0.15 * dry), 1.0 + uneven * (tone - 0.3 * dry)), 0.2);
 }
 
+// At the end of its range a thing is seen by ever fewer rays: these bits of their masks (four
+// kinds of rays, 0x10 to 0x80). The others see it painted. `part`: how far, of its range.
+const uint kAllSee = 0xF0u;
+uint seenBy(uint key, float part) {
+    uint n = min(uint((1.0 - smoothstep(0.78, 1.0, part)) * 4.0 + chance(key, 11u)), 4u);
+    if (part >= 1.0) {
+        return 0u;
+    }
+    uint bits = (1u << n) - 1u, by = key & 3u;
+    return (((bits << by) | (bits >> (4u - by))) & 15u) << 4;
+}
+// Bounced light meets plants only so near; further off, their colour on the ground.
+const float kPlantsBounce = 14.0;
+
+uint shapeOf(Stand s, uint key) {
+    uint shapes = s.meshCount / s.levels;
+    return min(uint(chance(key, 9u) * float(shapes)), shapes - 1u);
+}
+
 // The share of the squares that has one: there is one where the luck is less. `causes`:
 // steepness in degrees, debris, water, stream.
-float standShare(Stand s, uint kind, vec2 p, vec4 causes, float altitude) {
+// `grouped`: false for the average over its groups.
+float standShare(Stand s, uint kind, vec2 p, vec4 causes, float altitude, bool grouped) {
     float much = s.often * suits(s.steepness, causes.x) * suits(s.debris, causes.y) * suits(s.water, causes.z) *
                  suits(s.stream, causes.w) * suits(s.altitude, altitude);
+    if (!grouped) {
+        return much * mix(1.0, 0.45, s.clumped);
+    }
     if (much > 0.0 && s.clumped > 0.0) {
         much *= mix(1.0, ramp(-0.05, 0.35, layers(p.x / s.clump, p.y / s.clump, 7100u + kind, 3)), s.clumped);
     }

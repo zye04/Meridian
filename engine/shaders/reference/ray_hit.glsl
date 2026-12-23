@@ -22,6 +22,7 @@ struct RayHit {
     uint instance;    // 24-bit id
     uint part;        // of a moving plant, or 0
     vec3 objectPosition;
+    bool ground; // a tile of the land's soil
     float solid; // 1: a closed surface; less: soil and growth, whose hollows swallow its shine
 };
 
@@ -147,6 +148,7 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     hit.geometricNormal = normalize(cross(v1.position - v0.position, v2.position - v0.position));
     hit.normal = normalize((1.0 - b.x - b.y) * fromOctahedral(unpackSnorm2x16(v0.normal)) +
                            b.x * fromOctahedral(unpackSnorm2x16(v1.normal)) + b.y * fromOctahedral(unpackSnorm2x16(v2.normal)));
+    hit.ground = tile.along.x > 1.5;
     rockHit(tile, hit.position - vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]), hit.normal, hit.tint, hit.solid);
     if (dot(hit.geometricNormal, direction) > 0.0) {
         hit.geometricNormal = -hit.geometricNormal;
@@ -164,6 +166,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.terrain = false;
     hit.part = 0u;
     hit.solid = 1.0;
+    hit.ground = false;
     hit.t = tMax;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), gl_RayFlagsNoneEXT,

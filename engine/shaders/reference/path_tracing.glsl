@@ -93,51 +93,107 @@ vec3 landColour(vec3 position, float wide, inout vec3 normal) {
 }
 
 
+float paintedGrowth = 0.0; // how much of the last place painted is plants
+// How much brighter plants are than their colour alone, as the sun stands to the eye: with it
+// behind, none of their shadows are seen; against it, some light comes through them. Fitted to
+// the real ones (scripts/same.sh in the night's folder).
+float growthShine(vec3 toEye, vec3 toSun) {
+    float c = dot(toEye, toSun), apart = acos(clamp(c, -1.0, 1.0));
+    return 1.08 + 0.27 * c + 0.88 * exp(-apart / 0.3);
+}
+
 #ifdef SURFACE_FRAGMENT
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer LandCauses { uint v[]; };
 
 // What stands on the land too far away to be there for the rays, painted where it stands: each
 // thing by itself while a pixel can tell, then the share of the ground they cover.
-vec3 paintStands(vec3 position, float wide, float far, vec3 colour) {
+// Which of the four kinds of rays this one is (seenBy), 0x10 to 0x80; 0: bounced light.
+uint seenBit = 0u;
+
+// `direction`: the ray's; `flat_`: how steeply it meets the ground (cosine to its normal).
+vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 colour) {
+    paintedGrowth = 0.0;
     LandLook land = pc.scene.radiance.land;
     if (land.kindCount == 0u) {
         return colour;
     }
+    vec3 eye = pc.scene.cameraPosition;
+    float far = distance(position, eye), rise = max(flat_, 0.08) / sqrt(max(1.0 - flat_ * flat_, 0.01));
+    vec2 onward = direction.xz / max(length(direction.xz), 1e-4);
     vec2 p = position.xz, at = clamp(p / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0), vec2(land.width, land.height) - 1.001);
     uvec2 corner = uvec2(at);
     vec2 f = at - vec2(corner);
     vec4 causes = vec4(0.0);
-    for (uint k = 0u; k < 4u; ++k) {
-        uint t = LandCauses(land.causes).v[(corner.y + (k >> 1u)) * land.width + corner.x + (k & 1u)];
-        causes += unpackUnorm4x8(t) * vec4(90.0, 1.0, 1.0, 1.0) * (((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y));
-    }
-    vec3 grown = grownTint(p, wide, 1.0);
+    bool known = false, bounced = seenBit == 0u;
+    vec3 grown = vec3(1.0);
+    Stands kinds = Stands(land.kinds);
     for (uint k = 0u; k < land.kindCount; ++k) {
-        Stand s = Stands(land.kinds).v[k];
-        if (s.wide <= 0.0 || far < 0.85 * s.seen * s.low) {
+        // From where on this ray may miss it.
+        bool grows = kinds.v[k].uneven > 0.0;
+        float from = bounced && grows ? kPlantsBounce : 0.78 * land.seen * kinds.v[k].seen * kinds.v[k].low;
+        if (far < from || kinds.v[k].wide <= 0.0) {
             continue;
         }
-        float share = standShare(s, k, p, causes, position.y);
+        if (!known) {
+            known = true;
+            for (uint n = 0u; n < 4u; ++n) {
+                uint t = LandCauses(land.causes).v[(corner.y + (n >> 1u)) * land.width + corner.x + (n & 1u)];
+                causes += unpackUnorm4x8(t) * vec4(90.0, 1.0, 1.0, 1.0) * (((n & 1u) == 0u ? 1.0 - f.x : f.x) * ((n >> 1u) == 0u ? 1.0 - f.y : f.y));
+            }
+            if (!bounced) {
+                grown = grownTint(p, wide, 1.0);
+            }
+        }
+        Stand s = kinds.v[k];
+        s.seen *= land.seen;
+        float share = standShare(s, k, p, causes, position.y, !bounced);
         if (share <= 0.0) {
             continue;
         }
+        StandMesh first_ = StandMeshes(land.shapes).v[s.firstMesh];
+        float tall = (first_.high - first_.low) * (1.0 - s.sunk);
         float apart = 1.0 - smoothstep(0.3, 0.8, wide / s.every), covered = 0.0, shaded = 0.0;
+        vec3 look = vec3(s.look[0], s.look[1], s.look[2]);
         if (apart > 0.0) {
-            Standing one = standIn(s, k, ivec2(floor(p / s.every)));
-            if (one.luck < share) {
-                float reach = s.wide * one.size, away = distance(p, one.at), soft = 0.35 * reach + wide;
-                float gone = smoothstep(0.85, 1.0, far / (s.seen * one.size));
-                covered = gone * (1.0 - smoothstep(reach - 0.5 * soft, reach + 0.5 * soft, away));
-                shaded = gone * (1.0 - smoothstep(reach, 1.9 * reach + wide, away));
+            // Those in the four squares nearest, in leaves, not in discs: their edge is ragged as far as it can be seen.
+            float leaves = wide < 0.12 ? 0.5 * (noise(p * 14.0, 7401u) + noise(p * 31.0, 7402u)) * (1.0 - smoothstep(0.03, 0.12, wide)) : 0.0;
+            leaves += wide < 0.4 ? 0.45 * noise(p * 5.0, 7403u) * (1.0 - smoothstep(0.12, 0.4, wide)) : 0.0;
+            ivec2 first = ivec2(floor(p / s.every - 0.5));
+            vec3 sum = vec3(0.0);
+            float most = 0.0;
+            for (int n = 0; n < 4; ++n) {
+                Standing one = standIn(s, k, first + ivec2(n & 1, n >> 1));
+                if (one.luck >= share) {
+                    continue;
+                }
+                float itsFar = distance(vec3(one.at.x, position.y, one.at.y), eye);
+                bool real = bounced && grows ? itsFar < kPlantsBounce : (seenBy(one.key, itsFar / (s.seen * one.size)) & (seenBit == 0u ? kAllSee : seenBit)) != 0u;
+                if (real) {
+                    continue;
+                }
+                // It stands up: it hides what lies behind it.
+                vec2 off = p - one.at;
+                float behind = dot(off, onward);
+                off -= onward * clamp(behind, 0.0, min(0.8 * tall * one.size / rise, 0.6 * s.every));
+                float reach = s.wide * one.size, away = length(off) + 0.55 * reach * leaves, soft = 0.55 * reach + wide;
+                float here = s.dense * (1.0 - smoothstep(reach - 0.4 * soft, reach + 0.6 * soft, away));
+                shaded = max(shaded, s.dense * (1.0 - smoothstep(reach, 1.9 * reach + wide, away)));
+                float[3] own = StandMeshes(land.shapes).v[s.firstMesh + shapeOf(s, one.key) * s.levels].look;
+                sum += here * vec3(own[0], own[1], own[2]) * (1.0 + 0.3 * leaves);
+                most += here;
+                covered = max(covered, here);
             }
+            look = mix(look, sum / max(most, 1e-4), apart * step(1e-4, most));
         }
         if (apart < 1.0) {
-            float size = s.low * pow(s.high / s.low, 0.36), area = 3.1416 * s.wide * s.wide * size * size / (s.every * s.every);
-            float gone = smoothstep(0.85 * s.seen * s.low, s.seen * s.high, far), mean = gone * (1.0 - exp(-share * area));
+            float size = s.low * pow(s.high / s.low, 0.36);
+            float area = s.dense * size * size * s.wide * (3.1416 * s.wide + 1.4 * tall / rise) / (s.every * s.every);
+            float gone = bounced && grows ? 1.0 : smoothstep(0.78 * s.seen * s.low, s.seen * s.high, far), mean = gone * (1.0 - exp(-share * area));
             covered = mix(mean, covered, apart);
             shaded = mix(0.0, shaded, apart);
         }
-        colour = mix(colour * (1.0 - 0.35 * shaded), vec3(s.look[0], s.look[1], s.look[2]) * (s.uneven > 0.0 ? mix(vec3(1.0), grown, s.uneven) : vec3(1.0)), covered);
+        colour = mix(colour * (1.0 - 0.35 * shaded), look * (grows ? mix(vec3(1.0), grown, s.uneven) : vec3(1.0)), covered);
+        paintedGrowth = mix(paintedGrowth, grows ? 1.0 : 0.0, covered);
     }
     return colour;
 }
@@ -224,7 +280,7 @@ Surface hitSurface(RayHit hit, vec3 direction) {
 #ifdef SURFACE_FRAGMENT
             { // where the ground is seen flat, a pixel covers more of it
                 float steep = max(abs(dot(normal, direction)), 0.03);
-                ground.baseColor = paintStands(hit.position, wide / sqrt(steep), length(hit.position - pc.scene.cameraPosition), ground.baseColor);
+                ground.baseColor = paintStands(hit.position, direction, steep, wide / sqrt(steep), ground.baseColor);
             }
 #endif
             ground.perceptualRoughness = 0.95;
@@ -234,6 +290,12 @@ Surface hitSurface(RayHit hit, vec3 direction) {
         return ground;
     }
     Material material = pc.scene.materials.materials[hit.materialIndex];
+#ifdef SURFACE_FRAGMENT
+    if (hit.ground) { // plants end before the tiles do
+        float wide = pathCone.width + pathCone.spread * hit.t, steep = max(abs(dot(hit.geometricNormal, direction)), 0.03);
+        surfaceIn.tint = paintStands(hit.position, direction, steep, wide / sqrt(steep), hit.tint);
+    }
+#endif
     Surface s = materialSurface(material, hit.normal);
     if (material.diffuseTransmission > 0.0) {
         s.perceptualRoughness = max(s.perceptualRoughness, pc.scene.foliageRoughnessFloor);
@@ -255,6 +317,7 @@ struct Lobes {
     vec3 transmitted;  // f x transmission colour x (1 - metallic), Lambert on the back
     vec3 f0;
     float solid; // RayHit's: times all of the specular lobe
+    float growth; // how much of it is painted plants (growthShine)
     float a;           // GGX alpha
     bool specular;
 };
@@ -272,8 +335,11 @@ Lobes hitLobes(RayHit hit, Surface s) {
         f = m.diffuseTransmission;
         transmissionColor = m.diffuseTransmissionColor * hit.tint;
         if (m.diffuseTransmissionColorTexture != kNoTexture) {
-            transmissionColor *=
-                textureLod(textures[nonuniformEXT(m.diffuseTransmissionColorTexture)], hit.uv, 0.0).rgb;
+#ifdef SURFACE_FRAGMENT
+            transmissionColor *= textureGrad(textures[nonuniformEXT(m.diffuseTransmissionColorTexture)], hit.uv, surfaceIn.uvDx, surfaceIn.uvDy).rgb;
+#else
+            transmissionColor *= textureLod(textures[nonuniformEXT(m.diffuseTransmissionColorTexture)], hit.uv, 0.0).rgb;
+#endif
         }
     }
     l.specular = true;
@@ -287,6 +353,7 @@ Lobes hitLobes(RayHit hit, Surface s) {
     l.diffuse = s.baseColor * (1.0 - s.metallic) * (1.0 - f);
     l.transmitted = transmissionColor * (f * (1.0 - s.metallic));
     l.f0 = mix(vec3(0.04), s.baseColor, s.metallic);
+    l.growth = hit.terrain || hit.ground ? paintedGrowth : 0.0;
     l.solid = hit.terrain && pc.scene.terrain.enabled == kMadeTerrain ? landSolid(landBare) : hit.solid;
     float roughness = clamp(s.perceptualRoughness, kMinPerceptualRoughness, 1.0);
     l.a = roughness * roughness;
@@ -430,7 +497,7 @@ vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out
     bool thin = any(greaterThan(l.transmitted, vec3(0.0)));
     vec3 f = vec3(0.0);
     if (NgoL > 0.0 && NoL > 0.0) {
-        f = l.diffuse / kPi + (l.specular ? specularBrdf(l, p.N, p.V, L, p.energyCompensation) : vec3(0.0));
+        f = l.diffuse / kPi * (l.growth > 0.0 ? mix(1.0, growthShine(p.V, L), l.growth) : 1.0) + (l.specular ? specularBrdf(l, p.N, p.V, L, p.energyCompensation) : vec3(0.0));
     } else if (NgoL > 0.0 && thin) {
         f = l.diffuse / kPi;
     } else if (NgoL < 0.0) {
@@ -565,7 +632,9 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
     for (uint bounce = 0u; bounce < maxBounces; ++bounce) {
         uint mask = kSeenMask;
 #ifdef SURFACE_FRAGMENT
-        mask = bounce > 0u ? kWholeMask : mask;
+        // Four rays beside each other are of the four kinds, and take turns.
+        seenBit = bounce > 0u ? 0u : 0x10u << (((pixel.x & 1u) + 2u * (pixel.y & 1u) + PATH_FRAME) & 3u);
+        mask = bounce > 0u ? kWholeMask : mask | seenBit;
 #endif
         RayHit hit = traceClosest(origin, direction, kRayLength, mask);
         if (!hit.hit) {

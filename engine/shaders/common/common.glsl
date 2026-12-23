@@ -89,6 +89,8 @@ struct MeshInfo {
     // uv = uvOffset + uvScale * the vertex's unorm16 pair.
     vec2 uvOffset;
     vec2 uvScale;
+    float uvPerMetre; // on average over its surface, at size 1
+    float spare[3];
 };
 
 vec3 fromOctahedral(vec2 e) {
@@ -857,7 +859,8 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     uvec2 causes; // Uints, as LandMake's
     uvec2 kinds;  // Stands (stand_place.glsl)
     uint kindCount;
-    uint spare;
+    float seen; // how far things are, times each kind's own
+    uvec2 shapes; // StandMeshes
 };
 struct RadianceCache {
     RadianceKeys keys;
