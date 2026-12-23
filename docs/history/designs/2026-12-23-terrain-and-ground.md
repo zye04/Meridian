@@ -373,7 +373,11 @@ that changes on hills and cliffs. All tests so far had been filmed at 75 degrees
 - Tried and dropped: thin blades in the average colour and direction of their tuft. Calm, but dark and dull.
 
 Measured (RTX 4080, 1440p, DLSS Quality, 110 degrees): walk 14.7 ms, run 13.8, turn 14.3, river 15.0. Sudden changes on the far
-land while running: at most 2.6 of 255.
+land while running over the meadow: at most 2.6 of 255.
+
+**Wrong, found the same afternoon by the user:** walking up to a cliff there is pop-in everywhere. `rockFromAfar` gives land a relief from a
+texel width of 2 to 4 cm up and none below, so its shape changes by metres with the level of detail; walls and the ground behind them don't
+agree; tiles swap in one frame; far plants change size with the pixel. The counter of jumps didn't notice. A surface must be the same at every level but for its sharpness.
 
 Open: thin blades still flicker; one cleft whose walls are drawn out into streaks; specks where a ridge uncovers bright clouds in a fast turn; no
 trees and no water, by far the most of what the aerial photo has and we don't.
