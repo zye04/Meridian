@@ -491,7 +491,7 @@ Surface hitSurface(RayHit hit, vec3 direction) {
     }
     Material material = pc.scene.materials.materials[hit.materialIndex];
     Surface s = materialSurface(material, hit.normal);
-#ifdef SURFACE_FRAGMENT
+#if defined(SURFACE_FRAGMENT) && !defined(PATH_TRUTH)
     if (seenBit != 0u && hit.instance == kPatchInstance && hit.part != 0u &&
         Stands(pc.scene.radiance.land.kinds).v[(hit.part & 0xFFFFu) - 1u].uneven > 0.0) {
         bladeShare = smoothstep(kBlade, 5.0 * kBlade, pathCone.width + pathCone.spread * hit.t);
@@ -872,7 +872,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             radiance += throughput * skyAlong(origin, direction);
             break;
         }
-#ifdef SURFACE_FRAGMENT
+#if defined(SURFACE_FRAGMENT) && !defined(PATH_TRUTH)
         if (bounce > 0u && pc.scene.radiance.on != 0u) {
             vec3 known;
             if (rememberedLight(hit, pathCone.spread, random2(pixel, 1u + bounce * 4u), true, known)) {

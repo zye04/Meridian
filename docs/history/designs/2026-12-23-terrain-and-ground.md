@@ -465,6 +465,15 @@ pace the meadow keeps 82 to 87 % of its sharpness. Tried and dropped: calmer gui
 Open: in motion the meadow keeps 88 to 93 % of its detail from the feet to the middle distance; specks where a ridge uncovers clouds in a turn; the exposure trails a turn; what a painted plant looks like (`look`, `wide`, `dense`) is still
 written in the land's file, measured by a script, and should be measured on loading as well; nothing in the engine holds the frame rate now but the budgets of its parts.
 
+## What the user saw in play, and why (2026-12-23, late)
+- **Ledges seen from above are streaked and bristly.** Rock is heights along one direction; the top of a ledge runs along it, so one texel is drawn out over a metre. The relief walk then cuts grooves between them. Never seen before because every
+  test looked from below. `landTexel` wears the scan from the side there, but over the texel's own colour, and the shape is still the texels'.
+- **Painted plants match only at eye level on flat land.** From above, up to 70 % of the patches are off by over 1.5 of 255, the worst by 13; and they keep a hard grain of a pixel at every distance (`leaf`), so far slopes look too sharp.
+- **Near plants are soft:** against the reference 51 % of the detail of one pixel is left in the middle distance, 74 % near (DLAA: 68, 95; four times the rays: 60, 79; every blade in its own light: 56, 77). From four pixels on nothing is missing.
+- **The light in the small relief of soil and rock is right:** within 1 to 5 of 255 of the reference from the darkest to the brightest parts, at two places by the cliff, at DLAA. (Both have the same shapes: what isn't there as relief is missing in both.)
+- Soil ends on rock as a thick round lip: `groundAt` takes the higher of the two.
+- The reference tracer (`--reference`) saw most tiles of the land not at all, since it had none of the four kinds of rays. It has now, with the plants, and with none of the played tracer's short cuts (`PATH_TRUTH`).
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

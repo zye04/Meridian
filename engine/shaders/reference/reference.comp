@@ -11,6 +11,10 @@
 #define TERRAIN_MARCH_STEPS 1024u
 #define TERRAIN_MARCH_HIT_AT_END
 #define TERRAIN_MARCH_CURVED
+// The land's tiles and what stands on it as the played tracer sees them, but none of its short cuts
+// for a calm picture: every blade in its own light, every bounce followed.
+#define SURFACE_FRAGMENT
+#define PATH_TRUTH
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #define SHADING_PIXEL shadingPixel
 #include "common.glsl"
@@ -66,6 +70,9 @@ void main() {
     vec3 direction = normalize(pc.cameraForward + ndc.x * pc.tanHalfFovY * pc.aspect * pc.cameraRight -
                                ndc.y * pc.tanHalfFovY * pc.cameraUp);
     vec3 origin = pc.scene.cameraPosition;
+    float pixelAngle = 2.0 * pc.tanHalfFovY / float(pc.height);
+    pathCone = PathCone(0.0, pixelAngle);
+    groundFinest = 0.25 * pixelAngle;
 
     vec3 value;
     if (pc.mode == kReferenceAlbedo) {
