@@ -289,7 +289,39 @@ of those there are, behind the frame's. No extension beyond plain ray queries. T
 threads: no frame over 24 ms, but up to three times too coarse; a third of that gigabyte is maps
 and scans that don't change. On other makers' cards nothing has been tried.
 
-Open: whether changes of fineness can be seen in motion; a turn shows bare spots for a moment; the smallest cards.
+In motion, filmed at the game's own speed (`--film`) and searched for patches that jump: running past
+the cliff, streaming shows no more of them than waiting for every piece does. A review by Astra
+(`meridian-research/astra/next/streaming.md`) found what the tests now hold: nets of neighbours that
+didn't meet at steps (up to 9.6 mm), a queue one oversized piece could stop, numbers taken before they
+were known to be any. Slivers of surface too thin for their size stayed bare for good; finer ones replace them.
+
+Open: the smallest cards; AMD and Intel untested.
+
+## What stands on it (2026-12-23, night)
+- **Streams are a cause of their own.** The land is flooded from its edge, lowest place first, so that
+  every pit drains over its lowest rim; what a place drains makes its stream's width. 4 s for 16 million places.
+- **Stands** (`stands` in the `.ground.json`): stones and plants, a kind each with its models, spacing, size,
+  causes and groups. `land_stands.comp` goes through the squares around the eye every frame; the place alone
+  says whether something is there, which, how large, which way. Nothing is kept or loaded, so nothing comes
+  late. Large things are seen from afar, small ones from near. 120,000 of them cost 0.6 ms to place.
+- **Painted beyond.** Where they are too small to be there for the rays, the far view asks the same question
+  (`stand_place.glsl`) and paints each at its place, then the share of ground they cover. Drifts of greener and
+  drier growth are the same near and far.
+- **Stones out of the rock's recipe** (`meridian-cook --stones`): blocks between beds and cracks with broken
+  corners, wearing the scan; close up the scan's grain is added at its true size, however large the stone.
+- **Scans**: photographed shade in hollows is taken out, or it is dark twice. Heights from the 8K EXR in place
+  of 256 steps: the edges of forms under 1 cm were some 40 % too soft. Same memory.
+- **Soil and growth have little shine** (`landSolid`): towards a low sun the smooth model made meadows white.
+- **Plants have no detail levels.** Their simpler shapes are large cards with much empty space, and rays pay for
+  every one they pass: the finest alone are faster (12.2 against 13.7 ms) and don't pop. Stones have three.
+
+Measured (RTX 4080, 1440p, DLSS Quality): cliff 10.3 ms, meadow 12.2 to 12.6, slowest 1 % under 15.
+With 4 threads, 1 GB for the land and things seen 0.6 as far, before the last two savings: 12.8 to 13.9 ms.
+
+Open: no water in the stream; plants don't move in the wind; grass shimmers in the middle distance; no trees;
+small notches along sharp edges of large stones; 10 s to work out what lies where at every start, which
+could be kept on disk; alpha tests of leaves could go to opacity micromaps where a GPU has them; dots in clouds
+that come into view in a fast turn (older than this).
 
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.

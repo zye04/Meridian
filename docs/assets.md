@@ -349,3 +349,13 @@ and the translucency in B, cooked as data).
     `translucency`, `roughness`, `normal` .ktx2 in `assets/<id>/`), card
     material for later; no other use yet.
 
+Stones of a rock (docs/history/designs/2026-12-23-terrain-and-ground.md, "What stands on it"):
+
+```
+meridian-cook --stones assets/rock/red-beds.json assets/stones/red-beds.gltf 1 8 4096 128 3
+meridian-cook --stones assets/rock/red-beds.json assets/stones/red-beds-small.gltf 2 12 2048 64 3
+```
+
+(recipe, output, seed, how many, texels along their picture, cells along a stone, detail levels). The
+output holds each stone's levels in a row, as `levels` in a `.ground.json`'s stands expects. A plant for
+`stands` is a glTF whose scene lists the shapes to use, one node each; where they lie in it doesn't matter.
