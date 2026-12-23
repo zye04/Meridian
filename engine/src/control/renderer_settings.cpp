@@ -143,6 +143,12 @@ void registerRendererSettings(Registry &r) {
               "the GPU has. Read when a terrain is loaded.",
        .range = Range{0, 32768}},
       &S::land, &LandSettings::memoryMb);
+  add(r,
+      {.key = "land.coarser",
+       .doc = "All tiles of the land so many times coarser than the picture asks for: to hold one level of "
+              "detail against the next (tools/land-levels.py).",
+       .range = Range{1, 64}},
+      &S::land, &LandSettings::coarser);
 
   add(r,
       {.key = "wind.plants", .doc = "Plants move in the wind while path tracing."},

@@ -310,7 +310,7 @@ void Runner::load() {
   renderer.setDebugView(options.debugView);
   renderer.setGiMode(options.gi);
   renderer.setGiFreshBudget(options.giFreshBudget);
-  if (options.albedoCapturePath || options.guidesCapturePrefix) {
+  if (options.albedoCapturePath || options.guidesCapturePrefix || options.captureSurfaces) {
     renderer.enableAlbedoCapture();
   }
   renderer.setVoxelLod(options.voxelLod);
@@ -551,6 +551,11 @@ void Runner::requestCaptures(int runFrame) {
     const std::string &name = launch_.views[viewIndex_].name;
     renderer.requestCapture(options.captureViewsDir /
                             (name.ends_with(".pfm") ? name : name + ".png"));
+    if (options.captureSurfaces) {
+      renderer.requestCapture(options.captureViewsDir / (name + "-depth.pfm"), CaptureSource::Depth);
+      renderer.requestCapture(options.captureViewsDir / (name + "-normal.pfm"), CaptureSource::NormalRoughness);
+      renderer.requestCapture(options.captureViewsDir / (name + "-diffuse.pfm"), CaptureSource::DiffuseAlbedo);
+    }
   }
 }
 

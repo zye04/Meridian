@@ -680,7 +680,7 @@ bool LandStream::visit(int32_t index) {
   const float away = length(to), ahead = dot(to, forward);
   const bool behind = ahead < -0.7f * size && ahead < -0.25f * away;
   const float seen = behind ? 1.8f : 1.0f;
-  const float ratio = node->cell / (1.4f * angle * coarser * seen * nearest);
+  const float ratio = node->cell / (1.4f * angle * coarser * r.landSettings.coarser * seen * nearest);
   node->ratio = ratio;
   node->behind = behind;
   const float urgency = ratio * (behind ? 0.25f : 1.0f);

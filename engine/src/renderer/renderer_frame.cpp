@@ -2325,15 +2325,16 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   struct AttachmentCapture {
     const Image *image;
     uint32_t channels;
-    bool half;
+    uint32_t bytes; // a channel; 4: depth, written as metres before the camera
     Buffer buffer;
   };
   std::array<AttachmentCapture, kAttachmentCaptures> attachmentCaptures = {{
-      {&impl_->diffuseAlbedo, 4, false, {}},
-      {&impl_->motion, 2, true, {}},
-      {&impl_->specularAlbedo, 4, false, {}},
-      {&impl_->normalRoughness, 4, true, {}},
-      {&impl_->sunLight, 4, true, {}},
+      {&impl_->diffuseAlbedo, 4, 1, {}},
+      {&impl_->motion, 2, 2, {}},
+      {&impl_->specularAlbedo, 4, 1, {}},
+      {&impl_->normalRoughness, 4, 2, {}},
+      {&impl_->sunLight, 4, 2, {}},
+      {&impl_->depth, 1, 4, {}},
   }};
   for (size_t i = 0; i < kAttachmentCaptures; ++i) {
     std::optional<std::filesystem::path> &path = impl_->attachmentCapturePaths[i];
@@ -2348,17 +2349,17 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       continue;
     }
     capture.buffer = impl_->createBuffer(
-        VkDeviceSize{renderExtent.width} * renderExtent.height * capture.channels *
-            (capture.half ? 2 : 1),
+        VkDeviceSize{renderExtent.width} * renderExtent.height * capture.channels * capture.bytes,
         VK_BUFFER_USAGE_TRANSFER_DST_BIT,
         VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
-    transitionImage(cmd, {capture.image->image, VK_IMAGE_ASPECT_COLOR_BIT,
+    const VkImageAspectFlags aspect = capture.bytes == 4 ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
+    transitionImage(cmd, {capture.image->image, aspect,
                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                           VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                           VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, 0,
                           VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT});
     VkBufferImageCopy region{};
-    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+    region.imageSubresource = {aspect, 0, 0, 1};
     region.imageExtent = {renderExtent.width, renderExtent.height, 1};
     vkCmdCopyImageToBuffer(cmd, capture.image->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                            capture.buffer.buffer, 1, &region);
@@ -2498,7 +2499,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     check(vmaInvalidateAllocation(impl_->allocator, capture.buffer.allocation, 0, VK_WHOLE_SIZE),
           "vmaInvalidateAllocation");
     const bool saved =
-        capture.half
+        capture.bytes == 4
+            ? savePfm(*path, renderExtent, static_cast<const float *>(capture.buffer.mapped),
+                      [near = camera.nearPlane](float d) { return d > 0.0f ? near / d : 0.0f; }, 1)
+        : capture.bytes == 2
             ? savePfm(*path, renderExtent, static_cast<const uint16_t *>(capture.buffer.mapped),
                       halfToFloat, capture.channels)
             : savePfm(*path, renderExtent, static_cast<const uint8_t *>(capture.buffer.mapped),

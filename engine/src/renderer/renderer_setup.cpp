@@ -72,7 +72,7 @@ void Renderer::Impl::createSwapchain() {
   renderExtent = {render.width, render.height};
   depth = createRenderImage(kDepthFormat,
                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-                                VK_IMAGE_USAGE_SAMPLED_BIT,
+                                VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, // --capture-surfaces
                             VK_IMAGE_ASPECT_DEPTH_BIT);
   createDepthPyramid();
   // Transfer source: the debug pick reads a texel.

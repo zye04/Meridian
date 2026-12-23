@@ -162,8 +162,8 @@ enum class VoxelLod { Off, On };
 // frame left it (render-sized .pfm): the diffuse albedo (needs
 // enableAlbedoCapture), motion (r, g), specular albedo and normal +
 // roughness (only when the upscaler wants guides), the sun light.
-enum class CaptureSource { Display, DiffuseAlbedo, Motion, SpecularAlbedo, NormalRoughness, SunLight };
-constexpr size_t kAttachmentCaptures = 5;
+enum class CaptureSource { Display, DiffuseAlbedo, Motion, SpecularAlbedo, NormalRoughness, SunLight, Depth };
+constexpr size_t kAttachmentCaptures = 6;
 
 enum class TerrainRole { Grass, Clover, Mud, Soil, ForestPath, ForestFloor, Gravel, Scree, Rock, Count };
 constexpr int kMaxTerrainLayers = 16;
@@ -882,6 +882,7 @@ struct LandSettings {
   float framesPerSecond = 72.0f; // to aim for, by how far things are seen; 0: exactly as asked
   float standsSeen = 1.0f; // how far they are seen, times what the land's file says
   uint32_t memoryMb = 0; // of the GPU; 0: two sevenths of what it has, if so much is free
+  float coarser = 1.0f;  // all of it so many times coarser: to hold one level against the next
   bool operator==(const LandSettings &) const = default;
 };
 struct LandStats {

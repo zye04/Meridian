@@ -64,6 +64,7 @@ struct RunOptions {
   // The linear diffuse albedo of the --capture frame (.pfm), for the albedo audit.
   std::optional<std::filesystem::path> albedoCapturePath;
   std::optional<std::string> guidesCapturePrefix;
+  bool captureSurfaces = false; // with every view: how far, which way and what colour it is
   // --reference: path traced samples per pixel after the --frames warm-up.
   uint32_t referenceSamples = 0;
   ReferenceMode referenceMode = ReferenceMode::Radiance;

@@ -248,6 +248,7 @@ Save writes the value the file was loaded with.
 | `land.check` | on, off | `off` | live |  | Compares the land the GPU makes with what the CPU makes of the same recipe, and prints how far they are apart when the terrain is let go. Slow. |
 | `land.budget` | 0.2 .. 20 | `1.5` | live |  | GPU milliseconds a frame for making land that is newly near; three times as many while much of what is in view is missing. |
 | `land.memory` | 0 .. 32768 | `0` | live |  | MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for longest goes; if all is needed, everything gets a little coarser. 0: two sevenths of what the GPU has. Read when a terrain is loaded. |
+| `land.coarser` | 1 .. 64 | `1` | live |  | All tiles of the land so many times coarser than the picture asks for: to hold one level of detail against the next (tools/land-levels.py). |
 | `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |
 | `wind.reach` | 0 .. 500 | `60` | live |  | Plants this near (m) move branch by branch; beyond it only their stems sway. The cost grows with it. |
 | `wind.strength` | 0 .. 10 | `1` | live |  | Times the weather's wind speed, for plants only. |
@@ -412,6 +413,11 @@ set, a `--look` preset's effects included (`--look clearings`:
 `cloud-shadow=0.6,cloud-footprint=1,shade-light=1`), so an A/B line restates
 them. Words split on whitespace (no quoting).
 Not with `--capture`, `--benchmark`, `--reference` or camera velocities.
+With `--capture-surfaces` every view also writes `NAME-depth.pfm` (metres before the camera), `NAME-normal.pfm`
+and `NAME-diffuse.pfm`, render-sized. `python3 -I tools/land-levels.py DIR VIEW...` reads them for views called
+`VIEW-1`, `VIEW-2`, `VIEW-4` with `--set land.coarser=` 1, 2, 4: how many pixels the land's surface moves where one
+level of detail is swapped for the next (99.9 % of it must stay under one).
+
 Each view starts with `Renderer::cut()`, which leaves the renderer as a
 fresh launch's first frame finds it (temporal histories: the DLSS reset
 flag, TAA, clouds, motion; GI probes and ground cache, cleared; sun cascades, terrain and far shadow
