@@ -12,7 +12,7 @@ layout(set = 0, binding = 1) uniform sampler2D textures[];
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const int kCells = 64, kEach = 4, kTexels = kCells * kEach + 1, kNetAround = 3; // must match rock_tiles.h
+const int kCells = 64, kEach = 4, kTexels = kCells * kEach + 1, kNetAround = 5; // must match rock_tiles.h
 const int kAround = kEach * kNetAround, kWide = kTexels + 2 * kAround, kCorners = kCells + 2 * kNetAround + 1;
 
 layout(buffer_reference, std430, buffer_reference_align = 8) buffer Scratch { vec2 v[]; }; // depth, colour's bits

@@ -194,10 +194,13 @@ GroundPoint GroundCover::at(float x, float z, float altitude, float cell) const 
   size_t count = 0;
   const float broad = 1.0f + 0.12f * layers(x * 0.45f, z * 0.45f, 305, 3);
   float best = -1e9f;
-  for (size_t l = 0; l < layers_.size(); ++l) {
-    if (share[l] < 0.02f) {
-      continue;
+  std::array<float, kMost + 1> left = share;
+  for (int n = 0; n < 4; ++n) { // the four that have most of the place, as in land_make.glsl
+    const size_t l = static_cast<size_t>(std::max_element(left.begin(), left.begin() + static_cast<ptrdiff_t>(layers_.size())) - left.begin());
+    if (left[l] < 0.02f) {
+      break;
     }
+    left[l] = 0.0f;
     const Layer &layer = layers_[l];
     const float size = layer.recipe.piece, seed = static_cast<float>(l);
     const float wx = x + 0.12f * size * layers(x * 1.5f / size, z * 1.5f / size, 311, 3), wz = z + 0.12f * size * layers(x * 1.5f / size, z * 1.5f / size, 312, 3);

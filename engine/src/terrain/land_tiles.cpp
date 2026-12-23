@@ -126,7 +126,7 @@ std::unique_ptr<TileSource::Reader> GroundSource::reader() const {
   return std::make_unique<Ground>(*this);
 }
 
-void TileNet::make(std::span<const float> corners, const TileSource &source, float x0, float y0, float base, float cell, bool worn) {
+bool TileNet::make(std::span<const float> corners, const TileSource &source, float x0, float y0, float base, float cell, bool worn) {
   const auto depth = [&](int i, int j) { return corners[static_cast<size_t>(j) * kNetCorners + i]; };
   const auto has = [&](int i, int j) { return depth(i, j) > 0.5f * kNothing; };
   columns_.resize(static_cast<size_t>(kCells) * kCells);
@@ -141,10 +141,11 @@ void TileNet::make(std::span<const float> corners, const TileSource &source, flo
       const std::array<float, 4> d{depth(i, j), depth(i + 1, j), depth(i, j + 1), depth(i + 1, j + 1)};
       const auto [low, high] = std::ranges::minmax(d);
       const bool whole = has(i, j) && has(i + 1, j) && has(i, j + 1) && has(i + 1, j + 1);
-      column = {static_cast<int>(std::floor(low / cell)), 0, static_cast<uint32_t>(points_.size())};
-      if (!whole || high - low > kDeepest) {
+      column = {0, 0, static_cast<uint32_t>(points_.size())};
+      if (!whole || !(high - low <= kDeepest)) {
         continue;
       }
+      column.lowest = static_cast<int>(std::floor(low / cell));
       column.count = static_cast<int>(std::floor(high / cell)) - column.lowest + 1;
       for (int k = column.lowest; k < column.lowest + column.count; ++k) {
         const float bottom = static_cast<float>(k) * cell, top = bottom + cell;
@@ -173,6 +174,9 @@ void TileNet::make(std::span<const float> corners, const TileSource &source, flo
       }
     }
   }
+  if (points_.size() > kMostPoints) {
+    return false;
+  }
   // Four boxes around every edge the surface cuts make a face.
   const auto point = [&](int i, int j, int k) -> int64_t {
     const Column &column = columns_[static_cast<size_t>(j) * kCells + i];
@@ -190,22 +194,29 @@ void TileNet::make(std::span<const float> corners, const TileSource &source, flo
   for (int j = 1; j < kCells; ++j) {
     for (int i = 1; i < kCells; ++i) {
       const float here = depth(i, j), right = depth(i + 1, j), above = depth(i, j + 1);
+      if (!has(i, j)) {
+        continue;
+      }
       const int k = static_cast<int>(std::floor(here / cell));
       face4(point(i - 1, j - 1, k), point(i, j - 1, k), point(i, j, k), point(i - 1, j, k), false);
       // The edge to the right, at every level between the two depths; then the one above.
-      for (int level = static_cast<int>(std::floor(std::min(here, right) / cell)) + 1; level <= static_cast<int>(std::floor(std::max(here, right) / cell)) && std::abs(here - right) <= kDeepest; ++level) {
-        face4(point(i, j - 1, level - 1), point(i, j, level - 1), point(i, j, level), point(i, j - 1, level), here < right);
-      }
-      for (int level = static_cast<int>(std::floor(std::min(here, above) / cell)) + 1; level <= static_cast<int>(std::floor(std::max(here, above) / cell)) && std::abs(here - above) <= kDeepest; ++level) {
-        face4(point(i, j, level - 1), point(i - 1, j, level - 1), point(i - 1, j, level), point(i, j, level), here < above);
-      }
+      const auto between = [&](float there, auto &&make) {
+        if (there > 0.5f * kNothing && std::abs(here - there) <= kDeepest) {
+          const int last = static_cast<int>(std::floor(std::max(here, there) / cell));
+          for (int level = static_cast<int>(std::floor(std::min(here, there) / cell)) + 1; level <= last; ++level) {
+            make(level);
+          }
+        }
+      };
+      between(right, [&](int level) { face4(point(i, j - 1, level - 1), point(i, j, level - 1), point(i, j, level), point(i, j - 1, level), here < right); });
+      between(above, [&](int level) { face4(point(i, j, level - 1), point(i - 1, j, level - 1), point(i - 1, j, level), point(i, j, level), here < above); });
     }
   }
   // A side runs in steps of whole cells where it lies across the grid: its points settle
   // between their neighbours, each within a cell of where it began.
   began_.resize(points_.size());
   std::ranges::transform(points_, began_.begin(), &Point::at);
-  for (int pass = 0; pass < 4; ++pass) {
+  for (int pass = 0; pass < kNetPasses; ++pass) {
     sums_.assign(points_.size(), Sum{});
     for (const auto &f : faces_) {
       for (int c = 0; c < 4; ++c) {
@@ -269,6 +280,7 @@ void TileNet::make(std::span<const float> corners, const TileSource &source, flo
       indices.insert(indices.end(), {q[0], q[1], q[3], q[1], q[2], q[3]});
     }
   }
+  return true;
 }
 
 } // namespace meridian

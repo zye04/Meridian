@@ -42,7 +42,8 @@ constexpr uint32_t kMostSlots = 192;    // squares on their way at once
 constexpr uint32_t kBuildsAtOnce = 64;  // structures in one frame
 constexpr uint32_t kLooks = 5;          // along a square's side, to know how far it is
 constexpr VkDeviceSize kScratchBytes = VkDeviceSize{kTileWide} * kTileWide * 8;
-constexpr VkDeviceSize kCornerBytes = (VkDeviceSize{kNetCorners} * kNetCorners + 1) * sizeof(float);
+// Rounded up: what two threads read never shares a piece of cache the device may handle whole.
+constexpr VkDeviceSize kCornerBytes = ((VkDeviceSize{kNetCorners} * kNetCorners + 1) * sizeof(float) + 255) / 256 * 256;
 constexpr VkDeviceSize kStagingEach = VkDeviceSize{1} << 20; // for a square on its way; most take less
 constexpr VkDeviceSize kBuildScratchBytes = VkDeviceSize{32} << 20; // a frame
 constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -112,7 +113,8 @@ struct LandStream {
     uint32_t triangles = 0, table = ~0u;
     uint64_t serial = 0; // no two tiles have the same
   };
-  enum class State : uint8_t { Missing, Coming, Ready, Nothing };
+  // Nothing: no surface there. Refused: it can't be made at this size; a coarser one stays.
+  enum class State : uint8_t { Missing, Coming, Ready, Nothing, Refused };
   struct Source {
     std::unique_ptr<TileSource> surface;
     std::optional<RockWall> wall;
@@ -145,6 +147,7 @@ struct LandStream {
     uint32_t vertices = 0, indices = 0, first = 0, size = 0;
     float base = 0;
     bool worn = false, any = false; // `any`: some of it is there
+    bool refused = false;
     GpuLandJob job{};
   };
   struct Later {
@@ -566,7 +569,8 @@ int32_t LandStream::newNode(uint32_t source, float x, float y, float cell, int32
     }
   }
   const bool outside = x > 0.5f * surface.width || x + size < -0.5f * surface.width || y > 0.5f * surface.height || y + size < -0.5f * surface.height;
-  if (outside || (size < 4.0f && bare < 0.01f)) {
+  // Looked at every half metre or closer, what is there can't be missed.
+  if (outside || (size < 0.5f * (kLooks - 1) && bare < 0.01f)) {
     node.state = State::Nothing;
   }
   ++freshNodes;
@@ -994,12 +998,13 @@ void LandStream::netWorker(const std::stop_token &stop) {
       slot.base = base / count;
       slot.first = static_cast<uint32_t>(left * kTexelsPerCell) | static_cast<uint32_t>(low * kTexelsPerCell) << 16;
       slot.size = static_cast<uint32_t>((right - left) * kTexelsPerCell + 1) | static_cast<uint32_t>((high - low) * kTexelsPerCell + 1) << 16;
-      net.make(depths, *slot.surface, slot.job.x, slot.job.y, slot.base, slot.job.cell, slot.worn);
+      slot.refused = !net.make(depths, *slot.surface, slot.job.x, slot.job.y, slot.base, slot.job.cell, slot.worn);
       const VkDeviceSize vertexBytes = net.vertices.size() * sizeof(TileNet::Vertex), indexBytes = net.indices.size() * sizeof(uint32_t);
-      while (!net.indices.empty()) {
+      slot.refused = slot.refused || net.indices.empty() || vertexBytes + indexBytes > stagingPool.size / 8;
+      while (!slot.refused) {
         {
           const std::scoped_lock lock(stagingLock);
-          if (const std::optional<Pool::Part> part = stagingPool.take(vertexBytes + indexBytes, 16)) {
+          if (const std::optional<Pool::Part> part = stagingPool.take(vertexBytes + indexBytes, 256)) {
             slot.staging = *part;
           }
         }
@@ -1059,8 +1064,9 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
   std::vector<VkBufferCopy> copies;
   std::vector<int32_t> built;
   VkDeviceSize scratchUsed = 0;
+  std::vector<uint32_t> wait; // no room for them now
   size_t taken = 0;
-  for (; taken < arrived.size() && infos.size() < kBuildsAtOnce; ++taken) {
+  for (; taken < arrived.size() && infos.size() < kBuildsAtOnce && wait.size() < 32; ++taken) {
     const uint32_t index = arrived[taken];
     Slot &slot = slots[index];
     Node &node = nodes[static_cast<size_t>(slot.node)];
@@ -1074,8 +1080,7 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
       });
     };
     if (slot.indices == 0) {
-      // Too coarse for what is there: finer ones may show it.
-      node.state = slot.any ? State::Ready : State::Nothing;
+      node.state = slot.any ? State::Refused : State::Nothing;
       release();
       continue;
     }
@@ -1103,8 +1108,14 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
     size.sType = VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_SIZES_INFO_KHR;
     r.dispatch.getAccelerationStructureBuildSizesKHR(VK_ACCELERATION_STRUCTURE_BUILD_TYPE_DEVICE_KHR, &info, &triangles, &size);
     const VkDeviceSize scratchAt = alignUp(scratchUsed, scratchAlignment);
-    if (scratchAt + size.buildScratchSize > kBuildScratchBytes || freeTable.empty() || freeQueries.empty()) {
-      break;
+    if (size.buildScratchSize > kBuildScratchBytes || size.accelerationStructureSize > structures.size / 8) { // it never will
+      node.state = State::Refused;
+      release();
+      continue;
+    }
+    if (scratchAt + size.buildScratchSize > kBuildScratchBytes || freeTable.empty()) {
+      wait.push_back(index);
+      continue;
     }
     Tile tile;
     const auto placed = [&](Pool &pool, Pool::Part &part, VkDeviceSize bytes, VkDeviceSize alignment) {
@@ -1118,7 +1129,8 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
       geometry.give(tile.geometry);
       structures.give(tile.structure);
       tight = true;
-      break;
+      wait.push_back(index);
+      continue;
     }
     scratchUsed = scratchAt + size.buildScratchSize;
     copies.push_back({slot.staging.offset, tile.geometry.offset, slot.staging.size});
@@ -1172,6 +1184,7 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
     release();
   }
   arrived.erase(arrived.begin(), arrived.begin() + static_cast<ptrdiff_t>(taken));
+  arrived.insert(arrived.begin(), wait.begin(), wait.end());
   if (infos.empty()) {
     return;
   }
@@ -1201,6 +1214,9 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR);
   for (const int32_t index : built) {
+    if (freeQueries.empty()) {
+      break; // these keep the size they were built with
+    }
     const uint32_t query = freeQueries.back();
     freeQueries.pop_back();
     const Tile &tile = nodes[static_cast<size_t>(index)].tile;
@@ -1262,9 +1278,6 @@ void LandStream::writeRecords(uint32_t frameSlot) {
   stats.triangles = 0;
   for (const int32_t index : drawn) {
     const Tile &tile = nodes[static_cast<size_t>(index)].tile;
-    if (tile.handle == VK_NULL_HANDLE) {
-      continue;
-    }
     VkAccelerationStructureInstanceKHR record{};
     for (int axis = 0; axis < 3; ++axis) {
       record.transform.matrix[axis][axis] = 1.0f;
@@ -1339,7 +1352,9 @@ VkDeviceAddress Renderer::Impl::structureAddress(VkAccelerationStructureKHR hand
 
 // Before a frame's scene is written: whether the land is drawn, and where it is.
 bool Renderer::Impl::beginLand(GpuRadianceCache &scene, uint32_t rockMaterial) {
+  const bool before = landOn;
   landOn = land && landSettings.on && land->ready();
+  landLeft = before && !landOn;
   if (landOn) {
     land->material = rockMaterial;
     scene.ground = land->table.address;

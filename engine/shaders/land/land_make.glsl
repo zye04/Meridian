@@ -344,7 +344,7 @@ float landAt(vec2 xz) {
 }
 
 vec3 bandTint(float height, float half_) {
-    float level = clamp(log2(max(2.0 * half_ / make.bandStep, 1.0)), 0.0, 12.0);
+    float level = clamp(log2(max(2.0 * half_ / make.bandStep, 1.0)), 0.0, float(max(findMSB(make.bandCount), 2)) - 1.5);
     uint l = uint(level + 0.5), count = make.bandCount >> l, first = 2u * make.bandCount - ((2u * make.bandCount) >> l);
     float at = clamp((height - make.bandBottom) / (make.bandStep * float(1u << l)) - 0.5, 0.0, float(count) - 1.001);
     Floats f = Floats(make.bands);
@@ -366,7 +366,7 @@ GroundPoint groundAt(vec2 p, float land, float cell) {
     float steepness = c.x + 3.0 * patches + 1.5 * rim, debris = c.y + 0.14 * tongues + 0.12 * patches + 0.05 * rim;
     float water = c.z + 0.08 * tongues + 0.05 * patches, altitude = land + 60.0 * tongues;
     float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], steepness), rest = 1.0 - bare;
-    float share[8];
+    float share[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = int(make.layerCount) - 1; i >= 0; --i) {
         float s = i == 0 ? 1.0 : within(make.layers[i].steepness, steepness) * within(make.layers[i].debris, debris) *
                                  within(make.layers[i].water, water) * within(make.layers[i].altitude, altitude);
@@ -376,14 +376,21 @@ GroundPoint groundAt(vec2 p, float land, float cell) {
     float broad = 1.0 + 0.12 * layers(p.x * 0.45, p.y * 0.45, 305u, 3);
     // The highest grain so far, and what stands within reach of it.
     const float kReach = 0.6;
-    vec4 found[10]; // colour, height
-    vec2 rank[10];  // score, shade
+    vec4 found[13]; // colour, height
+    vec2 rank[13];  // score, shade
     int count = 0;
     float best = -1e9;
-    for (uint l = 0u; l < make.layerCount && count < 7; ++l) {
-        if (share[l] < 0.02) {
-            continue;
+    // The four that have most of the place: more never matter, and memory is short here.
+    float left[8] = share;
+    for (int turn_ = 0; turn_ < 4; ++turn_) {
+        uint l = 0u;
+        for (uint m = 1u; m < make.layerCount; ++m) {
+            l = left[m] > left[l] ? m : l;
         }
+        if (left[l] < 0.02) {
+            break;
+        }
+        left[l] = 0.0;
         float size = make.layers[l].piece;
         vec2 w = p + 0.12 * size * vec2(layers(p.x * 1.5 / size, p.y * 1.5 / size, 311u, 3), layers(p.x * 1.5 / size, p.y * 1.5 / size, 312u, 3));
         ivec2 at = ivec2(floor(w / size));

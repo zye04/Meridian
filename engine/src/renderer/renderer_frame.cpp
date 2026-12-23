@@ -1343,6 +1343,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       scene.terrain.enabled = 2; // must match kGreyTerrain
     }
   } else {
+    impl_->landLeft = impl_->landOn;
     impl_->landOn = false;
   }
   scene.weather.history = frame.weatherHistory.address;
@@ -1415,7 +1416,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       if (impl_->tlas.handle == VK_NULL_HANDLE) {
         impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles);
       }
-      impl_->buildTlas(cmd, frame);
+      if (!impl_->landOn) { // else it is built below, once the land is there
+        impl_->buildTlas(cmd, frame);
+      }
     }
     impl_->instancesDirty = false;
   }
@@ -1423,7 +1426,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   endPass("land");
   if (const bool move = pathTracing && impl_->plantsMove; impl_->moving.buffer != VK_NULL_HANDLE && (move || impl_->plantsMoving)) {
     impl_->recordMovingPlants(cmd, frame, move, camera.position);
-  } else if (impl_->landOn && impl_->rayTracing) {
+  } else if ((impl_->landOn || impl_->landLeft) && impl_->rayTracing) {
     impl_->buildTlas(cmd, frame);
   }
   endPass("upload + tlas");

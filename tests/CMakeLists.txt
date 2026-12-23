@@ -4,7 +4,7 @@ FetchContent_Declare(doctest
     GIT_TAG v2.5.3)
 FetchContent_MakeAvailable(doctest)
 
-add_executable(tests vec3_test.cpp mat4_test.cpp texture_test.cpp terrain_test.cpp
+add_executable(tests vec3_test.cpp mat4_test.cpp texture_test.cpp terrain_test.cpp land_test.cpp
     cluster_test.cpp model_test.cpp tree_cook_test.cpp placement_test.cpp
     grade_test.cpp upscaler_test.cpp frame_stats_test.cpp weather_test.cpp heavens_test.cpp night_test.cpp
     clouds_test.cpp

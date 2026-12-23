@@ -136,10 +136,12 @@ public:
 
   Vec3 middle, along, out; // `along` x up = `out`
 
-private:
+  // These must match land_tile.comp.
   static constexpr float kSpacing = 0.512f;
   static constexpr int kAround = 14; // samples beyond its edges: neighbours smooth alike
-  static constexpr int kSamples = static_cast<int>(RockWall::kSize / kSpacing) + 2 * kAround + 1;
+
+private:
+  static constexpr int kSamples = static_cast<int>(RockWall::kSize / kSpacing + 0.5f) + 2 * kAround + 1;
   std::vector<Point> points_;
 };
 

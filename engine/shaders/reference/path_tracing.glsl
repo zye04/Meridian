@@ -37,7 +37,8 @@ float landNoise(vec2 p) {
 
 // The rock's beds around a height across them, averaged over `wide` metres.
 vec4 landBand(LandLook land, float height, float wide) {
-    float level = clamp(log2(max(wide / land.bandStep, 1.0)), 0.0, 12.0);
+    // Down to the level of two bands: each reads two.
+    float level = clamp(log2(max(wide / land.bandStep, 1.0)), 0.0, float(max(findMSB(land.bandCount), 2)) - 2.0);
     vec4 result = vec4(0.0);
     for (uint k = 0u; k < 2u; ++k) {
         uint l = uint(level) + k, count = land.bandCount >> l, first = 2u * land.bandCount - ((2u * land.bandCount) >> l);
@@ -62,8 +63,8 @@ vec3 landColour(vec3 position, float wide, inout vec3 normal) {
         cover += vec4(texel.rgb * texel.rgb, texel.a) * ((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y);
     }
     // What lies between the map's texels and a pixel.
-    float fine = landNoise(position.xz * 0.9) * smoothstep(1.0, 0.3, wide) + landNoise(position.xz * 2.7) * smoothstep(0.35, 0.1, wide) +
-                 landNoise(position.xz * 8.0) * smoothstep(0.12, 0.03, wide);
+    float fine = landNoise(position.xz * 0.9) * (1.0 - smoothstep(0.3, 1.0, wide)) + landNoise(position.xz * 2.7) * (1.0 - smoothstep(0.1, 0.35, wide)) +
+                 landNoise(position.xz * 8.0) * (1.0 - smoothstep(0.03, 0.12, wide));
     vec3 colour = cover.rgb * (1.0 + 0.13 * fine);
     float bare = smoothstep(0.25, 0.75, cover.a + 0.12 * fine);
     if (bare > 0.0) {
@@ -74,7 +75,7 @@ vec3 landColour(vec3 position, float wide, inout vec3 normal) {
         float ledge = (landBand(land, height + covered, covered).w - landBand(land, height - covered, covered).w) / (2.0 * covered);
         normal = normalize(normal - vec3(0.0, clamp(ledge, -1.2, 1.2) * bare * upright, 0.0));
         // Blocks of it, each turned a little its own way, as long as they can be told apart.
-        float apart = smoothstep(1.6, 0.4, covered);
+        float apart = 1.0 - smoothstep(0.4, 1.6, covered);
         if (apart > 0.0) {
             float run = abs(normal.x) > abs(normal.z) ? position.z : position.x, tall = 0.9;
             float row = floor(height / tall), column = floor(run / 1.5 + 0.5 * landNoise(vec2(row * 7.3, run * 0.21)) + fract(row * 0.618));
@@ -82,7 +83,7 @@ vec3 landColour(vec3 position, float wide, inout vec3 normal) {
             normal = normalize(normal + 0.55 * apart * bare * turn);
             band.rgb *= 1.0 + 0.25 * apart * turn.y;
         }
-        float weather = landNoise(position.xz * 0.06 + position.y * 0.013) + 0.6 * landNoise(vec2(position.x + position.z, position.y * 0.15) * 0.31) * smoothstep(6.0, 1.5, wide);
+        float weather = landNoise(position.xz * 0.06 + position.y * 0.013) + 0.6 * landNoise(vec2(position.x + position.z, position.y * 0.15) * 0.31) * (1.0 - smoothstep(1.5, 6.0, wide));
         colour = mix(colour, band.rgb * (1.0 + 0.16 * weather + 0.13 * fine), bare);
     }
     return colour;

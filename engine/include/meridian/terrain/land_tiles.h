@@ -22,7 +22,11 @@ namespace meridian {
 constexpr int kTileCells = 64; // along a tile's side
 constexpr int kTexelsPerCell = 4;
 constexpr int kTileTexels = kTexelsPerCell * kTileCells + 1;
-constexpr int kNetAround = 3; // cells beyond a tile whose corners its net asks for
+// Cells beyond a tile that its net looks at. A point settles kNetPasses times, each time from
+// its neighbours; its direction asks for theirs; and the net itself goes one cell further
+// than the tile. With fewer cells the nets of two neighbours would differ where they meet.
+constexpr int kNetPasses = 3;
+constexpr int kNetAround = kNetPasses + 2;
 constexpr int kNetCorners = kTileCells + 2 * kNetAround + 1;
 constexpr int kTileWide = kTileTexels + 2 * kTexelsPerCell * kNetAround; // points along a side, with those around
 constexpr float kNothing = -1e9f; // a corner's depth where there is no surface
@@ -94,12 +98,14 @@ public:
   };
   // `corners`: kNetCorners squared, row by row; `x`, `y`: the tile's lower corner on the
   // source's plane; `base`: the depth of its place; `worn`: its steep sides wear the source's scan.
-  void make(std::span<const float> corners, const TileSource &source, float x, float y, float base, float cell, bool worn);
+  // False: it would be larger than any tile may be, and there is none.
+  bool make(std::span<const float> corners, const TileSource &source, float x, float y, float base, float cell, bool worn);
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
 
 private:
   static constexpr int kCells = kNetCorners - 1;
+  static constexpr size_t kMostPoints = 100000;
   struct Point {
     Vec3 at, normal; // x along, y up, z out; from the tile's lower corner, z from the plane
     bool side;

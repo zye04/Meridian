@@ -1074,7 +1074,8 @@ struct Renderer::Impl {
   // The land near the eye, made as it is needed (renderer_land.cpp).
   std::shared_ptr<LandStream> land;
   LandSettings landSettings;
-  bool landOn = false; // this frame
+  bool landOn = false;   // this frame
+  bool landLeft = false; // it was still in the last one's TLAS
   bool beginLand(GpuRadianceCache &scene, uint32_t rockMaterial);
   void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera);
   uint32_t copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind);
