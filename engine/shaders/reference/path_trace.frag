@@ -53,6 +53,9 @@ vec3 skyBehind(vec3 direction) {
 
 // How far the wind moved the surface since last frame (world space).
 vec3 windMotion(PathStart start) {
+    if (!start.terrain && start.instance == kPatchInstance) { // the ground speed test's
+        return start.objectPosition;
+    }
     if (start.terrain || start.instance < kPlacedBase || uvec2(pc.scene.moving) == uvec2(0u)) {
         return vec3(0.0);
     }

@@ -1,0 +1,39 @@
+#version 460
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+// The ground test's blades of grass in the wind (renderer_ground_test.cpp): each
+// vertex moves with the square of its share of the way up.
+layout(local_size_x = 64) in;
+
+struct GroundVertex {
+    vec3 position;
+    uint normal;
+};
+layout(buffer_reference, std430) readonly buffer Rest { GroundVertex vertices[]; };
+layout(buffer_reference, std430) readonly buffer Blades { uint blades[]; };
+layout(buffer_reference, std430) writeonly buffer Pose { GroundVertex vertices[]; };
+
+// Must match GroundWindConstants.
+layout(push_constant) uniform Constants {
+    Rest rest;
+    Blades blades;
+    Pose pose;
+    uint count;
+    float seconds;
+} pc;
+
+void main() {
+    uint i = gl_WorkGroupID.x * 256u * 64u + gl_WorkGroupID.y * 64u + gl_LocalInvocationID.x;
+    if (i >= pc.count) {
+        return;
+    }
+    GroundVertex v = pc.rest.vertices[i];
+    uint blade = pc.blades.blades[i];
+    float t = float(blade & 255u) / 255.0;
+    float phase = float(blade >> 8u) / 16777215.0 * 6.2832;
+    float gust = 0.6 + 0.4 * sin(1.1 * pc.seconds + 1.7 * v.position.x);
+    float sway = 0.05 * t * t * gust * (0.55 + 0.45 * sin(7.0 * pc.seconds + phase));
+    v.position.xz += sway * vec2(0.8, 0.6);
+    v.position.y -= 0.2 * sway * t;
+    pc.pose.vertices[i] = v;
+}

@@ -646,7 +646,7 @@ struct GpuRadianceCache {
   float angle = 0.025f;
   uint32_t on = 0;
   VkDeviceAddress rays = 0; // PathRay, one a pixel
-  uint32_t pad[2] = {};
+  VkDeviceAddress ground = 0; // GpuGroundPiece of the ground test, 0: off
 };
 static_assert(sizeof(GpuRadianceCache) == 48);
 constexpr VkDeviceSize kPathRayBytes = 32;
@@ -1221,6 +1221,26 @@ struct GpuMoving {
 };
 static_assert(sizeof(GpuMoving) == 48);
 constexpr uint32_t kMovingBase = 1u << 23;
+// The ground speed test's records (renderer_ground_test.cpp): custom indices from
+// kGroundBase name a piece. Must match GroundPiece, kGroundBase in common.glsl.
+constexpr uint32_t kGroundBase = kMovingBase + (1u << 22);
+constexpr uint32_t kMaxGroundRecords = 1u << 17;
+struct GpuGroundPiece {
+  VkDeviceAddress vertices = 0;
+  VkDeviceAddress before = 0; // where they were last frame
+  VkDeviceAddress indices = 0;
+  uint32_t material = 0;
+  uint32_t kind = 0; // 0: the ground itself, 1: something on it
+};
+static_assert(sizeof(GpuGroundPiece) == 32);
+// Must match the push constants in ground_wind.comp.
+struct GroundWindConstants {
+  VkDeviceAddress rest = 0;
+  VkDeviceAddress blades = 0;
+  VkDeviceAddress pose = 0;
+  uint32_t count = 0;
+  float seconds = 0.0f;
+};
 // Part records in the TLAS, at most: plants beyond it stay whole.
 constexpr uint32_t kMaxPartRecords = 1u << 17;
 

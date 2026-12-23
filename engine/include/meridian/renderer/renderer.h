@@ -880,6 +880,7 @@ struct RendererSettings {
   bool plantsMove = true;
   float plantReach = 60.0f;
   float plantWind = 1.0f; // times the weather's wind speed
+  uint32_t groundTestParts = 0; // the ground speed test (renderer_ground_test.cpp)
   Exposure exposure;
   CloudSettings cloudSettings;
 

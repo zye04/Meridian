@@ -796,6 +796,27 @@ const uint kNoPathRay = 0xffffffffu;
 layout(buffer_reference, std430) buffer PathRayBuffer {
     PathRay rays[];
 };
+// The ground speed test (renderer_ground_test.cpp). Must match GpuGroundPiece.
+struct GroundVertex {
+    vec3 position;
+    uint normal;
+};
+layout(buffer_reference, std430) readonly buffer GroundVertices {
+    GroundVertex vertices[];
+};
+layout(buffer_reference, std430) readonly buffer GroundIndices {
+    uint indices[];
+};
+struct GroundPiece {
+    GroundVertices vertices;
+    GroundVertices before;
+    GroundIndices indices;
+    uint material;
+    uint kind; // 0: the ground itself, 1: something on it
+};
+layout(buffer_reference, std430) readonly buffer GroundPieces {
+    GroundPiece pieces[];
+};
 struct RadianceCache {
     RadianceKeys keys;
     RadianceSums sums;
@@ -803,7 +824,7 @@ struct RadianceCache {
     float angle; // a cell's width over its distance, at most
     uint on;
     PathRayBuffer rays;
-    uvec2 pad;
+    GroundPieces ground; // the ground speed test's; 0: off
 };
 
 layout(buffer_reference, std430) readonly buffer SceneBuffer {
@@ -1151,6 +1172,8 @@ uint instanceMesh(SceneBuffer scene, uint id, uint geometry) {
 // TLAS custom indices from here on are records of moving parts.
 // Must match kMovingBase in C++.
 const uint kMovingBase = 1u << 23;
+// From here on, pieces of the ground speed test. Must match kGroundBase in C++.
+const uint kGroundBase = kMovingBase + (1u << 22);
 
 // What a ray hit: the instance, its mesh, and the triangle's vertices (with
 // the mesh's vertexOffset). `part` is 0 for a whole object.

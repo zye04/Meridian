@@ -739,7 +739,7 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
                 r.loadPeak.all * kMiB);
     return;
   }
-  r.createTlas(r.placedCount + kMaxInstances + kMaxPartRecords);
+  r.createTlas(r.placedCount + kMaxInstances + kMaxPartRecords + kMaxGroundRecords);
   r.plantsMoving = false;
   VkDevice dev = r.device.device;
   const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(TlasFillConstants)};

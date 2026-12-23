@@ -95,6 +95,16 @@ void registerRendererSettings(Registry &r) {
       &S::pathMemory);
 
   add(r,
+      {.key = "ground-test.parts",
+       .doc = "A speed test, while path tracing: what is on the ground around where it was first "
+              "asked for. A sum of 1 ground as triangles, 2 as four times as many, 4 stones and "
+              "twigs, 8 grass, 16 its nearest blades in the wind, 32 builds each frame as much ground as "
+              "a run at 5 m/s newly nears, unseen, 64 the ground in plain grey, to judge its "
+              "shape. 0: off.",
+       .range = Range{0, 127}},
+      &S::groundTestParts);
+
+  add(r,
       {.key = "wind.plants", .doc = "Plants move in the wind while path tracing."},
       &S::plantsMove);
 

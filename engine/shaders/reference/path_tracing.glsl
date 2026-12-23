@@ -21,6 +21,9 @@ const uint kReferenceWhite = 2u;
 const uint kReferenceLeaf = 3u;
 const uint kReferenceSun = 4u;
 const float kRayLength = 1.0e6;
+// The ground in plain grey, to judge its shape (RendererSettings::groundTestParts).
+const uint kGreyTerrain = 2u;
+const vec3 kGreyGround = vec3(0.3);
 
 // Uniform in [0, 1) from the pixel, the frame and a per-use index.
 vec2 random2(uvec2 pixel, uint index) {
@@ -88,7 +91,18 @@ Surface hitSurface(RayHit hit, vec3 direction) {
     surfaceIn.crownVisibility = 1.0;
     if (hit.terrain) {
         vec3 normal = terrainNormal();
-        return pc.scene.terrain.enabled != 0u ? terrainSurface(normal) : proceduralTerrain(normal);
+        Surface ground;
+        if (pc.scene.terrain.enabled == kGreyTerrain) {
+            ground = proceduralTerrain(normal);
+            ground.baseColor = kGreyGround;
+            ground.perceptualRoughness = 1.0;
+        } else {
+            ground = pc.scene.terrain.enabled != 0u ? terrainSurface(normal) : proceduralTerrain(normal);
+        }
+        if (hit.tangent.w != 0.0) { // the ground speed test's: the triangles' relief on top
+            ground.normal = normalize(ground.normal + hit.tangent.xyz - normal);
+        }
+        return ground;
     }
     Material material = pc.scene.materials.materials[hit.materialIndex];
     Surface s = materialSurface(material, hit.normal);
@@ -212,7 +226,7 @@ float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
     if (ground >= 0.0) {
         return ground;
     }
-    return terrainOccludes(pc.scene, origin, direction, kShadowRayLength) ? 0.0 : 1.0;
+    return !groundIsMesh() && terrainOccludes(pc.scene, origin, direction, kShadowRayLength) ? 0.0 : 1.0;
 }
 
 // Sun irradiance at `world` relative to the sun's illuminance: atmosphere

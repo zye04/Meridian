@@ -555,6 +555,7 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
   VkAccelerationStructureBuildRangeInfoKHR range{};
   range.primitiveCount = placedCount + static_cast<uint32_t>(instances.size()) +
                          (plantsMoving ? kMaxPartRecords : 0u);
+  range.primitiveCount += copyGroundRecords(cmd, range.primitiveCount);
   const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
   {
     DriverLeakScope driverLeak;
@@ -692,6 +693,7 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->plantsMove = next.plantsMove;
   impl_->plantReach = next.plantReach;
   impl_->plantWind = next.plantWind;
+  impl_->groundTest.parts = next.groundTestParts;
   impl_->exposure = next.exposure;
   impl_->cloudSettings = next.cloudSettings;
   if (next.pathTracing != impl_->pathTracing) {
@@ -714,6 +716,7 @@ RendererSettings Renderer::settings() const {
   s.plantsMove = impl_->plantsMove;
   s.plantReach = impl_->plantReach;
   s.plantWind = impl_->plantWind;
+  s.groundTestParts = impl_->groundTest.parts;
   s.exposure = impl_->exposure;
   s.cloudSettings = impl_->cloudSettings;
   return s;
@@ -1313,6 +1316,35 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.farMatte = impl_->effects.farMatte ? 1u : 0u;
   scene.groundCanopy = impl_->effects.groundCanopy ? 1u : 0u;
   scene.moving = pathTracing && impl_->plantsMove ? impl_->moving.address : 0;
+  {
+    Impl::GroundTest &ground = impl_->groundTest;
+    if (pathTracing && (ground.parts & Impl::GroundTest::kGrey) != 0) {
+      scene.terrain.enabled = 2; // must match kGreyTerrain in path_tracing.glsl
+    }
+    ground.on = pathTracing && (ground.parts & ~Impl::GroundTest::kGrey) != 0 && !impl_->heightfield.samples.empty();
+    if (ground.on && !ground.built) {
+      MaterialData grass;
+      grass.baseColorFactor[0] = 0.045f;
+      grass.baseColorFactor[1] = 0.09f;
+      grass.baseColorFactor[2] = 0.022f;
+      grass.metallicFactor = 0.0f;
+      grass.roughnessFactor = 0.55f;
+      grass.doubleSided = true;
+      grass.diffuseTransmission = 0.4f;
+      grass.diffuseTransmissionColor = {0.06f, 0.12f, 0.015f};
+      MaterialData stone;
+      stone.baseColorFactor[0] = 0.2f;
+      stone.baseColorFactor[1] = 0.18f;
+      stone.baseColorFactor[2] = 0.15f;
+      stone.metallicFactor = 0.0f;
+      stone.roughnessFactor = 0.8f;
+      if (ground.materials[0] == 0) {
+        ground.materials[0] = createMaterial(grass).index;
+        ground.materials[1] = createMaterial(stone).index;
+      }
+      impl_->buildGroundTest(camera.position, 1000.0 * scene.atmosphere.bottomRadius);
+    }
+  }
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);
@@ -1327,6 +1359,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.weather = impl_->weather;
   if (pathTracing) {
     scene.radiance = impl_->radianceCacheNow();
+    scene.radiance.ground = impl_->groundTest.on ? impl_->groundTest.pieces.address : 0;
   }
   scene.weather.history = frame.weatherHistory.address;
   impl_->placeCloudShade(light.direction, camera.position);
@@ -1396,14 +1429,20 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->uploadInstances(cmd, frame);
     if (impl_->rayTracing) {
       if (impl_->tlas.handle == VK_NULL_HANDLE) {
-        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords);
+        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxGroundRecords);
       }
       impl_->buildTlas(cmd, frame);
     }
     impl_->instancesDirty = false;
   }
+  impl_->recordGroundWind(cmd, impl_->groundTestSeconds += deltaSeconds);
+  endPass("ground wind");
+  impl_->recordGroundRemake(cmd);
+  endPass("ground remake");
   if (const bool move = pathTracing && impl_->plantsMove; move || impl_->plantsMoving) {
     impl_->recordMovingPlants(cmd, frame, move, camera.position);
+  } else if (impl_->groundTest.on && impl_->rayTracing) {
+    impl_->buildTlas(cmd, frame);
   }
   endPass("upload + tlas");
   frame.cascadesRead = 0;

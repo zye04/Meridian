@@ -38,7 +38,7 @@ vec3 quickLight(RayHit hit, uvec2 pixel) {
     vec3 reflected;
     vec3 transmitted = vec3(0.0);
     if (hit.terrain) {
-        reflected = swardColorAt(pc.scene.terrain, distance(hit.position, pc.scene.cameraPosition));
+        reflected = pc.scene.terrain.enabled == kGreyTerrain ? kGreyGround : swardColorAt(pc.scene.terrain, distance(hit.position, pc.scene.cameraPosition));
     } else {
         Material m = pc.scene.materials.materials[hit.materialIndex];
         vec3 color = m.baseColorFactor.rgb * hit.tint;

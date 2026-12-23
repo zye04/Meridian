@@ -135,7 +135,7 @@ foreach(source
     clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag
-    radiance_cache_resolve.comp
+    radiance_cache_resolve.comp ground_wind.comp
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
@@ -231,6 +231,7 @@ add_library(meridian STATIC
     src/renderer/renderer_global_illumination.cpp
     src/renderer/renderer_visibility.cpp
     src/renderer/renderer_wind.cpp
+    src/renderer/renderer_ground_test.cpp
     src/renderer/renderer_shadows.cpp
     src/renderer/renderer_far_forest.cpp
     src/renderer/renderer_far_shadow.cpp

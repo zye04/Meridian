@@ -1489,6 +1489,12 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
       throw std::runtime_error("GPU lacks subgroup arithmetic in compute shaders");
     }
   }
+  VkPhysicalDeviceOpacityMicromapFeaturesEXT opacityFeatures{};
+  opacityFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT;
+  opacityFeatures.micromap = VK_TRUE;
+  impl_->opacityMaps =
+      physical.value().enable_extension_if_present(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME) &&
+      physical.value().enable_extension_features_if_present(opacityFeatures);
   if (provider) {
     for (const char *extension : provider->deviceExtensions(
              impl_->instance.instance, physical.value().physical_device)) {
@@ -1663,6 +1669,7 @@ Renderer::~Renderer() {
     impl_->destroyAccelerationStructure(blas);
   }
   impl_->destroyMovingPlants();
+  impl_->destroyGroundTest();
   impl_->destroyFarField();
   for (Buffer *buffer :
        {&impl_->vertexPool, &impl_->indexPool, &impl_->meshTable,

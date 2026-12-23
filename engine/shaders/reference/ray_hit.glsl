@@ -29,6 +29,63 @@ const uint kSeenMask = kShadowCasterMask | kFarFieldCasterMask;
 // The finest ground that matters to the ray, as a share of the way there; 0: all.
 float groundFinest = 0.0;
 
+// What the ground speed test's triangles are: ground takes the terrain's material, its
+// own normal left in `tangent`; anything on it a plain material, and in
+// `objectPosition` how far it moved since last frame.
+bool groundIsMesh() {
+    return uvec2(pc.scene.radiance.ground) != uvec2(0u);
+}
+
+void groundHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
+    GroundPiece piece = pc.scene.radiance.ground.pieces
+                            [rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kGroundBase];
+    uint first = 3u * rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
+    uvec3 at = uvec3(piece.indices.indices[first], piece.indices.indices[first + 1u],
+                     piece.indices.indices[first + 2u]);
+    vec2 b = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    vec3 w = vec3(1.0 - b.x - b.y, b);
+    mat3 toWorld = mat3(rayQueryGetIntersectionObjectToWorldEXT(query, true)); // turned, not scaled
+    GroundVertex v0 = piece.vertices.vertices[at.x];
+    GroundVertex v1 = piece.vertices.vertices[at.y];
+    GroundVertex v2 = piece.vertices.vertices[at.z];
+    vec3 normal = normalize(toWorld * (w.x * fromOctahedral(unpackSnorm2x16(v0.normal)) +
+                                       w.y * fromOctahedral(unpackSnorm2x16(v1.normal)) +
+                                       w.z * fromOctahedral(unpackSnorm2x16(v2.normal))));
+    hit.position = origin + direction * hit.t;
+    hit.uv = vec2(0.0);
+    hit.tangent = vec4(0.0);
+    hit.tint = vec3(1.0);
+    hit.height = 0.0;
+    hit.uvPerMetre = 0.0;
+    hit.part = 0u;
+    hit.objectPosition = vec3(0.0);
+    hit.materialIndex = piece.material;
+    if (piece.kind == 0u) {
+        hit.terrain = true;
+        hit.position.y += curvatureDrop(pc.scene, hit.position - pc.scene.cameraPosition);
+        hit.geometricNormal = vec3(0.0, 1.0, 0.0);
+        hit.normal = hit.geometricNormal;
+        hit.tangent = vec4(normal, 1.0);
+        hit.instance = 0u;
+        return;
+    }
+    hit.instance = kPatchInstance;
+    hit.geometricNormal = normalize(toWorld * cross(v1.position - v0.position, v2.position - v0.position));
+    hit.normal = normal;
+    if (dot(hit.geometricNormal, direction) > 0.0) {
+        hit.geometricNormal = -hit.geometricNormal;
+    }
+    if (dot(hit.normal, hit.geometricNormal) < 0.0) {
+        hit.normal = -hit.normal;
+    }
+    if (uvec2(piece.before) != uvec2(piece.vertices)) {
+        vec3 now = w.x * v0.position + w.y * v1.position + w.z * v2.position;
+        vec3 then = w.x * piece.before.vertices[at.x].position + w.y * piece.before.vertices[at.y].position +
+                    w.z * piece.before.vertices[at.z].position;
+        hit.objectPosition = toWorld * (now - then);
+    }
+}
+
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     RayHit hit;
     hit.hit = false;
@@ -48,7 +105,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     bool object = rayQueryGetIntersectionTypeEXT(query, true) !=
                   gl_RayQueryCommittedIntersectionNoneEXT;
     float objectT = object ? rayQueryGetIntersectionTEXT(query, true) : tMax;
-    float terrainT = terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
+    float terrainT = groundIsMesh() ? -1.0 : terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
     if (terrainT >= 0.0 && terrainT < objectT) {
         hit.hit = true;
         hit.terrain = true;
@@ -73,6 +130,12 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         return hit;
     }
     if (!object) {
+        return hit;
+    }
+    if (rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) >= kGroundBase) {
+        hit.hit = true;
+        hit.t = objectT;
+        groundHit(query, origin, direction, hit);
         return hit;
     }
     HitTriangle triangle =

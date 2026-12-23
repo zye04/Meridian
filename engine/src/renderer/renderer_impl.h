@@ -1068,6 +1068,70 @@ struct Renderer::Impl {
   Buffer moving, movingParts, movingPlants, movingGeometries, movingIndices, movingRecords,
       movingCounter;
   std::vector<Buffer> partBlasBuffers;
+  // The ground speed test (renderer_ground_test.cpp).
+  struct GroundTest {
+    enum Section : uint32_t { Coarse, Fine, Pieces, Clumps, Still, Moving, kSections };
+    // RendererSettings::groundTestParts, one bit each: the ground as triangles, coarse
+    // or fine; stones and twigs; grass; its nearest blades in the wind.
+    enum Part : uint32_t { kCoarse = 1, kFine = 2, kPieces = 4, kGrass = 8, kWind = 16, kRemake = 32, kGrey = 64 };
+    uint32_t parts = 0;
+    bool on = false;    // this frame: asked for, and paths are traced
+    bool built = false;
+    bool posed = false; // both poses hold a frame's blades
+    uint32_t pose = 0;
+    Vec3 middle;
+    std::array<uint32_t, 3> materials{}; // grass, stone; 0: not made yet
+    struct Range {
+      uint32_t first = 0, count = 0;
+    };
+    std::array<Range, kSections> sections{};
+    struct MovingMesh {
+      VkDeviceAddress vertices, indices;
+      uint32_t vertexCount, triangles;
+      VkAccelerationStructureKHR blas;
+    };
+    std::vector<MovingMesh> moving;
+    std::vector<GpuGroundPiece> movingPieces;
+    uint32_t firstMovingPiece = 0, movingVertices = 0;
+    std::vector<VkDeviceSize> updateScratchOffsets;
+    VkDeviceSize updateScratchBytes = 0;
+    // As many blocks as a run at 5 m/s would newly need in a frame, built again and
+    // again beside the ones that are seen: what new ground costs.
+    std::vector<MovingMesh> remade;
+    Buffer remadeScratch;
+    std::vector<VkDeviceSize> remadeOffsets;
+    // `buffers` owns them all.
+    std::vector<Buffer> buffers;
+    Buffer rest, blades, records, pieces, updateScratch;
+    std::array<Buffer, 2> poses;
+    std::vector<VkAccelerationStructureKHR> structures;
+    VkMicromapEXT opacity = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    bool shows(Section s) const {
+      if (!on) {
+        return false;
+      }
+      switch (s) {
+      case Coarse: return (parts & kCoarse) != 0 && (parts & kFine) == 0;
+      case Fine: return (parts & kFine) != 0;
+      case Pieces: return (parts & kPieces) != 0;
+      case Clumps: return (parts & kGrass) != 0;
+      case Still: return (parts & kGrass) != 0 && (parts & kWind) == 0;
+      case Moving: return (parts & kGrass) != 0 && (parts & kWind) != 0;
+      default: return false;
+      }
+    }
+  };
+  GroundTest groundTest;
+  double groundTestSeconds = 0.0;
+  bool opacityMaps = false; // the device has VK_EXT_opacity_micromap
+  void buildGroundTest(Vec3 camera, double radius); // the planet's, m
+  void destroyGroundTest();
+  std::array<uint32_t, 3> materials3() const;
+  void recordGroundWind(VkCommandBuffer cmd, double seconds);
+  void recordGroundRemake(VkCommandBuffer cmd);
+  uint32_t copyGroundRecords(VkCommandBuffer cmd, uint32_t behind);
   std::vector<VkAccelerationStructureKHR> partBlas;
   VkPipelineLayout movingLayout = VK_NULL_HANDLE;
   VkPipeline movingSelect = VK_NULL_HANDLE, movingPose = VK_NULL_HANDLE;
