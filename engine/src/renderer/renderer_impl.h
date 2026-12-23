@@ -214,6 +214,7 @@ struct Renderer::Impl {
   void destroyRadianceCache();
   void resolveRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush);
   void updateRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush);
+  uint32_t radianceRow = 0; // where the next frame's paths begin
   void drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering,
                       const PushConstants &scenePush);
   // Reference path tracer (renderer_reference.cpp): accumulation per pixel

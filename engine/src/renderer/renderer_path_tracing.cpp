@@ -6,6 +6,7 @@
 #include "vulkan_util.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <iterator>
 
@@ -154,12 +155,20 @@ void Renderer::Impl::resolveRadianceCache(VkCommandBuffer cmd, const PushConstan
 void Renderer::Impl::updateRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush) {
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, sceneLayout, 0, 2, sets, 0, nullptr);
-  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(scenePush), &scenePush);
+  // As many paths a second at any frame rate, as 30 whole frames would follow.
+  constexpr float kWholeASecond = 30.0f;
+  const uint32_t rows = (renderExtent.height + kRadianceBlock - 1) / kRadianceBlock;
+  const uint32_t now = std::clamp(static_cast<uint32_t>(std::ceil(static_cast<float>(rows) * kWholeASecond * cloudFrameSeconds)), rows / 6, rows);
+  PushConstants push = scenePush;
+  push.drawList = now;
+  push.value = static_cast<float>(radianceRow % rows);
+  radianceRow = (radianceRow + now) % rows;
+  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, radianceUpdatePipeline);
   const auto groups = [](uint32_t pixels) {
     return (pixels + 8 * kRadianceBlock - 1) / (8 * kRadianceBlock);
   };
-  vkCmdDispatch(cmd, groups(renderExtent.width), groups(renderExtent.height), 1);
+  vkCmdDispatch(cmd, groups(renderExtent.width), (now + 7) / 8, 1);
 }
 
 void Renderer::Impl::drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering,

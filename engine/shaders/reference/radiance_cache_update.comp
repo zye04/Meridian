@@ -44,6 +44,11 @@ const float kMostRadiance = 4.0; // a white surface square to the sun sends 0.32
 void main() {
     alphaCone = vec2(0.01, 0.1); // bounced light: leaves need no finer edge
     uvec2 block = gl_GlobalInvocationID.xy;
+    if (block.y >= pc.drawList) { // the rows whose turn it is, on from where the last frame ended
+        return;
+    }
+    uint rows = (uint(round(1.0 / pc.scene.inverseResolution.y)) + uint(kRadianceBlock) - 1u) / uint(kRadianceBlock);
+    block.y = (block.y + uint(pc.value)) % rows;
     vec2 pick = random2(block, 60u);
     vec2 pixel = (vec2(block) + pick) * float(kRadianceBlock);
     vec2 size = 1.0 / pc.scene.inverseResolution;
