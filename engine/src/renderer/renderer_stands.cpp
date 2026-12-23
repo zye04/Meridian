@@ -99,6 +99,8 @@ void Renderer::setStands(const std::filesystem::path &path) {
           one.rows[row][column] = m.m[column][row];
         }
       }
+      // Files lay their shapes out side by side: that is no part of the shape.
+      one.rows[0][3] = one.rows[2][3] = 0.0f;
       const float middle = one.rows[1][0] * mesh.boundsCenter.x + one.rows[1][1] * mesh.boundsCenter.y + one.rows[1][2] * mesh.boundsCenter.z + one.rows[1][3];
       const float half = std::abs(one.rows[1][0]) * mesh.halfExtent.x + std::abs(one.rows[1][1]) * mesh.halfExtent.y + std::abs(one.rows[1][2]) * mesh.halfExtent.z;
       one.low = middle - half;
