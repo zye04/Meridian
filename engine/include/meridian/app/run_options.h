@@ -52,6 +52,9 @@ struct RunOptions {
   std::filesystem::path benchmarkPath;
   // --route FILE: the benchmark's camera follows these keys (camera_route.h).
   std::vector<CameraKey> route;
+  // --film FROM SECONDS FILE: that part of the benchmark is kept as pictures (saveFilm).
+  float filmFrom = 0.0f, filmSeconds = 0.0f;
+  std::filesystem::path filmPath;
   // Scripted runs move the camera at this velocity (m/s), ending at --camera.
   std::optional<Vec3> cameraVelocity;
   std::optional<std::pair<float, float>> cameraAngularVelocity;

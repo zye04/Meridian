@@ -1086,6 +1086,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   check(vkWaitForFences(dev, 1, &frame.renderFence, VK_TRUE, UINT64_MAX),
         "vkWaitForFences");
   const auto fenceDone = std::chrono::steady_clock::now();
+  if (impl_->film) {
+    impl_->collectFilm(frameSlot);
+  }
   if (impl_->weatherNow) {
     impl_->placeGrownClouds(*impl_->weatherNow, camera.position);
   }
@@ -2379,6 +2382,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     region.imageExtent = {extent.width, extent.height, 1};
     vkCmdCopyImageToBuffer(cmd, impl_->output.image, VK_IMAGE_LAYOUT_GENERAL,
                            captureBuffer.buffer, 1, &region);
+  }
+  if (impl_->film) {
+    impl_->recordFilm(cmd, frameSlot, swapchainImage);
   }
   if (capturing && !hdrCapture) {
     transitionImage(cmd, {swapchainImage, VK_IMAGE_ASPECT_COLOR_BIT,

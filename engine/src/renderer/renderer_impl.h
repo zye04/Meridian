@@ -802,6 +802,10 @@ struct Renderer::Impl {
   };
   std::vector<MeshFarVoxels> meshFarVoxels;
 
+  std::shared_ptr<struct Film> film; // renderer_film.cpp
+  void collectFilm(uint32_t slot);
+  void recordFilm(VkCommandBuffer cmd, uint32_t slot, VkImage shown);
+  void destroyFilm();
   std::optional<std::filesystem::path> capturePath;
   // Per CaptureSource after Display.
   std::array<std::optional<std::filesystem::path>, kAttachmentCaptures> attachmentCapturePaths;

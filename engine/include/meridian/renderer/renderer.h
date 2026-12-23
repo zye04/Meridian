@@ -799,6 +799,12 @@ public:
   // holds its own request, so one frame can save both.
   void requestCapture(const std::filesystem::path &path,
                       CaptureSource source = CaptureSource::Display);
+  // A film taken while the game runs at its own speed: room for so many pictures of half the
+  // size, kept while filming is on. The file: width, height, count (uint32), the times in
+  // seconds (float), then the pictures in BGRA.
+  void prepareFilm(size_t most);
+  void setFilming(bool on);
+  bool saveFilm(const std::filesystem::path &path);
   // Keeps the diffuse albedo target even when neither the upscaler nor GI
   // needs it, so the albedo can be captured. Call before the first frame:
   // later it recreates the targets, which resets temporal history.

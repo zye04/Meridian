@@ -25,7 +25,7 @@ constexpr std::string_view kOptionHelp =
     "--shade-light off|on, --leaf-light off|on|gi-weighted, --shadows raster|rt, "
     "--shadow-refresh, --shadow-scroll off|on, --cascade-blend f, --cascade-ladder on|off, "
     "--voxel-fine m, --voxel-leaf-ambient cooked|crown, --overlay name, "
-    "--benchmark seconds file.csv, --route file.route, --lod-error px, --render-scale s, "
+    "--benchmark seconds file.csv, --route file.route, --film from seconds file, --lod-error px, --render-scale s, "
     "--aa dlss|taa, --dlss-mode dlaa|quality|balanced|performance, "
     "--dlss-preset E|F|J|K|L|M, --rr on|off, --windowed, "
     "--debug-view none|base-color|lod|stretch|sun|ambient|specular|luminance, "
@@ -114,6 +114,13 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
       throw std::runtime_error("--benchmark takes seconds > 0 and a file.csv");
     }
     options.benchmarkPath = args.text();
+  } else if (arg == "--film") {
+    options.filmFrom = args.number();
+    options.filmSeconds = args.number();
+    if (!(options.filmSeconds > 0.0f)) {
+      throw std::runtime_error("--film takes from, seconds > 0 and a file");
+    }
+    options.filmPath = args.text();
   } else if (arg == "--route") {
     const std::string path = args.text();
     std::ifstream file(path);
@@ -294,6 +301,9 @@ void checkCombinations(RunOptions &options) {
   }
   if (!options.route.empty() && options.benchmarkSeconds == 0.0f) {
     throw std::runtime_error("--route needs --benchmark");
+  }
+  if (!options.filmPath.empty() && options.benchmarkSeconds == 0.0f) {
+    throw std::runtime_error("--film needs --benchmark");
   }
   if (options.captureSequence > 0 && !options.capturePath) {
     throw std::runtime_error("--capture-sequence needs --capture");

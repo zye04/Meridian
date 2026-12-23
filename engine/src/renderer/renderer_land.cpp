@@ -113,8 +113,9 @@ struct LandStream {
     uint32_t triangles = 0, table = ~0u;
     uint64_t serial = 0; // no two tiles have the same
   };
-  // Nothing: no surface there. Refused: it can't be made at this size; a coarser one stays.
-  enum class State : uint8_t { Missing, Coming, Ready, Nothing, Refused };
+  // Nothing: no surface there. Thin: so little of it that this size shows none. Refused: too
+  // large to be made. Finer ones take the place of the last two.
+  enum class State : uint8_t { Missing, Coming, Ready, Nothing, Thin, Refused };
   struct Source {
     std::unique_ptr<TileSource> surface;
     std::optional<RockWall> wall;
@@ -682,7 +683,11 @@ bool LandStream::visit(int32_t index) {
     }
     return all;
   };
-  if (ratio > 1.0f && node->cell > 1.5f * kFinest) {
+  const bool finest = node->cell <= 1.5f * kFinest;
+  if (node->state == State::Thin && (finest || ratio < 0.3f)) {
+    return true; // less than a pixel of it
+  }
+  if ((ratio > 1.0f || node->state == State::Thin || node->state == State::Refused) && !finest) {
     if (node->children[0] < 0 && freshNodes < 600) {
       const float half = 0.5f * size, x = node->x, y = node->y, cell = 0.5f * node->cell;
       const uint32_t source = node->source;
@@ -1000,8 +1005,8 @@ void LandStream::netWorker(const std::stop_token &stop) {
       slot.size = static_cast<uint32_t>((right - left) * kTexelsPerCell + 1) | static_cast<uint32_t>((high - low) * kTexelsPerCell + 1) << 16;
       slot.refused = !net.make(depths, *slot.surface, slot.job.x, slot.job.y, slot.base, slot.job.cell, slot.worn);
       const VkDeviceSize vertexBytes = net.vertices.size() * sizeof(TileNet::Vertex), indexBytes = net.indices.size() * sizeof(uint32_t);
-      slot.refused = slot.refused || net.indices.empty() || vertexBytes + indexBytes > stagingPool.size / 8;
-      while (!slot.refused) {
+      slot.refused = slot.refused || vertexBytes + indexBytes > stagingPool.size / 8;
+      while (!slot.refused && !net.indices.empty()) {
         {
           const std::scoped_lock lock(stagingLock);
           if (const std::optional<Pool::Part> part = stagingPool.take(vertexBytes + indexBytes, 256)) {
@@ -1080,7 +1085,7 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
       });
     };
     if (slot.indices == 0) {
-      node.state = slot.any ? State::Refused : State::Nothing;
+      node.state = slot.refused ? State::Refused : slot.any ? State::Thin : State::Nothing;
       release();
       continue;
     }

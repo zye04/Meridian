@@ -1631,6 +1631,7 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
 Renderer::~Renderer() {
   VkDevice dev = impl_->device.device;
   vkDeviceWaitIdle(dev);
+  impl_->destroyFilm();
 
   // Saved whole, through a temporary file, so a crash mid-write never leaves
   // a torn cache.

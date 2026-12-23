@@ -443,6 +443,14 @@ void Runner::measureFrame(WallClock::time_point now, float frameMs) {
     shell_->addFrame(frameMs);
   }
   // Measure after pipelines and exposure have settled.
+  constexpr float kMostFilmFps = 130.0f;
+  if (!options.filmPath.empty()) {
+    if (totalFrames_ == 1) {
+      renderer.prepareFilm(static_cast<size_t>(options.filmSeconds * kMostFilmFps));
+    }
+    const float t = std::chrono::duration<float>(now - benchmarkStart_).count();
+    renderer.setFilming(perf_.recording() && t >= options.filmFrom && t < options.filmFrom + options.filmSeconds);
+  }
   if (benchmark() && !perf_.recording() && totalFrames_ == kBenchmarkWarmupFrames) {
     perf_.startRecording();
     benchmarkStart_ = now;
@@ -747,6 +755,9 @@ int Runner::finish() {
   if (perf_.recording()) { // Esc or window close mid-recording
     benchmarkWritten_ =
         perf_.stopRecording(benchmark() ? options.benchmarkPath : std::filesystem::path{});
+  }
+  if (!options.filmPath.empty() && !renderer.saveFilm(options.filmPath)) {
+    std::fprintf(stderr, "Can't write %s\n", options.filmPath.c_str());
   }
   if (options.weatherMapPath) {
     renderer.dumpWeatherMap(*options.weatherMapPath);

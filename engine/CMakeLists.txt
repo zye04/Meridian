@@ -228,7 +228,7 @@ add_library(meridian STATIC
     src/renderer/renderer_clouds.cpp
     src/renderer/renderer_cloud_volume.cpp
     src/renderer/renderer_reference.cpp src/renderer/renderer_path_tracing.cpp
-    src/renderer/renderer_debug.cpp
+    src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
     src/renderer/renderer_global_illumination.cpp
     src/renderer/renderer_visibility.cpp
     src/renderer/renderer_wind.cpp

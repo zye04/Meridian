@@ -61,7 +61,11 @@ warm-up frames, then SECONDS recorded; writes the CSV, prints the
 summary, exits. `--route FILE` (only with `--benchmark`; camera_route.h,
 `TIME X Y Z YAW PITCH [LABEL]` per line) flies the camera along the keys
 (t = 0 in warm-up, then real seconds since recording started; a label
-starts a segment). `python3 -I tools/bench-route.py bench.csv
+starts a segment). `--film FROM SECONDS FILE` keeps that part of the run as
+pictures of half the size, taken at the game's own speed (unlike
+`--capture-sequence`, which stops for every picture and so gives streaming
+more time than it has): width, height, count (uint32), times (float), BGRA.
+It needs 480 MB of memory a second at 1440p. `python3 -I tools/bench-route.py bench.csv
 tools/routes/parity.route` prints per-segment avg / 1% low fps, avg ms
 and the 4 heaviest passes, flagging BELOW 180 (route) and BELOW 105
 (segment); hops (key intervals faster than 150 m/s) and the 3 frames

@@ -105,6 +105,7 @@ TEST_CASE_FIXTURE(Fixture, "bad command lines are refused") {
   CHECK_THROWS_AS(parse({"--voxel-self-shadow", "5"}), std::runtime_error);
   CHECK_THROWS_AS(parse({"--capture-sequence", "4"}), std::runtime_error);
   CHECK_THROWS_AS(parse({"--benchmark", "5", "a.csv", "--capture", "a.png"}), std::runtime_error);
+  CHECK_THROWS_WITH(parse({"--film", "0", "5", "a.film"}), "--film needs --benchmark");
 }
 
 TEST_CASE_FIXTURE(Fixture, "only the editor takes the editor's flags") {
