@@ -192,9 +192,10 @@ void Renderer::Impl::fitStands() {
   } else if (gpuFrameMs > 0.0f) {
     gpuUsualMs = gpuUsualMs > 0.0f ? std::lerp(gpuUsualMs, gpuFrameMs, 0.05f) : gpuFrameMs;
     const float target = 1000.0f / asked;
-    if (gpuUsualMs > 0.98f * target) {
-      standsFit *= 0.996f;
-    } else if (gpuUsualMs < 0.90f * target && standCount < mostStands / 100 * 80) {
+    // Back to what the land asks for as soon as there is time; beyond it only with some to spare.
+    if (gpuUsualMs > target) {
+      standsFit *= 0.997f;
+    } else if (gpuUsualMs < (standsFit < 1.0f ? 0.98f : 0.90f) * target && standCount < mostStands / 100 * 80) {
       standsFit *= 1.003f;
     }
   }
