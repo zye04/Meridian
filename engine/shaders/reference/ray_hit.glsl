@@ -204,6 +204,54 @@ vec4 soilOn(vec3 position, vec3 normal, vec3 foot, float size) {
     return vec4(ground * ground * (0.92 + 0.2 * rough), share);
 }
 
+// What lies where nothing else does, between two of its levels: colour, height.
+vec4 crumbsAt(LandLook land, vec2 place, float level) {
+    vec4 sum = vec4(0.0);
+    uint row = 0u;
+    ivec2 corner;
+    vec2 f;
+    [[dont_unroll]] for (int n = 0; n < 8; ++n) {
+        int k = n & 3;
+        if (k == 0) {
+            row = max(land.crumbSize >> (uint(level) + uint(n >> 2)), 4u);
+            vec2 at = place / land.crumbMetres * float(row) - 0.5;
+            corner = ivec2(floor(at));
+            f = at - vec2(corner);
+        }
+        ivec2 p = (corner + ivec2(k & 1, k >> 1)) & int(row - 1u);
+        uvec2 t = GroundTexels(land.crumbs).texels[(land.crumbSize * land.crumbSize - row * row) / 3u * 4u + uint(p.y) * row + uint(p.x)];
+        sum += vec4(unpackHalf2x16(t.x), unpackHalf2x16(t.y)) * ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y) * (n < 4 ? 1.0 - fract(level) : fract(level));
+    }
+    return sum;
+}
+
+// Dust and crumbs on bare rock: the soil's own grains in the colour of the soil there. They stay
+// where it is level, in some places more than in others, and where they thin out the larger ones
+// are the last. `face`: which way the rock looks; `cell`: how fine it is seen, m.
+void dustOn(vec3 position, vec3 face, float cell, inout vec3 tint, inout vec3 normal) {
+    LandLook land = pc.scene.radiance.land;
+    float lying = smoothstep(0.62, 0.92, face.y) * smoothstep(-0.7, 0.35, noise(position.x * 1.9 + position.y, position.z * 1.9, 7503u));
+    if (lying <= 0.0 || land.crumbSize == 0u) {
+        return;
+    }
+    vec2 at = clamp(position.xz / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0), vec2(land.width, land.height) - 1.001);
+    uvec2 corner = uvec2(at);
+    vec2 f = at - vec2(corner);
+    vec3 colour = vec3(0.0);
+    [[dont_unroll]] for (uint k = 0u; k < 4u; ++k) {
+        vec3 c = unpackUnorm4x8(land.colours.colours[(corner.y + (k >> 1u)) * land.width + corner.x + (k & 1u)]).rgb;
+        colour += c * c * ((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y);
+    }
+    float finest = land.crumbMetres / float(land.crumbSize), level = min(log2(max(cell / finest, 1.0)), float(findMSB(land.crumbSize)) - 2.0);
+    float texel = finest * exp2(level);
+    vec4 here = crumbsAt(land, position.xz, level);
+    vec2 rise = vec2(crumbsAt(land, position.xz + vec2(texel, 0.0), level).a, crumbsAt(land, position.xz + vec2(0.0, texel), level).a) - here.a;
+    float grain = (here.a - land.crumbLow) / land.crumbSpread;
+    float share = smoothstep(-0.4, 0.4, grain - 5.5 * (1.0 - lying));
+    tint = mix(tint, colour * here.rgb / vec3(land.crumbMean[0], land.crumbMean[1], land.crumbMean[2]), share);
+    normal = normalize(mix(normal, normalize(face - vec3(rise.x, 0.0, rise.y) / texel), share));
+}
+
 void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     LandTile tile = pc.scene.radiance.ground.tiles[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase];
     uint first = 3u * rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
@@ -270,6 +318,9 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     hit.normal = onStep ? face : normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
     float stone;
     landTexel(tile, hit.position - corner, at.xy, higher, along, onStep ? 1e3 : 1.0 / max(dot(hit.normal, g.out_), 0.05), hit.normal, hit.tint, stone);
+    if (stone > 0.4) {
+        dustOn(hit.position, onStep ? face : normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z)), 4.0 * groundFinest * hit.t, hit.tint, hit.normal);
+    }
     hit.ground = stone < 0.6; // nothing grows on bare rock
     hit.solid = landSolid(smoothstep(0.4, 0.7, stone));
     if (dot(hit.geometricNormal, direction) > 0.0) {

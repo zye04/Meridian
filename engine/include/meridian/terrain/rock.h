@@ -49,6 +49,7 @@ struct RockPoint {
   float depth = 0.0f; // out of the face, m
   Vec3 colour;        // linear reflectance
   float shade = 1.0f; // of that the rock's own part, without the scan's: its brightness
+  float broad = 0.0f; // its large forms alone, with ledges and corners evened out: what soil lies on
 };
 
 // A face of rock as deep as its place says: x along it, y up, both in metres.

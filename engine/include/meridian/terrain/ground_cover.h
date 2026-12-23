@@ -105,6 +105,7 @@ public:
   // The land's own surface, rock and soil as one solid: what stands higher is seen.
   GroundPoint at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   std::array<float, 2> rockSteepness() const { return recipe_.rockSteepness; }
+  Vec3 weathered(Vec3 colour, float x, float z, float altitude, float debris, float bare) const;
 
   const std::shared_ptr<const RockFace> &rockFace() const { return rock_; }
   const RockFace &rock() const { return *rock_; }

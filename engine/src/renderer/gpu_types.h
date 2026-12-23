@@ -1277,8 +1277,14 @@ struct GpuLandLook {
   uint32_t relief = 1; // LandSettings::relief
   uint32_t spare = 0;
   VkDeviceAddress fars = 0; // GpuFarShape, one after the other
+  VkDeviceAddress crumbs = 0; // surfaceHalves() of the first layer: what lies where nothing else does
+  uint32_t crumbSize = 0;
+  float crumbMetres = 1.0f;
+  float crumbLow = 0.0f, crumbSpread = 1.0f; // its hollows, and how much its grains stand over them, m
+  float crumbMean[3] = {1.0f, 1.0f, 1.0f};
+  uint32_t spare2 = 0;
 };
-static_assert(sizeof(GpuLandLook) == 128);
+static_assert(sizeof(GpuLandLook) == 168);
 // FarShape (far_shape.h) in 44 numbers. Must match farOf() in path_tracing.glsl.
 struct GpuFarShape {
   std::array<uint32_t, 4> head{};    // two halves each: radius, tall; upward, through; above, beside; thinned for either

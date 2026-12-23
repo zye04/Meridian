@@ -319,6 +319,8 @@ RockPoint RockFace::at(float x, float y, Tilt tilt, float cell, Memory &memory) 
   const bool gone = !bed.thin && chance(id, 4) < 0.055f * broken;
   z -= gone ? 0.07f + 0.15f * chance(id, 5) : 0.0f;
 
+  const float broad = z - bed.back - tilt.run * r.upright * (0.55f + 0.6f * chance(id, 17)) * qy + band(s, 1.2f).back;
+
   // Its broken face: gentle swells, and plates that have come off along the bedding.
   const float bx = x + 50 * chance(id, 6), by = s + 50 * chance(id, 7);
   z += 0.009f * r.roughness * (bed.thin ? 0.5f : 0.5f + chance(id, 8)) * layers(bx * 1.7f, by * 2.3f, 62, 3);
@@ -396,7 +398,7 @@ RockPoint RockFace::at(float x, float y, Tilt tilt, float cell, Memory &memory) 
   const float across = x - blockX, u = chance(id, 20) < 0.5f ? -across : across + 0.2f, v = bed.bottom + bed.thickness + 0.05f - s;
   const float turn = 0.05f * (chance(id, 24) - 0.5f);
   const SurfaceTexel t = worn_.at(memory.u + u + turn * v, memory.v + v - turn * u, cell);
-  return {z + t.height, times({t.r, t.g, t.b}, tint), dot(tint, {0.2126f, 0.7152f, 0.0722f})};
+  return {z + t.height, times({t.r, t.g, t.b}, tint), dot(tint, {0.2126f, 0.7152f, 0.0722f}), broad};
 }
 
 } // namespace meridian

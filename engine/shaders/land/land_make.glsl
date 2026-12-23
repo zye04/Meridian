@@ -131,8 +131,23 @@ struct RockPoint {
     float depth;
     vec3 colour;
     float shade;
+    float broad; // its large forms alone, with ledges and corners evened out: what soil lies on
     vec4 seams; // how far its bed goes on down and up, and its block to either side, m
 };
+
+// RockFace::band() by its table: tint, and how far out the beds stand, over `wide` metres.
+vec4 bandOver(float height, float wide) {
+    Floats bands = Floats(make.bands);
+    float level = clamp(log2(max(wide / make.bandStep, 1.0)), 0.0, float(max(findMSB(make.bandCount), 2)) - 2.0);
+    vec4 result = vec4(0.0);
+    for (uint k = 0u; k < 2u; ++k) {
+        uint l = uint(level) + k, count = make.bandCount >> l, first = 2u * make.bandCount - ((2u * make.bandCount) >> l);
+        float at = clamp((height - make.bandBottom) / (make.bandStep * float(1u << l)) - 0.5, 0.0, float(count) - 1.001);
+        uint n = 4u * (first + uint(at));
+        result += mix(vec4(bands.v[n], bands.v[n + 1u], bands.v[n + 2u], bands.v[n + 3u]), vec4(bands.v[n + 4u], bands.v[n + 5u], bands.v[n + 6u], bands.v[n + 7u]), fract(at)) * (k == 0u ? 1.0 - fract(level) : fract(level));
+    }
+    return result;
+}
 
 float edgeDepth(float d, float open, uint which, float along, Bed bed, uint bedKey, float broken, float ragged, float cell) {
     float n = float(which), z = 0.0;
@@ -257,6 +272,8 @@ RockPoint rockAt(float x, float y, vec3 tilt, float cell) {
         z -= 0.07 + 0.15 * chance(id, 5u);
     }
 
+    float broad = z - bed.back - tilt.z * make.upright * (0.55 + 0.6 * chance(id, 17u)) * qy + bandOver(s, 2.4).w;
+
     float bx = x + 50.0 * chance(id, 6u), by = s + 50.0 * chance(id, 7u);
     z += 0.009 * make.roughness * (bed.thin ? 0.5 : 0.5 + chance(id, 8u)) * layers(bx * 1.7, by * 2.3, 62u, 3);
     float ragged = 0.13 * layers(bx * 7.0, by * 9.0, 63u, 5, 0.6);
@@ -299,7 +316,7 @@ RockPoint rockAt(float x, float y, vec3 tilt, float cell) {
     float across = x - blockX, u = chance(id, 20u) < 0.5 ? -across : across + 0.2, v = bed.bottom + bed.thickness + 0.05 - s;
     float turn = 0.05 * (chance(id, 24u) - 0.5);
     vec4 t = surfaceAt(make.worn, piece + vec2(u + turn * v, v - turn * u), cell);
-    return RockPoint(z + t.w, t.rgb * tint, dot(tint, vec3(0.2126, 0.7152, 0.0722)), vec4(fromBottom, toTop, toLeft, toRight));
+    return RockPoint(z + t.w, t.rgb * tint, dot(tint, vec3(0.2126, 0.7152, 0.0722)), broad, vec4(fromBottom, toTop, toLeft, toRight));
 }
 
 float within(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
@@ -401,7 +418,9 @@ RockPoint rockOn(vec2 p, LandFrame f, float cell, out vec2 seam) {
         float angle = (way + (k == 0 ? 0.0 : (beside >= 0.0 ? 1.0 : -1.0))) / kWays * 6.2831853;
         vec2 out_ = vec2(cos(angle), sin(angle)), along = vec2(out_.y, -out_.x);
         RockPoint one = rockAt(dot(p, along), f.land, vec3(dot(dip, along), dot(dip, out_) * dot(p, out_), run), cell);
-        one.depth -= k == 0 ? 0.0 : 3.0 * ramp(0.5, 0.68, 1.0 - abs(beside));
+        float under = k == 0 ? 0.0 : 3.0 * ramp(0.5, 0.68, 1.0 - abs(beside));
+        one.depth -= under;
+        one.broad -= under;
         if (one.depth > best.depth) {
             best = one;
             for (int to = 0; to < 2; ++to) {
@@ -413,6 +432,7 @@ RockPoint rockOn(vec2 p, LandFrame f, float cell, out vec2 seam) {
         }
     }
     best.depth -= make.rockMean;
+    best.broad -= make.rockMean;
     return best;
 }
 
@@ -422,6 +442,24 @@ struct GroundPoint {
     float shade;
     vec2 seam;    // where on the way to the next point east and north it may jump; 2 and more: nowhere
 };
+
+// soilOver() in ground_cover.cpp
+float soilOver(float open_, float broad, float bare) {
+    float on = broad + 2.2 * (1.0 - ramp(0.0, 0.45, bare)) + 0.30 * (1.0 - ramp(0.35, 0.85, bare)) - 0.30 * ramp(0.75, 1.0, bare);
+    const float kRound = 0.25;
+    float h = clamp(0.5 + 0.5 * (on - open_) / kRound, 0.0, 1.0);
+    return mix(on, open_, h) - kRound * h * (1.0 - h);
+}
+// GroundCover::weathered()
+vec3 weathered(vec3 colour, vec2 p, float altitude, float debris, float bare) {
+    float much = 0.8 * ramp(0.02, 0.4, debris + 0.7 * bare);
+    if (much <= 0.0) {
+        return colour;
+    }
+    vec3 stone = bandOver(altitude - make.dip[0] * p.x - make.dip[1] * p.y + 4.0, 12.0).rgb; // (the table has the mean colour in it)
+    const vec3 kLight = vec3(0.2126, 0.7152, 0.0722);
+    return mix(colour, stone * (dot(colour, kLight) / max(dot(stone, kLight), 1e-4)), much);
+}
 
 // GroundCover::at()
 GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
@@ -447,6 +485,9 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
         rest -= share[i];
     }
     float broad = 1.0 + 0.12 * layersTo(p, 0.45, 305u, 3, cell);
+    // Laid along the slope, not thrown on it from above: grains keep their shape.
+    float rises = length(f.broad), longer = min(sqrt(1.0 + rises * rises), 3.0) - 1.0;
+    vec2 up = f.broad / max(rises, 1e-4);
     // The highest grain so far, and what stands within reach of it.
     const float kReach = 0.6;
     vec4 found[12]; // colour, height
@@ -490,6 +531,7 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
             uint id = floatBitsToUint(near[n].w) & 0x7fffffu;
             float turn = 6.2831853 * chance(id, 3u), co = cos(turn), si = sin(turn);
             vec2 d = p - near[n].yz;
+            d += up * dot(d, up) * longer;
             vec4 t = surfaceAt(make.layers[l].scan, (vec2(chance(id, 4u), chance(id, 5u)) + 4.0) * metres + vec2(d.x * co - d.y * si, d.x * si + d.y * co), cell);
             float grain = clamp((t.w - make.layers[l].low) / make.layers[l].spread, -1.0, 6.0);
             found[count] = vec4(t.rgb * wet, max(t.w - make.layers[l].low, 0.0) * make.layers[l].relief);
@@ -508,12 +550,14 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     }
     sum /= weights;
     shade /= weights;
-    sum.w += 0.05 * (1.0 + layersTo(p, 0.6, 306u, 3, cell)); // low swells between the land's samples and the grains
+    float grains = sum.w, swell = 0.05 * (1.0 + layersTo(p, 0.6, 306u, 3, cell)); // low swells between the land's samples and the grains
+    sum.w += swell;
+    sum.rgb = weathered(sum.rgb, p, f.land, c.y, bare);
     if (bare < 0.02) {
         return GroundPoint(sum.w, sum.rgb, shade, vec2(2.0));
     }
     // Rock comes out of the soil block by block, and soil lies in its joints as long as there is any.
-    float stone = rock.depth - 0.8 * (1.0 - bare), soil = sum.w - 1.8 * ramp(0.45, 1.0, bare), rim = max(0.012, 0.75 * cell);
+    float stone = rock.depth - 0.8 * (1.0 - bare), soil = grains + soilOver(swell, rock.broad - 0.8 * (1.0 - bare), bare) + 0.05 * layersTo(p, 2.3, 307u, 5, cell), rim = max(0.006, 0.5 * cell); // where it thins out it is ragged
     float w = ramp(-rim, rim, stone - soil);
     return GroundPoint(mix(soil, stone, w), mix(sum.rgb, rock.colour, w), mix(shade, rock.shade, w), seam);
 }

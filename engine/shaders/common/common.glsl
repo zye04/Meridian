@@ -842,6 +842,8 @@ struct LandTile {    // must match GpuLandTile
 layout(buffer_reference, std430) readonly buffer LandTiles {
     LandTile tiles[];
 };
+// A layer's scan: pairs of halves, red green, blue height; every level after the other.
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer GroundTexels { uvec2 texels[]; };
 layout(buffer_reference, std430) readonly buffer LandColours {
     uint colours[];
 };
@@ -874,6 +876,13 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     uint relief;
     uint spare;
     uvec2 fars; // FarShapes (path_tracing.glsl)
+    uvec2 crumbs; // GroundTexels: what lies where nothing else does, for the dust on bare rock
+    uint crumbSize;
+    float crumbMetres;
+    float crumbLow; // its hollows, and how much its grains stand over them, m
+    float crumbSpread;
+    float crumbMean[3];
+    uint spare2;
 };
 struct RadianceCache {
     RadianceKeys keys;

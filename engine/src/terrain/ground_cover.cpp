@@ -287,13 +287,39 @@ RockPoint GroundCover::rockAt(float x, float z, const HeightLevels &heights, con
     const float angle = (way + (k == 0 ? 0.0f : std::copysign(1.0f, beside))) / kWays * 6.2831853f, ox = std::cos(angle), oz = std::sin(angle), ax = oz, az = -ox;
     const RockFace::Tilt tilt{dip[0] * ax + dip[1] * az, (dip[0] * ox + dip[1] * oz) * (x * ox + z * oz), run};
     RockPoint p = rock_->at(x * ax + z * az, frame.land, tilt, cell, memory);
-    p.depth -= k == 0 ? 0.0f : 3.0f * smooth(0.5f, 0.68f, 1.0f - std::abs(beside));
+    const float under = k == 0 ? 0.0f : 3.0f * smooth(0.5f, 0.68f, 1.0f - std::abs(beside));
+    p.depth -= under;
+    p.broad -= under;
     if (p.depth > best.depth) {
       best = p;
     }
   }
   best.depth -= rock_->meanDepth();
+  best.broad -= rock_->meanDepth();
   return best;
+}
+
+// Soil lies on the rock's large forms, ever thinner the barer it is: it fills corners, and leaves
+// edges. Where there is hardly any rock it lies as it would by itself (`open`). soilOver() in land_make.glsl.
+namespace {
+float soilOver(float open, float broad, float bare) {
+  const float on = broad + 2.2f * (1.0f - smooth(0.0f, 0.45f, bare)) + 0.30f * (1.0f - smooth(0.35f, 0.85f, bare)) - 0.30f * smooth(0.75f, 1.0f, bare);
+  constexpr float kRound = 0.25f;
+  const float h = std::clamp(0.5f + 0.5f * (on - open) / kRound, 0.0f, 1.0f);
+  return std::lerp(on, open, h) - kRound * h * (1.0f - h);
+}
+} // namespace
+
+// Rubble and what it crumbles to have the colour of the rock they come from, the beds over it; how
+// light and dark it is stays the soil's own. weathered() in land_make.glsl.
+Vec3 GroundCover::weathered(Vec3 colour, float x, float z, float altitude, float debris, float bare) const {
+  const float much = 0.8f * smooth(0.02f, 0.4f, debris + 0.7f * bare);
+  if (!rock_ || much <= 0.0f) {
+    return colour;
+  }
+  const RockFace::Band beds = rock_->band(rock_->bedHeight(x, altitude, z) + 4.0f, 6.0f);
+  const Vec3 mean = rock_->meanColour(), stone{mean.x * beds.tint.x, mean.y * beds.tint.y, mean.z * beds.tint.z}, light{0.2126f, 0.7152f, 0.0722f};
+  return blend(colour, stone * (dot(colour, light) / std::max(dot(stone, light), 1e-4f)), much);
 }
 
 GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const {
@@ -315,6 +341,8 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
   std::array<Candidate, 3 * kMost> all;
   size_t count = 0;
   const float broad = 1.0f + 0.12f * layersTo(x, z, 0.45f, 305, 3, cell);
+  // Laid along the slope, not thrown on it from above: grains keep their shape.
+  const float rises = std::hypot(frame.broadX, frame.broadZ), longer = std::min(std::sqrt(1.0f + rises * rises), 3.0f) - 1.0f, upX = frame.broadX / std::max(rises, 1e-4f), upZ = frame.broadZ / std::max(rises, 1e-4f);
   float best = -1e9f;
   std::array<float, kMost + 1> left = share;
   for (int n = 0; n < 4; ++n) { // the four that have most of the place, as in land_make.glsl
@@ -350,7 +378,7 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
         continue; // no grain is high enough to win from there
       }
       const uint32_t id = p.id & 0x7fffffu;
-      const float turn = 6.2831853f * chance(id, 3), co = std::cos(turn), si = std::sin(turn), dx = x - p.x, dz = z - p.z;
+      const float turn = 6.2831853f * chance(id, 3), co = std::cos(turn), si = std::sin(turn), up = ((x - p.x) * upX + (z - p.z) * upZ) * longer, dx = x - p.x + up * upX, dz = z - p.z + up * upZ;
       const SurfaceTexel t = layer.scan.at((chance(id, 4) + 4.0f) * layer.scan.metres() + dx * co - dz * si, (chance(id, 5) + 4.0f) * layer.scan.metres() + dx * si + dz * co, cell);
       Candidate &out = all[count++];
       const float grain = std::clamp((t.height - layer.low) / layer.spread, -1.0f, 6.0f);
@@ -374,13 +402,15 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
   out.shade *= by;
   out.colour = out.colour * by;
   // Low swells between the land's samples and the grains.
-  out.height = out.height * by + 0.05f * (1.0f + layersTo(x, z, 0.6f, 306, 3, cell));
+  const float grains = out.height * by, swell = 0.05f * (1.0f + layersTo(x, z, 0.6f, 306, 3, cell));
+  out.height = grains + swell;
+  out.colour = weathered(out.colour, x, z, c.altitude, c.debris, bare);
   if (bare < 0.02f) {
     return out;
   }
   // Rock comes out of the soil block by block, and soil lies in its joints as long as there is any.
   const RockPoint rock = rockAt(x, z, heights, frame, cell, memory);
-  const float stone = rock.depth - 0.8f * (1.0f - bare), soil = out.height - 1.8f * smooth(0.45f, 1.0f, bare), rim = std::max(0.012f, 0.75f * cell);
+  const float stone = rock.depth - 0.8f * (1.0f - bare), soil = grains + soilOver(swell, rock.broad - 0.8f * (1.0f - bare), bare) + 0.05f * layersTo(x, z, 2.3f, 307, 5, cell), rim = std::max(0.006f, 0.5f * cell); // where it thins out it is ragged
   const float w = smooth(-rim, rim, stone - soil);
   return {std::lerp(soil, stone, w), blend(out.colour, rock.colour, w), std::lerp(out.shade, rock.shade, w)};
 }
@@ -402,14 +432,15 @@ std::vector<uint32_t> GroundCover::farColours() const {
       const float x = (static_cast<float>(i) - 0.5f * static_cast<float>(width_) + 0.5f) * spacing_, z = (static_cast<float>(j) - 0.5f * static_cast<float>(height_) + 0.5f) * spacing_;
       const Causes c{steepness_[k], debris_[k], water_[k], stream_[k], altitude_[k]};
       const std::array<float, kMost + 1> share = shares(c, bareAt(c.steepness, x, z, spacing_), x, z, spacing_);
-      Vec3 colour;
-      float sum = 1e-4f;
+      constexpr float kLeast = 0.01f; // where all is rock, what would lie there: its dust has that colour
+      Vec3 colour = layers_.front().mean * kLeast;
+      float sum = kLeast;
       for (size_t l = 0; l < layers_.size(); ++l) {
         colour = colour + layers_[l].mean * (share[l] * std::lerp(1.0f, layers_[l].recipe.damp, c.water));
         sum += share[l];
       }
       const float broad = 1.0f + 0.12f * layers(x * 0.45f, z * 0.45f, 305, 3);
-      out[k] = packRockColour(colour * (broad / sum), 2.0f * share[kMost]);
+      out[k] = packRockColour(weathered(colour * (broad / sum), x, z, c.altitude, c.debris, share[kMost]), 2.0f * share[kMost]);
     }
   });
   return out;

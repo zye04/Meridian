@@ -408,11 +408,26 @@ void LandStream::makeGpuData() {
   std::tie(lookData.kinds, lookData.kindCount) = r.standKinds();
   data.causes = lookData.causes = giveAll(causes).address;
   lookData.bands = giveAll(bands).address;
-  look = give(&lookData, sizeof(lookData));
-
   const auto surface = [&](const SurfaceLevels &levels, const std::vector<std::array<uint32_t, 2>> &from) {
     return GpuMadeSurface{giveAll(from).address, levels.size() >> finest, levels.metres()};
   };
+  std::vector<GpuMadeSurface> scans;
+  for (size_t i = 0; i < cover->made().size(); ++i) {
+    scans.push_back(surface(cover->made()[i].scan, halves[i + 1]));
+  }
+  if (!scans.empty()) {
+    const GroundCover::Layer &first = cover->made().front();
+    lookData.crumbs = scans.front().texels;
+    lookData.crumbSize = scans.front().size;
+    lookData.crumbMetres = scans.front().metres;
+    lookData.crumbLow = first.low;
+    lookData.crumbSpread = first.spread;
+    lookData.crumbMean[0] = first.mean.x;
+    lookData.crumbMean[1] = first.mean.y;
+    lookData.crumbMean[2] = first.mean.z;
+  }
+  look = give(&lookData, sizeof(lookData));
+
   const RockRecipe &recipe = rock->recipe();
   const std::vector<std::array<float, 8>> beds = rock->bedTable();
   data.beds = giveAll(beds).address;
@@ -457,7 +472,7 @@ void LandStream::makeGpuData() {
   for (uint32_t i = 0; i < data.layerCount; ++i) {
     const GroundCover::Layer &layer = cover->made()[i];
     GpuGroundLayer &to = data.layers[i];
-    to.scan = surface(layer.scan, halves[i + 1]);
+    to.scan = scans[i];
     to.piece = layer.recipe.piece;
     to.relief = layer.recipe.relief;
     to.rockColour = layer.recipe.rockColour;

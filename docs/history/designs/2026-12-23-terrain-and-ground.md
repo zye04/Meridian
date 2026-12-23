@@ -507,6 +507,17 @@ Open: two ledges within one block are still rough (fine combs on thin beds); tee
 - **What is missing is given back** (`path-tracing.sharpness` 0.4 at rest, `path-tracing.motion-sharpness` 0.8, tonemap.frag), as much as the reference says, less the closer to full size it renders: contrast 0.29, detail of a pixel 73 to 93 %
   (60 to 79), moving 93 to 96 % of a settled picture (82 to 84). Free. Shimmer grows by 4 %.
 
+## Where soil meets rock (2026-12-23, night)
+- **In the photographs** (the same formation): scree and dust have the colour of the rock they come from, soil lies thick in corners and thins out over edges, ledges carry crumbs, and the edge is ragged. Ours ended in a thick lip, beige beside red,
+  with bare ledges.
+- **Soil lies on the rock's large forms** (`RockPoint::broad`: ledges and corners evened out; `soilOver()`), ever thinner the barer it is, its thickness uneven by a few centimetres. Where there is hardly any rock it lies as before.
+- **Rubble has the colour of the beds over it** (`weathered()`), by how much debris there is and how bare it is; how light and dark it is stays the soil's own. From afar (`farColours()`) the same.
+- **Grains are laid along the slope**, not thrown on it from above: they were drawn out up to three times on steep soil.
+- **Dust and crumbs on ledges** (`dustOn()`, ray_hit.glsl): the scan of the land's first layer, read by the place in space, in the soil's colour there. The higher grains are the last where it thins out. At every distance, by one rule, between two levels.
+  It costs less than 0.1 ms.
+- **Measured:** detail levels keep their shape as before (99.9 % within 1.4 pixels at the cliff, 2.0 near, the same as without all this); flying over the ledges, 6 sudden changes in 7 s away from the border (19 before).
+- **Not good yet:** thin combs where beds are thinner than a texel; the cliff's top edge changes from brown soil to red rock at a line.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.
