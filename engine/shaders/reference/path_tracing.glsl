@@ -449,7 +449,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             break;
         }
 #ifdef SURFACE_FRAGMENT
-        if (bounce > 0u && pc.scene.radiance.on != 0u) {
+        if (bounce > 0u && (pc.scene.radiance.on & 1u) != 0u) {
             vec3 known;
             if (rememberedLight(hit, pathCone.spread, random2(pixel, 1u + bounce * 4u), true, known)) {
                 radiance += throughput * known;

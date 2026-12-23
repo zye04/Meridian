@@ -4,6 +4,8 @@
 // grow with distance, with stones, twigs and grass on it, all in the ray tracing
 // structures. `ground-test.parts` picks what is there; 0 leaves the renderer as it is.
 // Everything stays where it was built: what new ground costs while walking is not in here.
+// Bare rock (terrain/rock.h) uses the same records and pieces: made in one go around the
+// camera, and again once that rests elsewhere.
 #include "pipeline_registry.h"
 #include "renderer_impl.h"
 
@@ -36,6 +38,7 @@ constexpr double kFineGrass = 3.0, kBlades = 8.0, kClumps = 32.0, kFarClumps = 9
 constexpr double kNearPieces = 3.0, kPieces = 32.0;
 constexpr int kKinds = 16; // different clumps and stone beds
 constexpr uint32_t kOpacityLevel = 6;
+constexpr float kFinestRock = 0.002f; // rock's smallest cell, m
 
 VkDeviceSize alignUp(VkDeviceSize value, VkDeviceSize to) { return (value + to - 1) / to * to; }
 
@@ -454,6 +457,12 @@ void addPiece(Meshes &out, Rng &rng, float x, float y, float z, int sides, int r
 
 } // namespace
 
+void Renderer::setRockStands(const std::filesystem::path &path) {
+  impl_->rockStands = path;
+  impl_->rockPlaces.clear();
+  impl_->groundTest.made &= ~uint32_t{Impl::GroundTest::kRock};
+}
+
 void Renderer::Impl::destroyGroundTest() {
   GroundTest &g = groundTest;
   for (VkAccelerationStructureKHR blas : g.structures) {
@@ -472,7 +481,9 @@ void Renderer::Impl::destroyGroundTest() {
   const uint32_t parts = g.parts;
   const bool on = g.on;
   const std::array<uint32_t, 3> materials = g.materials;
+  const float rockAngle = g.rockAngle;
   g = {};
+  g.rockAngle = rockAngle;
   g.parts = parts;
   g.on = on;
   g.materials = materials;
@@ -485,7 +496,9 @@ void Renderer::Impl::buildGroundTest(Vec3 camera, double radius) {
   destroyGroundTest();
   g.built = true;
   g.middle = camera;
-  if (!opacityMaps) {
+  const bool speedTest = (g.parts & GroundTest::kSpeedTest) != 0, rock = (g.parts & GroundTest::kRock) != 0;
+  g.made = (speedTest ? GroundTest::kSpeedTest : 0u) | (rock ? GroundTest::kRock : 0u);
+  if (speedTest && !opacityMaps) {
     throw std::runtime_error("ground test: the GPU driver offers no opacity micromaps");
   }
   const auto start = std::chrono::steady_clock::now();
@@ -798,6 +811,7 @@ void Renderer::Impl::buildGroundTest(Vec3 camera, double radius) {
     }
   };
 
+  if (speedTest) {
   // The clumps' opacity maps come first: their structures are built with them.
   std::vector<uint8_t> opacity;
   const Meshes clumps = makeClumps(0.5, 6, 0.25f, 100, opacity);
@@ -888,11 +902,46 @@ void Renderer::Impl::buildGroundTest(Vec3 camera, double radius) {
     pose = keep(createBuffer(VkDeviceSize{g.movingVertices} * sizeof(GroundVertex), kInput, 0));
   }
   g.updateScratch = keep(createBuffer(std::max<VkDeviceSize>(g.updateScratchBytes, 256), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, 0, scratchAlignment));
+  }
+  if (rock) {
+    prepareRock();
+    section(GroundTest::Rock, [&] {
+      for (const RockPlace &stood : rockPlaces) {
+        const RockTiles tiles = makeRockTiles(*stood.face, *stood.sheet, camera, kFinestRock, g.rockAngle);
+        if (tiles.tiles.empty()) {
+          continue;
+        }
+        constexpr VkBufferUsageFlags kRead = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+        const Buffer vertices = upload(tiles.vertices.data(), tiles.vertices.size() * sizeof(tiles.vertices[0]), kInput);
+        const Buffer indices = upload(tiles.indices.data(), tiles.indices.size() * sizeof(uint32_t), kInput);
+        const Buffer texels = upload(tiles.texels.data(), tiles.texels.size() * sizeof(RockTexel), kRead);
+        const std::vector<RockTexel> wearTexels = stood.face->wearTexels();
+        const Buffer wear = upload(wearTexels.data(), wearTexels.size() * sizeof(RockTexel), kRead);
+        std::vector<Source> sources;
+        std::vector<GpuRockTile> gpuTiles;
+        for (const RockTiles::Tile &tile : tiles.tiles) {
+          sources.push_back({vertices.address + tile.firstVertex * sizeof(tiles.vertices[0]), indices.address + tile.firstIndex * sizeof(uint32_t), tile.vertices, tile.indices / 3, -1});
+          triangleTotals[GroundTest::Rock] += tile.indices / 3;
+          constexpr size_t kTexelBytes = sizeof(RockTexel) * kRockTileTexels * kRockTileTexels;
+          gpuTiles.push_back({{tile.corner[0], tile.corner[1], tile.corner[2]}, tile.cell / kRockTexelsPerCell, {stood.sheet->along.x, stood.sheet->along.z}, stood.face->wearMetres(), stood.face->wearSize(),
+                              texels.address + gpuTiles.size() * kTexelBytes, wear.address});
+        }
+        const Buffer table = upload(gpuTiles.data(), gpuTiles.size() * sizeof(GpuRockTile), kRead);
+        const std::vector<VkDeviceAddress> blas = build(sources, false, blasBytes[GroundTest::Rock]);
+        for (size_t t = 0; t < tiles.tiles.size(); ++t) {
+          pieces.push_back({sources[t].vertices, table.address + t * sizeof(GpuRockTile), sources[t].indices, g.materials[2], 2});
+          const auto &[x, y, z] = tiles.tiles[t].place;
+          place(static_cast<uint32_t>(pieces.size() - 1), blas[t], x, y, z, kUp, 0);
+        }
+      }
+    });
+  }
   if (records.size() > kMaxGroundRecords) {
     throw std::runtime_error("ground test: more records than the TLAS has room for");
   }
   g.records = upload(records.data(), records.size() * sizeof(records[0]), VK_BUFFER_USAGE_TRANSFER_SRC_BIT);
   g.pieces = upload(pieces.data(), pieces.size() * sizeof(pieces[0]), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT);
+  if (speedTest) {
   g.movingPieces.assign(pieces.begin() + g.firstMovingPiece, pieces.begin() + g.firstMovingPiece + static_cast<ptrdiff_t>(g.moving.size()));
 
   const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GroundWindConstants)};
@@ -902,9 +951,13 @@ void Renderer::Impl::buildGroundTest(Vec3 camera, double radius) {
   layoutInfo.pPushConstantRanges = &range;
   check(vkCreatePipelineLayout(device.device, &layoutInfo, nullptr, &g.layout), "vkCreatePipelineLayout");
   g.pipeline = createComputePipeline(device.device, "ground_wind.comp", g.layout);
+  }
 
-  constexpr const char *kNames[] = {"coarse rings", "fine rings", "stones and twigs", "clumps", "still blades", "moving blades"};
-  for (uint32_t s = 0; s < G::kSections; ++s) {
+  constexpr const char *kNames[] = {"coarse rings", "fine rings", "stones and twigs", "clumps", "still blades", "moving blades", "rock"};
+  for (uint32_t s = 0; s < GroundTest::kSections; ++s) {
+    if (g.sections[s].count == 0) {
+      continue;
+    }
     std::printf("Ground test: %s: %.2f M triangles seen, %u records, structures %.0f MiB\n", kNames[s],
                 static_cast<double>(triangleTotals[s]) * 1e-6, g.sections[s].count, static_cast<double>(blasBytes[s]) / (1 << 20));
   }
@@ -916,6 +969,40 @@ void Renderer::Impl::buildGroundTest(Vec3 camera, double radius) {
   }
   std::printf("Ground test: %.0f MiB in all, made in %.0f ms around %.0f %.0f\n", static_cast<double>(all) / (1 << 20),
               std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(), cx, cz);
+}
+
+// Reads the stands' recipes and scans, and the land under them.
+void Renderer::Impl::prepareRock() {
+  if (!rockPlaces.empty()) {
+    return;
+  }
+  const auto start = std::chrono::steady_clock::now();
+  for (const RockStand &stand : loadRockStands(rockStands)) {
+    const std::filesystem::path recipePath = rockStands.parent_path() / stand.recipe;
+    RockRecipe recipe = loadRockRecipe(recipePath);
+    const SurfaceScan scan = loadSurfaceScan(recipePath.parent_path() / recipe.scan);
+    const float reach = 0.5f * stand.height + std::abs(recipe.dip) * 0.5f * stand.width + 3.0f;
+    rockPlaces.push_back({std::make_unique<RockFace>(std::move(recipe), scan, -reach, reach), std::make_unique<RockSheet>(heightfield, stand)});
+  }
+  std::printf("Rock: %zu stands read in %.0f ms\n", rockPlaces.size(), std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+}
+
+// Whether the camera has come to rest where the rock's tiles are too coarse for it, or far too fine.
+bool Renderer::Impl::rockWantsRemaking(Vec3 camera, double seconds) {
+  if (length(camera - restedAt) > 1e-3f) {
+    restedAt = camera;
+    restedFor = 0.0;
+    return false;
+  }
+  restedFor += seconds;
+  if (restedFor < 0.3 || (groundTest.parts & GroundTest::kRock) == 0) {
+    return false;
+  }
+  float nearest = 1e9f;
+  for (const RockPlace &place : rockPlaces) {
+    nearest = std::min(nearest, distanceToRock(*place.sheet, camera));
+  }
+  return length(camera - groundTest.middle) > 0.2f * std::max(nearest, 1.0f);
 }
 
 std::array<uint32_t, 3> Renderer::Impl::materials3() const { return groundTest.materials; }

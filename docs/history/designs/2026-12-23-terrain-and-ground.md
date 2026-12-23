@@ -195,6 +195,35 @@ Not in it: textures and real materials, more than one kind of ground, making the
 - The height file holds 16 bits: steps of 2.3 cm over this land's 1512 m. The new description needs 32.
 - 4.6 % is steeper than 60 degrees: there the sheer faces smear, as expected, and need rock bodies.
 
+## First rock in the engine (2026-12-23)
+A real cliff of some 150 m on the west side of the valley wears the made rock: `ground-test.parts` 128 (192
+with the land in grey). Look at it with
+
+    ./play.sh --terrain assets/terrain/maroon-bells-1.height --placement off --path-tracing on \
+      --dlss-mode quality --weather fair --sun 0.87 0.47 -0.12 --set ground-test.parts=192 \
+      --camera -1388.3 1804.6 -25.5 -1.366 0.543
+
+- **No asset or place in the engine** (owner, 2026-12-23): it knows recipes, scans and stands
+  (`terrain/rock.h`). The data: `assets/rock/*.json`, `*.surface`, and `<terrain>.rock.json` for where rock
+  stands. Checked with a second rock by changing that file only.
+- Rock shows where the land is steeper than some 45 to 57 degrees, and sinks under it elsewhere.
+- **Sides are surface, not stretch.** A face pushed outwards stretched its texture over the sides of blocks
+  (the owner saw it at once). Now the triangles are a net over the solid behind the face, and sides wear
+  the scan as seen from the side, with its relief.
+- Triangles of about 4 pixels, texels of about 1, in tiles that halve toward the eye.
+
+Mean ms of the GPU, Quality, 6 s standing still:
+
+| where | without rock | with rock | triangles | memory |
+|---|---|---|---|---|
+| foot of the cliff | 7.77 | 7.88 | 1.2 M | 0.15 GB |
+| a few metres from the wall | 7.44 | 7.76 | 13.8 M | 1.1 GB |
+
+Not good yet: making it takes 5 to 23 s on the processor, all at once, when the camera has come to rest,
+and the picture stops meanwhile. **Next: made on the graphics card, nearest first, kept and
+streamed.** Then: whole mountains instead of one stand, colour against measured rock, the rim where
+rock meets land, finer cracks as beads up close, 2 GB at arm's length. Benchmarks in motion wait for streaming.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

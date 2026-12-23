@@ -742,6 +742,10 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
     terrain = meridian::generateHeightfield({});
   }
   renderer.setTerrain(terrain);
+  // Where bare rock stands on it, beside its heights.
+  if (const auto rock = std::filesystem::path(heightPath).replace_extension(".rock.json"); std::filesystem::exists(rock)) {
+    renderer.setRockStands(rock);
+  }
   // Its geo channels (meridian-cook --geo), which the causal placement
   // layers read.
   bool geoChannels = false;

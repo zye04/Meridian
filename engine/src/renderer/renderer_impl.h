@@ -7,6 +7,7 @@
 #include "vulkan_util.h"
 
 #include <unordered_map>
+#include <meridian/terrain/rock_tiles.h>
 #include <meridian/geometry/moving_parts.h>
 #include <meridian/lighting/global_illumination.h>
 #include <meridian/placement/placement.h>
@@ -1070,17 +1071,20 @@ struct Renderer::Impl {
   std::vector<Buffer> partBlasBuffers;
   // The ground speed test (renderer_ground_test.cpp).
   struct GroundTest {
-    enum Section : uint32_t { Coarse, Fine, Pieces, Clumps, Still, Moving, kSections };
+    enum Section : uint32_t { Coarse, Fine, Pieces, Clumps, Still, Moving, Rock, kSections };
     // RendererSettings::groundTestParts, one bit each: the ground as triangles, coarse
     // or fine; stones and twigs; grass; its nearest blades in the wind.
-    enum Part : uint32_t { kCoarse = 1, kFine = 2, kPieces = 4, kGrass = 8, kWind = 16, kRemake = 32, kGrey = 64 };
+    enum Part : uint32_t { kCoarse = 1, kFine = 2, kPieces = 4, kGrass = 8, kWind = 16, kRemake = 32, kGrey = 64, kRock = 128 };
+    static constexpr uint32_t kSpeedTest = 63; // the parts that stand for ground, not show it
     uint32_t parts = 0;
+    uint32_t made = 0; // the parts there is something built for
     bool on = false;    // this frame: asked for, and paths are traced
     bool built = false;
     bool posed = false; // both poses hold a frame's blades
     uint32_t pose = 0;
     Vec3 middle;
-    std::array<uint32_t, 3> materials{}; // grass, stone; 0: not made yet
+    float rockAngle = 0.002f; // a cell of rock's size over its distance
+    std::array<uint32_t, 3> materials{}; // grass, stone, rock (its tiles colour it); 0: not made yet
     struct Range {
       uint32_t first = 0, count = 0;
     };
@@ -1119,11 +1123,24 @@ struct Renderer::Impl {
       case Clumps: return (parts & kGrass) != 0;
       case Still: return (parts & kGrass) != 0 && (parts & kWind) == 0;
       case Moving: return (parts & kGrass) != 0 && (parts & kWind) != 0;
+      case Rock: return (parts & kRock) != 0;
       default: return false;
       }
     }
   };
   GroundTest groundTest;
+  // The stands of bare rock setRock() named (terrain/rock.h), made ready once.
+  struct RockPlace {
+    std::unique_ptr<RockFace> face;
+    std::unique_ptr<RockSheet> sheet;
+  };
+  std::filesystem::path rockStands;
+  std::vector<RockPlace> rockPlaces;
+  // Where the camera has stood still since, and what the rock's tiles were made for.
+  Vec3 restedAt;
+  double restedFor = 0.0;
+  void prepareRock();
+  bool rockWantsRemaking(Vec3 camera, double seconds);
   double groundTestSeconds = 0.0;
   bool opacityMaps = false; // the device has VK_EXT_opacity_micromap
   void buildGroundTest(Vec3 camera, double radius); // the planet's, m

@@ -812,7 +812,22 @@ struct GroundPiece {
     GroundVertices before;
     GroundIndices indices;
     uint material;
-    uint kind; // 0: the ground itself, 1: something on it
+    uint kind; // 0: the ground itself, 1: something on it, 2: rock, `before` its RockTile
+};
+struct RockTexel { // must match RockTexel in rock.h
+    uint colour;   // square roots of the linear reflectance, unorm8; last half its shade
+    uint normal;
+};
+layout(buffer_reference, std430) readonly buffer RockTexels {
+    RockTexel texels[];
+};
+layout(buffer_reference, std430) readonly buffer RockTile { // must match GpuRockTile
+    vec4 corner; // on the stand's axes: along, up, out; w: between texels, m
+    vec2 along;  // that axis in the world, x and z
+    float wearMetres;
+    uint wearSize;
+    RockTexels texels;
+    RockTexels wear;
 };
 layout(buffer_reference, std430) readonly buffer GroundPieces {
     GroundPiece pieces[];
@@ -822,7 +837,7 @@ struct RadianceCache {
     RadianceSums sums;
     RadianceCells cells;
     float angle; // a cell's width over its distance, at most
-    uint on;
+    uint on;     // bit 0; bit 1: the ground is triangles
     PathRayBuffer rays;
     GroundPieces ground; // the ground speed test's; 0: off
 };

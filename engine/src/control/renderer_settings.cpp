@@ -100,8 +100,9 @@ void registerRendererSettings(Registry &r) {
               "asked for. A sum of 1 ground as triangles, 2 as four times as many, 4 stones and "
               "twigs, 8 grass, 16 its nearest blades in the wind, 32 builds each frame as much ground as "
               "a run at 5 m/s newly nears, unseen, 64 the ground in plain grey, to judge its "
-              "shape. 0: off.",
-       .range = Range{0, 127}},
+              "shape, 128 bare rock as real relief where the terrain's .rock.json has it stand; it "
+              "sharpens around the camera when that rests. 0: off.",
+       .range = Range{0, 255}},
       &S::groundTestParts);
 
   add(r,

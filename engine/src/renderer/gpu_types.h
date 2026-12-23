@@ -644,7 +644,7 @@ struct GpuRadianceCache {
   VkDeviceAddress sums = 0;
   VkDeviceAddress cells = 0;
   float angle = 0.025f;
-  uint32_t on = 0;
+  uint32_t on = 0; // bit 0; bit 1: the ground is triangles
   VkDeviceAddress rays = 0; // PathRay, one a pixel
   VkDeviceAddress ground = 0; // GpuGroundPiece of the ground test, 0: off
 };
@@ -1230,9 +1230,20 @@ struct GpuGroundPiece {
   VkDeviceAddress before = 0; // where they were last frame
   VkDeviceAddress indices = 0;
   uint32_t material = 0;
-  uint32_t kind = 0; // 0: the ground itself, 1: something on it
+  uint32_t kind = 0; // 0: the ground itself, 1: something on it, 2: rock, `before` its GpuRockTile
 };
 static_assert(sizeof(GpuGroundPiece) == 32);
+// Must match RockTile in common.glsl.
+struct GpuRockTile {
+  float corner[3]; // on the stand's axes: along, up, out
+  float step;      // between texels, m
+  float along[2];  // that axis in the world, x and z
+  float wearMetres = 1.0f;
+  uint32_t wearSize = 0;
+  VkDeviceAddress texels = 0; // kRockTileTexels squared RockTexels
+  VkDeviceAddress wear = 0;   // RockFace::wearTexels()
+};
+static_assert(sizeof(GpuRockTile) == 48);
 // Must match the push constants in ground_wind.comp.
 struct GroundWindConstants {
   VkDeviceAddress rest = 0;

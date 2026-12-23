@@ -1321,8 +1321,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     if (pathTracing && (ground.parts & Impl::GroundTest::kGrey) != 0) {
       scene.terrain.enabled = 2; // must match kGreyTerrain in path_tracing.glsl
     }
-    ground.on = pathTracing && (ground.parts & ~Impl::GroundTest::kGrey) != 0 && !impl_->heightfield.samples.empty();
-    if (ground.on && !ground.built) {
+    const uint32_t asked = ground.parts & ~Impl::GroundTest::kGrey & (impl_->rockStands.empty() ? ~uint32_t{Impl::GroundTest::kRock} : ~0u);
+    ground.on = pathTracing && asked != 0 && !impl_->heightfield.samples.empty();
+    const bool missing = (asked & ~ground.made) != 0;
+    if (ground.on && (missing || impl_->rockWantsRemaking(camera.position, deltaSeconds))) {
       MaterialData grass;
       grass.baseColorFactor[0] = 0.045f;
       grass.baseColorFactor[1] = 0.09f;
@@ -1341,7 +1343,13 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       if (ground.materials[0] == 0) {
         ground.materials[0] = createMaterial(grass).index;
         ground.materials[1] = createMaterial(stone).index;
+        MaterialData rock;
+        rock.metallicFactor = 0.0f;
+        rock.roughnessFactor = 0.9f;
+        ground.materials[2] = createMaterial(rock).index;
       }
+      // Its texels are about a pixel of the finished picture, its triangles four.
+      ground.rockAngle = 4.0f * 2.0f * std::tan(0.5f * camera.fovY) / static_cast<float>(impl_->swapchain.extent.height);
       impl_->buildGroundTest(camera.position, 1000.0 * scene.atmosphere.bottomRadius);
     }
   }
@@ -1360,6 +1368,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   if (pathTracing) {
     scene.radiance = impl_->radianceCacheNow();
     scene.radiance.ground = impl_->groundTest.on ? impl_->groundTest.pieces.address : 0;
+    if (impl_->groundTest.shows(Impl::GroundTest::Coarse) || impl_->groundTest.shows(Impl::GroundTest::Fine)) {
+      scene.radiance.on |= 2u;
+    }
   }
   scene.weather.history = frame.weatherHistory.address;
   impl_->placeCloudShade(light.direction, camera.position);
@@ -1439,7 +1450,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   endPass("ground wind");
   impl_->recordGroundRemake(cmd);
   endPass("ground remake");
-  if (const bool move = pathTracing && impl_->plantsMove; move || impl_->plantsMoving) {
+  if (const bool move = pathTracing && impl_->plantsMove; impl_->moving.buffer != VK_NULL_HANDLE && (move || impl_->plantsMoving)) {
     impl_->recordMovingPlants(cmd, frame, move, camera.position);
   } else if (impl_->groundTest.on && impl_->rayTracing) {
     impl_->buildTlas(cmd, frame);
@@ -1772,12 +1783,12 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   };
 
   if (pathTracing) {
-    if (scene.radiance.on != 0) {
+    if ((scene.radiance.on & 1u) != 0) {
       impl_->resolveRadianceCache(cmd, scenePush);
       endPass("light memory");
     }
     impl_->drawPathTraced(cmd, sceneRendering, scenePush);
-    if (scene.radiance.on != 0 && !impl_->pathsCut()) {
+    if ((scene.radiance.on & 1u) != 0 && !impl_->pathsCut()) {
       impl_->updateRadianceCache(cmd, scenePush);
     }
     endPass("path tracing");
