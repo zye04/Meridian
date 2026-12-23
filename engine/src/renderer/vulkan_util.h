@@ -1,6 +1,7 @@
 // Small Vulkan helpers shared by the renderer's source files.
 #pragma once
 
+#include <VkBootstrap.h>
 #include <vulkan/vulkan.h>
 
 #include <atomic>
@@ -44,6 +45,8 @@ void memoryBarrier(VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage,
 
 // Loads build/shaders/<name>.spv (see add_shader() in engine/CMakeLists.txt).
 VkShaderModule loadShader(VkDevice device, const std::string &name);
+// A program of rays that follows them itself (ray queries): nothing else is called.
+VkPipeline createRayPipeline(const vkb::Device &device, const vkb::DispatchTable &dispatch, const char *shader, VkPipelineLayout layout);
 
 struct PipelineDesc {
   // Exactly one of the two: a vertex shader, or a mesh shader (no task

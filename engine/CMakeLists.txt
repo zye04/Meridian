@@ -134,7 +134,7 @@ foreach(source
     cloud_light_air.comp cloud_room.comp cloud_shade.comp
     clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
-    path_trace.vert path_trace.frag
+    path_trace.vert path_trace.frag path_depth.frag
     radiance_cache_resolve.comp land_tile.comp land_stands.comp micromap.comp
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
@@ -148,6 +148,10 @@ add_shader(clouds_march.comp clouds_march_grown.comp CLOUDS_GROWN)
 add_shader(sky_capture.comp sky_capture_grown.comp CLOUDS_GROWN)
 # Light is remembered with grown clouds only (Renderer::Impl::radianceCacheNow).
 add_shader(path_trace.frag path_trace_first.frag PATH_FIRST CLOUDS_GROWN)
+add_shader(path_trace.frag path_trace_many.frag MANY_SAMPLES)
+add_shader(path_trace.frag path_trace_first_many.frag PATH_FIRST CLOUDS_GROWN MANY_SAMPLES)
+add_shader(path_trace.rgen path_trace.rgen PATH_FIRST CLOUDS_GROWN)
+add_shader(path_trace.rgen path_trace_sorted.rgen PATH_FIRST CLOUDS_GROWN SORTED)
 add_shader(path_bounce.comp path_bounce.comp CLOUDS_GROWN)
 add_shader(radiance_cache_update.comp radiance_cache_update.comp CLOUDS_GROWN)
 # For GPUs with opacity micromaps (renderer_micromap.cpp), if the compiler knows them.
@@ -164,6 +168,10 @@ execute_process(COMMAND ${GLSLC} --target-env=vulkan1.3 ${CMAKE_CURRENT_BINARY_D
 if(MICROMAP_CHECK EQUAL 0)
   add_shader(path_trace.frag path_trace_maps.frag MICROMAPS)
   add_shader(path_trace.frag path_trace_first_maps.frag PATH_FIRST CLOUDS_GROWN MICROMAPS)
+  add_shader(path_trace.frag path_trace_many_maps.frag MICROMAPS MANY_SAMPLES)
+  add_shader(path_trace.frag path_trace_first_many_maps.frag PATH_FIRST CLOUDS_GROWN MICROMAPS MANY_SAMPLES)
+  add_shader(path_trace.rgen path_trace_maps.rgen PATH_FIRST CLOUDS_GROWN MICROMAPS)
+  add_shader(path_trace.rgen path_trace_sorted_maps.rgen PATH_FIRST CLOUDS_GROWN MICROMAPS SORTED)
   add_shader(path_bounce.comp path_bounce_maps.comp CLOUDS_GROWN MICROMAPS)
   add_shader(radiance_cache_update.comp radiance_cache_update_maps.comp CLOUDS_GROWN MICROMAPS)
 else()

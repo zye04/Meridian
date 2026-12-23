@@ -307,4 +307,32 @@ VkPipeline buildComputePipeline(VkDevice device, const char *shader, VkPipelineL
   return pipeline;
 }
 
+VkPipeline createRayPipeline(const vkb::Device &device, const vkb::DispatchTable &dispatch, const char *shader, VkPipelineLayout layout) {
+  const VkShaderModule module = loadShader(device.device, shader);
+  VkPipelineShaderStageCreateInfo stage{};
+  stage.sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  stage.stage = VK_SHADER_STAGE_RAYGEN_BIT_KHR;
+  stage.module = module;
+  stage.pName = "main";
+  stage.pSpecializationInfo = &micromapSwitch();
+  VkRayTracingShaderGroupCreateInfoKHR group{};
+  group.sType = VK_STRUCTURE_TYPE_RAY_TRACING_SHADER_GROUP_CREATE_INFO_KHR;
+  group.type = VK_RAY_TRACING_SHADER_GROUP_TYPE_GENERAL_KHR;
+  group.generalShader = 0;
+  group.closestHitShader = group.anyHitShader = group.intersectionShader = VK_SHADER_UNUSED_KHR;
+  VkRayTracingPipelineCreateInfoKHR info{};
+  info.sType = VK_STRUCTURE_TYPE_RAY_TRACING_PIPELINE_CREATE_INFO_KHR;
+  info.stageCount = 1;
+  info.pStages = &stage;
+  info.groupCount = 1;
+  info.pGroups = &group;
+  info.maxPipelineRayRecursionDepth = 1;
+  info.layout = layout;
+  VkPipeline pipeline = VK_NULL_HANDLE;
+  const VkResult result = dispatch.createRayTracingPipelinesKHR(VK_NULL_HANDLE, gPipelineCache, 1, &info, nullptr, &pipeline);
+  vkDestroyShaderModule(device.device, module, nullptr);
+  check(result, "vkCreateRayTracingPipelinesKHR");
+  return pipeline;
+}
+
 } // namespace meridian

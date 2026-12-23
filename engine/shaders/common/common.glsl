@@ -792,7 +792,7 @@ struct PathRay {
     uint direction; // packDirection; kNoPathRay: the path ended
     uvec2 through; // halves: what it carries (rgb), and PathConstants' cap
     uint spreadHaze; // halves: PathCone::spread, what the haze before it passes
-    uint pad;
+    float depth; // of where it started, for the picture's (path_depth.frag)
 };
 const uint kNoPathRay = 0xffffffffu;
 layout(buffer_reference, std430) buffer PathRayBuffer {

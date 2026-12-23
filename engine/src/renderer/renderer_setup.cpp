@@ -137,7 +137,8 @@ void Renderer::Impl::createSwapchain() {
   }
   constexpr VkImageUsageFlags kGuideUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                                             VK_IMAGE_USAGE_SAMPLED_BIT |
-                                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+                                            VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                                            VK_IMAGE_USAGE_STORAGE_BIT; // path_trace.rgen
   // The GI's albedo feedback reads the diffuse albedo too.
   if (upscaler->wantsGuides() || giMode != GiMode::Off || albedoCapture) {
     diffuseAlbedo = createRenderImage(kAlbedoFormat, kGuideUsage,
@@ -683,7 +684,7 @@ void Renderer::Impl::createDescriptors() {
               : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
     atmosphereBindings[b].descriptorCount = 1;
     atmosphereBindings[b].stageFlags =
-        VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | rayStage();
   }
   VkDescriptorSetLayoutCreateInfo atmosphereLayoutInfo{};
   atmosphereLayoutInfo.sType =
@@ -897,12 +898,12 @@ void Renderer::Impl::createMaterialSystem() {
   // Must match material.glsl and dfg_lut.comp.
   VkDescriptorSetLayoutBinding bindings[3]{};
   bindings[0] = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
-                 VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
+                 VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT | rayStage(), nullptr};
   // The terrain mesh shader and the terrain normal map's generator read the
   // heightfield from it too.
   bindings[1] = {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures,
                  VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_MESH_BIT_EXT |
-                     VK_SHADER_STAGE_COMPUTE_BIT,
+                     VK_SHADER_STAGE_COMPUTE_BIT | rayStage(),
                  nullptr};
   bindings[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
                  VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
@@ -1517,6 +1518,19 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
 #endif
     std::printf("Opacity micromaps: %s\n", impl_->micromaps ? "on" : "not available; every leaf is tested");
   }
+  { // programs of rays (path_trace.rgen), and gathering them by what they have met
+    VkPhysicalDeviceRayTracingPipelineFeaturesKHR programs{};
+    programs.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_FEATURES_KHR;
+    programs.rayTracingPipeline = VK_TRUE;
+    VkPhysicalDeviceRayTracingInvocationReorderFeaturesNV sorts{};
+    sorts.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_INVOCATION_REORDER_FEATURES_NV;
+    sorts.rayTracingInvocationReorder = VK_TRUE;
+    impl_->rayPrograms = std::getenv("MERIDIAN_NO_RAY_PROGRAMS") == nullptr && physical.value().is_extension_present(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME) &&
+                         physical.value().enable_extension_features_if_present(programs) && physical.value().enable_extension_if_present(VK_KHR_RAY_TRACING_PIPELINE_EXTENSION_NAME);
+    impl_->sortsRays = impl_->rayPrograms && physical.value().is_extension_present(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME) &&
+                       physical.value().enable_extension_features_if_present(sorts) && physical.value().enable_extension_if_present(VK_NV_RAY_TRACING_INVOCATION_REORDER_EXTENSION_NAME);
+    std::printf("Ray programs: %s\n", impl_->sortsRays ? "on, sorted" : impl_->rayPrograms ? "on" : "not available; the eye's rays are a pixel shader's");
+  }
   if (provider) {
     for (const char *extension : provider->deviceExtensions(
              impl_->instance.instance, physical.value().physical_device)) {
@@ -1716,6 +1730,9 @@ Renderer::~Renderer() {
   impl_->destroyReference();
   destroyPipeline(impl_->device.device, impl_->pathPipeline);
   destroyPipeline(impl_->device.device, impl_->pathFirstPipeline);
+  destroyPipeline(impl_->device.device, impl_->pathManyPipeline);
+  destroyPipeline(impl_->device.device, impl_->pathFirstManyPipeline);
+  impl_->destroyRayProgram();
   impl_->destroyGi();
   impl_->destroyTerrainShadow();
   impl_->destroyRadianceCache();

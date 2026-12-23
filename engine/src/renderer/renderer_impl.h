@@ -193,6 +193,23 @@ struct Renderer::Impl {
   uint64_t radianceSettled = 0; // the frame from which it is kept again
   AaSettings rasterAa; // to return to: path tracing turns Ray Reconstruction on
   VkPipeline pathPipeline = VK_NULL_HANDLE; // made when first switched on
+  VkPipeline pathManyPipeline = VK_NULL_HANDLE, pathFirstManyPipeline = VK_NULL_HANDLE; // made when first asked for
+  VkPipeline createPathPipeline(const char *shader);
+  // The first surfaces as a program of rays, half the time of the pixel shader's (path_trace.rgen).
+  bool rayPrograms = false, sortsRays = false; // what the GPU can do
+  VkShaderStageFlags rayStage() const { return rayPrograms ? VK_SHADER_STAGE_RAYGEN_BIT_KHR : 0; }
+  struct RayProgram {
+    VkPipeline pipeline = VK_NULL_HANDLE, depth = VK_NULL_HANDLE;
+    VkPipelineLayout layout = VK_NULL_HANDLE;
+    VkDescriptorSetLayout setLayout = VK_NULL_HANDLE;
+    VkDescriptorPool pool = VK_NULL_HANDLE;
+    VkDescriptorSet set = VK_NULL_HANDLE;
+    std::array<VkImageView, 5> views{}; // what the set holds
+    Buffer table;
+  } rayProgram;
+  void createRayProgram();
+  void destroyRayProgram();
+  void traceFirstSurfaces(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering, const PushConstants &push);
   GpuRadianceCache radianceCacheNow();
   void destroyRadianceCache();
   void resolveRadianceCache(VkCommandBuffer cmd, const PushConstants &scenePush);

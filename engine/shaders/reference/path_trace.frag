@@ -47,109 +47,15 @@ layout(location = 4) out vec4 outSpecularAlbedo;
 layout(location = 5) out vec4 outNormalRoughness;
 layout(location = 7) out uvec4 outDebugId;
 
-// sky.frag without its clouds: the cloud pass draws those over it.
-vec3 skyBehind(vec3 direction) {
-    vec3 camera = atmospherePosition(pc.scene.cameraPosition);
-    float height = length(camera);
-    if (height >= pc.scene.atmosphere.topRadius) {
-        return vec3(0.0);
-    }
-    vec3 luminance = skyLuminance(camera, direction) + sunAndMoon(camera, direction);
-    return luminance * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
-}
-
-// How far the wind moved the surface since last frame (world space).
-vec3 windMotion(PathStart start) {
-    if (!start.terrain && start.instance == kPatchInstance) {
-        LandLook land = pc.scene.radiance.land;
-        if (start.part == 0u || start.objectPosition.y <= 0.0) {
-            return vec3(0.0);
-        }
-        float sway = land.stands.tints[2u * ((start.part & 0xFFFFu) - 1u) + 1u].w * land.sway;
-        if (sway <= 0.0) {
-            return vec3(0.0);
-        }
-        // As land_stands.comp leans it, now and a frame ago.
-        vec2 foot = start.objectPosition.xz;
-        float size = length(start.stalk), far = length(start.relative), height = unpackHalf2x16(start.part).y;
-        vec2 change = standLean(pc.scene.wind, foot, height, sway, far) - standLean(pc.scene.previousWind, foot, height, sway, far);
-        vec3 axis = start.stalk / size, by = vec3(change.x, 0.0, change.y);
-        return (by - axis * dot(axis, by)) * size * start.objectPosition.y;
-    }
-    if (start.terrain || start.instance < kPlacedBase || uvec2(pc.scene.moving) == uvec2(0u)) {
-        return vec3(0.0);
-    }
-    uint index = start.instance - kPlacedBase;
-    PlacedInstance placed = pc.scene.placedInstances.placed[index];
-    uint plantId = pc.scene.prototypes.prototypes[placed.prototype].plant;
-    if (plantId == 0u) {
-        return vec3(0.0);
-    }
-    MovingBuffer moving = pc.scene.moving;
-    MovingPlant plant = moving.plants.plants[plantId - 1u];
-    uint part = start.part == 0u ? plant.stem : start.part;
-    PlantWind now = plantWind(moving, pc.scene.wind, placed, index, pc.scene.cameraPosition);
-    PlantWind then = plantWind(moving, pc.scene.previousWind, placed, index,
-                               pc.scene.previousCameraPosition);
-    vec3 moved = applyRigid(partPose(moving, now, plant, part), start.objectPosition) -
-                 applyRigid(partPose(moving, then, plant, part), start.objectPosition);
-    return rotateByQuaternion(placedRotation(placed), moved * placedScale(placed));
-}
+#include "path_picture.glsl"
 
 void main() {
-    // Packed by Renderer::Impl::drawPathTraced.
-    uint maxBounces = pc.drawList & 0xFFu;
-    uint samples = pc.drawList >> 8u;
-    float cap = pc.value;
-
-    vec3 direction = normalize(inViewRay);
-    vec3 origin = pc.scene.cameraPosition;
-    uvec2 pixel = uvec2(gl_FragCoord.xy);
-    float pixelAngle = 2.0 * pc.scene.inverseResolution.y / abs(pc.scene.projectionScale.y);
-#ifdef PATH_FIRST
-    groundFinest = 0.25 * pixelAngle; // half a pixel shows, as noise along the ridges
-#endif
-
-    PathStart start;
-    vec3 color = vec3(0.0);
-    for (uint i = 0u; i < samples; ++i) {
-        pathSample = i;
-        pathCone = PathCone(0.0, pixelAngle);
-        vec3 value = tracePath(origin, direction, pixel, maxBounces, false, cap, start);
-        color += any(isnan(value)) || any(isinf(value)) ? vec3(0.0) : value;
-        if (!start.hit) {
-            break;
-        }
-    }
-    color /= float(samples);
-
-    outDebugId = uvec4(0u);
-    if (!start.hit) {
-        color = skyBehind(direction);
-        vec4 current = pc.scene.currentViewProjection * vec4(direction, 0.0);
-        vec4 previous = pc.scene.previousViewProjection * vec4(direction, 0.0);
-        outMotion = (previous.xy / previous.w - current.xy / current.w) * 0.5;
-        outNormalRoughness = vec4(0.0);
-        gl_FragDepth = 0.0;
-    } else {
-        // Terrain is hit on the round planet, objects on the flat map (they
-        // stand close enough).
-        vec4 current = pc.scene.currentViewProjection *
-                       (start.terrain ? displayedPosition(pc.scene, start.relative)
-                                      : vec4(start.relative, 1.0));
-        vec3 before = start.relative + (pc.scene.cameraPosition - pc.scene.previousCameraPosition) -
-                      windMotion(start);
-        vec4 previous = pc.scene.previousViewProjection *
-                        (start.terrain ? displayedPosition(pc.scene, before) : vec4(before, 1.0));
-        outMotion = (previous.xy / previous.w - current.xy / current.w) * 0.5;
-        outNormalRoughness = vec4(start.normal, start.perceptualRoughness);
-        gl_FragDepth = current.z / current.w;
-        // No cluster: the rays hit whole meshes.
-        outDebugId = uvec4((start.terrain ? kDebugTerrain : kDebugTriangles) << 24u |
-                               (start.instance & 0xFFFFFFu),
-                           ~0u, floatBitsToUint(length(start.relative)), start.material);
-    }
-    outColor = vec4(min(color, vec3(kMaxExposedLuminance)), 1.0);
-    outDiffuseAlbedo = vec4(start.diffuseAlbedo, 1.0);
-    outSpecularAlbedo = vec4(start.specularAlbedo, 1.0);
+    Picture picture = pictureAt(uvec2(gl_FragCoord.xy), normalize(inViewRay));
+    outColor = vec4(picture.color, 1.0);
+    outMotion = picture.motion;
+    outDiffuseAlbedo = picture.diffuseAlbedo;
+    outSpecularAlbedo = picture.specularAlbedo;
+    outNormalRoughness = picture.normalRoughness;
+    outDebugId = picture.debugId;
+    gl_FragDepth = picture.depth;
 }

@@ -3,6 +3,7 @@
 // scene (clouds, the upscaler, exposure, debug views) is shared.
 #include "pipeline_registry.h"
 #include "renderer_impl.h"
+#include "vulkan_util.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -24,19 +25,10 @@ void Renderer::setPathTracing(bool on) {
   }
   check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");
   if (on && !r.pathPipeline) {
-    // Attachment 2, the transparency mask, and 6, the raster sun light, keep
-    // their clear values.
-    const VkFormat formats[] = {kHdrFormat,    kMotionFormat, kTransparencyMaskFormat,
-                                kAlbedoFormat, kAlbedoFormat, kNormalRoughnessFormat,
-                                kSunLightFormat, kDebugIdFormat};
-    for (const auto &[pipeline, shader] : {std::pair{&r.pathPipeline, r.micromaps ? "path_trace_maps.frag" : "path_trace.frag"},
-                                           std::pair{&r.pathFirstPipeline, r.micromaps ? "path_trace_first_maps.frag" : "path_trace_first.frag"}}) {
-      *pipeline = createGraphicsPipeline(r.device.device, {.vertexShader = "path_trace.vert",
-                                                           .fragmentShader = shader,
-                                                           .layout = r.sceneLayout,
-                                                           .colorFormats = formats,
-                                                           .depthFormat = kDepthFormat,
-                                                           .colorWriteMaskBits = 0xBBu});
+    r.pathPipeline = r.createPathPipeline(r.micromaps ? "path_trace_maps.frag" : "path_trace.frag");
+    r.pathFirstPipeline = r.createPathPipeline(r.micromaps ? "path_trace_first_maps.frag" : "path_trace_first.frag");
+    if (r.rayPrograms) {
+      r.createRayProgram();
     }
   }
   AaSettings aa = r.aaSettings;
@@ -55,6 +47,20 @@ void Renderer::setPathTracing(bool on) {
   // The raster path's shadow maps, probes and culling history stood still
   // meanwhile, and the two renderers' exposures differ.
   cut();
+}
+
+VkPipeline Renderer::Impl::createPathPipeline(const char *shader) {
+  // Attachment 2, the transparency mask, and 6, the raster sun light, keep
+  // their clear values.
+  const VkFormat formats[] = {kHdrFormat,    kMotionFormat, kTransparencyMaskFormat,
+                              kAlbedoFormat, kAlbedoFormat, kNormalRoughnessFormat,
+                              kSunLightFormat, kDebugIdFormat};
+  return createGraphicsPipeline(device.device, {.vertexShader = "path_trace.vert",
+                                                .fragmentShader = shader,
+                                                .layout = sceneLayout,
+                                                .colorFormats = formats,
+                                                .depthFormat = kDepthFormat,
+                                                .colorWriteMaskBits = 0xBBu});
 }
 
 GpuRadianceCache Renderer::Impl::radianceCacheNow() {
@@ -158,6 +164,15 @@ void Renderer::Impl::updateRadianceCache(VkCommandBuffer cmd, const PushConstant
 
 void Renderer::Impl::drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering,
                                     const PushConstants &scenePush) {
+  // path_picture.glsl unpacks these.
+  PushConstants push = scenePush;
+  push.drawList = pathBounces | pathSamples << 8;
+  push.value = pathCap;
+  const bool many = pathSamples > 1; // rarely asked for, and slower: a program of its own
+  if (rayProgram.pipeline != VK_NULL_HANDLE && !many && pathsCut() && debugId.image == VK_NULL_HANDLE && specularAlbedo.image != VK_NULL_HANDLE) {
+    traceFirstSurfaces(cmd, sceneRendering, push);
+    return;
+  }
   VkRenderingAttachmentInfo attachments[8];
   std::copy_n(sceneRendering.pColorAttachments, 7, attachments);
   attachments[7] = attachments[0];
@@ -172,14 +187,143 @@ void Renderer::Impl::drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &
   const VkRect2D scissor{{0, 0}, renderExtent};
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pathsCut() ? pathFirstPipeline : pathPipeline);
+  VkPipeline &pipeline = many ? (pathsCut() ? pathFirstManyPipeline : pathManyPipeline) : pathsCut() ? pathFirstPipeline : pathPipeline;
+  if (pipeline == VK_NULL_HANDLE) {
+    pipeline = createPathPipeline(pathsCut() ? (micromaps ? "path_trace_first_many_maps.frag" : "path_trace_first_many.frag") : (micromaps ? "path_trace_many_maps.frag" : "path_trace_many.frag"));
+  }
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sceneLayout, 0, 2, sets, 0,
                           nullptr);
-  // path_trace.frag unpacks these.
-  PushConstants push = scenePush;
-  push.drawList = pathBounces | pathSamples << 8;
-  push.value = pathCap;
+  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
+  vkCmdDraw(cmd, 3, 1, 0, 0);
+  vkCmdEndRendering(cmd);
+}
+
+void Renderer::Impl::createRayProgram() {
+  VkDevice dev = device.device;
+  RayProgram &p = rayProgram;
+  std::array<VkDescriptorSetLayoutBinding, 5> bindings{};
+  for (uint32_t b = 0; b < bindings.size(); ++b) {
+    bindings[b] = {b, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1, VK_SHADER_STAGE_RAYGEN_BIT_KHR, nullptr};
+  }
+  VkDescriptorSetLayoutCreateInfo setInfo{};
+  setInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+  setInfo.bindingCount = static_cast<uint32_t>(bindings.size());
+  setInfo.pBindings = bindings.data();
+  check(vkCreateDescriptorSetLayout(dev, &setInfo, nullptr, &p.setLayout), "vkCreateDescriptorSetLayout");
+  const VkDescriptorPoolSize size{VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, static_cast<uint32_t>(bindings.size())};
+  VkDescriptorPoolCreateInfo poolInfo{};
+  poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+  poolInfo.maxSets = 1;
+  poolInfo.poolSizeCount = 1;
+  poolInfo.pPoolSizes = &size;
+  check(vkCreateDescriptorPool(dev, &poolInfo, nullptr, &p.pool), "vkCreateDescriptorPool");
+  VkDescriptorSetAllocateInfo allocInfo{};
+  allocInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+  allocInfo.descriptorPool = p.pool;
+  allocInfo.descriptorSetCount = 1;
+  allocInfo.pSetLayouts = &p.setLayout;
+  check(vkAllocateDescriptorSets(dev, &allocInfo, &p.set), "vkAllocateDescriptorSets");
+  const VkDescriptorSetLayout layouts[] = {atmosphereSetLayout, materialSetLayout, p.setLayout};
+  const VkPushConstantRange range{VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(PushConstants)};
+  VkPipelineLayoutCreateInfo layoutInfo{};
+  layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  layoutInfo.setLayoutCount = static_cast<uint32_t>(std::size(layouts));
+  layoutInfo.pSetLayouts = layouts;
+  layoutInfo.pushConstantRangeCount = 1;
+  layoutInfo.pPushConstantRanges = &range;
+  check(vkCreatePipelineLayout(dev, &layoutInfo, nullptr, &p.layout), "vkCreatePipelineLayout");
+  p.pipeline = createRayPipeline(device, dispatch, sortsRays ? (micromaps ? "path_trace_sorted_maps.rgen" : "path_trace_sorted.rgen") : (micromaps ? "path_trace_maps.rgen" : "path_trace.rgen"), p.layout);
+
+  // The one program there is: rays are followed within it, nothing is called when they meet something.
+  VkPhysicalDeviceRayTracingPipelinePropertiesKHR rays{};
+  rays.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_TRACING_PIPELINE_PROPERTIES_KHR;
+  VkPhysicalDeviceProperties2 properties{};
+  properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  properties.pNext = &rays;
+  vkGetPhysicalDeviceProperties2(device.physical_device, &properties);
+  p.table = createBuffer(std::max(rays.shaderGroupHandleSize, rays.shaderGroupBaseAlignment), VK_BUFFER_USAGE_SHADER_BINDING_TABLE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT, rays.shaderGroupBaseAlignment);
+  check(dispatch.getRayTracingShaderGroupHandlesKHR(p.pipeline, 0, 1, rays.shaderGroupHandleSize, p.table.mapped), "vkGetRayTracingShaderGroupHandlesKHR");
+  check(vmaFlushAllocation(allocator, p.table.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
+
+  const VkFormat formats[] = {kHdrFormat,    kMotionFormat, kTransparencyMaskFormat, kAlbedoFormat,
+                              kAlbedoFormat, kNormalRoughnessFormat, kSunLightFormat, kDebugIdFormat};
+  p.depth = createGraphicsPipeline(dev, {.vertexShader = "path_trace.vert", .fragmentShader = "path_depth.frag", .layout = sceneLayout, .colorFormats = formats, .depthFormat = kDepthFormat, .colorWriteMaskBits = 0});
+}
+
+void Renderer::Impl::destroyRayProgram() {
+  if (rayProgram.pipeline == VK_NULL_HANDLE) {
+    return;
+  }
+  vkDestroyPipeline(device.device, rayProgram.pipeline, nullptr);
+  destroyPipeline(device.device, rayProgram.depth);
+  vkDestroyPipelineLayout(device.device, rayProgram.layout, nullptr);
+  vkDestroyDescriptorPool(device.device, rayProgram.pool, nullptr);
+  vkDestroyDescriptorSetLayout(device.device, rayProgram.setLayout, nullptr);
+  destroyBuffer(rayProgram.table);
+  rayProgram = {};
+}
+
+// The scene's pictures as the pixel shader would write them, and left as it leaves them.
+void Renderer::Impl::traceFirstSurfaces(VkCommandBuffer cmd, const VkRenderingInfo &sceneRendering, const PushConstants &push) {
+  RayProgram &p = rayProgram;
+  const std::array<const Image *, 5> targets{&hdr, &motion, &diffuseAlbedo, &specularAlbedo, &normalRoughness};
+  std::array<VkImageView, 5> views{};
+  std::ranges::transform(targets, views.begin(), &Image::view);
+  if (views != p.views) { // new ones are made with the GPU at rest
+    std::array<VkDescriptorImageInfo, 5> images{};
+    std::array<VkWriteDescriptorSet, 5> writes{};
+    for (uint32_t b = 0; b < writes.size(); ++b) {
+      images[b] = {VK_NULL_HANDLE, views[b], VK_IMAGE_LAYOUT_GENERAL};
+      writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+      writes[b].dstSet = p.set;
+      writes[b].dstBinding = b;
+      writes[b].descriptorCount = 1;
+      writes[b].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
+      writes[b].pImageInfo = &images[b];
+    }
+    vkUpdateDescriptorSets(device.device, static_cast<uint32_t>(writes.size()), writes.data(), 0, nullptr);
+    p.views = views;
+  }
+  constexpr VkPipelineStageFlags2 kRays = VK_PIPELINE_STAGE_2_RAY_TRACING_SHADER_BIT_KHR;
+  for (const Image *target : targets) {
+    transitionImage(cmd, {target->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT, kRays, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
+  }
+  // What was made for the pixel shader before: the traced scene, tables, maps.
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT, kRays, VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
+  const VkDescriptorSet sets[] = {atmosphereSet, materialSet, p.set};
+  vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, p.pipeline);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, p.layout, 0, static_cast<uint32_t>(std::size(sets)), sets, 0, nullptr);
+  vkCmdPushConstants(cmd, p.layout, VK_SHADER_STAGE_RAYGEN_BIT_KHR, 0, sizeof(push), &push);
+  const VkStridedDeviceAddressRegionKHR program{p.table.address, p.table.size, p.table.size}, none{};
+  dispatch.cmdTraceRaysKHR(cmd, &program, &none, &none, &none, renderExtent.width, renderExtent.height, 1);
+  memoryBarrier(cmd, kRays, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  for (const Image *target : targets) {
+    transitionImage(cmd, {target->image, VK_IMAGE_ASPECT_COLOR_BIT, VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, kRays, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT});
+  }
+
+  // Depth, and the two attachments the paths leave at their clear values.
+  VkRenderingAttachmentInfo attachments[8];
+  std::copy_n(sceneRendering.pColorAttachments, 7, attachments);
+  attachments[7] = attachments[0];
+  for (const int written : {0, 1, 3, 4, 5, 7}) {
+    attachments[written].imageView = VK_NULL_HANDLE;
+  }
+  VkRenderingInfo rendering = sceneRendering;
+  rendering.colorAttachmentCount = static_cast<uint32_t>(std::size(attachments));
+  rendering.pColorAttachments = attachments;
+  vkCmdBeginRendering(cmd, &rendering);
+  const VkViewport viewport{0.0f, 0.0f, float(renderExtent.width), float(renderExtent.height), 0.0f, 1.0f};
+  const VkRect2D scissor{{0, 0}, renderExtent};
+  vkCmdSetViewport(cmd, 0, 1, &viewport);
+  vkCmdSetScissor(cmd, 0, 1, &scissor);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, p.depth);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, sceneLayout, 0, 2, sets, 0, nullptr);
   vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(push), &push);
   vkCmdDraw(cmd, 3, 1, 0, 0);
   vkCmdEndRendering(cmd);

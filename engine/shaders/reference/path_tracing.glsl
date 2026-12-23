@@ -1087,7 +1087,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
     vec3 throughput = vec3(1.0);
 #ifdef PATH_FIRST // the rest is path_bounce.comp's
     maxBounces = 1u;
-    PathRay next = PathRay(vec3(0.0), kNoPathRay, uvec2(0u), 0u, 0u);
+    PathRay next = PathRay(vec3(0.0), kNoPathRay, uvec2(0u), 0u, 0.0);
 #endif
     for (uint bounce = 0u; bounce < maxBounces; ++bounce) {
         uint mask = kSeenMask;

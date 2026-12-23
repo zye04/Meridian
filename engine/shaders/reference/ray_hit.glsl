@@ -454,6 +454,16 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     bool object = rayQueryGetIntersectionTypeEXT(query, true) !=
                   gl_RayQueryCommittedIntersectionNoneEXT;
     float objectT = object ? rayQueryGetIntersectionTEXT(query, true) : tMax;
+#ifdef SORTED
+    if (reliefSeen) { // the eye's rays go on together with those that have met the same: sky, land near and far, plants, stones
+        uint what = 0u;
+        if (object) {
+            uint id = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+            what = id < kStandBase ? (objectT < 12.0 ? 1u : objectT < 60.0 ? 2u : 3u) : pc.scene.radiance.land.stands.tints[2u * ((id - kStandBase) / kStandMeshes) + 1u].y > 0.0 ? 4u : 5u;
+        }
+        reorderThreadNV(what, 3u);
+    }
+#endif
     // Where tiles cover the land there is nothing else of it. (They lie a little under or over its
     // map: a ray that leaves them for the sky would meet that from below.)
     float terrainT = landWhole() ? -1.0 : terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
