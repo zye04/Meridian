@@ -1753,6 +1753,7 @@ struct PostConstants {
   float glareFade = 0;
   float nightSight = 0;
   float motionSharpness = 0; // tonemap.frag
+  float restSharpness = 0;
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);

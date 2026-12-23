@@ -499,6 +499,14 @@ Open: two ledges within one block are still rough (fine combs on thin beds); tee
 - A table over the rock's scan was read past its end where a scan is smaller than 256 texels: a test failed now and then.
 - **Cost: 1 to 2 ms** (to the cliff 17.0, 15.2, 16.2; meadow 17.9, 17.8, 18.3; river 19.5; from above, all grass, path tracing alone takes 10 to 11 ms). For the performance pass.
 
+## Near plants, crisp (2026-12-23, night)
+- **What they look like is right:** scaled to blades as wide, a real meadow has 0.07, 0.29, 0.88, 1.85, 3.21 times its mean light from its darkest to its brightest parts, ours 0.08, 0.30, 0.87, 1.84, 3.24 in the reference tracer; saturation 0.72 and 0.71.
+  As played the finest contrast was 0.25 for 0.30 (the photo 0.34): lost in the denoiser and the upscaler.
+- **Tried and dropped:** 2 and 4 rays spread over a pixel, their guides averaged (softer: 60, 47, 41 % of the detail of a pixel, at twice and four times the cost: the upscaler lives on single points that move); textures read for the picture
+  that is seen (60 to 61 %); the denoiser's presets D and E (worse than F, at rest and in motion).
+- **What is missing is given back** (`path-tracing.sharpness` 0.4 at rest, `path-tracing.motion-sharpness` 0.8, tonemap.frag), as much as the reference says, less the closer to full size it renders: contrast 0.29, detail of a pixel 73 to 93 %
+  (60 to 79), moving 93 to 96 % of a settled picture (82 to 84). Free. Shimmer grows by 4 %.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

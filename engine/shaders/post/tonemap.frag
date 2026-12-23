@@ -68,18 +68,18 @@ vec3 nightSight(vec3 color) {
     return mix(color, kNight * min(scotopic / 2.47, 4.0 * xyz.y), rods);
 }
 
-// Moving, a denoised picture is a third less sharp than at rest, since it is made from earlier
-// ones that were moved along. That comes back here, where it moves: contrast-adaptive
-// sharpening (the cross of AMD's CAS, sharpen.comp), on the picture alone, never on what the
+// A picture made up from a smaller one lacks a quarter of its finest contrast, and moving a third
+// more, since it is made from earlier ones that were moved along. As much as is missing against the
+// reference tracer comes back here: contrast-adaptive sharpening (the cross of AMD's CAS, sharpen.comp), on the picture alone, never on what the
 // next one is made from.
 vec3 sharpened(ivec2 pixel) {
     vec3 color = texelFetch(resolved, pixel, 0).rgb;
-    if (post.motionSharpness <= 0.0) {
+    if (max(post.motionSharpness, post.restSharpness) <= 0.0) {
         return color;
     }
     ivec2 size = textureSize(resolved, 0), render = textureSize(sceneMotion, 0);
     float moves = length(texelFetch(sceneMotion, ivec2((vec2(pixel) + 0.5) * vec2(render) / vec2(size)), 0).xy * vec2(render));
-    float much = post.motionSharpness * clamp(moves / 0.5, 0.0, 1.0);
+    float much = mix(post.restSharpness, post.motionSharpness, clamp(moves / 0.5, 0.0, 1.0));
     if (much <= 0.0) {
         return color;
     }

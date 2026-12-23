@@ -57,4 +57,5 @@ layout(push_constant) uniform PostConstants {
     float glareFade;
     float nightSight;
     float motionSharpness;
+    float restSharpness;
 } post;

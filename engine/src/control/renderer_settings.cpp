@@ -96,10 +96,15 @@ void registerRendererSettings(Registry &r) {
 
   add(r,
       {.key = "path-tracing.motion-sharpness",
-       .doc = "Gives a moving picture back the sharpness the denoiser takes from it. At rest it does "
-              "nothing. 0: off; more than 1 looks harsh.",
+       .doc = "Gives a moving picture back the sharpness the denoiser takes from it; less of it the "
+              "closer it renders to full size. 0: off; more than 1 looks harsh.",
        .range = Range{0.0f, 1.5f}},
       &S::pathMotionSharpness);
+  add(r,
+      {.key = "path-tracing.sharpness",
+       .doc = "The same for a picture at rest, which loses less.",
+       .range = Range{0.0f, 1.5f}},
+      &S::pathSharpness);
 
   add(r,
       {.key = "land.on",

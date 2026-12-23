@@ -691,6 +691,7 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->pathSamples = next.pathSamples;
   impl_->pathCap = next.pathCap;
   impl_->pathMotionSharpness = next.pathMotionSharpness;
+  impl_->pathSharpness = next.pathSharpness;
   impl_->pathMemory = next.pathMemory;
   impl_->plantsMove = next.plantsMove;
   impl_->plantReach = next.plantReach;
@@ -715,6 +716,7 @@ RendererSettings Renderer::settings() const {
   s.pathSamples = impl_->pathSamples;
   s.pathCap = impl_->pathCap;
   s.pathMotionSharpness = impl_->pathMotionSharpness;
+  s.pathSharpness = impl_->pathSharpness;
   s.pathMemory = impl_->pathMemory;
   s.plantsMove = impl_->plantsMove;
   s.plantReach = impl_->plantReach;
@@ -2143,7 +2145,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.duskMost = meter.duskMost;
   postConstants.glareFade = meter.glareFade;
   postConstants.nightSight = meter.nightSight;
-  postConstants.motionSharpness = impl_->aaSettings.rayReconstruction && !impl_->referencing ? impl_->pathMotionSharpness : 0.0f;
+  if (impl_->aaSettings.rayReconstruction && !impl_->referencing) { // the less is made up, the less is missing
+    const float madeUp = std::clamp(3.0f * (1.0f - static_cast<float>(impl_->renderExtent.height) / static_cast<float>(impl_->swapchain.extent.height)), 0.35f, 1.3f);
+    postConstants.motionSharpness = impl_->pathMotionSharpness * madeUp;
+    postConstants.restSharpness = impl_->pathSharpness * madeUp;
+  }
   postConstants.glare = meter.glare;
   postConstants.localFrom = meter.localFrom;
   postConstants.localHighlights = meter.localHighlights;
