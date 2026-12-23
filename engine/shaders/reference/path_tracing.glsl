@@ -140,6 +140,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     float altitude = position.y;
     vec4 causes = vec4(0.0);
     bool known = false, bounced = seenBit == 0u;
+    float relief = 0.0;
     vec3 grown = vec3(1.0);
     Stands kinds = Stands(land.kinds);
     uint stonesOf = 0u;
@@ -156,6 +157,15 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
             causes = bounced ? standCauses(p) : raggedCauses(p, standCauses(p), altitude, wide);
             if (!bounced) {
                 grown = grownTint(p, wide, 1.0);
+                // Clumps of it are lit on one side and dark on the other, as far as a pixel can tell.
+                for (float across = 0.8; across < 8.0; across *= 2.7) {
+                    float seen = 1.0 - smoothstep(0.3 * across, 0.8 * across, wide);
+                    if (seen > 0.0) {
+                        vec2 q = p / across;
+                        relief += seen * pow(across / 0.8, -0.75) * (noise(q, 7601u) - noise(q + sunward * 0.45, 7601u));
+                    }
+                }
+                relief *= clamp(0.55 / sunRise, 0.35, 1.0);
             }
         }
         float itsSeen = kinds.v[k].seen * land.seen;
@@ -217,7 +227,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         colour = mix(colour * (1.0 - 0.55 * shaded), look * (grows ? mix(vec3(1.0), grown, kinds.v[k].uneven) : vec3(1.0)), covered);
         paintedGrowth = mix(paintedGrowth, grows ? 1.0 : 0.0, covered);
     }
-    return colour;
+    return colour * clamp(1.0 + 0.30 * relief * paintedGrowth, 0.55, 1.45);
 }
 #endif
 
