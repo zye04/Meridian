@@ -115,6 +115,18 @@ place teach and check; they are never laid on the land.
    the colour, true scale, finely stepped heights, nothing that repeats visibly), then judged by eye in the
    valley beside the others.
 
+What a third report by Astra added (`~/Projects/dev/meridian-research/astra/materials/report.md`):
+- **Six surfaces:** main rock, a second rock, scree, dry soil, dark soil under the meadow, stream stones. No
+  surface of grass: grass is plants. List: `~/Projects/dev/meridian-research/materials/shopping-list.md`.
+- **Give the valley a history first** (which rocks, how they tilt, where stones fall, old floods): it decides
+  what lies where, in this order: bare rock, fallen stones, soil, the stream's work, plants.
+- **The sizes between centimetres and a metre** are what most ground lacks: loose stones are pieces of
+  their own, not pictures in a surface.
+- **A surface made once around the walker and kept,** in nested squares like the triangles, some 850 MB in all;
+  its cost (0.5 to 1.2 ms) is an estimate nobody has measured.
+- **Roughness grows as relief gets too small to see,** or gravel turns shiny in the distance.
+- Fallback: a surface prepared ahead of time at 4 to 16 cm, with fine relief added while playing.
+
 Judged from the air, across the valley, at 5 m and at the feet, in high and low sun, beside real photos.
 
 ## Step 1, the speed test: passed (2026-12-23)
