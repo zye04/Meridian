@@ -176,13 +176,14 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1, &materialSet, 0, nullptr);
   for (size_t i = 0; i < s.kinds.size(); ++i) {
     const GroundStand &kind = s.kinds[i];
-    const float reach = kind.seen * kind.size[1];
+    const float reach = kind.seen * kind.size[1] * landSettings.standsSeen;
     GpuStandPush push;
     push.make = landMake();
     push.stands = s.stands.address;
     push.meshes = s.meshes.address;
     push.records = tlasRecords.address + behind * kRecord;
     push.counter = s.counter.address;
+    push.seen = landSettings.standsSeen;
     push.eye[0] = eye.x;
     push.eye[1] = eye.y;
     push.eye[2] = eye.z;

@@ -100,6 +100,12 @@ void registerRendererSettings(Registry &r) {
               "their own colours far away, while path tracing."},
       &S::land, &LandSettings::on);
   add(r, {.key = "land.stands", .doc = "The stones and plants that stand on the land."}, &S::land, &LandSettings::stands);
+  add(r,
+      {.key = "land.seen",
+       .doc = "How far stones and plants are seen, times what the land's file says: fewer of them, "
+              "for slower machines.",
+       .range = Range{0.1, 3}},
+      &S::land, &LandSettings::standsSeen);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
   add(r,
       {.key = "land.wait",

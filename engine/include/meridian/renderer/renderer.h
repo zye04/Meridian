@@ -879,6 +879,7 @@ struct LandSettings {
   bool check = false; // compares what the GPU makes with the CPU's, and says so at the end
   float budgetMs = 1.5f; // of the GPU, a frame
   bool stands = true; // the stones and plants on it
+  float standsSeen = 1.0f; // how far they are seen, times what the land's file says
   uint32_t memoryMb = 0; // of the GPU; 0: a fifth of what it has, if so much is free
   bool operator==(const LandSettings &) const = default;
 };

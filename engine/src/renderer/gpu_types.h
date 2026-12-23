@@ -1231,7 +1231,7 @@ constexpr uint32_t kMaxLandTiles = 1u << 14;
 // kStandMeshes, and its mesh. Must match common.glsl.
 constexpr uint32_t kStandBase = kLandBase + kMaxLandTiles;
 constexpr uint32_t kStandMeshes = 1u << 14;
-constexpr uint32_t kMaxStands = 1u << 17;
+constexpr uint32_t kMaxStands = 3u << 16;
 static_assert(kStandBase + kStandMeshes * 255 <= (1u << 24));
 // Must match LandTile in common.glsl.
 struct GpuLandTile {
@@ -1283,7 +1283,8 @@ struct GpuStandMesh {
 static_assert(sizeof(GpuStandMesh) == 80);
 struct GpuStandPush {
   VkDeviceAddress make = 0, stands = 0, meshes = 0, records = 0, counter = 0;
-  uint32_t spare[2] = {};
+  float seen = 1; // times each kind's own
+  uint32_t spare = 0;
   float eye[3] = {};
   uint32_t stand = 0;
   int32_t from[2] = {};

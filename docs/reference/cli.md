@@ -238,6 +238,14 @@ Save writes the value the file was loaded with.
 | `sky.cloud-steps` | 64 .. 2048 | `768` | live |  | Most steps along a view ray through grown clouds. Too few cut far clouds off. |
 | `sky.cloud-stride` | 0.25 .. 4 | `1` | live |  | Times how far apart the view rays' steps in clouds are. More is faster, and grainier seen from above and at thin edges. |
 | `voxels.brick-hiz` | on, off | `off` | live | `--effects voxel-brick-hiz` | Voxel bricks tested against the depth pyramid: phase 0 against last frame's, its rejects retested in phase 1 against this frame's. |
+| `land.on` | on, off | `on` | live |  | Where the terrain has a .ground.json: rock and ground as real relief near the eye and in their own colours far away, while path tracing. |
+| `land.stands` | on, off | `on` | live |  | The stones and plants that stand on the land. |
+| `land.seen` | 0.1 .. 3 | `1` | live |  | How far stones and plants are seen, times what the land's file says: fewer of them, for slower machines. |
+| `land.grey` | on, off | `off` | live |  | The terrain in plain grey, to judge its shape. |
+| `land.wait` | on, off | `off` | live |  | Each frame waits until all of the land near the eye is made: for pictures, not for playing. |
+| `land.check` | on, off | `off` | live |  | Compares the land the GPU makes with what the CPU makes of the same recipe, and prints how far they are apart when the terrain is let go. Slow. |
+| `land.budget` | 0.2 .. 20 | `1.5` | live |  | GPU milliseconds a frame for making land that is newly near; three times as many while much of what is in view is missing. |
+| `land.memory` | 0 .. 32768 | `0` | live |  | MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for longest goes; if all is needed, everything gets a little coarser. 0: a fifth of what the GPU has. Read when a terrain is loaded. |
 | `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |
 | `wind.reach` | 0 .. 500 | `60` | live |  | Plants this near (m) move branch by branch; beyond it only their stems sway. The cost grows with it. |
 | `wind.strength` | 0 .. 10 | `1` | live |  | Times the weather's wind speed, for plants only. |

@@ -56,6 +56,8 @@ layout(push_constant) uniform Push { // must match GpuStandPush
     StandMeshes meshes;
     Records records;
     Counter counter;
+    float seen; // times each kind's own
+    uint spare;
     vec3 eye;
     uint stand;
     ivec2 from;
@@ -83,7 +85,7 @@ void main() {
         return;
     }
     // Most are small.
-    float size = s.low * pow(s.high / s.low, pow(chance(key, 2u), 2.2)), range = s.seen * size;
+    float size = s.low * pow(s.high / s.low, pow(chance(key, 2u), 2.2)), range = s.seen * push.seen * size;
     vec2 p = (vec2(square) + 0.05 + 0.9 * vec2(chance(key, 3u), chance(key, 4u))) * s.every;
     if (distance(p, push.eye.xz) >= range) {
         return;
