@@ -1,0 +1,179 @@
+# Terrain and ground as one (2026-12-23)
+
+Status: **second draft for discussion, nothing built.** The first was written before reading two
+independent research reports by Astra; what they changed is listed at the end. Numbers marked
+*guess* have not been measured by anyone we know of.
+
+## What we want
+Land that looks real while you walk through it: from the air, across a valley, at 5 m, at 1 m and
+at your feet, for any landscape on Earth. Soil, stones, twigs, litter, moss and low plants belong
+to it. Trees stand in it but are a topic of their own. The Napf goes; its data stays as a ruler.
+
+## The idea
+1. **The land knows what it is made of,** not only how high it is. Everything on it asks that one
+   description, so everything has a reason to be where it is.
+2. **It is grown from causes,** large to small. No noise standing in for a cause.
+3. **Far is the average of near.** One look, seen from different distances, never two looks.
+4. **Cost follows pixels,** not square kilometres.
+
+## The description
+Per cell: rock height, kind of rock, depth of soil, of loose stones and of sand, litter and humus,
+moisture, water depth and flow. About 18 bytes.
+
+| | cell | size | memory |
+|---|---|---|---|
+| whole land | 4 m | 16 x 16 km | 0.3 GB |
+| around the player | 0.5 m | 4 x 4 km | 1.2 GB on disk, streamed |
+| fine tiles | 12.5 cm | 256 x 256 m | 75 MB each |
+
+Fine tiles for all 4 x 4 km would be 19 GB before packing, so they are made only where one walks.
+Overhangs and undercut banks don't fit in a height: they become rock bodies of their own.
+
+## Making it
+**Decided by the owner on 2026-12-23: real land first.** A real place, chosen by eye from open survey
+data (the USGS's 1 m heights are public domain); our own grown land second, held against it. Real land
+is right by definition down to a metre or two, so all doubt sits where terrain fails: below that.
+Both fill the same description, and stages 2 to 4 are the same for both.
+The place, chosen the same day out of twelve: **Maroon Bells, Colorado** (39.085 N, 106.97 W), its shape
+only; climate and plants are ours. USGS surveys of 2019 to 2024 at 1 m.
+
+| stage | sizes | how | taken from |
+|---|---|---|---|
+| 1 Shape | 16 km to 4 m | real heights; or grown: rock rises, rivers carve, coarse first and then twice as fine each time; beds of hard and soft rock, so that cliffs and ledges have a cause | StreamPowerErosion, MultiScaleErosion (MIT) |
+| 2 Cover | 4 m to 0.5 m | rock weathers to soil, soil creeps, stones fall and gather, water carries and drops sand, plants hold it | Oasis (MIT) |
+| 3 Relief | 0.5 m to 10 cm | water at work in fine tiles: banks, rills, undercuts; then events that leave linked traces: a clod falls from a bank, leaves a scar, bares roots, buries its foot; a tree falls and lifts a mound beside its pit | the overhangs paper (MIT) |
+| 4 Pieces | under 10 cm | stones, twigs, litter, moss and turf placed by the description, always the same in the same place, large before small; heaps settled by physics ahead of time | ours |
+
+Stages 1 to 3 are made ahead of time by a tool, as the clouds are. Direction: grow many small
+previews, pick one by eye, change a few plain settings (rock, climate, age, height), grow it fully.
+
+What the code showed: the two shape programs know only a height, so rock beds and soil are ours to
+add. Oasis works in cells of 1 m and stores heights in 16 bits, too coarse for tall land: ours needs 32.
+
+## Drawing it
+At DLSS Quality and 110 degrees a pixel covers 3 mm at the feet, 8 mm at 5 m, 3 cm at 20 m and
+17 cm at 100 m.
+
+| distance | ground | small things | grass |
+|---|---|---|---|
+| 0 to 8 m | triangles from 2 mm under the feet, twice as large each time the distance doubles | real pieces | real blades, moving |
+| 8 to 100 m | the same, coarser | the larger pieces; small ones melt into the ground | small clumps with depth, cut out by opacity micromaps |
+| beyond | the same, coarser | averages | averages; tall tufts and skylines stay |
+
+- **The ground is triangles in nested rings, kept and not remade:** only what the walker newly nears
+  is built. 1.6 million triangles leave 4 to 6 pixels between points, 6.4 million 2 to 3 (some 260 MB,
+  *guess*). Both are tested. It replaces today's search through heights for every ray.
+- **Grass:** about 2.4 million triangles in view for a full meadow, 4096 blades a square metre near.
+- **The averages** are made ahead of time by path tracing the near ground from many directions of eye and
+  sun: a single colour can't hold how grass looks with the sun behind it. Test: within 5 % where one
+  takes over from the other, and no line to be seen moving.
+- **Colours** start from measured values. Today the meadow at the feet is half as bright as the meadow
+  200 m away.
+- A scan of a forest floor already holds twigs and stones: under real pieces it needs a cleaned ground,
+  or everything is there twice.
+- Holes are cut in the ground where a rock body or an undercut bank takes over.
+
+## Speed
+Benchmark at Quality: 90 fps, 11 ms. Agreed with the owner on 2026-12-23: while experimenting and
+building, a mean of 60 fps (16.7 ms) is the floor. This topic isn't closed below 90 to 120, which will
+take savings all around the engine, not only here. Every step states what it costs.
+
+## Order, and when to stop
+1. **Speed test,** without any look: today's ground; then triangles, both finenesses; then with stones,
+   twigs and frozen grass; then with wind. In the end all of it may cost 1.25 ms more than bare
+   triangles at Quality; while building 3 ms. *Above that the method changes: a thin volume of
+   vegetation over the ground instead of clumps is the next best.*
+2. **The land in plain grey.** Real places to choose from, and one grown valley. Shown mixed, without
+   labels. *Grown land waits as long as the owner can tell it apart easily.*
+3. **The whole valley in its materials** (added 2026-12-23: the owner can only judge land that is
+   textured, and textured to the same standard as its shape). See "Materials".
+4. **One stream bank,** a few metres: soil, stones, roots, turf edge, at final quality, also straight down.
+5. **One spot from five distances,** and the way between them.
+6. **The walk:** 200 m, judged as video, against real footage.
+7. **A very different landscape** through the same tools.
+8. **Speed:** back to 90 to 120 fps at Quality, with nothing lost in the picture. Only then is it closed.
+
+## Materials
+The aim is a believable, photorealistic valley, not a copy of Maroon Bells (owner, 2026-12-23). Photos of the
+place teach and check; they are never laid on the land.
+
+1. **Colours from measurements,** without light in them: spectral libraries for rock, soil and plants, held
+   against photos of many places. No tint to suit one view.
+2. **What lies where comes from causes:** beds of rock through the whole mountain, scree under the
+   cliffs it fell from, soil where it can stay, meadow where there is soil and water, gravel where the
+   stream drops it. Slope alone can't decide: in an aerial photo of the valley (USDA NAIP, 2023, 0.3 m,
+   public domain) meadow and rock lie on much the same slopes, 7 to 39 and 10 to 50 degrees by a rough
+   sorting of colours.
+3. **Relief is relief:** what a surface scan knows of height becomes the ground's triangles near the eye,
+   and gloss and shade further off, by the same numbers.
+4. **No visible repeats,** near or far, and no line where one kind of ground meets another: they meet as
+   in nature, by grains, tufts and patches.
+5. **One look at every distance,** as for the shape.
+
+Judged from the air, across the valley, at 5 m and at the feet, in high and low sun, beside real photos.
+
+## Step 1, the speed test: passed (2026-12-23)
+On the old meadow, with stand-ins that aren't meant to look good (`ground-test.parts`,
+`renderer_ground_test.cpp`): a run of 20 s around one spot, mean ms of the GPU, every frame counted.
+Repeats agree within 0.03 ms.
+
+| what is there | Quality | 1 % low | native |
+|---|---|---|---|
+| before the test was built in | 11.15 | 77 fps | |
+| today's ground, searched through heights | 11.25 | 73 to 75 | 20.61 |
+| ground as 7.6 million triangles, 2 mm at the feet | 10.29 | 80 | 18.64 |
+| and 100 000 stones and twigs, grass standing still | 10.73 | 78 | |
+| and the nearest 8 m of grass in the wind | 11.44 | 74 | |
+| and as much new ground as a run at 5 m/s needs | 11.69 | 72 | 20.31 |
+
+- Triangles are 1.0 ms faster than the search at Quality and 2.0 at native, so the ground's
+  detail is all but paid for.
+- Everything on the ground costs 1.15 ms over bare triangles, 1.40 while running: about the 1.25 set.
+- The fine rings (7.6 million) cost 0.35 ms more than the coarse ones (1.9 million), with all else in place,
+  and are still faster than today's ground: the fine ones it is.
+- Of the wind's 0.7 ms some 0.6 go to bending 1.3 million triangles anew: the first place to save.
+- 650 MB for all of it.
+
+Checked with Vulkan's validation and synchronization layers: no errors but two inside DLSS's own images
+(known: backlog, "NGX write-after-write"). The project's tests pass.
+
+Not in it: textures and real materials, more than one kind of ground, making the new ground's shape
+(only its structures are timed), trees' roots, water, and motion judged by eye.
+
+## Maroon Bells in the engine (2026-12-23)
+8 x 8 km at 1 m, no holes or seams, floor set to 850 m: `assets/terrain/maroon-bells-1.height`, made by
+`~/Projects/dev/meridian-research/tools/`. Look at it with
+
+    ./play.sh --terrain assets/terrain/maroon-bells-1.height --placement off --path-tracing on \
+      --dlss-mode quality --set ground-test.parts=64 --camera 450 1147.3 -260 1.8 0.12
+
+- The height file holds 16 bits: steps of 2.3 cm over this land's 1512 m. The new description needs 32.
+- 4.6 % is steeper than 60 degrees: there the sheer faces smear, as expected, and need rock bodies.
+
+## Risks
+- The last centimetres: nobody we found has published them path traced at this fineness.
+- Grown land can be right and still dull. Many previews and one pair of eyes are the answer.
+- Stage 3 took its authors some 20 minutes for 256 m at 6 cm on a slower card.
+- 90 fps needs savings elsewhere before the ground adds anything; 120 needs about 4 ms of them.
+- A stream needs water that looks right, which is a later topic. Until then its bed is dry or
+  nearly so.
+- The pinned benchmark flies over the Napf: a new route is needed, and both run once to compare.
+
+## Left for later
+Water, snow, trees, weather's traces (rain, mud), footprints. The description has room for them.
+
+## What the outside research changed
+- Kept, as both came to it alone: one description of the land, far as the measured average of near,
+  rock bodies for overhangs, real and made land judged without labels, speed first.
+- Ground triangles are kept, not remade each frame. NVIDIA's own sample spends some 2.4 ms a frame on
+  remaking, in a heavier scene on a newer card.
+- Real land before grown land.
+- Grass has a plan by distance; the first draft only put it off.
+- Averages depend on the direction of eye and sun.
+- Not taken over: rings of 1.6 million triangles as settled; 4 to 6 pixels between points may show
+  at one's feet, so the finer ones are tested too.
+- The reports didn't have Oasis or the overhangs paper; they stay for stages 2 and 3.
+- Licences: the glacier erosion code by Inria is not for commercial use, RichDEM and Hesiod are GPL.
+  Read, don't copy.
+
+Reports: `~/Projects/dev/meridian-research/astra/land/report.md` and `ground/report.md`.
