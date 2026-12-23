@@ -199,7 +199,8 @@ struct LandStream {
   Pool texels, geometry, structures, stagingPool;
   std::mutex stagingLock;
   VkPipelineLayout layout = VK_NULL_HANDLE;
-  VkPipeline points = VK_NULL_HANDLE, means = VK_NULL_HANDLE, finish = VK_NULL_HANDLE;
+  VkPipeline points = VK_NULL_HANDLE, means = VK_NULL_HANDLE, finish = VK_NULL_HANDLE, growth = VK_NULL_HANDLE;
+  VkDeviceSize tileBytes = kTexelBytes; // of texels, and how much of every kind stands there
   VkQueryPool sizes = VK_NULL_HANDLE;
   uint32_t slotCount = kMostSlots; // as many as the memory allows
   size_t finest = 0;                               // the level of the scans that is kept
@@ -301,6 +302,7 @@ LandStream::~LandStream() {
     destroyPipeline(r.device.device, points);
     destroyPipeline(r.device.device, means);
     destroyPipeline(r.device.device, finish);
+    destroyPipeline(r.device.device, growth);
     vkDestroyPipelineLayout(r.device.device, layout, nullptr);
     vkDestroyQueryPool(r.device.device, sizes, nullptr);
   }
@@ -439,6 +441,9 @@ void LandStream::makeGpuData() {
   data.rockMean = rock->meanDepth();
   data.upright = recipe.upright;
   data.bands = lookData.bands;
+  data.kinds = lookData.kinds;
+  data.kindCount = lookData.kindCount;
+  tileBytes = alignUp(kTexelBytes + VkDeviceSize{33 * 33} * ((data.kindCount + 3) / 4 + 1) * 4, 16); // kStandsFrom, stand_place.glsl
   data.bedCount = static_cast<uint32_t>(beds.size());
   data.loudSize = RockFace::loudSize();
   data.massiveBed = recipe.massiveBed[0];
@@ -536,6 +541,7 @@ void LandStream::makeGpuData() {
   points = createComputePipeline(r.device.device, "land_tile.comp", layout);
   means = createComputePipeline(r.device.device, "land_corners.comp", layout);
   finish = createComputePipeline(r.device.device, "land_texels.comp", layout);
+  growth = createComputePipeline(r.device.device, "land_growth.comp", layout);
   constexpr uint32_t kQueries = 1024;
   VkQueryPoolCreateInfo queryInfo{};
   queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
@@ -1082,7 +1088,7 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
       part = got.value_or(Pool::Part{});
       return got.has_value();
     };
-    if (!placed(texels, tile.texels, kTexelBytes, 16) || !placed(geometry, tile.geometry, slot.staging.size, 16) ||
+    if (!placed(texels, tile.texels, tileBytes, 16) || !placed(geometry, tile.geometry, slot.staging.size, 16) ||
         !placed(structures, tile.structure, size.accelerationStructureSize, 256)) {
       texels.give(tile.texels);
       geometry.give(tile.geometry);
@@ -1151,6 +1157,8 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
   vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   constexpr uint32_t kGroups = (kTileTexels + 7) / 8;
   vkCmdDispatch(cmd, kGroups, kGroups, count);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, growth); // (beside the texels: neither reads what the other writes)
+  vkCmdDispatch(cmd, 5, 5, count);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);

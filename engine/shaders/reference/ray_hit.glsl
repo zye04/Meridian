@@ -332,6 +332,10 @@ void dustOn(vec3 position, vec3 face, float cell, inout vec3 tint, inout vec3 no
     normal = normalize(mix(normal, normalize(face - vec3(rise.x, 0.0, rise.y) / texel), share));
 }
 
+// Where on the land the last ray met it, for painting what stands there: the tile and 1, and the texel.
+uint paintTile = 0u;
+vec2 paintAt = vec2(0.0), paintSlope = vec2(0.0);
+
 void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     LandTile tile = pc.scene.radiance.ground.tiles[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase];
     uint first = 3u * rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
@@ -372,6 +376,9 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
         hit.position = corner + reliefPlace(tile, at, g);
         hit.t = dot(hit.position - origin, direction);
     }
+    paintTile = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase + 1u;
+    paintAt = at.xy;
+    paintSlope = g.slope;
     vec3 lies = reliefAt(tile.texels, at.xy);
     float steep = length(lies.yz) / (tile.step * tile.drawn);
     vec3 face;
@@ -424,6 +431,7 @@ bool landWhole() { return pc.scene.terrain.enabled == 3u && pc.scene.radiance.la
 
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     skinOn = false;
+    paintTile = 0u;
     RayHit hit;
     hit.hit = false;
     hit.terrain = false;

@@ -1367,8 +1367,10 @@ struct GpuLandMake {
   uint32_t bandCount = 0, layerCount = 0;
   float rockMean = 0, upright = 0;
   GpuGroundLayer layers[8];
+  VkDeviceAddress kinds = 0; // GpuStand, all that stands on it
+  uint32_t kindCount = 0, spare = 0;
 };
-static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 128);
+static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 128 + 16);
 struct GpuLandJob {
   VkDeviceAddress scratch = 0, heights = 0, corners = 0, texels = 0;
   float x = 0, y = 0, cell = 0, spare = 0;

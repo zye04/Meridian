@@ -9,7 +9,8 @@
 // corners for the CPU, which lays the net of triangles over them (land_tiles.h): each the mean
 // of the points around it, so that a larger tile's surface is a smaller one's without what its
 // triangles are too large for. Then, once there is a place for them (FINISH), the texels:
-// colour, and direction from the points around.
+// colour, and direction from the points around; and (STANDS) how much of every kind of plant and
+// stone stands where, for painting those that are too small to be there.
 layout(set = 0, binding = 1) uniform sampler2D textures[];
 #include "land_make.glsl"
 
@@ -51,7 +52,7 @@ vec2 octahedral(vec3 n) { // packRockNormal()
     return n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
 }
 
-#if !defined(FINISH) && !defined(CORNERS)
+#if !defined(FINISH) && !defined(CORNERS) && !defined(STANDS)
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy) - kAround;
     if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(kWide)))) {
@@ -93,6 +94,40 @@ void main() {
     }
     LandFrame f = frameAt(vec2(job.x + float(c.x - kNetAround) * job.cell, -(job.y + float(c.y - kNetAround) * job.cell)), job.cell);
     Corners(job.corners).v[c.y * kCorners + c.x] = Corner(height, f.land, packSnorm2x16(octahedral(f.out_)));
+}
+#elif defined(STANDS)
+vec4 standCauses(vec2 p) { return causesAt(p); }
+void main() {
+    uvec2 c = gl_GlobalInvocationID.xy;
+    if (any(greaterThanEqual(c, uvec2(kStandCorners)))) {
+        return;
+    }
+    make = LandMake(pc.make);
+    Job job = Jobs(pc.jobs).jobs[gl_WorkGroupID.z];
+    // (Nothing finer than half the way to the next one.)
+    float wide = job.cell, altitude = landRise(vec2(job.x + float(c.x) * 2.0 * wide, -(job.y + float(c.y) * 2.0 * wide)), wide).x, ragged = altitude;
+    vec2 xz = vec2(job.x + float(c.x) * 2.0 * wide, -(job.y + float(c.y) * 2.0 * wide));
+    vec4 causes = raggedCauses(xz, causesAt(xz), ragged, wide);
+    Stands kinds = Stands(make.kinds);
+    uint words = standWords(make.kindCount), to = kStandsFrom + (c.y * kStandCorners + c.x) * words, stonesOf = 0u;
+    vec2 stones = vec2(0.0);
+    vec4 four = vec4(0.0);
+    [[dont_unroll]] for (uint k = 0u; k < make.kindCount; ++k) {
+        float share = standShare(kinds, k, xz, causes, ragged, true, wide);
+        if (share > 0.0 && kinds.v[k].stones > 0u) {
+            if (stonesOf != kinds.v[k].stones) { // mostly the same ones for all
+                stonesOf = kinds.v[k].stones;
+                stones = standsBeside(kinds, stonesOf - 1u, xz, altitude);
+            }
+            share *= (1.0 - stones.x) * (1.0 + kinds.v[k].beside * stones.y);
+        }
+        four[k & 3u] = sqrt(clamp(share, 0.0, 1.0));
+        if ((k & 3u) == 3u || k + 1u == make.kindCount) {
+            Texels(job.texels).v[to + (k >> 2u)] = packUnorm4x8(four);
+            four = vec4(0.0);
+        }
+    }
+    Texels(job.texels).v[to + words - 1u] = packSnorm2x16(grownDrift(xz, wide) / kDriftMost);
 }
 #else
 float heightOf(uvec2 kept) { return (float(kept.x & 0xFFFFFu) / 1048575.0 * 2.0 - 1.0) * kDeepest; }

@@ -67,6 +67,9 @@ layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Lan
     float rockMean;     // RockFace::meanDepth()
     float upright;
     GroundLayer layers[8];
+    uvec2 kinds;        // Stands, all that stands on it
+    uint kindCount;
+    uint spare;
 };
 
 LandMake make;

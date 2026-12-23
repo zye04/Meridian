@@ -77,7 +77,7 @@ Standing standIn(Stands kinds, uint kind, ivec2 square) {
 
 // Things that grow do so unevenly: darker and lighter, greener and drier in drifts, the same
 // for what stands there and for what is painted. `wide`: metres to a pixel.
-vec3 grownTint(vec2 p, float wide, float uneven) {
+vec2 grownDrift(vec2 p, float wide) { // how dark, how dry
     float tone = 0.0, dry = 0.0;
     if (wide < 2.5) {
         tone += 0.55 * noise(p * 0.37, 7301u) * (1.0 - smoothstep(0.8, 2.5, wide));
@@ -87,9 +87,16 @@ vec3 grownTint(vec2 p, float wide, float uneven) {
         dry += 0.7 * noise(p * 0.07, 7303u) * (1.0 - smoothstep(3.0, 12.0, wide));
     }
     tone += 0.6 * noise(p * 0.031, 7304u);
-    dry += noise(p * 0.017, 7305u);
-    return max(vec3(1.0 + uneven * (tone + 0.9 * dry), 1.0 + uneven * (tone + 0.15 * dry), 1.0 + uneven * (tone - 0.3 * dry)), 0.2);
+    return vec2(tone, dry + noise(p * 0.017, 7305u));
 }
+vec3 driftTint(vec2 drift, float uneven) { return max(vec3(1.0) + uneven * (drift.x + drift.y * vec3(0.9, 0.15, -0.3)), 0.2); }
+vec3 grownTint(vec2 p, float wide, float uneven) { return driftTint(grownDrift(p, wide), uneven); }
+
+// How much of every kind stands where, and the drift, kept with a tile of the land (land_tile.comp,
+// STANDS) for every 16th texel: four kinds to a number, square roots; then the drift. Behind all else there.
+const uint kStandCorners = 33u, kStandsFrom = 129u * 129u * 8u + 65u * 65u * 3u + 33u * 33u + 9u * 9u + 1u;
+const float kDriftMost = 4.0;
+uint standWords(uint kinds) { return (kinds + 3u) / 4u + 1u; }
 
 // What stands on the land, for rays that look for nothing else (standsInTheWay).
 const uint kStandMask = 0x02u; // kNonCasterMask elsewhere: what blends, which no ray looks for

@@ -94,6 +94,7 @@ struct ReliefGround {
     vec3 out_;
     float mean; // the triangles' height there
     vec2 rise;  // and how it goes on, a texel east and north
+    vec2 slope; // how the smooth land rises, to the east and to the south
     mat3 world; // what a texel to the east, a texel to the north and a metre out are in the world
 };
 ReliefGround reliefGround(LandTile tile, vec3 at) {
@@ -112,6 +113,7 @@ ReliefGround reliefGround(LandTile tile, vec3 at) {
     g.land = mix(mix(land[0], land[1], f.x), mix(land[2], land[3], f.x), f.y);
     g.mean = mix(mix(mean[0], mean[1], f.x), mix(mean[2], mean[3], f.x), f.y);
     g.rise = vec2(mix(mean[1] - mean[0], mean[3] - mean[2], f.y), mix(mean[2] - mean[0], mean[3] - mean[1], f.x)) / 8.0;
+    g.slope = vec2(mix(land[1] - land[0], land[3] - land[2], f.y), mix(land[0] - land[2], land[1] - land[3], f.x)) / (8.0 * tile.step);
     vec3 south = mix(out_[0], out_[1], f.x), north = mix(out_[2], out_[3], f.x);
     g.out_ = normalize(mix(south, north, f.y));
     vec3 turnEast = (mix(out_[1], out_[3], f.y) - mix(out_[0], out_[2], f.y)) / 8.0, turnNorth = (north - south) / 8.0;

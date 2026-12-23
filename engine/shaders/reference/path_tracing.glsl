@@ -374,7 +374,11 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     // The land's slope, not its pebbles': rays beside each other must agree on it.
     vec2 slope = vec2(0.0);
     vec3 ground = vec3(0.0, 1.0, 0.0);
-    if (!bounced) {
+    bool kept = !bounced && paintTile != 0u; // the tile knows what stands here
+    if (kept) {
+        slope = paintSlope;
+        ground = normalize(vec3(-slope.x, 1.0, -slope.y));
+    } else if (!bounced) {
         const float kReach = 1.5;
         slope = vec2(terrainHeight(pc.scene.terrain, position.xz + vec2(kReach, 0.0)) - terrainHeight(pc.scene.terrain, position.xz - vec2(kReach, 0.0)),
                      terrainHeight(pc.scene.terrain, position.xz + vec2(0.0, kReach)) - terrainHeight(pc.scene.terrain, position.xz - vec2(0.0, kReach))) / (2.0 * kReach);
@@ -392,12 +396,36 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     uint stonesOf = 0u, walked = 0u;
     vec2 stones = vec2(0.0);
     float shares[24];
+    if (kept) {
+        LandTile tile = pc.scene.radiance.ground.tiles[paintTile - 1u];
+        vec2 c = clamp(paintAt / 16.0, vec2(0.0), vec2(float(kStandCorners) - 1.001)), f = fract(c);
+        uvec2 i = uvec2(c);
+        uint words = standWords(land.kindCount);
+        vec4 weights = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+        uvec4 from_ = kStandsFrom + ((i.y + uvec4(0u, 0u, 1u, 1u)) * kStandCorners + i.x + uvec4(0u, 1u, 0u, 1u)) * words;
+        [[dont_unroll]] for (uint n = 0u; n < min(words - 1u, 6u); ++n) {
+            vec4 four = weights.x * unpackUnorm4x8(tile.texels.v[from_.x + n]) + weights.y * unpackUnorm4x8(tile.texels.v[from_.y + n]) +
+                        weights.z * unpackUnorm4x8(tile.texels.v[from_.z + n]) + weights.w * unpackUnorm4x8(tile.texels.v[from_.w + n]);
+            four *= four;
+            shares[4u * n] = four.x;
+            shares[4u * n + 1u] = four.y;
+            shares[4u * n + 2u] = four.z;
+            shares[4u * n + 3u] = four.w;
+        }
+        uint last = words - 1u;
+        grown = driftTint(kDriftMost * (weights.x * unpackSnorm2x16(tile.texels.v[from_.x + last]) + weights.y * unpackSnorm2x16(tile.texels.v[from_.y + last]) +
+                                        weights.z * unpackSnorm2x16(tile.texels.v[from_.z + last]) + weights.w * unpackSnorm2x16(tile.texels.v[from_.w + last])), 1.0);
+        known = true;
+    }
     float dice = float(pcg3d(uvec3(pathPixel, PATH_FRAME * 64u + 61u)).x >> 8u) * (1.0 / 16777216.0);
     Met best = Met(-1.0, 0u, vec3(0.0), 0.0, 0.5);
     float leaf = exp2(floor(log2(max(wide, 0.03)))), stonesHide = 0.0, sunDepth = 0.0; // of those painted as a whole: over the ground
     uint bestKind = 0u;
     Growth g = Growth(1.0, vec3(0.0), vec3(0.0), vec2(0.0), vec2(0.0), pcg3d(uvec3(pathPixel, PATH_FRAME * 64u + 62u)).x);
     [[dont_unroll]] for (uint k = 0u; k < land.kindCount; ++k) {
+        if (kept && (k >= 24u || shares[k] < 1e-4)) {
+            continue;
+        }
         // From where on this ray may miss it.
         bool grows = kinds.v[k].uneven > 0.0 || kinds.v[k].sway > 0.0;
         float itsSeen = kinds.v[k].extent * land.seen, from = bounced && grows ? kPlantsBounce : 0.78 * itsSeen * kinds.v[k].low;
@@ -411,11 +439,11 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         }
         // One by one while they are not much smaller than a pixel, then the share of the ground they cover.
         bool apart = !bounced && k < 24u && dice >= smoothstep(1.0, 2.2, wide / kinds.v[k].every);
-        float share = standShare(kinds, k, p, causes, altitude, !bounced, wide);
+        float share = kept ? shares[k] : standShare(kinds, k, p, causes, altitude, !bounced, wide);
         if (share <= 0.0) {
             continue;
         }
-        if (apart && kinds.v[k].stones > 0u) {
+        if (!kept && apart && kinds.v[k].stones > 0u) {
             if (stonesOf != kinds.v[k].stones) { // mostly the same ones for all
                 stonesOf = kinds.v[k].stones;
                 stones = standsBeside(kinds, kinds.v[k].stones - 1u, p, position.y);
