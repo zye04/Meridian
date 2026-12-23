@@ -65,10 +65,12 @@ struct Standing {
 
 float suits(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
 
+uint standKey(uint kind, ivec2 square) { return mixKeys(uint(square.x), uint(square.y), 7001u + kind); }
+float standLuck(uint key) { return chance(key, 1u); }
 Standing standIn(Stands kinds, uint kind, ivec2 square) {
     Standing one;
-    one.key = mixKeys(uint(square.x), uint(square.y), 7001u + kind);
-    one.luck = chance(one.key, 1u);
+    one.key = standKey(kind, square);
+    one.luck = standLuck(one.key);
     // Most are small.
     one.size = kinds.v[kind].low * pow(kinds.v[kind].high / kinds.v[kind].low, pow(chance(one.key, 2u), 2.2));
     one.at = (vec2(square) + 0.05 + 0.9 * vec2(chance(one.key, 3u), chance(one.key, 4u))) * kinds.v[kind].every;

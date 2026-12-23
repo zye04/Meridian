@@ -187,10 +187,10 @@ void throughPlants(Stands kinds, uint k, vec2 from, float high, vec2 way, float 
             if (all(greaterThanEqual(square, before)) && all(lessThanEqual(square, before + 1))) {
                 continue; // it has been there
             }
-            Standing one = standIn(kinds, k, square);
-            if (one.luck >= share) {
+            if (standLuck(standKey(k, square)) >= share) { // mostly there is nothing: no need to know what it would be
                 continue;
             }
+            Standing one = standIn(kinds, k, square);
             Far f = farOf(StandMeshes(pc.scene.radiance.land.shapes).v[kinds.v[k].firstMesh + shapeOf(kinds, k, one.key) * kinds.v[k].levels].far);
             float radius = f.radius * one.size, tall = f.tall * one.size;
             vec2 off = from - one.at;
@@ -501,7 +501,11 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         high = best.along * fall;
         at = p - onward * best.along;
     }
-    // What of the sun gets to the ground, and to the plants where they are seen.
+    // What of the sun gets to the ground, and to the plants where they are seen: to one of the two,
+    // by chance, as often as it is what sends more back.
+    vec3 bySoil = colour * g.clear * max(dot(normal, sun), 0.0), byLeaves = g.lit;
+    float soilShare = dot(bySoil, vec3(1.0)) / max(dot(bySoil + byLeaves, vec3(1.0)), 1e-6);
+    int asked = best.along >= 0.0 || roll(g.dice) < soilShare ? 0 : 1; // (stones are asked for from the ground alone)
     vec2 depth = vec2(sunDepth, 0.0);
     [[dont_unroll]] for (uint k = 0u; k < land.kindCount && k < 24u; ++k) {
         if ((walked & (1u << k)) == 0u) {
@@ -511,7 +515,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         float tall = (first_.high - first_.low) * (1.0 - kinds.v[k].sunk) * kinds.v[k].high;
         const int kSteps = 3;
         if (kinds.v[k].uneven > 0.0 || kinds.v[k].sway > 0.0) {
-            [[dont_unroll]] for (int to = 0; to < 2; ++to) {
+            [[dont_unroll]] for (int to = best.along >= 0.0 ? 0 : asked; to <= (best.along >= 0.0 ? 1 : asked); ++to) {
                 float from = to == 0 ? high : g.spot.y;
                 if (tall > from && (to == 0 ? g.clear : hidden) > 0.02) {
                     Growth shade = Growth(1.0, vec3(0.0), vec3(0.0), vec2(0.0), vec2(0.0), 0u);
@@ -524,7 +528,11 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
             depth.x += leavesOn(kinds, k, at, high, sunward, sunClimb, min((tall - high) / sunClimb, float(kSteps) * kinds.v[k].every), kSteps, shares[k], kinds.v[k].extent * land.seen);
         }
     }
-    paintedSun = (colour * g.clear * max(dot(normal, sun), 0.0) * exp(-depth.x) + g.lit * exp(-depth.y)) / kPi;
+    // (Divided by how often it is asked, either stands for both.)
+    paintedSun = (best.along >= 0.0 ? bySoil * exp(-depth.x) + byLeaves * exp(-depth.y)
+                  : asked == 0      ? bySoil * exp(-depth.x) / max(soilShare, 1e-3)
+                                    : byLeaves * exp(-depth.y) / max(1.0 - soilShare, 1e-3)) /
+                 kPi;
     if (hidden > 0.5 && best.along < 0.0) {
         stoodBack = over / fall / level;
     }
