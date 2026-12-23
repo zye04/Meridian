@@ -7,6 +7,7 @@
 #include "vulkan_util.h"
 
 #include <meridian/geometry/model.h>
+#include <meridian/geometry/stray.h>
 #include <meridian/terrain/ground_cover.h>
 
 #include <cmath>
@@ -58,7 +59,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
       continue;
     }
     if (!models.contains(kind.models)) {
-      models.emplace(kind.models, loadGltf(*this, file));
+      models.emplace(kind.models, loadGltf(*this, file, Plants::None, true));
     }
     const Model &model = models.at(kind.models);
     GpuStand to;
@@ -74,7 +75,6 @@ void Renderer::setStands(const std::filesystem::path &path) {
     to.clumped = kind.clump[1];
     to.firstMesh = static_cast<uint32_t>(meshes.size());
     to.levels = static_cast<uint32_t>(std::max(kind.levels, 1));
-    to.fine = kind.fine;
     to.uneven = kind.uneven;
     to.sway = kind.sway;
     to.beside = kind.beside;
@@ -92,6 +92,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     std::ranges::copy(kind.water, to.water);
     std::ranges::copy(kind.stream, to.stream);
     std::ranges::copy(kind.altitude, to.altitude);
+    std::vector<Vec3> finest;
     for (size_t i = 0; i < model.drawItems.size(); ++i) {
       if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
         continue;
@@ -121,6 +122,22 @@ void Renderer::setStands(const std::filesystem::path &path) {
         throw std::runtime_error("too many meshes for what stands on the land");
       }
       one.customIndex = (kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index) | mask << 24;
+      // How far it strays from the finest one of its shape, both as they stand.
+      const auto standing = [&](const MeshData &data) {
+        std::vector<Vec3> places;
+        places.reserve(data.vertices.size());
+        for (const Vertex &v : data.vertices) {
+          const auto along = [&](size_t row) { return one.rows[row][0] * v.position.x + one.rows[row][1] * v.position.y + one.rows[row][2] * v.position.z + one.rows[row][3]; };
+          places.push_back({along(0), along(1), along(2)});
+        }
+        return places;
+      };
+      const MeshData &data = model.meshes.at(item.mesh.index - model.firstMesh);
+      if (to.meshCount % to.levels == 0) {
+        finest = standing(data);
+      } else {
+        one.stray = std::max(strayFrom(finest, standing(data), data.indices), meshes[meshes.size() - 2].stray); // never less than the one before
+      }
       ++to.meshCount;
     }
     if (to.meshCount % to.levels != 0) {
@@ -244,10 +261,12 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
     push.stand = static_cast<uint32_t>(i);
     push.from[0] = static_cast<int32_t>(std::floor((eye.x - reach) / kind.every));
     push.from[1] = static_cast<int32_t>(std::floor((eye.z - reach) / kind.every));
-    push.wide = std::min(static_cast<uint32_t>(2.0f * reach / kind.every) + 2, 4096u);
+    const uint32_t across = std::min(static_cast<uint32_t>(2.0f * reach / kind.every) + 2, 4096u);
+    push.stand |= across << 16;
+    push.pixel = landPixel;
     push.most = most;
     vkCmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-    vkCmdDispatch(cmd, (push.wide + 7) / 8, (push.wide + 7) / 8, 1);
+    vkCmdDispatch(cmd, (across + 7) / 8, (across + 7) / 8, 1);
   }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);

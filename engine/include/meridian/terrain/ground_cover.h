@@ -46,7 +46,6 @@ struct GroundStand {
   std::string models;       // a glTF, beside this file
   std::vector<int> only;    // which of its meshes; none: all
   int levels = 1;           // so many of them in a row are one shape, ever simpler
-  float fine = 4.0f;        // the first is for places nearer than so many times its size, m; the next to twice as far
   float every = 1.0f;       // the squares' width, m
   float often = 1.0f;       // the share of them that has one, where everything suits it
   std::array<float, 2> size{1.0f, 1.0f}; // times the model's own; most are small

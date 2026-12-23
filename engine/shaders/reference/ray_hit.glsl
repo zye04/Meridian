@@ -380,9 +380,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         vec4 tint = pc.scene.radiance.land.stands.tints[2u * kind];
         vec4 more = pc.scene.radiance.land.stands.tints[2u * kind + 1u];
         float grain = more.x;
-        uvec3 place = floatBitsToUint(toWorld[3]);
-        uint key = (place.x ^ (place.z * 0x9E3779B1u)) * 0x85EBCA77u;
-        hit.tint = tint.rgb * (1.0 + tint.a * (float((key ^ (key >> 15u)) & 0xFFFFu) / 32768.0 - 1.0));
+        uint own = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, true); // land_stands.comp
+        hit.tint = tint.rgb * (1.0 + tint.a * (float(own) / 8388608.0 - 1.0));
         float foot = mesh.boundsCenter.y - mesh.halfExtentY * (1.0 - 2.0 * more.z);
         hit.stalk = toWorld[1];
         hit.objectPosition = vec3(toWorld[3].x + toWorld[1].x * foot, objectPosition.y - foot, toWorld[3].z + toWorld[1].z * foot);

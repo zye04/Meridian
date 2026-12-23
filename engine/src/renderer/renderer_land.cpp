@@ -1324,6 +1324,8 @@ bool Renderer::Impl::beginLand(GpuRadianceCache &scene, uint32_t rockMaterial) {
 
 void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera) {
   landEye = camera.position;
+  const float half = std::tan(0.5f * camera.fovY), aside = half * static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height);
+  landPixel = 2.0f * half / static_cast<float>(swapchain.extent.height) / std::sqrt(1.0f + aside * aside);
   if (!landOn) {
     return;
   }

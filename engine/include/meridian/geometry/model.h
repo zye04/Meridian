@@ -12,6 +12,9 @@ namespace meridian {
 // in model space.
 struct Model {
   std::vector<DrawItem> drawItems;
+  // What was uploaded, one after another from this id on, if the caller asked to keep it.
+  std::vector<MeshData> meshes;
+  uint32_t firstMesh = 0;
 };
 
 // KHR_texture_transform: scale, then rotate, then offset.
@@ -35,7 +38,7 @@ void applyUvTransform(MeshData &mesh, const UvTransform &transform);
 // draw item (variants sharing a file).
 enum class Plants { None, Whole, PerItem };
 Model loadGltf(Renderer &renderer, const std::filesystem::path &path,
-               Plants plants = Plants::None);
+               Plants plants = Plants::None, bool keepMeshes = false);
 
 // Parts per plant, at most.
 constexpr uint32_t kMaxMovingParts = 256;

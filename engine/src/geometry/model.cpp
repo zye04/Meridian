@@ -617,7 +617,7 @@ void applyUvTransform(MeshData &mesh, const UvTransform &t) {
   }
 }
 
-Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants plants) {
+Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants plants, bool keepMeshes) {
   fastgltf::Asset asset = parseGltf(path);
   const std::filesystem::path directory = path.parent_path();
 
@@ -730,6 +730,15 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
           model.drawItems.push_back({mesh, toMat4(transform)});
         }
       });
+  if (keepMeshes && !primitives.empty()) {
+    for (const auto &list : meshes) {
+      if (!list.empty()) {
+        model.firstMesh = list.front().index;
+        break;
+      }
+    }
+    model.meshes = std::move(primitives);
+  }
   return model;
 }
 

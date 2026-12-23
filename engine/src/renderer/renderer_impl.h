@@ -1082,6 +1082,7 @@ struct Renderer::Impl {
   LandSettings landSettings;
   bool landOn = false;   // this frame
   Vec3 landEye;
+  float landPixel = 0.001f; // a pixel of the finished picture over its distance, at its side
   bool landLeft = false; // it was still in the last one's TLAS
   bool beginLand(GpuRadianceCache &scene, uint32_t rockMaterial);
   void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera);

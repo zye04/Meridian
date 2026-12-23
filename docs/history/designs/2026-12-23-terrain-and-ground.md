@@ -435,6 +435,21 @@ Mean ms as played (`land.fps` 64): to the cliff 15.1 running, 14.0 walking, 15.0
 Open: speed (90 is far); plants shimmer; soil folds a little where it goes under rock; shaded rock is very dark; specks where a ridge uncovers clouds in a fast turn; stones that stand on the land still change
 their own levels at once.
 
+## No transition at all: stones (2026-12-23, evening)
+The user: "absolutely no transition, no matter if it is lod, sharpness, shadow or whatever". So the bar is no longer "the same shape, only sharper", but that no picture differs from one with everything at its finest.
+- **The cliff nearly meets it.** On film, running up to it, it is as sharp as a still from the same place (100 to 105 %). Against land twice as fine it keeps 85 % of the detail of one pixel, 94 to 95 % of two, all from
+  four on, at two places 20 m apart: a little soft everywhere, not a step. (Measured in a window of 1269 x 1388, where twice as fine has room. At 1440p it doesn't: the regulator takes it back, and the comparison says
+  nothing. Look at "times coarser" in the log.)
+- **A test on the film itself** follows every patch from frame to frame and looks for sudden changes of any kind. It found what no test had looked for: whole stones turned darker or lighter within one frame.
+- **Their shade was drawn anew.** It came from the bits of where the mesh is, which differ from level to level. Now each thing has its own number (24 bits in its record in the traced scene), for as long as it stands.
+  Wind re-drew the plants' shade in every frame too, up to 15 %; the denoiser had hidden most of that (patches of 8 to 16 pixels flicker a fifth less, single pixels the same).
+- **When a stone turns simpler is measured, not set.** `fine` is gone from the land's file. On loading, the engine measures how far each level strays from the finest one (`strayFrom`, 995 of 1000 places); a level is seen only
+  where that is under a fourth of a pixel. By hand it had been about a pixel. The four kinds of rays turn one after another.
+- The whole picture against every stone at its finest: worst patch 0.6 to 1.0 of 255 at three places (noise 0.3 to 0.4); a level too simple had been 8 to 9, two levels 14 to 23. No cost to be measured.
+
+**Still a transition: plants.** Where real ones give way to painted ones the picture changes by up to 14 to 16 of 255 a patch, the painted meadow is brighter and coarser, and the regulator moves that edge. And at walking
+pace the meadow keeps 82 to 87 % of its sharpness. Tried and dropped: calmer guides for the denoiser (one normal, one colour, one roughness a tuft) made it softer, 67 to 80 % in the middle distance.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

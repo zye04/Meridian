@@ -1283,13 +1283,12 @@ struct GpuStand {
   float every = 1, often = 1, low = 1, high = 1, seen = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
   uint32_t firstMesh = 0, meshCount = 0;
   uint32_t levels = 1;
-  float fine = 4;
   float uneven = 0, dense = 1;
   float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
   float look[3] = {}, wide = 0;
   float sway = 0, beside = 0;
   uint32_t stones = 0;
-  float spare = 0;
+  float spare[2] = {};
 };
 static_assert(sizeof(GpuStand) == 176);
 struct GpuStandMesh {
@@ -1298,16 +1297,19 @@ struct GpuStandMesh {
   float low = 0, high = 0;
   uint32_t customIndex = 0;
   float look[3] = {};
+  float stray = 0; // from the finest one of its shape, m at size 1 (stray.h)
+  float spare[3] = {};
 };
-static_assert(sizeof(GpuStandMesh) == 80);
+static_assert(sizeof(GpuStandMesh) == 96);
 struct GpuStandPush {
   VkDeviceAddress make = 0, stands = 0, meshes = 0, records = 0, counter = 0;
   float seen = 1; // times each kind's own
   float sway = 1;
   float eye[3] = {};
-  uint32_t stand = 0;
+  uint32_t stand = 0; // and from bit 16 on how many squares wide
   int32_t from[2] = {};
-  uint32_t wide = 0, most = 0;
+  float pixel = 0; // its width over its distance
+  uint32_t most = 0;
   GpuWind wind;
 };
 static_assert(offsetof(GpuStandPush, eye) == 48 && sizeof(GpuStandPush) == 128); // the least every GPU has

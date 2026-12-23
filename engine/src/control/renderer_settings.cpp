@@ -153,7 +153,7 @@ void registerRendererSettings(Registry &r) {
       {.key = "land.coarser",
        .doc = "All tiles of the land so many times coarser than the picture asks for: to hold one level of "
               "detail against the next (tools/land-levels.py).",
-       .range = Range{1, 64}},
+       .range = Range{0.25, 64}},
       &S::land, &LandSettings::coarser);
 
   add(r,

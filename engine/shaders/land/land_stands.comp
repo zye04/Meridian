@@ -32,9 +32,9 @@ layout(push_constant) uniform Push { // must match GpuStandPush
     float seen; // times each kind's own
     float sway; // the wind's strength, for plants
     vec3 eye;
-    uint stand;
+    uint stand; // and from bit 16 on how many squares wide
     ivec2 from;
-    uint wide;
+    float pixel; // its width over its distance
     uint most;
     Wind wind;
 } push;
@@ -49,13 +49,14 @@ mat3 turned(vec3 axis, float angle) {
 vec4 standCauses(vec2 p) { return causesAt(p); }
 
 void main() {
-    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(push.wide)))) {
+    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(push.stand >> 16u)))) {
         return;
     }
     make = push.make;
-    Stand s = push.stands.v[push.stand];
+    uint kind = push.stand & 0xFFFFu;
+    Stand s = push.stands.v[kind];
     ivec2 square = push.from + ivec2(gl_GlobalInvocationID.xy);
-    Standing one = standIn(push.stands, push.stand, square);
+    Standing one = standIn(push.stands, kind, square);
     if (one.luck >= s.often * (1.0 + s.beside)) {
         return;
     }
@@ -72,7 +73,7 @@ void main() {
     float land = landAt(p);
     float altitude = land;
     vec4 causes = raggedCauses(p, causesAt(p), altitude, 0.0);
-    float share = standShare(push.stands, push.stand, p, causes, altitude, true, 0.0);
+    float share = standShare(push.stands, kind, p, causes, altitude, true, 0.0);
     if (one.luck >= share * (1.0 + s.beside)) {
         return;
     }
@@ -105,37 +106,62 @@ void main() {
     float way = 6.2831853 * chance(key, 5u);
     up = normalize(turned(vec3(cos(way), 0.0, sin(way)), s.tilt * chance(key, 6u) * chance(key, 7u)) * up);
     float yaw = 6.2831853 * chance(key, 8u);
-    uint shape = shapeOf(push.stands, push.stand, key);
-    // Where one turns simpler differs a little from the next: no line runs through a meadow.
-    float simpler = log2(max(far / (s.fine * size), 1e-3)) + 1.0 + 0.4 * (chance(key, 10u) - 0.5);
-    StandMesh mesh = push.meshes.v[s.firstMesh + shape * s.levels + uint(clamp(simpler, 0.0, float(s.levels) - 1.0))];
+    uint shape = shapeOf(push.stands, kind, key);
+    // Each kind of rays sees the simplest level that strays by less than a fourth of a pixel: one
+    // can't be told from the other there. The kinds turn to the next one a fourth of a doubling apart, so
+    // that both are in the picture on the way, and none ever comes at once (as the land's tiles do).
+    uint first_ = s.firstMesh + shape * s.levels, level[4], last = 0u;
+    for (uint k = 0u; k < 4u; ++k) {
+        float may = 0.25 * push.pixel * far / scale * exp2(0.25 * (float(k) - 1.5) + 0.4 * (chance(key, 10u) - 0.5));
+        level[k] = 0u;
+        while (level[k] + 1u < s.levels && push.meshes.v[first_ + level[k] + 1u].stray < may) {
+            ++level[k];
+        }
+        last = max(last, level[k]);
+    }
+    // How it stands is measured on its finest shape, so that it stands the same at every level.
+    StandMesh finest = push.meshes.v[first_];
+    float high = finest.high - finest.low;
     if (s.sway > 0.0) {
-        vec2 lean = standLean(push.wind, p, (mesh.high - mesh.low) * scale, s.sway * push.sway, far);
+        vec2 lean = standLean(push.wind, p, high * scale, s.sway * push.sway, far);
         up = normalize(up + vec3(lean.x, 0.0, lean.y));
     }
     vec3 right = normalize(cross(up, vec3(sin(yaw), 0.0, cos(yaw))));
     mat3 turn = scale * mat3(right, up, cross(right, up));
 
-    vec3 origin = foot - up * scale * (mesh.low + s.sunk * (mesh.high - mesh.low));
-
-    uint at = atomicAdd(push.counter.count, 1u);
-    if (at >= push.most) {
-        return;
+    for (uint l = level[0]; l <= last; ++l) {
+        uint kinds = 0u; // that see this level
+        for (uint k = 0u; k < 4u; ++k) {
+            kinds |= level[k] == l ? 0x10u << k : 0u;
+        }
+        StandMesh mesh = push.meshes.v[first_ + l];
+        uint mask = mesh.customIndex >> 24;
+        if (seen != kAllSee || kinds != kAllSee) {
+            // Bounced light meets the simplest one, once all of it stands there.
+            mask = (seen & kinds) | (seen == kAllSee && l == last ? 0x08u : 0u); // kWholeMask
+        }
+        if (s.uneven > 0.0 && far > kPlantsBounce) {
+            mask &= ~0x08u;
+        }
+        if (kinds == 0u || mask == 0u) {
+            continue;
+        }
+        uint at = atomicAdd(push.counter.count, 1u);
+        if (at >= push.most) {
+            return;
+        }
+        vec3 origin = foot - up * scale * (finest.low + s.sunk * high);
+        mat3 own = transpose(mat3(mesh.rows[0].xyz, mesh.rows[1].xyz, mesh.rows[2].xyz)), linear = turn * own;
+        origin += turn * vec3(mesh.rows[0].w, mesh.rows[1].w, mesh.rows[2].w);
+        TlasInstance record;
+        for (int row = 0; row < 3; ++row) {
+            record.rows[row] = vec4(linear[0][row], linear[1][row], linear[2][row], origin[row]);
+        }
+        record.customIndexMask = (mesh.customIndex & 0xFFFFFFu) | (mask << 24);
+        // Its own number for as long as it stands (ray_hit.glsl: its shade). Where it is wouldn't do:
+        // wind and levels move that. Ray queries leave the offset alone. And faces are not culled.
+        record.sbtOffsetFlags = 0x01000000u | uint(chance(key, 12u) * 16777215.0);
+        record.blasAddress = mesh.structure;
+        push.records.v[at] = record;
     }
-    mat3 own = transpose(mat3(mesh.rows[0].xyz, mesh.rows[1].xyz, mesh.rows[2].xyz)), linear = turn * own;
-    origin += turn * vec3(mesh.rows[0].w, mesh.rows[1].w, mesh.rows[2].w);
-    TlasInstance record;
-    for (int row = 0; row < 3; ++row) {
-        record.rows[row] = vec4(linear[0][row], linear[1][row], linear[2][row], origin[row]);
-    }
-    uint mask = mesh.customIndex >> 24;
-    if (seen != kAllSee) {
-        mask = seen;
-    } else if (s.uneven > 0.0 && far > kPlantsBounce) {
-        mask &= ~0x08u; // kWholeMask
-    }
-    record.customIndexMask = (mesh.customIndex & 0xFFFFFFu) | (mask << 24);
-    record.sbtOffsetFlags = 0x01000000u; // faces are not culled
-    record.blasAddress = mesh.structure;
-    push.records.v[at] = record;
 }

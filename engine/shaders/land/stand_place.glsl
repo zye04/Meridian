@@ -27,7 +27,6 @@ struct Stand { // must match GpuStand
     uint firstMesh;
     uint meshCount;
     uint levels;
-    float fine;
     float uneven;
     float dense;     // the share of its width that its leaves cover
     float steepness[4];
@@ -40,7 +39,7 @@ struct Stand { // must match GpuStand
     float sway;      // how easily the wind bends it
     float beside;    // so many times more of it right beside a large stone
     uint stones;     // the kind of those, and 1; 0: they don't matter to it
-    float spare;
+    float spare[2];
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 
@@ -50,6 +49,8 @@ struct StandMesh { // must match GpuStandMesh
     float low, high; // along y
     uint customIndex;
     float look[3];   // this shape's colour from afar
+    float stray;     // from the finest one of its shape, m at size 1
+    float spare[3];
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandMeshes { StandMesh v[]; };
 
