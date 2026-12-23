@@ -23,10 +23,13 @@ constexpr int kTileCells = 64; // along a tile's side
 constexpr int kTexelsPerCell = 4;
 constexpr int kTileTexels = kTexelsPerCell * kTileCells + 1;
 // Cells beyond a tile that its net looks at. A point settles kNetPasses times, each time from
-// its neighbours; its direction asks for theirs; and the net itself goes one cell further
-// than the tile. With fewer cells the nets of two neighbours would differ where they meet.
+// its neighbours; its direction asks for theirs; and the net itself goes two cells further
+// than the tile (kUnder). With fewer cells the nets of two neighbours would differ where they meet.
 constexpr int kNetPasses = 3;
-constexpr int kNetAround = kNetPasses + 2;
+constexpr int kNetAround = kNetPasses + 3;
+// The first of the two cells beyond a tile lies as the neighbour's does; the second dips under
+// it, so many cells deep: where a finer tile meets a coarser one no ray slips through.
+constexpr float kUnder = 1.5f;
 constexpr int kNetCorners = kTileCells + 2 * kNetAround + 1;
 constexpr int kTileWide = kTileTexels + 2 * kTexelsPerCell * kNetAround; // points along a side, with those around
 constexpr float kNothing = -1e9f; // a corner's depth where there is no surface

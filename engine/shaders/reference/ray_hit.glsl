@@ -111,8 +111,10 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     if (dot(hit.geometricNormal, direction) > 0.0) {
         hit.geometricNormal = -hit.geometricNormal;
     }
-    if (dot(hit.normal, hit.geometricNormal) < 0.0) {
-        hit.normal = -hit.normal;
+    // On a stone's edge the finer direction may look away from the small triangle it is read
+    // for; turned around, it would look into the ground.
+    if (dot(hit.normal, hit.geometricNormal) < 0.02) {
+        hit.normal = hit.geometricNormal;
     }
 }
 

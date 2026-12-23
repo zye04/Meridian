@@ -25,7 +25,8 @@ SurfaceScan loadSurfaceScan(const std::filesystem::path &path);
 Vec3 meanColour(const std::vector<SurfaceTexel> &texels);
 // What grows on it becomes bare: 1 all of it, 0 nothing.
 void takePlantsOut(SurfaceScan &scan, float share);
-// Light that was left in its colour: what of its brightness follows its slopes goes.
+// Light that was left in its colour: what of its brightness follows its slopes goes, and
+// the shade in its hollows.
 void takeLightOut(SurfaceScan &scan, float share);
 // Gives it another colour on average: light and dark stay, tints calm down a little.
 void takeColour(SurfaceScan &scan, Vec3 colour);

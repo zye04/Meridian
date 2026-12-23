@@ -76,47 +76,85 @@ void takeLightOut(SurfaceScan &scan, float share) {
     return;
   }
   const int size = static_cast<int>(scan.size);
-  std::vector<float> height(scan.texels.size()), bright(scan.texels.size());
-  for (size_t i = 0; i < height.size(); ++i) {
+  const size_t count = scan.texels.size();
+  std::vector<float> height(count), bright(count);
+  for (size_t i = 0; i < count; ++i) {
     height[i] = scan.texels[i].height;
     bright[i] = std::log(scan.texels[i].r + scan.texels[i].g + scan.texels[i].b + 0.02f);
   }
+  std::vector<float> around = height;
+  blurWrapped(around, size, std::max(static_cast<int>(0.012f / scan.metres * static_cast<float>(size)), 1)); // over some 3 cm
   blurWrapped(height, size, 1);
-  const float twice = 2.0f * scan.metres / static_cast<float>(size);
-  const auto slope = [&](int x, int y) {
-    const auto at = [&](int a, int b) { return height[static_cast<size_t>((b + size) % size) * size + (a + size) % size]; };
-    return std::array{std::clamp((at(x + 1, y) - at(x - 1, y)) / twice, -2.0f, 2.0f), std::clamp((at(x, y + 1) - at(x, y - 1)) / twice, -2.0f, 2.0f)};
-  };
-  // The straight line through brightness over both slopes.
-  double xx = 0, xy = 0, yy = 0, xb = 0, yb = 0, mean = 0;
-  for (const float b : bright) {
-    mean += b;
+  double depths = 0.0;
+  for (size_t i = 0; i < count; ++i) {
+    depths += std::abs(height[i] - around[i]);
   }
-  mean /= static_cast<double>(bright.size());
+  const float usual = std::max(static_cast<float>(depths / static_cast<double>(count)), 1e-6f), twice = 2.0f * scan.metres / static_cast<float>(size);
+  // What light leaves behind: a bright and a dark side of slopes, and shade in hollows.
+  const auto traces = [&](int x, int y) {
+    const auto at = [&](int a, int b) { return height[static_cast<size_t>((b + size) % size) * size + (a + size) % size]; };
+    const size_t i = static_cast<size_t>(y) * size + x;
+    return std::array<float, 3>{std::clamp((at(x + 1, y) - at(x - 1, y)) / twice, -2.0f, 2.0f), std::clamp((at(x, y + 1) - at(x, y - 1)) / twice, -2.0f, 2.0f),
+                                std::clamp((around[i] - height[i]) / usual, 0.0f, 5.0f)};
+  };
+  // How brightness follows the three, by least squares.
+  std::array<double, 3> means{}, right{};
+  std::array<std::array<double, 3>, 3> left{};
+  double mean = 0.0;
   for (int y = 0; y < size; ++y) {
     for (int x = 0; x < size; ++x) {
-      const auto [sx, sy] = slope(x, y);
-      const double b = bright[static_cast<size_t>(y) * size + x] - mean;
-      xx += sx * sx;
-      xy += sx * sy;
-      yy += sy * sy;
-      xb += sx * b;
-      yb += sy * b;
+      const std::array<float, 3> t = traces(x, y);
+      const double b = bright[static_cast<size_t>(y) * size + x];
+      mean += b;
+      for (size_t k = 0; k < 3; ++k) {
+        means[k] += t[k];
+        right[k] += t[k] * b;
+        for (size_t l = 0; l < 3; ++l) {
+          left[k][l] += t[k] * t[l];
+        }
+      }
     }
   }
-  const double det = xx * yy - xy * xy;
-  if (det <= 0.0) {
-    return;
+  const auto n = static_cast<double>(count);
+  for (size_t k = 0; k < 3; ++k) {
+    right[k] -= means[k] * mean / n;
+    for (size_t l = 0; l < 3; ++l) {
+      left[k][l] -= means[k] * means[l] / n;
+    }
+    left[k][k] += 1e-6 * n;
   }
-  const auto a = static_cast<float>((xb * yy - yb * xy) / det), c = static_cast<float>((yb * xx - xb * xy) / det);
+  for (size_t k = 0; k < 3; ++k) { // elimination; the matrix is positive
+    for (size_t row = k + 1; row < 3; ++row) {
+      const double by = left[row][k] / left[k][k];
+      right[row] -= by * right[k];
+      for (size_t l = k; l < 3; ++l) {
+        left[row][l] -= by * left[k][l];
+      }
+    }
+  }
+  std::array<double, 3> follows{};
+  for (size_t k = 3; k-- > 0;) {
+    double rest = right[k];
+    for (size_t l = k + 1; l < 3; ++l) {
+      rest -= left[k][l] * follows[l];
+    }
+    follows[k] = rest / left[k][k];
+  }
+  follows[2] = std::min(follows[2], 0.0); // hollows are never brighter for being hollow
+  const Vec3 usually = meanColour(scan.texels);
+  const float least = 0.3f * (usually.x + usually.y + usually.z); // no dry stone or earth is darker than that beside its like
   inParallel(size, [&](int y) {
     for (int x = 0; x < size; ++x) {
-      const auto [sx, sy] = slope(x, y);
-      const float by = std::exp(-share * (a * sx + c * sy));
-      SurfaceTexel &t = scan.texels[static_cast<size_t>(y) * size + x];
-      t.r *= by;
-      t.g *= by;
-      t.b *= by;
+      const std::array<float, 3> t = traces(x, y);
+      SurfaceTexel &texel = scan.texels[static_cast<size_t>(y) * size + x];
+      float by = static_cast<float>(std::exp(-share * (follows[0] * t[0] + follows[1] * t[1] + follows[2] * t[2])));
+      const float sum = (texel.r + texel.g + texel.b) * by;
+      if (sum < least) {
+        by *= std::lerp(1.0f, std::sqrt(least / std::max(sum, 0.05f * least)), share);
+      }
+      texel.r *= by;
+      texel.g *= by;
+      texel.b *= by;
     }
   });
 }

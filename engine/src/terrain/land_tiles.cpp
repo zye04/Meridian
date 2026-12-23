@@ -249,8 +249,8 @@ bool TileNet::make(std::span<const float> corners, const TileSource &source, flo
       p.at = p.at + p.normal * (share * source.sides().at(w.u, w.v, cell).height);
     }
   }
-  // The tile's own faces and one cell around it, so that neighbours overlap.
-  const float from = -1.01f * cell, to = (static_cast<float>(kTileCells) + 1.01f) * cell;
+  // The tile's own faces and two cells around it, the outer ones under the neighbours.
+  const float size = static_cast<float>(kTileCells) * cell, from = -2.01f * cell, to = size + 2.01f * cell;
   kept_.assign(points_.size(), ~0u);
   for (const auto &f : faces_) {
     bool in = true;
@@ -264,7 +264,10 @@ bool TileNet::make(std::span<const float> corners, const TileSource &source, flo
       if (kept_[p] == ~0u) {
         kept_[p] = static_cast<uint32_t>(vertices.size());
         const Point &point = points_[p];
-        const Vec3 place = source.along * point.at.x + source.up * point.at.y + source.out * (point.at.z - base);
+        const Vec3 began = began_[p];
+        const bool outer = std::min(began.x, began.y) < -1.0f * cell || std::max(began.x, began.y) > size + cell;
+        const float depth = point.at.z - base - (outer ? kUnder * cell : 0.0f);
+        const Vec3 place = source.along * point.at.x + source.up * point.at.y + source.out * depth;
         vertices.push_back({place.x, place.y, place.z, packRockNormal(source.along * point.normal.x + source.up * point.normal.y + source.out * point.normal.z)});
       }
     }

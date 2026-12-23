@@ -87,10 +87,11 @@ TEST_CASE("land: a net covers a plane") {
   TileNet net;
   CHECK(net.make(corners([](int, int) { return 1.003f; }), plane, 0, 0, 1.0f, 0.01f, false));
   CHECK(sound(net));
-  // Its own cells and one around: two triangles each.
+  // Its own cells and two around: two triangles each.
   CHECK(net.indices.size() / 3 >= 2u * kTileCells * kTileCells);
   for (const TileNet::Vertex &v : net.vertices) {
-    CHECK(std::abs(v.y - 0.003f) < 1e-3f);
+    const bool outer = std::min(v.x, -v.z) < -0.01f || std::max(v.x, -v.z) > 0.65f; // under the neighbours
+    CHECK(std::abs(v.y - (outer ? 0.003f - kUnder * 0.01f : 0.003f)) < 1e-3f);
   }
 }
 
