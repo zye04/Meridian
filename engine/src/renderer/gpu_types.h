@@ -1274,8 +1274,10 @@ struct GpuLandLook {
   VkDeviceAddress shapes = 0; // GpuStandMesh
   float sway = 1.0f;  // the wind's strength, for plants
   uint32_t whole = 0; // tiles cover all the land there is: rays needn't look for it elsewhere
+  uint32_t relief = 1; // LandSettings::relief
+  uint32_t spare = 0;
 };
-static_assert(sizeof(GpuLandLook) == 112);
+static_assert(sizeof(GpuLandLook) == 120);
 // Must match land_stands.comp.
 struct GpuStand {
   float every = 1, often = 1, low = 1, high = 1, seen = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;

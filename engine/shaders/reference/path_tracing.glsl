@@ -666,12 +666,12 @@ vec3 offsetAlong(RayHit hit, vec3 direction) {
 }
 
 // Where a ray leaves a surface; false: what is finer than the triangles is in its way at once.
-bool leaves(RayHit hit, vec3 direction, out vec3 from) {
+bool leaves(RayHit hit, vec3 direction, bool sun, out vec3 from) {
     if (hit.tile == 0u) {
         from = offsetAlong(hit, direction);
         return true;
     }
-    return reliefOpen(pc.scene.radiance.ground.tiles[hit.tile - 1u], hit.relief, direction, from);
+    return reliefOpen(pc.scene.radiance.ground.tiles[hit.tile - 1u], hit.relief, hit.position, direction, sun ? kReliefSunSteps : kReliefBounceSteps, from);
 }
 
 // A surface a path has met, as it sends light back along it.
@@ -726,7 +726,7 @@ vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out
     facing = mix(facing, kFacing, 0.8 * bladeShare);
 #endif
     vec3 from;
-    return leaves(hit, L, from) ? f * facing * sun * sunRayVisibility(from, L, coarse, mask) : vec3(0.0);
+    return leaves(hit, L, true, from) ? f * facing * sun * sunRayVisibility(from, L, coarse, mask) : vec3(0.0);
 }
 
 // Turns the path to where it goes on, by one lobe picked by its albedo; false:
@@ -938,7 +938,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         if (!pathGoesOn(surface, random2(pixel, r + 1u), random2(pixel, r + 2u), direction, throughput)) {
             break;
         }
-        if (!leaves(hit, direction, origin)) {
+        if (!leaves(hit, direction, false, origin)) {
             // It meets the other side of the hollow, of the same stuff, and leaves that.
             throughput *= l.diffuse;
             direction = cosineDirection(hit.geometricNormal, random2(pixel, r + 3u));

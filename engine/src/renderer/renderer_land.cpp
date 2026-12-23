@@ -192,7 +192,7 @@ struct LandStream {
   // Fixed while the land is.
   std::vector<Buffer> owned;
   float sway = 1.0f;
-  uint32_t whole = 0; // GpuLandLook
+  uint32_t whole = 0, relief = 1; // GpuLandLook
   float seen = 1.0f; // what the far view knows of LandSettings::standsSeen
   Buffer make, look, wear, table, scratch, corners, jobs, buildScratch, staging;
   std::array<Buffer, kFramesInFlight> records;
@@ -1352,7 +1352,7 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
     // As many squares as fit the time there is for them, more time the softer the picture is. By
     // what the last ones took: a square of rock costs three times as much as one of meadow, and
     // the first few most of all.
-    const float budget = landSettings.budgetMs * (l.bare > 0 ? 3.0f : std::clamp(l.worst, 1.0f, 3.0f));
+    const float budget = landSettings.budgetMs * (l.bare > 0 ? 3.0f : std::clamp(l.worst / 1.3f, 1.0f, 3.0f)); // the coarsest kind of rays is 1.3 times off by design
     for (uint32_t i = 0; i < passTimeCount; ++i) {
       const uint32_t asked = l.askedIn[(l.tick + 1) % kFramesInFlight];
       if (std::strcmp(passTimes[i].name, "land") == 0 && asked > 0) {
@@ -1368,14 +1368,17 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
   l.stats.cpuMs = static_cast<float>(since(start));
   const float seen = landSettings.stands ? standsSeen() : 1e9f; // none: none painted either
   const uint32_t whole = std::ranges::all_of(l.shown, &LandStream::Shown::whole) ? 1 : 0;
-  if (l.seen != seen || l.sway != plantsSway() || l.whole != whole) { // the far view paints what isn't there any more
+  const uint32_t relief = landSettings.relief ? 1 : 0;
+  if (l.seen != seen || l.sway != plantsSway() || l.whole != whole || l.relief != relief) { // the far view paints what isn't there any more
     l.whole = whole;
+    l.relief = relief;
     l.seen = seen;
     l.sway = plantsSway();
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, seen), sizeof(float), &l.seen);
     vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, sway), sizeof(float), &l.sway);
     vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, whole), sizeof(uint32_t), &whole);
+    vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, relief), sizeof(uint32_t), &relief);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
   }
 }

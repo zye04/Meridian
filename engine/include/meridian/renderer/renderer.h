@@ -877,9 +877,10 @@ struct LandSettings {
   bool grey = false; // the terrain in plain grey, to judge its shape
   bool wait = false; // each frame waits until all of it is there: for pictures
   bool check = false; // compares what the GPU makes with the CPU's, and says so at the end
-  float budgetMs = 1.5f; // of the GPU, a frame
+  float budgetMs = 1.0f; // of the GPU, a frame
+  bool relief = true; // what is seen and what lies in shadow is as fine as the texels, not as the triangles
   bool stands = true; // the stones and plants on it
-  float framesPerSecond = 72.0f; // to aim for, by how far things are seen; 0: exactly as asked
+  float framesPerSecond = 64.0f; // to aim for, by how far things are seen; 0: exactly as asked
   float standsSeen = 1.0f; // how far they are seen, times what the land's file says
   uint32_t memoryMb = 0; // of the GPU; 0: three eighths of what it has, if so much is free
   float coarser = 1.0f;  // all of it so many times coarser: to hold one level against the next

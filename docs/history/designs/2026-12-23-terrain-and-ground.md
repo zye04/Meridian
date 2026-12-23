@@ -409,6 +409,32 @@ Mean ms (RTX 4080, 1440p, DLSS Quality, 110 degrees, `land.fps=0`): up to the cl
 Open: relief finer than a triangle still has no depth and no shadow; plants still shimmer; soil folds and streaks a little where it goes under rock; shaded sides of rock are very dark;
 after a fast turn or a jump the picture is soft for a moment.
 
+## Triangles don't decide what is seen (2026-12-23, late afternoon)
+The user, on the film of "One surface": at the top of the cliff's right half "we can see the detail increase very noticeably"; and the cure "needs to live at the engine
+level". Followed picture by picture: two dark holes in the rock turned into one long slot within a quarter of a second.
+- **Why the test hadn't seen it:** it took the mean of a whole picture. The eye finds the one place that changes. `tools/land-levels.py` now looks for the worst patch of
+  48 pixels: 17.7 of 255 there, and its own noise is 2.7.
+- **What it wasn't:** another shape, or a late tile. The heights at that slot are the same at five levels, to the centimetre. But rays met triangles, and coarse triangles have no slot
+  and no lip that shades it. As long as triangles decide, their every change is seen.
+- **Relief** (`land_relief.glsl`): every texel has a height (2 bits between two ends a block of 4 x 4, 8 bytes a block), and triangles only say where to look. The eye's ray walks over the texels to the
+  surface; the sun's and bounced light walk out over them. Under a pyramid of greatest heights (4, 16, 64 texels, all) a ray crosses in one step what it stays over, so it may go far and misses nothing
+  (maximum mipmaps, Tevs et al. 2008). This is also the small relief that looked flat: pebbles, cracks and ledges have depth and shadow. Screen-space contact shadows aren't needed for the land.
+- **Detail comes in four steps a doubling of the distance,** one for each kind of rays, not all at one distance.
+- **Tiles are sized by their steepest parts** (97 % of their surface), by what was measured on them.
+- **Memory** follows what is needed, not what is stored: it used to make everything coarser and never came back. Three eighths of the GPU's memory. Flat tiles take a fourth or a sixteenth of the
+  triangles: what they lose, up to two texels, the texels have.
+- Learned on the way: a step limit in texels is tens of metres far away (bound it in metres); by a tile's edge light must start clear of the neighbour, whose texels may be larger (dark lines along the borders);
+  an upright face is a texel wide and a stair, so its direction comes from the triangles' heights, each the mean of many texels (stripes).
+
+A swap of a quarter of a doubling, 1440p, 110 degrees, no plants: 99.9 % of the surface moves less than 0.9 to 1.1 pixels at the cliff, the meadow and the river, 1.4 at 10 m from the rock. Worst patch 1.9 to 3.6
+of 255 (the test's noise is 2.7), 4.9 at 10 m from the rock.
+
+Mean ms as played (`land.fps` 64): to the cliff 15.1 running, 14.0 walking, 15.0 turning; the meadow's route 15.4 to 15.9, 16.8 at the river; slowest 1 % 17 to 21. The relief is 1.6 to 2 ms of it
+(`land.relief` off for slower machines; then changes show again). **The plants pay for it:** at the river the regulator lets them reach only 0.4 times as far.
+
+Open: speed (90 is far); plants shimmer; soil folds a little where it goes under rock; shaded rock is very dark; specks where a ridge uncovers clouds in a fast turn; stones that stand on the land still change
+their own levels at once.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

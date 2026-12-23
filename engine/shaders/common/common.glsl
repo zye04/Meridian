@@ -871,6 +871,8 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     uvec2 shapes; // StandMeshes
     float sway; // the wind's strength, for plants
     uint whole; // tiles cover all the land there is
+    uint relief;
+    uint spare;
 };
 struct RadianceCache {
     RadianceKeys keys;

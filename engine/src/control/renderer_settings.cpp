@@ -106,6 +106,12 @@ void registerRendererSettings(Registry &r) {
        .doc = "Where the terrain has a .ground.json: rock and ground as real relief near the eye and in "
               "their own colours far away, while path tracing."},
       &S::land, &LandSettings::on);
+  add(r,
+      {.key = "land.relief",
+       .doc = "Rays and light walk over the land's texels: stones, cracks and ledges finer than its "
+              "triangles have depth and shadow, and no change of detail is seen. Off: some 2 ms less on an "
+              "RTX 4080."},
+      &S::land, &LandSettings::relief);
   add(r, {.key = "land.stands", .doc = "The stones and plants that stand on the land."}, &S::land, &LandSettings::stands);
   add(r,
       {.key = "land.seen",

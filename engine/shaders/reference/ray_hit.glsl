@@ -211,18 +211,40 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     vec3 at = vec3((weights.x * unpackUnorm2x16(v0.cell) + weights.y * unpackUnorm2x16(v1.cell) + weights.z * unpackUnorm2x16(v2.cell)) * (8.0 * 72.0) - 8.0 * 4.0,
                    dot(weights, vec3(v0.height, v1.height, v2.height)));
     vec3 corner = vec3(tile.corner[0], tile.corner[1], tile.corner[2]);
+    ReliefGround g;
     // Where triangles are no larger than a pixel (8 texels), they are fine enough.
-    if (reliefSeen && 4.0 * groundFinest * hit.t < 8.0 * tile.step * tile.drawn) {
-        at = reliefHit(tile, at, direction, hit.t);
+    if (reliefSeen && pc.scene.radiance.land.relief != 0u && 4.0 * groundFinest * hit.t < 8.0 * tile.step * tile.drawn) {
+        at = reliefHit(tile, at, direction, hit.t, g);
+        reliefOut = g.out_;
+        if (!reliefFlat) {
+            reliefInto = inverse(g.world);
+        }
         hit.tile = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase + 1u;
         hit.relief = at;
     }
-    ReliefGround g = reliefGround(tile, at);
-    if (hit.tile != 0u) {
+    if (hit.tile == 0u) {
+        g = reliefGround(tile, at);
+    } else {
         hit.position = corner + reliefPlace(tile, at, g);
         hit.t = dot(hit.position - origin, direction);
     }
     vec3 lies = reliefAt(tile.texels, at.xy);
+    float steep = length(lies.yz) / (tile.step * tile.drawn);
+    if (hit.tile != 0u) {
+        // An upright face is a texel or two wide on the tile, and a stair where it runs across them:
+        // it looks the way it goes over several.
+        reliefWall = smoothstep(1.5, 4.0, steep);
+        if (reliefWall > 0.0) {
+            const float kOver = 2.5;
+            vec2 wide = vec2(reliefAt(tile.texels, at.xy + vec2(kOver, 0.0)).x - reliefAt(tile.texels, at.xy - vec2(kOver, 0.0)).x,
+                             reliefAt(tile.texels, at.xy + vec2(0.0, kOver)).x - reliefAt(tile.texels, at.xy - vec2(0.0, kOver)).x) / (2.0 * kOver);
+            // Between two heights there are only so many directions; the triangles', each the mean of
+            // many texels, know it better, unless this is but a crack in something flat.
+            float much = max(length(wide), 1e-6), broad = length(g.rise);
+            wide = normalize(mix(wide / much, g.rise / max(broad, 1e-6), smoothstep(0.1, 0.3, broad / much) * step(0.0, dot(wide, g.rise))) + vec2(1e-5, 0.0)) * much;
+            lies.yz = mix(lies.yz, wide, reliefWall);
+        }
+    }
     hit.normal = normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
     float stone;
     landTexel(tile, hit.position - corner, at.xy, 1.0 / max(dot(hit.normal, g.out_), 0.05), hit.normal, hit.tint, stone);
@@ -235,6 +257,7 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     if (hit.tile != 0u && dot(lies.yz, lies.yz) >= 0.0) {
         vec3 own = normalize(cross(g.world[0] + g.out_ * lies.y, g.world[1] + g.out_ * lies.z));
         hit.geometricNormal = dot(own, direction) < 0.0 ? own : hit.geometricNormal;
+        reliefFace = own;
     }
     // On a stone's edge the finer direction may look away from the small triangle it is read
     // for; turned around, it would look into the ground.
