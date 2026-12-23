@@ -607,7 +607,8 @@ float smithG1(float NoX, float a) {
 // ground's shadow from its map (4 m) where there is one, not marched for. `mask`:
 // traceClosest's.
 float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
-    float ground = coarse ? terrainShadowVisibility(pc.scene, origin) : -1.0;
+    // Rock stands up to so much out of the map, and back in it.
+    float ground = coarse ? terrainShadowVisibility(pc.scene, origin + vec3(0.0, landWhole() ? 2.0 : 0.0, 0.0)) : -1.0;
     if (ground == 0.0) {
         return 0.0;
     }
@@ -842,9 +843,10 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
     for (uint bounce = 0u; bounce < maxBounces; ++bounce) {
         uint mask = kSeenMask;
 #ifdef SURFACE_FRAGMENT
-        // Four rays beside each other are of the four kinds, and take turns.
+        // A ray is of one of four kinds by chance alone: any pattern would stay in the picture
+        // (DLSS-RR Integration Guide, 3.5).
         pathPixel = pixel;
-        seenBit = bounce > 0u ? 0u : 0x10u << (((pixel.x & 1u) + 2u * (pixel.y & 1u) + PATH_FRAME) & 3u);
+        seenBit = bounce > 0u ? 0u : 0x10u << (pcg3d(uvec3(pixel, PATH_FRAME * 64u + 60u)).y >> 30u);
         mask = bounce > 0u ? kWholeMask : mask | seenBit;
 #endif
         RayHit hit = traceClosest(origin, direction, kRayLength, mask);

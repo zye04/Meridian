@@ -382,6 +382,33 @@ agree; tiles swap in one frame; far plants change size with the pixel. The count
 Open: thin blades still flicker; one cleft whose walls are drawn out into streaks; specks where a ridge uncovers bright clouds in a fast turn; no
 trees and no water, by far the most of what the aerial photo has and we don't.
 
+## One surface (2026-12-23, afternoon)
+The rule: **the land has one shape. A coarser level is the finer one without what its triangles can't show.**
+- **The test came first:** `land.coarser` makes every tile so many times coarser, `--capture-surfaces` writes how far each pixel is,
+  `tools/land-levels.py` says how many pixels the surface moves from one level to the next. The land of midday failed it by 15 pixels at the cliff.
+  The same is a unit test on made-up hills ("land: the same shape at every level of detail").
+- **Rock stands out of the land's own tiles** (`LandFrame`, `GroundCover::at`, `groundAt`): a tile is a height over the smooth land, along the way things
+  stand out there: up on gentle land, level on steep, so that ledges lie flat. Rock and soil are one solid, the higher is seen. Every bed breaks off steeper than
+  the slope (`upright`): without that, layered rock on a slope looks like pillows. Gone: the walls, their sheets and search, `rockFromAfar`, the ranges.
+- **Filtered:** heights have levels (`HeightLevels`, the height texture's own); a triangle's corner is the mean of 25 points around it.
+- **Tiles split by what was measured on them:** how far the smooth land under them is off (0.4 pixels at most) and how much a slope draws their texels out. Rock's
+  edges don't count: an edge stays one at any size, and asking for it filled the memory.
+- **Swaps dissolve:** four kinds of rays take over the newest choice of tiles in turns, 3 frames apart; a pixel's kind is chance, not a pattern
+  (DLSS-RR Integration Guide, 3.5). A tile that comes late dissolves in the same way. Something coarse always covers the land.
+- **The yardstick works again:** `land.check` at the cliff: 0.001 mm in the middle, 0.24 mm at 99 of 100 places. It had been 3.6 m, as the rock from afar was only on the GPU.
+- **How many tiles a frame** follows the measured time, more the softer the picture is. The old way got stuck at 3 a frame.
+- **Rays to the sky no longer test the height map** where tiles cover the land. They met it from below and came back black: slits on the ground, black sides of blocks.
+
+Pixels the surface moves at a swap (1440p, 110 degrees, no plants; half of it / 99 % / 99.9 %): cliff 0.05 / 1.1 / 2.6, 10 m from the rock 0.12 / 1.6 / 3.8, rocks 0.04 / 0.8 / 1.7,
+meadow 0.05 / 1.0 / 1.9, river 0.05 / 0.8 / 1.5; on rubble under a high wall 0.27 / 3.0 / 4.9. **The aim of 99.9 % under one pixel is not met.** What is left are edges of rock and stones finer
+than a triangle.
+
+Mean ms (RTX 4080, 1440p, DLSS Quality, 110 degrees, `land.fps=0`): up to the cliff 14.1 running, 11.8 walking, 13.4 turning at the wall, slowest 1 % 16 to 18; the meadow's route
+13.4 walking, 14.3 running, 15.1 turning, 15.4 at the river, slowest 1 % 16 to 22.
+
+Open: relief finer than a triangle still has no depth and no shadow; plants still shimmer; soil folds and streaks a little where it goes under rock; shaded sides of rock are very dark;
+after a fast turn or a jump the picture is soft for a moment.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

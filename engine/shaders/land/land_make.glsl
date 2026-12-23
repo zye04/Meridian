@@ -386,17 +386,17 @@ LandFrame frameAt(vec2 p, float cell) {
 // GroundCover::rockAt()
 RockPoint rockOn(vec2 p, LandFrame f, float cell) {
     const float kWays = 8.0;
-    vec2 wide = landRise(p, max(10.0, cell)).yz;
+    vec2 wide = landRise(p, max(8.0, cell)).yz;
     float turn = atan(-wide.y, -wide.x) / 6.2831853 * kWays, way = floor(turn + 0.5), beside = turn - way;
     float run = 1.0 / clamp(length(f.broad), 0.8, 8.0);
     vec2 dip = vec2(make.dip[0], make.dip[1]);
     RockPoint best;
     best.depth = -1e9;
-    for (int k = 0; k < (abs(beside) > 0.27 ? 2 : 1); ++k) {
+    for (int k = 0; k < (abs(beside) > 0.34 ? 2 : 1); ++k) {
         float angle = (way + (k == 0 ? 0.0 : (beside >= 0.0 ? 1.0 : -1.0))) / kWays * 6.2831853;
         vec2 out_ = vec2(cos(angle), sin(angle)), along = vec2(out_.y, -out_.x);
         RockPoint one = rockAt(dot(p, along), f.land, vec3(dot(dip, along), dot(dip, out_) * dot(p, out_), run), cell);
-        one.depth -= k == 0 ? 0.0 : 3.0 * ramp(0.5, 0.75, 1.0 - abs(beside));
+        one.depth -= k == 0 ? 0.0 : 3.0 * ramp(0.5, 0.68, 1.0 - abs(beside));
         if (one.depth > best.depth) {
             best = one;
         }
@@ -417,7 +417,7 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     float altitude = f.land;
     vec4 e = raggedCauses(p, c, altitude, cell);
     float steepness = e.x, debris = e.y, water = e.z, stream = e.w;
-    float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], 0.5 * (c.x + atan(length(f.broad)) * 57.29578) + 3.0 * layersTo(p, 0.17, 302u, 3, cell)); // its own relief makes the rim
+    float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], 0.3 * c.x + 0.7 * atan(length(f.broad)) * 57.29578 + 3.0 * layersTo(p, 0.17, 302u, 3, cell)); // its own relief makes the rim
     RockPoint rock;
     if (bare >= 0.02) {
         rock = rockOn(p, f, cell);

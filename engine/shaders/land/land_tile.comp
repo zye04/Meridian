@@ -107,6 +107,7 @@ float slope(float before, float here, float after, float cell, float whole, bool
 // where between them each texel is, and the same for its direction, octahedral around up.
 shared vec4 colours[64];
 shared vec2 ways[64];
+shared vec3 outs[64];
 
 uint shares(float t[16]) {
     uint bits = 0u;
@@ -132,11 +133,13 @@ void main() {
     // north, the turning of that way with it.
     vec2 xz = vec2(job.x + float(p.x) * cell, -(job.y + float(p.y) * cell));
     LandFrame f = frameAt(xz, cell);
+    outs[gl_LocalInvocationIndex] = f.out_;
+    barrier();
     vec3 east = vec3(1.0, f.rise.x, 0.0) + f.out_ * dx, north = vec3(0.0, -f.rise.y, -1.0) + f.out_ * dy;
-    if (abs(here.x) > 0.05 && length(f.broad) > 0.3) {
-        float reach = max(0.25, cell);
-        east += here.x / reach * (outOf(landRise(xz + vec2(reach, 0.0), max(kBroad, cell)).yz) - f.out_);
-        north += here.x / reach * (outOf(landRise(xz - vec2(0.0, reach), max(kBroad, cell)).yz) - f.out_);
+    uint row = gl_LocalInvocationID.y * 8u, column = gl_LocalInvocationID.x;
+    if (all(lessThan(gl_WorkGroupID.xy * 8u + 8u, uvec2(kTexels)))) { // (the last group is one texel wide)
+        east += here.x * (outs[row + 7u] - outs[row]) / (7.0 * cell);
+        north += here.x * (outs[56u + column] - outs[column]) / (7.0 * cell);
     }
     vec3 n = normalize(cross(east, north));
     colours[gl_LocalInvocationIndex] = colour;

@@ -38,6 +38,9 @@ constexpr float kFinest = 0.004f;       // the smallest cell, m on the slope
 constexpr float kMostDrawn = 8.0f;      // no slope is allowed for beyond this
 constexpr float kMostOff = 0.4f;        // pixels a tile's surface may be off
 constexpr VkDeviceSize kBlockBytes = 24; // 4 x 4 texels: land_tile.comp
+constexpr uint32_t kRays = 4;           // kinds of rays beside each other: seenBit in path_tracing.glsl
+constexpr uint32_t kTurn = 3;           // frames from one kind's taking a new choice of squares to the next's
+constexpr float kAlways = 16.0f;        // squares of such cells, m, stay once they are there: something always covers the land
 constexpr uint32_t kMostSlots = 128;    // squares on their way at once
 constexpr uint32_t kBuildsAtOnce = 64;  // structures in one frame
 constexpr uint32_t kLooks = 5;          // along a square's side, to know how far it is
@@ -129,6 +132,8 @@ struct LandStream {
     bool free = true, behind = false;
     float ratio = 0; // how many times too coarse it is for where the eye is
     uint64_t seen = 0; // the tick it was last of use
+    uint64_t noted = 0; // the last writeRecords() that met it, and by which kinds of rays
+    uint32_t kinds = 0;
     Tile tile;
   };
   struct Request {
@@ -205,6 +210,14 @@ struct LandStream {
   int32_t root = -1;
   std::vector<Node> nodes;
   std::vector<int32_t> freeNodes, drawn, open; // `open`: nothing covers them yet
+  // What each kind of rays meets. They take over what choose() picks in turns, so that no
+  // change is seen: a quarter of the rays at a time, and the surface is the same but for its sharpness.
+  struct Shown {
+    std::vector<int32_t> nodes;
+    bool whole = false;
+  };
+  std::array<Shown, kRays> shown;
+  std::vector<int32_t> recorded;
   std::vector<Request> requests;
   std::array<Slot, kMostSlots> slots;
   std::vector<uint32_t> freeSlots, arrived;
@@ -229,13 +242,14 @@ struct LandStream {
   uint64_t tick = 0, serials = 0;
   size_t swept = 0;    // how far the search for forgotten squares has come
   bool tight = false;  // something found no room
+  bool loading = false; // before the first picture
   Vec3 eye, forward{0, 0, -1};
   float pixel = 0.001f; // what one covers in the middle of the picture, m at 1 m
   float angle = 0.002f, coarser = 1.0f; // a cell's size over its distance; what room makes of it
   float worst = 1.0f;                   // how much too coarse the worst square in view is
   uint32_t bare = 0;                    // how many in view nothing covers yet
   uint32_t perStep = 16, freshNodes = 0, recordCount = 0;
-  float msPerTile = 0.25f; // measured as it goes; a careful start for slow GPUs
+  float fits = 6.0f; // squares a frame, as measured; a careful start for slow GPUs
   std::array<uint32_t, kFramesInFlight> askedIn{};
   Clock::time_point unsettledSince = Clock::now();
   bool settled = false;
@@ -637,7 +651,10 @@ bool LandStream::visit(int32_t index) {
   const float ratio = std::max(node->cell * node->drawn / (1.4f * angle), node->off / (kMostOff * pixel)) / (coarser * r.landSettings.coarser * seen * nearest);
   node->ratio = ratio;
   node->behind = behind;
-  const float urgency = ratio * (behind ? 0.25f : 1.0f);
+  // One that was never made is as far off as its parent says, about: what is to mend a cliff
+  // mustn't wait behind all else.
+  const float guess = node->off == 0.0f && node->parent >= 0 ? 0.35f * nodes[static_cast<size_t>(node->parent)].off * ratio / std::max(node->cell * node->drawn / (1.4f * angle) * kMostOff * pixel, 1e-9f) : 0.0f;
+  const float urgency = std::max(ratio, guess) * (behind ? 0.25f : 1.0f);
   const size_t mark = drawn.size(), openMark = open.size();
   const auto childrenCover = [&] {
     bool all = true;
@@ -658,6 +675,10 @@ bool LandStream::visit(int32_t index) {
       node = &nodes[static_cast<size_t>(index)];
     }
     if (node->children[0] >= 0 && childrenCover()) {
+      node = &nodes[static_cast<size_t>(index)];
+      if (node->cell >= kAlways && node->state == State::Missing) {
+        requests.push_back({0.5f, index});
+      }
       return true; // it may go, when room is short
     }
     node = &nodes[static_cast<size_t>(index)];
@@ -735,7 +756,7 @@ void LandStream::makeRoom() {
   }
   std::vector<std::pair<uint64_t, int32_t>> old;
   for (size_t i = 0; i < nodes.size(); ++i) {
-    if (!nodes[i].free && nodes[i].state == State::Ready && nodes[i].seen + 20 < tick) {
+    if (!nodes[i].free && nodes[i].state == State::Ready && nodes[i].seen + 20 < tick && nodes[i].cell < kAlways) {
       old.push_back({nodes[i].seen, static_cast<int32_t>(i)});
     }
   }
@@ -1147,18 +1168,43 @@ void LandStream::compact(VkCommandBuffer cmd, uint64_t completed) {
 }
 
 void LandStream::writeRecords(uint32_t frameSlot) {
+  const bool atOnce = r.landSettings.wait || loading || !shown[0].whole; // for pictures, and before there is anything to change from
+  for (uint32_t k = 0; k < kRays; ++k) {
+    if (atOnce || tick % (kRays * kTurn) == k * kTurn) {
+      shown[k].nodes = drawn;
+      shown[k].whole = open.empty() && !drawn.empty();
+    }
+  }
+  recorded.clear();
+  for (uint32_t k = 0; k < kRays; ++k) {
+    for (const int32_t index : shown[k].nodes) {
+      Node &node = nodes[static_cast<size_t>(index)];
+      if (node.noted != tick) {
+        node.noted = tick;
+        node.kinds = 0;
+        recorded.push_back(index);
+      }
+      node.kinds |= 1u << k;
+      node.seen = tick; // some rays still meet it
+    }
+  }
   auto *list = static_cast<VkAccelerationStructureInstanceKHR *>(records[frameSlot].mapped);
   recordCount = 0;
   stats.triangles = 0;
-  for (const int32_t index : drawn) {
-    const Tile &tile = nodes[static_cast<size_t>(index)].tile;
+  for (const int32_t index : recorded) {
+    const Node &node = nodes[static_cast<size_t>(index)];
+    const Tile &tile = node.tile;
+    if (tile.handle == VK_NULL_HANDLE || recordCount == kMaxLandTiles) {
+      continue;
+    }
     VkAccelerationStructureInstanceKHR record{};
     for (int axis = 0; axis < 3; ++axis) {
       record.transform.matrix[axis][axis] = 1.0f;
       record.transform.matrix[axis][3] = tile.place[static_cast<size_t>(axis)];
     }
     record.instanceCustomIndex = kLandBase + tile.table;
-    record.mask = kShadowCasterMask | kWholeMask;
+    // Bounced light keeps to what the first kind meets.
+    record.mask = node.kinds == (1u << kRays) - 1 ? kShadowCasterMask | kWholeMask : node.kinds << 4 | ((node.kinds & 1u) != 0 ? kWholeMask : 0u);
     record.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
     record.accelerationStructureReference = tile.address;
     list[recordCount++] = record;
@@ -1255,33 +1301,39 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
   const float tall = std::tan(0.5f * camera.fovY), wide = tall * static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height);
   l.pixel = 2.0f * tall / static_cast<float>(swapchain.extent.height);
   l.angle = 0.64f * static_cast<float>(kTexelsPerCell) * 2.0f * tall / static_cast<float>(swapchain.extent.height) / std::sqrt(1.0f + wide * wide);
-  if (landSettings.wait) { // for pictures: everything at once, however long it takes
+  if (landSettings.wait || l.tick == 0) { // for pictures: everything at once, however long it takes; and as the last of loading, for a while
+    const double most = landSettings.wait ? 60000.0 : 3000.0;
     check(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle");
     const Clock::time_point start = Clock::now();
     l.perStep = 48;
+    l.loading = true;
     uint32_t calm = 0;
-    while (calm < 3 && since(start) < 60000.0) {
+    while (calm < 3 && since(start) < most) {
       ++l.tick;
       submitNow([&](VkCommandBuffer now) { l.step(now, l.tick - 1, frameSlot); });
       calm = l.settled ? calm + 1 : 0;
     }
+    l.loading = false;
   } else {
-    // As many squares as fit the time there is for them; more while much is missing.
+    // As many squares as fit the time there is for them, more time the softer the picture is. By
+    // what the last ones took: a square of rock costs three times as much as one of meadow, and
+    // the first few most of all.
+    const float budget = landSettings.budgetMs * (l.bare > 0 ? 3.0f : std::clamp(l.worst, 1.0f, 3.0f));
     for (uint32_t i = 0; i < passTimeCount; ++i) {
       const uint32_t asked = l.askedIn[(l.tick + 1) % kFramesInFlight];
-      if (std::strcmp(passTimes[i].name, "land") == 0 && asked >= 4) {
-        l.msPerTile = std::lerp(l.msPerTile, std::clamp(passTimes[i].ms / static_cast<float>(asked), 0.005f, 1.0f), 0.1f);
+      if (std::strcmp(passTimes[i].name, "land") == 0 && asked > 0) {
+        l.fits = passTimes[i].ms < budget ? std::max(l.fits, std::min(l.fits + 1.0f, static_cast<float>(asked) + 2.0f)) : l.fits * std::max(budget / passTimes[i].ms, 0.7f);
       }
     }
-    const float budget = l.worst > 3.0f || l.bare > 8 ? landSettings.budgetMs * 3.0f : landSettings.budgetMs;
-    l.perStep = std::clamp(static_cast<uint32_t>(budget / l.msPerTile), 2u, 64u);
+    l.fits = std::clamp(l.fits, 2.0f, 64.0f);
+    l.perStep = static_cast<uint32_t>(l.fits);
   }
   ++l.tick;
   const Clock::time_point start = Clock::now();
   l.step(cmd, l.tick > kFramesInFlight ? l.tick - kFramesInFlight : 0, frameSlot);
   l.stats.cpuMs = static_cast<float>(since(start));
   const float seen = landSettings.stands ? standsSeen() : 1e9f; // none: none painted either
-  const uint32_t whole = l.open.empty() && l.recordCount > 0 ? 1 : 0;
+  const uint32_t whole = std::ranges::all_of(l.shown, &LandStream::Shown::whole) ? 1 : 0;
   if (l.seen != seen || l.sway != plantsSway() || l.whole != whole) { // the far view paints what isn't there any more
     l.whole = whole;
     l.seen = seen;

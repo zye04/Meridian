@@ -277,17 +277,17 @@ std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, f
 // under the other is an edge, as rock has.
 RockPoint GroundCover::rockAt(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const {
   constexpr float kWays = 8.0f;
-  const HeightLevels::Point wide = heights.at(x, z, std::max(10.0f, cell));
+  const HeightLevels::Point wide = heights.at(x, z, std::max(8.0f, cell));
   const float turn = std::atan2(-wide.riseZ, -wide.riseX) / 6.2831853f * kWays, way = std::floor(turn + 0.5f), beside = turn - way;
   const float run = 1.0f / std::clamp(std::hypot(frame.broadX, frame.broadZ), 0.8f, 8.0f);
   const std::array<float, 2> dip = rock_->dip();
   RockPoint best;
   best.depth = -1e9f;
-  for (int k = 0; k < (std::abs(beside) > 0.27f ? 2 : 1); ++k) {
+  for (int k = 0; k < (std::abs(beside) > 0.34f ? 2 : 1); ++k) {
     const float angle = (way + (k == 0 ? 0.0f : std::copysign(1.0f, beside))) / kWays * 6.2831853f, ox = std::cos(angle), oz = std::sin(angle), ax = oz, az = -ox;
     const RockFace::Tilt tilt{dip[0] * ax + dip[1] * az, (dip[0] * ox + dip[1] * oz) * (x * ox + z * oz), run};
     RockPoint p = rock_->at(x * ax + z * az, frame.land, tilt, cell, memory);
-    p.depth -= k == 0 ? 0.0f : 3.0f * smooth(0.5f, 0.75f, 1.0f - std::abs(beside));
+    p.depth -= k == 0 ? 0.0f : 3.0f * smooth(0.5f, 0.68f, 1.0f - std::abs(beside));
     if (p.depth > best.depth) {
       best = p;
     }
@@ -299,7 +299,7 @@ RockPoint GroundCover::rockAt(float x, float z, const HeightLevels &heights, con
 GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const {
   Causes c = causes(x, z);
   c.altitude = frame.land;
-  const float bare = bareAt(0.5f * (c.steepness + std::atan(std::hypot(frame.broadX, frame.broadZ)) * 57.29578f), x, z, cell);
+  const float bare = bareAt(0.3f * c.steepness + 0.7f * std::atan(std::hypot(frame.broadX, frame.broadZ)) * 57.29578f, x, z, cell);
   std::array<float, kMost + 1> share = shares(c, bare, x, z, cell);
   if (bare > 0.98f) { // nothing else shows
     const RockPoint rock = rockAt(x, z, heights, frame, cell, memory);

@@ -250,8 +250,9 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     bool object = rayQueryGetIntersectionTypeEXT(query, true) !=
                   gl_RayQueryCommittedIntersectionNoneEXT;
     float objectT = object ? rayQueryGetIntersectionTEXT(query, true) : tMax;
-    // Where tiles cover the land, nothing else of it lies before them.
-    float terrainT = object && landWhole() ? -1.0 : terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
+    // Where tiles cover the land there is nothing else of it. (They lie a little under or over its
+    // map: a ray that leaves them for the sky would meet that from below.)
+    float terrainT = landWhole() ? -1.0 : terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
     if (terrainT >= 0.0 && terrainT < objectT) {
         hit.hit = true;
         hit.terrain = true;
