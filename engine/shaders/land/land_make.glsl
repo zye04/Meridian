@@ -26,12 +26,13 @@ struct GroundLayer {
     float steepness[4];
     float debris[4];
     float water[4];
+    float stream[4];
     float altitude[4];
 };
 layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer LandMake {
     uvec2 beds;    // Floats, 8 a bed: bottom, thickness, back, thin, tint (3), 0
     uvec2 loud;    // Floats: what catches the eye in the worn scan, summed over 2 x 2 squares
-    uvec2 causes;  // Uints: steepness (10 bits, of 90 degrees), debris (11), water (11)
+    uvec2 causes;  // Uints: steepness (of 90 degrees), debris, water, stream, 8 bits each
     uint heightTexture; // the terrain's own, bindless
     uint spareTexture;
     uvec2 bands;   // Floats, 4 a band, as LandLook's
@@ -299,15 +300,15 @@ RockPoint rockAt(float x, float y, vec2 tilt, float cell) {
 
 float within(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
 
-vec3 causesAt(vec2 xz) { // steepness in degrees, debris, water
+vec4 causesAt(vec2 xz) { // steepness in degrees, debris, water, stream
     vec2 size = vec2(make.causesWidth, make.causesHeight);
     vec2 at = clamp(xz / make.causesSpacing + 0.5 * size - 0.5, vec2(0.0), size - 1.001);
     uvec2 corner = uvec2(at);
     vec2 f = at - vec2(corner);
-    vec3 sum = vec3(0.0);
+    vec4 sum = vec4(0.0);
     for (uint k = 0u; k < 4u; ++k) {
         uint t = Uints(make.causes).v[(corner.y + (k >> 1u)) * make.causesWidth + corner.x + (k & 1u)];
-        sum += vec3(float(t & 1023u) * (90.0 / 1023.0), float((t >> 10u) & 2047u) / 2047.0, float(t >> 21u) / 2047.0) *
+        sum += unpackUnorm4x8(t) * vec4(90.0, 1.0, 1.0, 1.0) *
                (((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y));
     }
     return sum;
@@ -361,15 +362,15 @@ struct GroundPoint {
 
 // GroundCover::at()
 GroundPoint groundAt(vec2 p, float land, float cell) {
-    vec3 c = causesAt(p);
+    vec4 c = causesAt(p);
     float tongues = layers(p.x * 0.026, p.y * 0.026, 301u, 3), patches = layers(p.x * 0.17, p.y * 0.17, 302u, 3), rim = layers(p.x * 1.3, p.y * 1.3, 303u, 2);
     float steepness = c.x + 3.0 * patches + 1.5 * rim, debris = c.y + 0.14 * tongues + 0.12 * patches + 0.05 * rim;
-    float water = c.z + 0.08 * tongues + 0.05 * patches, altitude = land + 60.0 * tongues;
+    float water = c.z + 0.08 * tongues + 0.05 * patches, altitude = land + 60.0 * tongues, stream = c.w + 0.10 * patches + 0.06 * rim;
     float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], steepness), rest = 1.0 - bare;
     float share[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = int(make.layerCount) - 1; i >= 0; --i) {
         float s = i == 0 ? 1.0 : within(make.layers[i].steepness, steepness) * within(make.layers[i].debris, debris) *
-                                 within(make.layers[i].water, water) * within(make.layers[i].altitude, altitude);
+                                 within(make.layers[i].water, water) * within(make.layers[i].stream, stream) * within(make.layers[i].altitude, altitude);
         share[i] = rest * s;
         rest -= share[i];
     }

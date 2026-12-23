@@ -75,27 +75,56 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
 // Lets rubble and water run down the land, from the highest place to the lowest: each
 // passes on what it doesn't keep to its lower neighbours, more to the steeper way.
 void GroundCover::flow(const std::vector<float> &heights) {
-  std::vector<uint32_t> order(heights.size());
-  std::iota(order.begin(), order.end(), 0u);
-  { // sorted in slices, then merged
-    constexpr size_t kSlices = 16;
-    const size_t each = order.size() / kSlices + 1;
-    const auto higher = [&](uint32_t a, uint32_t b) { return heights[a] > heights[b]; };
-    const auto end = [&](size_t s) { return order.begin() + static_cast<ptrdiff_t>(std::min(s * each, order.size())); };
-    inParallel(kSlices, [&](int s) { std::sort(end(static_cast<size_t>(s)), end(static_cast<size_t>(s) + 1), higher); });
-    for (size_t run = 1; run < kSlices; run *= 2) {
-      inParallel(static_cast<int>(kSlices / (2 * run)), [&](int k) {
-        const size_t first = static_cast<size_t>(k) * 2 * run;
-        std::inplace_merge(end(first), end(first + run), end(first + 2 * run), higher);
-      });
+  // The land is flooded from its edge, always the lowest place next: each is reached from the
+  // one its water leaves by, out of every pit over its lowest rim.
+  constexpr uint32_t kLevels = 1u << 19, kNone = ~0u;
+  const auto [least, most] = std::ranges::minmax(heights);
+  const float perMetre = static_cast<float>(kLevels - 1) / std::max(most - least, 1.0f);
+  std::vector<uint32_t> level(heights.size()), next(heights.size(), kNone), leaves(heights.size(), kNone), head(kLevels, kNone), tail(kLevels, kNone), order;
+  std::vector<uint8_t> reached(heights.size(), 0);
+  inParallel(static_cast<int>(height_), [&](int row) {
+    for (size_t k = static_cast<size_t>(row) * width_; k < static_cast<size_t>(row + 1) * width_; ++k) {
+      level[k] = static_cast<uint32_t>((heights[k] - least) * perMetre);
+    }
+  });
+  order.reserve(heights.size());
+  const auto reach = [&](uint32_t place, uint32_t from, uint32_t atLeast) {
+    reached[place] = 1;
+    leaves[place] = from;
+    const uint32_t l = level[place] = std::max(level[place], atLeast);
+    (head[l] == kNone ? head[l] : next[tail[l]]) = place;
+    tail[l] = place;
+  };
+  for (uint32_t k = 0; k < heights.size(); ++k) {
+    const uint32_t i = k % width_, row = k / width_;
+    if (i == 0 || row == 0 || i == width_ - 1 || row == height_ - 1) {
+      reach(k, kNone, 0);
     }
   }
+  constexpr std::array<std::array<int, 2>, 8> kAround{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}}};
+  const auto beside = [&](uint32_t place, size_t n) {
+    const int a = static_cast<int>(place % width_) + kAround[n][0], b = static_cast<int>(place / width_) + kAround[n][1];
+    return a < 0 || b < 0 || a >= static_cast<int>(width_) || b >= static_cast<int>(height_) ? kNone : static_cast<uint32_t>(b) * width_ + static_cast<uint32_t>(a);
+  };
+  for (uint32_t l = 0; l < kLevels; ++l) {
+    while (head[l] != kNone) {
+      const uint32_t place = head[l];
+      head[l] = next[place];
+      order.push_back(place);
+      for (size_t n = 0; n < kAround.size(); ++n) {
+        if (const uint32_t to = beside(place, n); to != kNone && !reached[to]) {
+          reach(to, place, l);
+        }
+      }
+    }
+  }
+  next = {};
+  std::ranges::reverse(order); // from the highest place down
   std::vector<float> water(heights.size(), 1.0f), rubble(heights.size(), 0.0f);
   debris_.assign(heights.size(), 0.0f);
   water_.assign(heights.size(), 0.0f);
-  constexpr std::array<std::array<int, 2>, 8> kAround{{{1, 0}, {-1, 0}, {0, 1}, {0, -1}, {1, 1}, {-1, 1}, {1, -1}, {-1, -1}}};
+  std::vector<float> run(heights.size(), 1.0f); // all of a place's water one way, for the streams
   for (const uint32_t place : order) {
-    const int i = static_cast<int>(place % width_), j = static_cast<int>(place / width_);
     const float steep = steepness_[place];
     const float moving = rubble[place] + smooth(recipe_.rockSteepness[0], recipe_.rockSteepness[1], steep);
     const float stays = 0.05f + 0.30f * (1.0f - smooth(recipe_.rest[0], recipe_.rest[1], steep)); // of it, in one cell
@@ -104,30 +133,60 @@ void GroundCover::flow(const std::vector<float> &heights) {
     const float slope = std::max(std::tan(steep / 57.29578f), 0.02f);
     water_[place] = std::log(water[place] * spacing_ / slope); // the topographic wetness index
     std::array<float, 8> share{};
-    float sum = 0.0f;
+    float sum = 0.0f, steepest = 0.0f;
+    uint32_t way = leaves[place];
     for (size_t n = 0; n < kAround.size(); ++n) {
-      const int a = i + kAround[n][0], b = j + kAround[n][1];
-      if (a < 0 || b < 0 || a >= static_cast<int>(width_) || b >= static_cast<int>(height_)) {
+      const uint32_t to = beside(place, n);
+      if (to == kNone || level[to] >= level[place]) {
         continue;
       }
-      const float fall = (heights[place] - heights[static_cast<size_t>(b) * width_ + a]) / (n < 4 ? 1.0f : 1.41421f);
+      const float fall = static_cast<float>(level[place] - level[to]) / perMetre / (n < 4 ? 1.0f : 1.41421f);
+      if (fall > steepest) {
+        steepest = fall;
+        way = to;
+      }
       if (fall > 0.0f) {
         share[n] = std::pow(fall, 1.3f);
         sum += share[n];
       }
     }
-    if (sum <= 0.0f) {
+    if (way == kNone) {
+      continue; // off the map
+    }
+    run[way] += run[place];
+    if (sum <= 0.0f) { // out of a pit
+      water[way] += water[place];
+      rubble[way] += moving - kept;
       continue;
     }
     for (size_t n = 0; n < kAround.size(); ++n) {
       if (share[n] > 0.0f) {
-        const size_t to = static_cast<size_t>(j + kAround[n][1]) * width_ + static_cast<size_t>(i + kAround[n][0]);
+        const uint32_t to = beside(place, n);
         water[to] += water[place] * share[n] / sum;
         rubble[to] += (moving - kept) * share[n] / sum;
       }
     }
   }
-  // Both as shares, smoothed over a few cells: neither ends at a cell's edge.
+  // Streams are as wide as what they drain makes them.
+  stream_.assign(heights.size(), 0.0f);
+  const float squareKm = spacing_ * spacing_ * 1e-6f;
+  for (const uint32_t place : order) {
+    const float drains = run[place] * squareKm;
+    if (drains < recipe_.streamFrom) {
+      continue;
+    }
+    const float half = std::max(0.5f * recipe_.streamWidth * std::pow(drains, 0.42f), 0.6f * spacing_);
+    const int far = static_cast<int>(2.0f * half / spacing_) + 1;
+    const int i = static_cast<int>(place % width_), j = static_cast<int>(place / width_);
+    for (int b = std::max(j - far, 0); b <= std::min(j + far, static_cast<int>(height_) - 1); ++b) {
+      for (int a = std::max(i - far, 0); a <= std::min(i + far, static_cast<int>(width_) - 1); ++a) {
+        const float away = spacing_ * std::hypot(static_cast<float>(a - i), static_cast<float>(b - j));
+        float &there = stream_[static_cast<size_t>(b) * width_ + static_cast<size_t>(a)];
+        there = std::max(there, clamp01((2.0f - away / half) / 1.5f));
+      }
+    }
+  }
+  // As shares, smoothed over a few cells: nothing ends at a cell's edge.
   const auto settle = [&](std::vector<float> &map, auto &&share) {
     std::vector<float> out(map.size());
     inParallel(static_cast<int>(height_), [&](int j) {
@@ -148,6 +207,18 @@ void GroundCover::flow(const std::vector<float> &heights) {
   };
   settle(debris_, [](float kept) { return 1.0f - std::exp(-kept / 0.35f); });
   settle(water_, [](float index) { return smooth(5.0f, 11.0f, index); });
+  settle(stream_, [](float near) { return near; });
+  // The GPU has them in 256 steps: the same here.
+  for (std::vector<float> *map : {&debris_, &water_, &stream_}) {
+    inParallel(static_cast<int>(height_), [&](int j) {
+      for (size_t k = static_cast<size_t>(j) * width_; k < static_cast<size_t>(j + 1) * width_; ++k) {
+        (*map)[k] = std::round(clamp01((*map)[k]) * 255.0f) / 255.0f;
+      }
+    });
+  }
+  for (float &steep : steepness_) {
+    steep = std::round(steep * (255.0f / 90.0f)) * (90.0f / 255.0f);
+  }
 }
 
 float GroundCover::bilinear(const std::vector<float> &map, float x, float z) const {
@@ -160,14 +231,14 @@ float GroundCover::bilinear(const std::vector<float> &map, float x, float z) con
 }
 
 GroundCover::Causes GroundCover::causes(float x, float z) const {
-  return {bilinear(steepness_, x, z), bilinear(debris_, x, z), bilinear(water_, x, z), bilinear(altitude_, x, z)};
+  return {bilinear(steepness_, x, z), bilinear(debris_, x, z), bilinear(water_, x, z), bilinear(stream_, x, z), bilinear(altitude_, x, z)};
 }
 
 std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, float x, float z) const {
   // Nothing on land ends along a line: tongues, then patches, then a ragged rim.
   const float tongues = layers(x * 0.026f, z * 0.026f, 301, 3), patches = layers(x * 0.17f, z * 0.17f, 302, 3), rim = layers(x * 1.3f, z * 1.3f, 303, 2);
   const float steepness = c.steepness + 3.0f * patches + 1.5f * rim, debris = c.debris + 0.14f * tongues + 0.12f * patches + 0.05f * rim;
-  const float water = c.water + 0.08f * tongues + 0.05f * patches, altitude = c.altitude + 60.0f * tongues;
+  const float water = c.water + 0.08f * tongues + 0.05f * patches, altitude = c.altitude + 60.0f * tongues, stream = c.stream + 0.10f * patches + 0.06f * rim;
   std::array<float, kMost + 1> out{};
   float left = 1.0f;
   const float rock = smooth(recipe_.rockSteepness[0], recipe_.rockSteepness[1], steepness);
@@ -175,7 +246,7 @@ std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, f
   left -= rock;
   for (size_t i = layers_.size(); i-- > 0;) {
     const GroundLayer &r = layers_[i].recipe;
-    const float share = i == 0 ? 1.0f : within(r.steepness, steepness) * within(r.debris, debris) * within(r.water, water) * within(r.altitude, altitude);
+    const float share = i == 0 ? 1.0f : within(r.steepness, steepness) * within(r.debris, debris) * within(r.water, water) * within(r.stream, stream) * within(r.altitude, altitude);
     out[i] = left * share;
     left -= out[i];
   }
@@ -304,7 +375,7 @@ std::vector<uint32_t> GroundCover::causeTexels() const {
   std::vector<uint32_t> out(steepness_.size());
   for (size_t k = 0; k < out.size(); ++k) {
     const auto pack = [](float v, float most) { return static_cast<uint32_t>(std::lround(clamp01(v) * most)); };
-    out[k] = pack(steepness_[k] / 90.0f, 1023.0f) | pack(debris_[k], 2047.0f) << 10 | pack(water_[k], 2047.0f) << 21;
+    out[k] = pack(steepness_[k] / 90.0f, 255.0f) | pack(debris_[k], 255.0f) << 8 | pack(water_[k], 255.0f) << 16 | pack(stream_[k], 255.0f) << 24;
   }
   return out;
 }
@@ -315,7 +386,7 @@ std::vector<uint32_t> GroundCover::farColours() const {
     for (uint32_t i = 0; i < width_; ++i) {
       const size_t k = static_cast<size_t>(j) * width_ + i;
       const float x = (static_cast<float>(i) - 0.5f * static_cast<float>(width_) + 0.5f) * spacing_, z = (static_cast<float>(j) - 0.5f * static_cast<float>(height_) + 0.5f) * spacing_;
-      const Causes c{steepness_[k], debris_[k], water_[k], altitude_[k]};
+      const Causes c{steepness_[k], debris_[k], water_[k], stream_[k], altitude_[k]};
       const std::array<float, kMost + 1> share = shares(c, x, z);
       Vec3 colour;
       float sum = 1e-4f;

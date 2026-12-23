@@ -460,6 +460,7 @@ void LandStream::makeGpuData() {
     std::ranges::copy(layer.recipe.steepness, to.steepness);
     std::ranges::copy(layer.recipe.debris, to.debris);
     std::ranges::copy(layer.recipe.water, to.water);
+    std::ranges::copy(layer.recipe.stream, to.stream);
     std::ranges::copy(layer.recipe.altitude, to.altitude);
   }
   make = give(&data, sizeof(data));

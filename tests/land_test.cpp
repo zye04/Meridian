@@ -1,4 +1,5 @@
 #include <doctest/doctest.h>
+#include <meridian/terrain/ground_cover.h>
 #include <meridian/terrain/land_tiles.h>
 #include <meridian/terrain/stone.h>
 
@@ -171,6 +172,51 @@ TEST_CASE("land: rock is the same whenever it is asked for") {
     CHECK(a.colour.x >= 0.0f);
     CHECK(a.colour.x < 1.0f);
   }
+}
+
+TEST_CASE("land: a stream finds its way out of a pit") {
+  const auto dir = std::filesystem::temp_directory_path() / "meridian_ground_test";
+  std::filesystem::create_directories(dir);
+  {
+    std::ofstream(dir / "rock.json") << R"({"scan": "flat.surface"})";
+    std::ofstream(dir / "land.ground.json") << R"({"rock": "rock.json", "streamFrom": 0.1, "layers": [{"surface": "flat.surface"}, {"surface": "flat.surface", "stream": [0.3, 0.5, 9, 10]}]})";
+    std::ofstream scan(dir / "flat.surface", std::ios::binary);
+    const uint32_t size = 64;
+    const float metres = 1.0f;
+    scan.write("MSF1", 4);
+    scan.write(reinterpret_cast<const char *>(&size), 4);
+    scan.write(reinterpret_cast<const char *>(&metres), 4);
+    for (uint32_t i = 0; i < size * size; ++i) {
+      const float texel[4] = {0.2f, 0.15f, 0.1f, 0.001f * static_cast<float>(i % 7)};
+      scan.write(reinterpret_cast<const char *>(texel), sizeof(texel));
+    }
+  }
+  // A valley that falls to the south, with a hole of 6 m in its floor and a bar behind it.
+  constexpr uint32_t kSize = 256;
+  std::vector<float> heights;
+  for (uint32_t j = 0; j < kSize; ++j) {
+    for (uint32_t i = 0; i < kSize; ++i) {
+      const float x = 4.0f * (static_cast<float>(i) - 127.5f), z = 4.0f * (static_cast<float>(j) - 127.5f), hole = std::hypot(x, z) / 30.0f;
+      heights.push_back(300.0f + 0.25f * std::abs(x) - 0.06f * z - 6.0f * std::exp(-hole * hole) + 3.0f * std::exp(-std::pow((z - 60.0f) / 12.0f, 2.0f)));
+    }
+  }
+  const Heightfield land = quantizeHeightfield(heights, kSize, kSize, 4.0f);
+  const GroundCover cover(land, dir / "land.ground.json", landRock(land, dir / "rock.json"));
+  for (float z = -100.0f; z < 480.0f; z += 4.0f) { // through the hole, over the bar, and on
+    float best = 0.0f;
+    for (float x = -40.0f; x <= 40.0f; x += 2.0f) {
+      best = std::max(best, cover.causes(x, z).stream);
+    }
+    CHECK(best > 0.4f); // the bed begins at less than half of that
+  }
+  CHECK(cover.causes(300.0f, 0.0f).stream == 0.0f);
+  // What the GPU gets is what the CPU has.
+  const std::vector<uint32_t> texels = cover.causeTexels();
+  REQUIRE(texels.size() == size_t{cover.farWidth()} * cover.farHeight());
+  const uint32_t row = cover.farHeight() * 3 / 4, column = cover.farWidth() / 2;
+  const float x = (static_cast<float>(column) - 0.5f * static_cast<float>(cover.farWidth()) + 0.5f) * cover.farSpacing(), z = (static_cast<float>(row) - 0.5f * static_cast<float>(cover.farHeight()) + 0.5f) * cover.farSpacing();
+  CHECK(static_cast<float>(texels[size_t{row} * cover.farWidth() + column] >> 24) / 255.0f == doctest::Approx(cover.causes(x, z).stream).epsilon(0.01));
+  std::filesystem::remove_all(dir);
 }
 
 TEST_CASE("land: stones are closed bodies that look outward") {

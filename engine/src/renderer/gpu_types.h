@@ -1231,7 +1231,7 @@ constexpr uint32_t kMaxLandTiles = 1u << 14;
 // kStandMeshes, and its mesh. Must match common.glsl.
 constexpr uint32_t kStandBase = kLandBase + kMaxLandTiles;
 constexpr uint32_t kStandMeshes = 1u << 14;
-constexpr uint32_t kMaxStands = 1u << 16;
+constexpr uint32_t kMaxStands = 1u << 17;
 static_assert(kStandBase + kStandMeshes * 255 <= (1u << 24));
 // Must match LandTile in common.glsl.
 struct GpuLandTile {
@@ -1268,9 +1268,12 @@ static_assert(sizeof(GpuLandLook) == 72);
 struct GpuStand {
   float every = 1, often = 1, low = 1, high = 1, seen = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
   uint32_t firstMesh = 0, meshCount = 0;
-  float steepness[4] = {}, debris[4] = {}, water[4] = {}, altitude[4] = {};
+  uint32_t levels = 1;
+  float fine = 4;
+  uint32_t spare[2] = {};
+  float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
 };
-static_assert(sizeof(GpuStand) == 112);
+static_assert(sizeof(GpuStand) == 144);
 struct GpuStandMesh {
   std::array<std::array<float, 4>, 3> rows{};
   VkDeviceAddress structure = 0;
@@ -1296,9 +1299,9 @@ struct GpuMadeSurface {
 struct GpuGroundLayer {
   GpuMadeSurface scan;
   float piece = 1, relief = 1, rockColour = 0, damp = 1, low = 0, spread = 1, spare[2] = {};
-  float steepness[4] = {}, debris[4] = {}, water[4] = {}, altitude[4] = {};
+  float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
 };
-static_assert(sizeof(GpuGroundLayer) == 112);
+static_assert(sizeof(GpuGroundLayer) == 128);
 struct GpuLandMake {
   VkDeviceAddress beds = 0, loud = 0, causes = 0;
   uint32_t heightTexture = 0, spareTexture = 0;
@@ -1316,7 +1319,7 @@ struct GpuLandMake {
   uint32_t bandCount = 0, layerCount = 0, spare[2] = {};
   GpuGroundLayer layers[8];
 };
-static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 112);
+static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 128);
 struct GpuLandJob {
   VkDeviceAddress scratch = 0, corners = 0, texels = 0, sheet = 0;
   float x = 0, y = 0, cell = 0, start = 0, middle[3] = {}, along[2] = {};

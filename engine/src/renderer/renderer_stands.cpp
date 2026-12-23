@@ -73,9 +73,12 @@ void Renderer::setStands(const std::filesystem::path &path) {
     to.clump = kind.clump[0];
     to.clumped = kind.clump[1];
     to.firstMesh = static_cast<uint32_t>(meshes.size());
+    to.levels = static_cast<uint32_t>(std::max(kind.levels, 1));
+    to.fine = kind.fine;
     std::ranges::copy(kind.steepness, to.steepness);
     std::ranges::copy(kind.debris, to.debris);
     std::ranges::copy(kind.water, to.water);
+    std::ranges::copy(kind.stream, to.stream);
     std::ranges::copy(kind.altitude, to.altitude);
     for (size_t i = 0; i < model.drawItems.size(); ++i) {
       if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
@@ -104,6 +107,9 @@ void Renderer::setStands(const std::filesystem::path &path) {
       }
       one.customIndex = (kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index) | mask << 24;
       ++to.meshCount;
+    }
+    if (to.meshCount % to.levels != 0) {
+      throw std::runtime_error(file.string() + ": its shapes don't all have " + std::to_string(to.levels) + " levels");
     }
     if (to.meshCount > 0) {
       stands.push_back(to);

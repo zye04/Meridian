@@ -36,6 +36,7 @@ struct GroundLayer {
   CauseRange steepness = kAnyCause; // degrees
   CauseRange debris = kAnyCause;    // fallen rock, 0 to 1
   CauseRange water = kAnyCause;     // 0 to 1
+  CauseRange stream = kAnyCause;    // 1 in a stream's middle, two thirds at its edge, 0 half its width further
   CauseRange altitude = kAnyCause;  // m
 };
 
@@ -44,6 +45,8 @@ struct GroundLayer {
 struct GroundStand {
   std::string models;       // a glTF, beside this file
   std::vector<int> only;    // which of its meshes; none: all
+  int levels = 1;           // so many of them in a row are one shape, ever simpler
+  float fine = 4.0f;        // the first is for places nearer than so many times its size, m; the next to twice as far
   float every = 1.0f;       // the squares' width, m
   float often = 1.0f;       // the share of them that has one, where everything suits it
   std::array<float, 2> size{1.0f, 1.0f}; // times the model's own; most are small
@@ -55,13 +58,15 @@ struct GroundStand {
   std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
   float vary = 0.0f;        // from one to the next, times its brightness
   float grain = 0.0f;       // it is of the rock: what is finer than this, m at size 1, comes from the rock's scan
-  CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, altitude = kAnyCause;
+  CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
 };
 
 struct GroundRecipe {
   std::string rock;                          // the bare rock's recipe
   std::array<float, 2> rockSteepness{45.0f, 57.0f}; // where it comes through, degrees
   std::array<float, 2> rest{24.0f, 38.0f};   // rubble rests under the first, slides on over the second
+  float streamFrom = 0.4f;                   // a stream runs from where so much land drains, square km
+  float streamWidth = 2.4f;                  // and is so wide where one does, m
   std::vector<GroundLayer> layers;           // each lies on those before it; the first is everywhere
   std::vector<GroundStand> stands;
 };
@@ -79,7 +84,7 @@ public:
   GroundCover(const Heightfield &land, const std::filesystem::path &path, std::shared_ptr<const RockFace> rock);
 
   struct Causes {
-    float steepness, debris, water, altitude;
+    float steepness, debris, water, stream, altitude;
   };
   Causes causes(float x, float z) const;
   // `altitude`: of the smooth land there.
@@ -96,7 +101,7 @@ public:
   uint32_t farHeight() const { return height_; }
   float farSpacing() const { return spacing_; }
 
-  // For land_make.glsl: steepness (10 bits, of 90 degrees), debris and water (11 each), laid
+  // For land_make.glsl: steepness (of 90 degrees), debris, water and stream, 8 bits each, laid
   // out as farColours().
   std::vector<uint32_t> causeTexels() const;
   struct Layer {
@@ -119,7 +124,7 @@ private:
   std::vector<Layer> layers_;
   uint32_t width_ = 0, height_ = 0;
   float spacing_ = 2.0f;
-  std::vector<float> steepness_, debris_, water_, altitude_;
+  std::vector<float> steepness_, debris_, water_, stream_, altitude_;
 };
 
 } // namespace meridian
