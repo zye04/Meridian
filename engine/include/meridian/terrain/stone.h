@@ -21,14 +21,14 @@ struct StoneMesh {
   std::vector<StoneVertex> vertices; // the longest side is about 1 m; y across the beds
   std::vector<uint32_t> indices;
 };
-// Several stones that share a picture: colour (linear), and the finer directions as x, y, z
+// Several stones, each `levels` times in a row, ever simpler. They share a picture: colour (linear), and the finer directions as x, y, z
 // along the tangent, the bitangent and the normal.
 struct StoneSet {
   std::vector<StoneMesh> stones;
   uint32_t width = 0, height = 0;
   std::vector<Vec3> colour, normal;
 };
-// `side`: texels along the picture. `cells`: along a stone's longest side.
-StoneSet makeStones(const RockFace &rock, uint32_t seed, int count, uint32_t side, int cells = 56);
+// `side`: texels along the picture. `cells`: along a stone's longest side; half as many a level.
+StoneSet makeStones(const RockFace &rock, uint32_t seed, int count, uint32_t side, int cells = 56, int levels = 1);
 
 } // namespace meridian

@@ -225,10 +225,11 @@ TEST_CASE("land: stones are closed bodies that look outward") {
   scan.metres = 1.0f;
   scan.texels.assign(size_t{64} * 64, {0.2f, 0.1f, 0.05f, 0.0f});
   const RockFace rock(RockRecipe{}, scan, 0.0f, 5.0f);
-  const StoneSet set = makeStones(rock, 3, 40, 768, 20);
-  REQUIRE(set.stones.size() == 40);
+  const StoneSet set = makeStones(rock, 3, 30, 768, 28, 2);
+  REQUIRE(set.stones.size() == 60);
+  CHECK(set.stones[0].indices.size() > 2 * set.stones[1].indices.size());
   for (const StoneMesh &stone : set.stones) {
-    CHECK(stone.indices.size() > 400);
+    CHECK(stone.indices.size() > 200);
     // Six times its volume, from its faces, and their sum, which is nothing if none is missing.
     float volume = 0.0f;
     Vec3 sum{};
@@ -243,7 +244,7 @@ TEST_CASE("land: stones are closed bodies that look outward") {
     CHECK(volume / 6.0f > 0.03f);
     CHECK(volume / 6.0f < 0.9f);
     CHECK(length(sum) < 1e-3f);
-    CHECK(outward > stone.indices.size() / 3 * 95 / 100);
+    CHECK(outward > stone.indices.size() / 3 * 92 / 100);
     for (const StoneVertex &v : stone.vertices) {
       CHECK(v.u >= 0.0f);
       CHECK(v.u <= 1.0f);

@@ -713,9 +713,9 @@ int main(int argc, char **argv) {
     }
     return failed == 0 ? 0 : 1;
   }
-  if (argc == 7 && std::strcmp(argv[1], "--stones") == 0) {
+  if (argc == 9 && std::strcmp(argv[1], "--stones") == 0) { // recipe, output, seed, count, texels, cells, levels
     try {
-      meridian::cook::cookStones(argv[2], argv[3], static_cast<uint32_t>(std::stoul(argv[4])), std::stoi(argv[5]), static_cast<uint32_t>(std::stoul(argv[6])));
+      meridian::cook::cookStones(argv[2], argv[3], static_cast<uint32_t>(std::stoul(argv[4])), std::stoi(argv[5]), static_cast<uint32_t>(std::stoul(argv[6])), std::stoi(argv[7]), std::stoi(argv[8]));
     } catch (const std::exception &error) {
       std::fprintf(stderr, "error: %s\n", error.what());
       return 1;

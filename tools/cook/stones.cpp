@@ -23,10 +23,10 @@ void save(const std::filesystem::path &path, const void *data, size_t bytes) {
 
 } // namespace
 
-void cookStones(const std::filesystem::path &recipePath, const std::filesystem::path &output, uint32_t seed, int count, uint32_t side) {
+void cookStones(const std::filesystem::path &recipePath, const std::filesystem::path &output, uint32_t seed, int count, uint32_t side, int cells, int levels) {
   const RockRecipe recipe = loadRockRecipe(recipePath);
   const RockFace rock(recipe, loadSurfaceScan(recipePath.parent_path() / recipe.scan), 0.0f, 20.0f);
-  const StoneSet set = makeStones(rock, seed, count, side);
+  const StoneSet set = makeStones(rock, seed, count, side, cells, levels);
   const std::string name = output.stem().string();
   basisu::basisu_encoder_init();
   basisu::job_pool jobs(std::max(1u, std::thread::hardware_concurrency()));

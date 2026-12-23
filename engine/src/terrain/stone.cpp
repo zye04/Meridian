@@ -3,6 +3,7 @@
 #include "placed_noise.h"
 
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 
 namespace meridian {
@@ -201,11 +202,12 @@ constexpr float kAround = 0.62f; // half of what a stone may fill, m
 
 // Points in the cells the surface passes, moved onto it; four of them around every edge it cuts.
 void layMesh(const Shape &shape, int cells, StoneMesh &mesh, std::vector<uint8_t> &sides) {
-  const float cell = 2.0f * kAround / static_cast<float>(cells);
+  // With an empty cell and a half around it: no edge out there is looked at.
+  const float around = kAround / (1.0f - 3.0f / static_cast<float>(cells)), cell = 2.0f * around / static_cast<float>(cells);
   const int n = cells + 1;
   std::vector<float> field(static_cast<size_t>(n) * n * n);
   const auto at = [&](int x, int y, int z) -> float & { return field[(static_cast<size_t>(z) * n + y) * n + x]; };
-  const auto place = [&](float x, float y, float z) { return Vec3{x * cell - kAround, y * cell - kAround, z * cell - kAround}; };
+  const auto place = [&](float x, float y, float z) { return Vec3{x * cell - around, y * cell - around, z * cell - around}; };
   inParallel(n, [&](int z) {
     for (int y = 0; y < n; ++y) {
       for (int x = 0; x < n; ++x) {
@@ -307,7 +309,7 @@ void layMesh(const Shape &shape, int cells, StoneMesh &mesh, std::vector<uint8_t
 
 } // namespace
 
-StoneSet makeStones(const RockFace &rock, uint32_t seed, int count, uint32_t side, int cells) {
+StoneSet makeStones(const RockFace &rock, uint32_t seed, int count, uint32_t side, int cells, int levels) {
   StoneSet set;
   set.width = set.height = side;
   set.colour.assign(size_t{side} * side, rock.meanColour());
@@ -321,19 +323,23 @@ StoneSet makeStones(const RockFace &rock, uint32_t seed, int count, uint32_t sid
   }
   for (int s = 0; s < count; ++s) {
     const Shape shape(rock, mixKeys(seed, static_cast<uint32_t>(s), 4711));
-    StoneMesh &mesh = set.stones.emplace_back();
-    std::vector<uint8_t> sides;
-    layMesh(shape, cells, mesh, sides);
+    std::vector<StoneMesh> meshes(static_cast<size_t>(levels));
+    std::vector<std::vector<uint8_t>> sidesOf(meshes.size());
+    for (size_t l = 0; l < meshes.size(); ++l) {
+      layMesh(shape, cells >> l, meshes[l], sidesOf[l]);
+    }
     for (size_t k = 0; k < kSides.size(); ++k) {
       const Side &from = kSides[k];
       float left = 1e9f, right = -1e9f, top = 1e9f, bottom = -1e9f;
-      for (size_t i = 0; i < sides.size(); ++i) {
-        if (sides[i] == k) {
-          const float u = dot(mesh.vertices[i].position, from.right), v = dot(mesh.vertices[i].position, from.down);
-          left = std::min(left, u);
-          right = std::max(right, u);
-          top = std::min(top, v);
-          bottom = std::max(bottom, v);
+      for (size_t l = 0; l < meshes.size(); ++l) { // all levels fit into it
+        for (size_t i = 0; i < sidesOf[l].size(); ++i) {
+          if (sidesOf[l][i] == k) {
+            const float u = dot(meshes[l].vertices[i].position, from.right), v = dot(meshes[l].vertices[i].position, from.down);
+            left = std::min(left, u);
+            right = std::max(right, u);
+            top = std::min(top, v);
+            bottom = std::max(bottom, v);
+          }
         }
       }
       if (right <= left || bottom <= top) {
@@ -344,12 +350,14 @@ StoneSet makeStones(const RockFace &rock, uint32_t seed, int count, uint32_t sid
       const int x0 = (s % across * 2 + static_cast<int>(k) % 2) * wide, y0 = (s / across * 3 + static_cast<int>(k) / 2) * high;
       const auto innerWide = static_cast<float>(wide - 2 * kBorder), innerHigh = static_cast<float>(high - 2 * kBorder);
       const float stepX = (turned ? bottom - top : right - left) / innerWide, stepY = (turned ? right - left : bottom - top) / innerHigh;
-      for (size_t i = 0; i < sides.size(); ++i) {
-        if (sides[i] == k) {
-          StoneVertex &v = mesh.vertices[i];
-          const float u = dot(v.position, from.right) - left, w = dot(v.position, from.down) - top;
-          v.u = (static_cast<float>(x0 + kBorder) + (turned ? w : u) / stepX) / static_cast<float>(side);
-          v.v = (static_cast<float>(y0 + kBorder) + (turned ? u : w) / stepY) / static_cast<float>(side);
+      for (size_t l = 0; l < meshes.size(); ++l) {
+        for (size_t i = 0; i < sidesOf[l].size(); ++i) {
+          if (sidesOf[l][i] == k) {
+            StoneVertex &v = meshes[l].vertices[i];
+            const float u = dot(v.position, from.right) - left, w = dot(v.position, from.down) - top;
+            v.u = (static_cast<float>(x0 + kBorder) + (turned ? w : u) / stepX) / static_cast<float>(side);
+            v.v = (static_cast<float>(y0 + kBorder) + (turned ? u : w) / stepY) / static_cast<float>(side);
+          }
         }
       }
       const float fine = 0.5f * (stepX + stepY), coarse = 2.0f * kAround / static_cast<float>(cells);
@@ -379,6 +387,7 @@ StoneSet makeStones(const RockFace &rock, uint32_t seed, int count, uint32_t sid
         }
       });
     }
+    std::ranges::move(meshes, std::back_inserter(set.stones));
   }
   // Texels nothing was seen in take their neighbours', so that smaller pictures stay clean.
   for (int reach = 0; reach < 24; ++reach) {
