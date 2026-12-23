@@ -226,8 +226,8 @@ Save writes the value the file was loaded with.
 | `sky.cloud-eddies` | 0 .. 4 | `1` | live |  | Turbulence in grown clouds finer than the grid they grew on, seen up close: times what eddies there would do. |
 | `sky.cloud-kinds` | 1 .. 8 | `3` | live |  | Most skies of one height in memory at once; the likest of them stand in for the others. Each takes about 0.7 GB. |
 | `sky.cloud-light-cell` | 1 .. 200 | `20` | live |  | The light in grown clouds is kept in cells at least this wide (m). Read when they load. |
-| `sky.cloud-light-rate` | 0.1 .. 60 | `1` | live |  | Times a second the light inside moving clouds is gone over, at any frame rate. More follows faster and costs more. |
-| `sky.cloud-light-memory` | 1 .. 512 | `32` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
+| `sky.cloud-light-rate` | 0.1 .. 60 | `0.5` | live |  | Times a second the light inside moving clouds is gone over, at any frame rate. More follows faster and costs more. |
+| `sky.cloud-light-memory` | 1 .. 512 | `16` | live |  | Passes the light inside moving clouds remembers. More is smoother and lags. |
 | `sky.cloud-looks` | 1 .. 240 | `8` | live |  | Times a second each pixel's clouds are looked at, at 60 frames a second and more; slower frames do no more work each. Fewer is faster and slower to settle after a turn. |
 | `sky.cloud-rest` | 0 .. 3 | `2` | live |  | Times that is halved, at most, where clouds are even and change little: edges, and what comes into view, keep all of it. 0: looks everywhere alike. |
 | `sky.cloud-far` | on, off | `on` | live |  | High clouds seen from far below have a picture of their own, looked at less often. Off: they are marched with the others. |

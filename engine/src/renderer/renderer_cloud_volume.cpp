@@ -32,7 +32,7 @@ constexpr uint32_t kLightMemory = 512;
 constexpr uint32_t kMovedLightMemory = 128;
 // Parts, one a frame, a pass over the whole grid may be cut into.
 constexpr uint32_t kLeastLightParts = 4;
-constexpr uint32_t kMostLightParts = 32;
+constexpr uint32_t kMostLightParts = 256; // enough for a pass a second at any frame rate
 // Frames that going over all skies takes at the least: the clock may run fast, not
 // the GPU.
 constexpr float kLeastLightTurns = 12.0f;

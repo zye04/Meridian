@@ -323,11 +323,11 @@ struct CloudSettings {
   // While the clouds change: how often a second their light is gone over, and how
   // many times it remembers. More follows faster and costs more, whatever the
   // frame rate; fewer remembered, more noise.
-  float lightRate = 1.0f;
+  float lightRate = 0.5f;
   // Their light is kept in a grid with cells at least this wide (m). Read when
   // the series loads.
   float lightCell = 20.0f;
-  int lightMemory = 32;
+  int lightMemory = 16;
   // How the skies the weather asks for lie over the land (CloudSpread).
   float spread = 1.0f;
   float spreadSize = 60000.0f;
