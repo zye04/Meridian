@@ -1082,20 +1082,27 @@ struct Renderer::Impl {
   LandSettings landSettings;
   bool landOn = false;   // this frame
   Vec3 landEye;
-  float landPixel = 0.001f; // a pixel of the finished picture over its distance, at its side
+  // What the camera sees of what stands on the land (renderer_stands.cpp).
+  struct LandView {
+    float pixel = 0.001f, sidePixel = 0.001f; // a pixel of the finished picture over its distance, in the middle and at the side
+    float shadow = 1.0f; // times as long as the thing
+    std::array<std::array<float, 4>, 4> sides{};
+    std::array<std::array<float, 2>, 17> around{}; // directions on the land from one side of the view to the other
+    void look(const Camera &camera, float aspect, float height, float sunHigh);
+  } landView;
   bool landLeft = false; // it was still in the last one's TLAS
   bool beginLand(GpuRadianceCache &scene, uint32_t rockMaterial);
-  void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera);
+  void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera, float sunHigh);
   uint32_t copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind);
   VkDeviceAddress landMake() const;
   // What stands on it (renderer_stands.cpp).
   std::shared_ptr<struct LandStands> stands;
   uint32_t standCount = 0; // two frames ago
   uint32_t mostStands = 0; // as many as the GPU's memory has room for
-  float standsFit = 1.0f;  // how far they are seen, times what is asked for, so that the frame rate holds
-  float standsSeen() const { return landSettings.standsSeen * standsFit; }
+  float standsFit = 1.0f;  // how far they are seen, times what is asked for, as room and time allow
+  float standsSeen() const; // so many times its extent away a thing is there
   void fitStands();
-  float gpuUsualMs = 0.0f;
+  float standsMs = 0.0f;   // what the traced scene takes to put together, lately
   // Opacity micromaps (renderer_micromap.cpp), where the GPU has them.
   bool micromaps = false;
   VkPipelineLayout micromapLayout = VK_NULL_HANDLE;

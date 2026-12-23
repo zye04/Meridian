@@ -18,7 +18,7 @@ struct Stand { // must match GpuStand
     float every;
     float often;
     float low, high; // size
-    float seen;      // so many times its size
+    float extent;    // how wide or tall it is at size 1, whichever is more, m
     float sunk;
     float upright;
     float tilt;

@@ -115,16 +115,16 @@ void registerRendererSettings(Registry &r) {
   add(r, {.key = "land.stands", .doc = "The stones and plants that stand on the land."}, &S::land, &LandSettings::stands);
   add(r,
       {.key = "land.seen",
-       .doc = "How far stones and plants are seen, times what the land's file says: fewer of them, "
-              "for slower machines.",
-       .range = Range{0.1, 3}},
+       .doc = "How far off stones and plants are there and not painted on the land. 1: until they are "
+              "five pixels large.",
+       .range = Range{0.02, 3}},
       &S::land, &LandSettings::standsSeen);
   add(r,
-      {.key = "land.fps",
-       .doc = "Frames a second to aim for: stones and plants are seen as far as that allows, from 0.4 to 1.5 "
-              "times as far; beyond, they are painted on the land. 0: exactly as far as land.seen says.",
-       .range = Range{0, 500}},
-      &S::land, &LandSettings::framesPerSecond);
+      {.key = "land.things",
+       .doc = "GPU milliseconds a frame for putting stones and plants into the traced scene; if it takes "
+              "longer, they are painted from nearer on. 0: whatever it takes.",
+       .range = Range{0, 20}},
+      &S::land, &LandSettings::standsMs);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
   add(r,
       {.key = "land.wait",

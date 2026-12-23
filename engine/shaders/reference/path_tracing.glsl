@@ -293,7 +293,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     for (uint k = 0u; k < land.kindCount; ++k) {
         // From where on this ray may miss it.
         bool grows = kinds.v[k].uneven > 0.0;
-        float itsSeen = kinds.v[k].seen * land.seen, from = bounced && grows ? kPlantsBounce : 0.78 * itsSeen * kinds.v[k].low;
+        float itsSeen = kinds.v[k].extent * land.seen, from = bounced && grows ? kPlantsBounce : 0.78 * itsSeen * kinds.v[k].low;
         if (far < from || kinds.v[k].wide <= 0.0) {
             continue;
         }
@@ -366,7 +366,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         float over = (first_.high - first_.low) * (1.0 - kinds.v[k].sunk) * kinds.v[k].high - high;
         if (over > 0.0) {
             const int kSteps = 3;
-            leaves += leavesOn(kinds, k, at, high, sunward, sunClimb, min(over / sunClimb, float(kSteps) * kinds.v[k].every), kSteps, shares[k], kinds.v[k].seen * land.seen) *
+            leaves += leavesOn(kinds, k, at, high, sunward, sunClimb, min(over / sunClimb, float(kSteps) * kinds.v[k].every), kSteps, shares[k], kinds.v[k].extent * land.seen) *
                       (kinds.v[k].uneven > 0.0 ? together : 1.0);
         }
     }

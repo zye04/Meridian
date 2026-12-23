@@ -447,8 +447,23 @@ The user: "absolutely no transition, no matter if it is lod, sharpness, shadow o
   where that is under a fourth of a pixel. By hand it had been about a pixel. The four kinds of rays turn one after another.
 - The whole picture against every stone at its finest: worst patch 0.6 to 1.0 of 255 at three places (noise 0.3 to 0.4); a level too simple had been 8 to 9, two levels 14 to 23. No cost to be measured.
 
-**Still a transition: plants.** Where real ones give way to painted ones the picture changes by up to 14 to 16 of 255 a patch, the painted meadow is brighter and coarser, and the regulator moves that edge. And at walking
+**Still a transition: plants** (cured below). Where real ones give way to painted ones the picture changes by up to 14 to 16 of 255 a patch, the painted meadow is brighter and coarser, and the regulator moves that edge. And at walking
 pace the meadow keeps 82 to 87 % of its sharpness. Tried and dropped: calmer guides for the denoiser (one normal, one colour, one roughness a tuft) made it softer, 67 to 80 % in the middle distance.
+
+## Where plants give way to painted ones (2026-12-23, night)
+- **The painted ones weren't the fault, how near they began was.** Begun far off they match real ones (light within 1 %). The regulator held the frame rate by drawing them nearer, down to 0.4 times: there a tuft is some 20 pixels
+  wide, and up to 40 % of the patches at the far end of the meadow were off by over 4 of 255, the texture up to 60 % too coarse. And it saved nearly nothing: 0.3 to 0.8 ms from a fourth of the reach. Painted plants cost the
+  rays more than real ones; what real ones cost is putting them into the traced scene, some 0.5 ms for 100 000.
+- **One rule for all things:** they are there until they are 5 pixels large, by their own measured width or height. `seen` is gone from the land's file, `land.fps` from the settings.
+- **Only what is in view is put into the traced scene,** and what may throw a shadow into it (its length by the sun's height), and what is near the eye (14 m and 20 times its size, for bounced light).
+  With a sun 13 degrees high this changes the picture no more than a second capture does (0.3 of 255).
+- **The reach doesn't follow the frame time.** Only the room for them, and `land.things` (2.5 ms for putting the traced scene together), can shorten it, slowly.
+- Against plants there 2.3 times further, wind off, three views: no patch changes by more than 1.4 of 255 (11 to 16 before). Running through the meadow, against stills with all plants real: detail at the far edge 105 % (139 % with
+  the old reach), 2 % of the patches off by over 4 (13 %).
+- Mean ms as played: to the cliff 15.1, 13.8, 14.4; meadow 15.4, 15.7, 16.0; river 16.9, now with 81 000 things and not 17 000. Slowest 1 %: 17 to 22.
+
+Open: in motion the meadow keeps 88 to 93 % of its detail from the feet to the middle distance; specks where a ridge uncovers clouds in a turn; the exposure trails a turn; what a painted plant looks like (`look`, `wide`, `dense`) is still
+written in the land's file, measured by a script, and should be measured on loading as well; nothing in the engine holds the frame rate now but the budgets of its parts.
 
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.

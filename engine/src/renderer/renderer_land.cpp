@@ -1296,7 +1296,7 @@ void Renderer::setGroundCover(const std::filesystem::path &path) {
 LandStats Renderer::landStats() const {
   LandStats stats = impl_->land ? impl_->land->stats : LandStats{};
   stats.stands = impl_->standCount;
-  stats.seen = impl_->standsSeen();
+  stats.seen = impl_->landSettings.standsSeen * impl_->standsFit;
   return stats;
 }
 
@@ -1322,10 +1322,9 @@ bool Renderer::Impl::beginLand(GpuRadianceCache &scene, uint32_t rockMaterial) {
   return landOn;
 }
 
-void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera) {
+void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera, float sunHigh) {
   landEye = camera.position;
-  const float half = std::tan(0.5f * camera.fovY), aside = half * static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height);
-  landPixel = 2.0f * half / static_cast<float>(swapchain.extent.height) / std::sqrt(1.0f + aside * aside);
+  landView.look(camera, static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height), static_cast<float>(swapchain.extent.height), sunHigh);
   if (!landOn) {
     return;
   }

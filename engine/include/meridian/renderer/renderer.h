@@ -880,8 +880,8 @@ struct LandSettings {
   float budgetMs = 1.0f; // of the GPU, a frame
   bool relief = true; // what is seen and what lies in shadow is as fine as the texels, not as the triangles
   bool stands = true; // the stones and plants on it
-  float framesPerSecond = 64.0f; // to aim for, by how far things are seen; 0: exactly as asked
-  float standsSeen = 1.0f; // how far they are seen, times what the land's file says
+  float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
+  float standsSeen = 1.0f; // how far they are there and not painted, times as far as they are a few pixels large
   uint32_t memoryMb = 0; // of the GPU; 0: three eighths of what it has, if so much is free
   float coarser = 1.0f;  // all of it so many times coarser: to hold one level against the next
   bool operator==(const LandSettings &) const = default;
@@ -890,7 +890,7 @@ struct LandStats {
   uint32_t tiles = 0, waiting = 0; // drawn; still missing
   uint64_t triangles = 0, made = 0;
   uint32_t stands = 0;  // stones and plants around the eye
-  float seen = 1.0f;    // how far they are seen, times what the land's file says
+  float seen = 1.0f;    // how far they are there, times as far as they are a few pixels large
   float worst = 0.0f;   // how many times too coarse the worst of what is in view is
   uint32_t bare = 0;    // squares in view that nothing covers yet
   std::array<float, 3> filled{}; // the memory for texels, triangles and structures

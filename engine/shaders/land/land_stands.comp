@@ -21,7 +21,12 @@ struct TlasInstance {
     uvec2 blasAddress;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Records { TlasInstance v[]; };
-layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counter { uint count; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counter { // must match GpuStandView
+    uint count;
+    float shadow; // a thing's shadow is up to so many times as long as the thing
+    float spare[2];
+    vec4 sides[4]; // the view's, from the eye, pointing inwards
+};
 
 layout(push_constant) uniform Push { // must match GpuStandPush
     LandMake make;
@@ -29,7 +34,7 @@ layout(push_constant) uniform Push { // must match GpuStandPush
     StandMeshes meshes;
     Records records;
     Counter counter;
-    float seen; // times each kind's own
+    float seen; // so many times its extent away a thing is still there
     float sway; // the wind's strength, for plants
     vec3 eye;
     uint stand; // and from bit 16 on how many squares wide
@@ -62,7 +67,7 @@ void main() {
     }
     uint key = one.key;
     vec2 p = one.at;
-    float size = one.size, range = s.seen * push.seen * size;
+    float size = one.size, range = s.extent * push.seen * size;
     if (distance(p, push.eye.xz) >= range) {
         return;
     }
@@ -71,6 +76,16 @@ void main() {
         return;
     }
     float land = landAt(p);
+    // What neither the eye sees nor its shadow, nor the light around the eye, isn't there.
+    vec3 off = vec3(p.x, land, p.y) - push.eye;
+    float extent = s.extent * size, around = extent * (1.5 + push.counter.shadow);
+    if (dot(off, off) > (kPlantsBounce + 20.0 * extent) * (kPlantsBounce + 20.0 * extent)) {
+        for (int k = 0; k < 4; ++k) {
+            if (dot(off, push.counter.sides[k].xyz) < -around) {
+                return;
+            }
+        }
+    }
     float altitude = land;
     vec4 causes = raggedCauses(p, causesAt(p), altitude, 0.0);
     float share = standShare(push.stands, kind, p, causes, altitude, true, 0.0);

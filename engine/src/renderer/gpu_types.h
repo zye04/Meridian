@@ -1270,7 +1270,7 @@ struct GpuLandLook {
   VkDeviceAddress causes = 0; // GroundCover::causeTexels()
   VkDeviceAddress kinds = 0;  // GpuStand, all that stands on it
   uint32_t kindCount = 0;
-  float seen = 1.0f; // LandSettings::standsSeen
+  float seen = 1.0f; // things are there up to so many times their extent away; beyond, painted
   VkDeviceAddress shapes = 0; // GpuStandMesh
   float sway = 1.0f;  // the wind's strength, for plants
   uint32_t whole = 0; // tiles cover all the land there is: rays needn't look for it elsewhere
@@ -1280,7 +1280,7 @@ struct GpuLandLook {
 static_assert(sizeof(GpuLandLook) == 120);
 // Must match land_stands.comp.
 struct GpuStand {
-  float every = 1, often = 1, low = 1, high = 1, seen = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
+  float every = 1, often = 1, low = 1, high = 1, extent = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
   uint32_t firstMesh = 0, meshCount = 0;
   uint32_t levels = 1;
   float uneven = 0, dense = 1;
@@ -1312,6 +1312,14 @@ struct GpuStandPush {
   uint32_t most = 0;
   GpuWind wind;
 };
+// What land_stands.comp counts, and what is in view. Must match its Counter.
+struct GpuStandView {
+  uint32_t count = 0;
+  float shadow = 1; // a thing's shadow is up to so many times as long as the thing
+  float spare[2] = {};
+  float sides[4][4] = {}; // the view's, from the eye, pointing inwards
+};
+static_assert(sizeof(GpuStandView) == 80);
 static_assert(offsetof(GpuStandPush, eye) == 48 && sizeof(GpuStandPush) == 128); // the least every GPU has
 // What land_tile.comp makes the land from: must match land_make.glsl.
 struct GpuMadeSurface {

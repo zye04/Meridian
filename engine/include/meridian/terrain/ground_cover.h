@@ -49,7 +49,6 @@ struct GroundStand {
   float every = 1.0f;       // the squares' width, m
   float often = 1.0f;       // the share of them that has one, where everything suits it
   std::array<float, 2> size{1.0f, 1.0f}; // times the model's own; most are small
-  float seen = 150.0f;      // from so many times its size away, m
   float sunk = 0.0f;        // the share of its height that is in the ground
   float upright = 0.0f;     // 0: as the ground slopes, 1: straight up
   float tilt = 0.0f;        // leans up to so much more, degrees

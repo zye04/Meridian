@@ -1428,7 +1428,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     }
     impl_->instancesDirty = false;
   }
-  impl_->recordLand(cmd, frameSlot, camera);
+  impl_->recordLand(cmd, frameSlot, camera, light.direction.y);
   endPass("land");
   if (const bool move = pathTracing && impl_->plantsMove; impl_->moving.buffer != VK_NULL_HANDLE && (move || impl_->plantsMoving)) {
     impl_->recordMovingPlants(cmd, frame, move, camera.position);
