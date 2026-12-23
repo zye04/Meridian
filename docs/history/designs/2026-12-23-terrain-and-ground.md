@@ -129,6 +129,34 @@ What a third report by Astra added (`~/Projects/dev/meridian-research/astra/mate
 
 Judged from the air, across the valley, at 5 m and at the feet, in high and low sun, beside real photos.
 
+### No scan is ever big enough: how repeats go (2026-12-23)
+No scan has the size a landscape needs, so hiding repeats is the engine's own work (owner, 2026-12-23), one
+system for every surface. A scan is judged after it, not laid side by side. Tried outside the engine on a
+red rock (2 x 2 m) and a grey one (5 x 5 m), both of them Megascans:
+
+- **Copies faded into each other** (hex tiling, common in games): the grid goes, but it blurs, and the few
+  big cracks of the red scan turn up everywhere.
+- **Pieces cut together where they match:** crisp, good on the grey rock, false cracks on the red one.
+- **Chosen: the structure is made, the scan is only its skin.**
+  1. Large forms come from the land: flat faces that meet at angles, gullies along the long cracks, places
+     where slabs fell. How broken the rock is changes over tens of metres. Without that a cliff looks
+     like masonry from afar (the owner saw it at once); smooth forms look like muscles.
+  2. Beds, joints and blocks as relief, by a recipe for each kind of rock.
+  3. Each block carries its own piece of the scan, so cuts fall into real cracks. The scan gives relief up
+     to a hand or two wide and colour without its broad patches; what catches the eye is chosen seldom.
+  4. Weather over it: streaks of water, pale patches, dust on ledges.
+
+  All of it depends on place alone: any part can be made at any time and comes out the same.
+
+Likeness of a 12 m red wall to itself, shifted (1 is a copy), before the large forms were added: 0.97 repeated,
+0.16 with the method, 0.14 for its bare shapes without a scan: what is left is the beds.
+
+Open: cost on the graphics card (nothing measured); undersides and sides of blocks, which a relief can only
+stretch and real rock bodies must give; colour against measured rock (the red one is too orange); fine
+detail from the full scans (EXR); the same idea for scree, soil and stream stones, built of stones and
+clumps in place of blocks. Tools: `~/Projects/dev/meridian-research/tools/rockwall/`, `norepeat.py`,
+`likeness.py`.
+
 ## Step 1, the speed test: passed (2026-12-23)
 On the old meadow, with stand-ins that aren't meant to look good (`ground-test.parts`,
 `renderer_ground_test.cpp`): a run of 20 s around one spot, mean ms of the GPU, every frame counted.
