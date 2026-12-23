@@ -108,8 +108,8 @@ void registerRendererSettings(Registry &r) {
       &S::land, &LandSettings::standsSeen);
   add(r,
       {.key = "land.fps",
-       .doc = "Frames a second to aim for: stones and plants are seen as far as that allows, from a third to "
-              "twice as far; beyond, they are painted on the land. 0: exactly as far as land.seen says.",
+       .doc = "Frames a second to aim for: stones and plants are seen as far as that allows, from 0.4 to 1.5 "
+              "times as far; beyond, they are painted on the land. 0: exactly as far as land.seen says.",
        .range = Range{0, 500}},
       &S::land, &LandSettings::framesPerSecond);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);

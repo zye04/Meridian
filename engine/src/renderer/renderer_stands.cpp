@@ -198,7 +198,7 @@ void Renderer::Impl::fitStands() {
       standsFit *= 1.003f;
     }
   }
-  standsFit = std::clamp(standsFit, 0.3f, asked > 0.0f ? 2.0f : 1.0f);
+  standsFit = std::clamp(standsFit, 0.4f, asked > 0.0f ? 1.5f : 1.0f);
 }
 
 // Into the traced scene's records from `behind` on; how many of them to read.

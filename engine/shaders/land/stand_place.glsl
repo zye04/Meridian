@@ -4,6 +4,16 @@
 #define STAND_PLACE_GLSL
 #include "placed_noise.glsl"
 
+// layers(), without what is finer than `wide` metres: it is its own average.
+float layersTo(vec2 p, float frequency, uint seed, int octaves, float wide) {
+    p *= frequency;
+    float height = 1.0, sum = 0.0, across = wide * frequency;
+    for (int i = 0; i < octaves && across < 0.9; ++i, height *= 0.5, p *= 2.03, across *= 2.03) {
+        sum += height * noise(p, seed + uint(i) * 17u);
+    }
+    return sum;
+}
+
 struct Stand { // must match GpuStand
     float every;
     float often;
@@ -52,13 +62,13 @@ struct Standing {
 
 float suits(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
 
-Standing standIn(Stand s, uint kind, ivec2 square) {
+Standing standIn(Stands kinds, uint kind, ivec2 square) {
     Standing one;
     one.key = mixKeys(uint(square.x), uint(square.y), 7001u + kind);
     one.luck = chance(one.key, 1u);
     // Most are small.
-    one.size = s.low * pow(s.high / s.low, pow(chance(one.key, 2u), 2.2));
-    one.at = (vec2(square) + 0.05 + 0.9 * vec2(chance(one.key, 3u), chance(one.key, 4u))) * s.every;
+    one.size = kinds.v[kind].low * pow(kinds.v[kind].high / kinds.v[kind].low, pow(chance(one.key, 2u), 2.2));
+    one.at = (vec2(square) + 0.05 + 0.9 * vec2(chance(one.key, 3u), chance(one.key, 4u))) * kinds.v[kind].every;
     return one;
 }
 
@@ -95,28 +105,29 @@ const float kPlantsBounce = 14.0;
 // Nothing on land ends along a line: tongues, then patches, then a ragged rim. The same for
 // the ground's layers (groundAt) and what grows on them. `causes`: steepness in degrees,
 // debris, water, stream; `altitude` goes with them.
-vec4 raggedCauses(vec2 p, vec4 causes, inout float altitude) {
-    float tongues = layers(p.x * 0.026, p.y * 0.026, 301u, 3), patches = layers(p.x * 0.17, p.y * 0.17, 302u, 3), rim = layers(p.x * 1.3, p.y * 1.3, 303u, 2);
+vec4 raggedCauses(vec2 p, vec4 causes, inout float altitude, float wide) {
+    float tongues = layersTo(p, 0.026, 301u, 3, wide), patches = layersTo(p, 0.17, 302u, 3, wide), rim = layersTo(p, 1.3, 303u, 2, wide);
     altitude += 60.0 * tongues;
     return causes + vec4(3.0 * patches + 1.5 * rim, 0.14 * tongues + 0.12 * patches + 0.05 * rim, 0.08 * tongues + 0.05 * patches, 0.10 * patches + 0.06 * rim);
 }
 
-uint shapeOf(Stand s, uint key) {
-    uint shapes = s.meshCount / s.levels;
+uint shapeOf(Stands kinds, uint kind, uint key) {
+    uint shapes = kinds.v[kind].meshCount / kinds.v[kind].levels;
     return min(uint(chance(key, 9u) * float(shapes)), shapes - 1u);
 }
 
+// (Read through the pointer, a member at a time: whole copies fill the registers.)
 // The share of the squares that has one: there is one where the luck is less. `causes`:
 // steepness in degrees, debris, water, stream.
 // `grouped`: false for the average over its groups.
-float standShare(Stand s, uint kind, vec2 p, vec4 causes, float altitude, bool grouped) {
-    float much = s.often * suits(s.steepness, causes.x) * suits(s.debris, causes.y) * suits(s.water, causes.z) *
-                 suits(s.stream, causes.w) * suits(s.altitude, altitude);
+float standShare(Stands kinds, uint kind, vec2 p, vec4 causes, float altitude, bool grouped, float wide) {
+    float much = kinds.v[kind].often * suits(kinds.v[kind].steepness, causes.x) * suits(kinds.v[kind].debris, causes.y) * suits(kinds.v[kind].water, causes.z) *
+                 suits(kinds.v[kind].stream, causes.w) * suits(kinds.v[kind].altitude, altitude);
     if (!grouped) {
-        return much * mix(1.0, 0.45, s.clumped);
+        return much * mix(1.0, 0.45, kinds.v[kind].clumped);
     }
-    if (much > 0.0 && s.clumped > 0.0) {
-        much *= mix(1.0, ramp(-0.05, 0.35, layers(p.x / s.clump, p.y / s.clump, 7100u + kind, 3)), s.clumped);
+    if (much > 0.0 && kinds.v[kind].clumped > 0.0) {
+        much *= mix(1.0, ramp(-0.05, 0.35, layersTo(p, 1.0 / kinds.v[kind].clump, 7100u + kind, 3, wide)), kinds.v[kind].clumped);
     }
     return much;
 }
@@ -126,18 +137,17 @@ vec4 standCauses(vec2 p);
 
 // Large stones near a place: x: it lies under one; y: right beside one.
 vec2 standsBeside(Stands kinds, uint which, vec2 p, float altitude) {
-    Stand s = kinds.v[which];
-    ivec2 first = ivec2(floor(p / s.every - 0.5));
+    ivec2 first = ivec2(floor(p / kinds.v[which].every - 0.5));
     vec2 found = vec2(0.0);
     for (int n = 0; n < 4; ++n) {
-        Standing one = standIn(s, which, first + ivec2(n & 1, n >> 1));
-        float away = distance(p, one.at) / (s.wide * one.size);
-        if (one.luck >= s.often || away > 2.6) {
+        Standing one = standIn(kinds, which, first + ivec2(n & 1, n >> 1));
+        float away = distance(p, one.at) / (kinds.v[which].wide * one.size);
+        if (one.luck >= kinds.v[which].often || away > 2.6) {
             continue;
         }
         float its = altitude;
-        vec4 causes = raggedCauses(one.at, standCauses(one.at), its);
-        if (one.luck < standShare(s, which, one.at, causes, its, true)) {
+        vec4 causes = raggedCauses(one.at, standCauses(one.at), its, 0.0);
+        if (one.luck < standShare(kinds, which, one.at, causes, its, true, 0.0)) {
             found = max(found, vec2(1.0 - smoothstep(0.72, 1.0, away), smoothstep(0.8, 1.05, away) * (1.0 - smoothstep(1.3, 2.6, away))));
         }
     }

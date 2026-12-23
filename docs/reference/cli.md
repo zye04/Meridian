@@ -241,7 +241,7 @@ Save writes the value the file was loaded with.
 | `land.on` | on, off | `on` | live |  | Where the terrain has a .ground.json: rock and ground as real relief near the eye and in their own colours far away, while path tracing. |
 | `land.stands` | on, off | `on` | live |  | The stones and plants that stand on the land. |
 | `land.seen` | 0.1 .. 3 | `1` | live |  | How far stones and plants are seen, times what the land's file says: fewer of them, for slower machines. |
-| `land.fps` | 0 .. 500 | `72` | live |  | Frames a second to aim for: stones and plants are seen as far as that allows, from a third to twice as far; beyond, they are painted on the land. 0: exactly as far as land.seen says. |
+| `land.fps` | 0 .. 500 | `72` | live |  | Frames a second to aim for: stones and plants are seen as far as that allows, from 0.4 to 1.5 times as far; beyond, they are painted on the land. 0: exactly as far as land.seen says. |
 | `land.grey` | on, off | `off` | live |  | The terrain in plain grey, to judge its shape. |
 | `land.wait` | on, off | `off` | live |  | Each frame waits until all of the land near the eye is made: for pictures, not for playing. |
 | `land.check` | on, off | `off` | live |  | Compares the land the GPU makes with what the CPU makes of the same recipe, and prints how far they are apart when the terrain is let go. Slow. |

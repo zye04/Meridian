@@ -55,7 +55,7 @@ void main() {
     make = push.make;
     Stand s = push.stands.v[push.stand];
     ivec2 square = push.from + ivec2(gl_GlobalInvocationID.xy);
-    Standing one = standIn(s, push.stand, square);
+    Standing one = standIn(push.stands, push.stand, square);
     if (one.luck >= s.often * (1.0 + s.beside)) {
         return;
     }
@@ -71,8 +71,8 @@ void main() {
     }
     float land = landAt(p);
     float altitude = land;
-    vec4 causes = raggedCauses(p, causesAt(p), altitude);
-    float share = standShare(s, push.stand, p, causes, altitude, true);
+    vec4 causes = raggedCauses(p, causesAt(p), altitude, 0.0);
+    float share = standShare(push.stands, push.stand, p, causes, altitude, true, 0.0);
     if (one.luck >= share * (1.0 + s.beside)) {
         return;
     }
@@ -101,7 +101,7 @@ void main() {
     float way = 6.2831853 * chance(key, 5u);
     up = normalize(turned(vec3(cos(way), 0.0, sin(way)), s.tilt * chance(key, 6u) * chance(key, 7u)) * up);
     float yaw = 6.2831853 * chance(key, 8u);
-    uint shape = shapeOf(s, key);
+    uint shape = shapeOf(push.stands, push.stand, key);
     // Where one turns simpler differs a little from the next: no line runs through a meadow.
     float simpler = log2(max(far / (s.fine * size), 1e-3)) + 1.0 + 0.4 * (chance(key, 10u) - 0.5);
     StandMesh mesh = push.meshes.v[s.firstMesh + shape * s.levels + uint(clamp(simpler, 0.0, float(s.levels) - 1.0))];

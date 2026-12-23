@@ -364,7 +364,7 @@ struct GroundPoint {
 GroundPoint groundAt(vec2 p, float land, float cell) {
     vec4 c = causesAt(p);
     float altitude = land;
-    vec4 e = raggedCauses(p, c, altitude);
+    vec4 e = raggedCauses(p, c, altitude, 0.0);
     float steepness = e.x, debris = e.y, water = e.z, stream = e.w;
     float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], steepness), rest = 1.0 - bare;
     float share[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
