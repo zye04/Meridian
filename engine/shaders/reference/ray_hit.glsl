@@ -22,7 +22,11 @@ struct RayHit {
     uint instance;    // 24-bit id
     uint part;        // of a moving plant, or 0
     vec3 objectPosition;
+    float solid; // 1: a closed surface; less: soil and growth, whose hollows swallow its shine
 };
+
+// How solid the made land is where `rock` of it is bare.
+float landSolid(float rock) { return mix(0.12, 0.6, clamp(rock, 0.0, 1.0)); }
 
 // `mask`: kSeenMask for what the camera sees, kWholeMask for bounced light.
 const uint kSeenMask = kShadowCasterMask | kFarFieldCasterMask;
@@ -50,7 +54,7 @@ void rockTexel(uvec2 list, uint first, uvec2 size, vec2 at, bool wraps, out vec4
 
 // Rock at `local`, from its tile's place; `normal`: the triangles' own, then the surface's.
 // Fronts take the tile's texels, sides the scan as seen from the side.
-void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
+void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour, out float solid) {
     bool level = tile.along.x > 1.5;
     vec3 along = level ? vec3(1.0, 0.0, 0.0) : vec3(tile.along.x, 0.0, tile.along.y);
     vec3 above = level ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
@@ -62,6 +66,7 @@ void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
     rockTexel(uvec2(tile.texels), 0u, uvec2(tile.size & 0xffffu, tile.size >> 16u),
               at.xy / tile.step - vec2(tile.first & 0xffffu, tile.first >> 16u), false, front, frontNormal);
     colour = front.rgb;
+    solid = landSolid(level ? 0.0 : 1.0);
     // sideShare() and sideWear() in land_tiles.cpp
     float side = front.a < 0.02 ? 1.0 : smoothstep(0.35, 0.65, n.z);
     if (side == 1.0) {
@@ -142,7 +147,7 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     hit.geometricNormal = normalize(cross(v1.position - v0.position, v2.position - v0.position));
     hit.normal = normalize((1.0 - b.x - b.y) * fromOctahedral(unpackSnorm2x16(v0.normal)) +
                            b.x * fromOctahedral(unpackSnorm2x16(v1.normal)) + b.y * fromOctahedral(unpackSnorm2x16(v2.normal)));
-    rockHit(tile, hit.position - vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]), hit.normal, hit.tint);
+    rockHit(tile, hit.position - vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]), hit.normal, hit.tint, hit.solid);
     if (dot(hit.geometricNormal, direction) > 0.0) {
         hit.geometricNormal = -hit.geometricNormal;
     }
@@ -158,6 +163,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.hit = false;
     hit.terrain = false;
     hit.part = 0u;
+    hit.solid = 1.0;
     hit.t = tMax;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), gl_RayFlagsNoneEXT,

@@ -51,6 +51,7 @@ vec4 landBand(LandLook land, float height, float wide) {
 }
 
 // Colour of the land at `position`, seen `wide` metres to a pixel; `normal` takes the beds' ledges.
+float landBare = 0.0; // how much of the last landColour() is rock
 vec3 landColour(vec3 position, float wide, inout vec3 normal) {
     LandLook land = pc.scene.radiance.land;
     vec2 at = clamp(position.xz / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0),
@@ -68,6 +69,7 @@ vec3 landColour(vec3 position, float wide, inout vec3 normal) {
                  landNoise(position.xz * 8.0) * (1.0 - smoothstep(0.03, 0.12, wide));
     vec3 colour = cover.rgb * (1.0 + 0.13 * fine);
     float bare = smoothstep(0.25, 0.75, cover.a + 0.12 * fine);
+    landBare = bare;
     if (bare > 0.0) {
         float upright = sqrt(max(1.0 - normal.y * normal.y, 0.0));
         float height = position.y - dot(land.dip, position.xz) + 0.3 * landNoise(position.xz * 0.11);
@@ -252,6 +254,7 @@ struct Lobes {
     vec3 diffuse;      // reflected Lambert albedo, (1 - f) x base x (1 - metallic)
     vec3 transmitted;  // f x transmission colour x (1 - metallic), Lambert on the back
     vec3 f0;
+    float solid; // RayHit's: times all of the specular lobe
     float a;           // GGX alpha
     bool specular;
 };
@@ -284,6 +287,7 @@ Lobes hitLobes(RayHit hit, Surface s) {
     l.diffuse = s.baseColor * (1.0 - s.metallic) * (1.0 - f);
     l.transmitted = transmissionColor * (f * (1.0 - s.metallic));
     l.f0 = mix(vec3(0.04), s.baseColor, s.metallic);
+    l.solid = hit.terrain && pc.scene.terrain.enabled == kMadeTerrain ? landSolid(landBare) : hit.solid;
     float roughness = clamp(s.perceptualRoughness, kMinPerceptualRoughness, 1.0);
     l.a = roughness * roughness;
     return l;
@@ -293,7 +297,7 @@ vec3 specularBrdf(Lobes l, vec3 N, vec3 V, vec3 L, vec3 energyCompensation) {
     vec3 H = normalize(V + L);
     float NoV = max(dot(N, V), 1e-4);
     float NoL = clamp(dot(N, L), 0.0, 1.0);
-    return distributionGgx(clamp(dot(N, H), 0.0, 1.0), l.a) *
+    return l.solid * distributionGgx(clamp(dot(N, H), 0.0, 1.0), l.a) *
            visibilitySmithGgxCorrelated(NoV, NoL, l.a) *
            fresnelSchlick(l.f0, clamp(dot(L, H), 0.0, 1.0)) * energyCompensation;
 }
@@ -445,7 +449,7 @@ bool pathGoesOn(PathSurface p, vec2 pick, vec2 u, inout vec3 direction, inout ve
     Lobes l = p.lobes;
     float wd = dot(l.diffuse, kLuminance);
     float wt = dot(l.transmitted, kLuminance);
-    float ws = l.specular ? dot(mix(p.dfg.xxx, p.dfg.yyy, l.f0) * p.energyCompensation, kLuminance) : 0.0;
+    float ws = l.specular ? dot(mix(p.dfg.xxx, p.dfg.yyy, l.f0) * p.energyCompensation, kLuminance) * l.solid : 0.0;
     float total = wd + wt + ws;
     if (total <= 0.0) {
         return false;
@@ -466,7 +470,7 @@ bool pathGoesOn(PathSurface p, vec2 pick, vec2 u, inout vec3 direction, inout ve
         }
         float NoV = max(dot(p.N, p.V), 1e-4);
         vec3 H2 = normalize(p.V + L);
-        vec3 F = fresnelSchlick(l.f0, clamp(dot(L, H2), 0.0, 1.0));
+        vec3 F = l.solid * fresnelSchlick(l.f0, clamp(dot(L, H2), 0.0, 1.0));
         float G2 = 4.0 * visibilitySmithGgxCorrelated(NoV, NoL, l.a) * NoL * NoV;
         throughput *= F * p.energyCompensation * (G2 / smithG1(NoV, l.a)) * (total / ws);
         direction = L;
@@ -597,7 +601,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             start.perceptualRoughness = sqrt(l.a);
             // What leaves a leaf's back counts: its light is diffuse too.
             start.diffuseAlbedo = l.diffuse + l.transmitted;
-            start.specularAlbedo = mix(dfg.xxx, dfg.yyy, l.f0);
+            start.specularAlbedo = l.solid * mix(dfg.xxx, dfg.yyy, l.f0);
             start.instance = hit.instance;
             start.part = hit.part;
             start.objectPosition = hit.objectPosition;
