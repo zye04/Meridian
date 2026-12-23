@@ -348,6 +348,36 @@ slopes don't yet know sun side from shade side, nor hollows from crests; dots in
 fast turn; AMD and Intel untested. Research: `meridian-research/neon/next/` (light in vegetation, unseen changes,
 meadows at a distance); placement, scaling and a review by Neon or Astra wait for their quotas.
 
+## Land without ranges (2026-12-23, midday)
+The user walked through it at 110 degrees and saw three things: smeared ground, no detail behind the grass, and detail
+that changes on hills and cliffs. All tests so far had been filmed at 75 degrees, which hides the first and the third.
+- **Texels for the edge of the view, not its middle.** Beside the middle a pixel covers a smaller angle; at the edge of
+  110 degrees a third of it. Tiles are sized between the two (`recordLand`), with 8 texels a cell instead of 4, and
+  level ground is no longer made coarser. Room for it: texels in blocks of 4 x 4, 1.5 bytes each instead of 8 (`land_tile.comp`).
+- **No ranges.** The ground's own relief ended at 90 m, the rock's at 380 m. Tiles now go to the horizon: every
+  doubling of the distance costs as many tiles as the last. Beyond the walls the land itself carries the same
+  rock at the same places (`rockFromAfar`). With tiles everywhere, rays that hit one needn't march over the height map: 1 ms less.
+- A tile that is missing is no longer covered by one more than 6 times too coarse: once the whole land was.
+- **Plants beyond the traced ones stand.** They were painted as soft discs, which perspective drew into brush strokes.
+  Now the ray walks over the squares of their grids and meets an upright round of leaves where the real one would be
+  (`meetStands`), and the sun is dimmed by the leaves on its way (`leavesOn`). Real against met, five directions
+  to the sun: about 10 % apart at the last check, then scaled by that. The slope must be the land's, not the pebble's, or a stone shows several times over itself.
+- **`meridian-cook --carve`**: water cuts chutes and lays fans, massive beds stand out of cliffs as walls. The
+  laser-scanned heights already hold most of this; what was lost, was lost in drawing. Ledges on rubble slopes look like contour lines: only from 40 degrees up.
+- **Rubble** keeps to the steepest ways (its share goes with the 5th power of the fall) and is paler than the cliff it
+  comes from, as in the aerial photo of the place.
+- **Shimmer and smear, measured.** The same places filmed while walking and settled (`truth.sh`): in motion the denoiser
+  keeps 70 % of the sharpness. Presets D and E keep 40 to 55 %; two rays a pixel change nothing; native resolution
+  keeps 81 to 87 % for 50 % more time. Neither bounced light nor the hand-over adds flicker: it is single blades thinner than a pixel.
+  Those now share how they face the sun (10 to 20 % less flicker), and `path-tracing.motion-sharpness` gives back some of what motion takes, at the price of some of that again.
+- Tried and dropped: thin blades in the average colour and direction of their tuft. Calm, but dark and dull.
+
+Measured (RTX 4080, 1440p, DLSS Quality, 110 degrees): walk 14.7 ms, run 13.8, turn 14.3, river 15.0. Sudden changes on the far
+land while running: at most 2.6 of 255.
+
+Open: thin blades still flicker; one cleft whose walls are drawn out into streaks; specks where a ridge uncovers bright clouds in a fast turn; no
+trees and no water, by far the most of what the aerial photo has and we don't.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

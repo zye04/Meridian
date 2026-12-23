@@ -354,6 +354,7 @@ Stones of a rock (docs/history/designs/2026-12-23-terrain-and-ground.md, "What s
 ```
 meridian-cook --stones assets/rock/red-beds.json assets/stones/red-beds.gltf 1 8 4096 128 3
 meridian-cook --stones assets/rock/red-beds.json assets/stones/red-beds-small.gltf 2 12 2048 64 3
+meridian-cook --carve assets/terrain/maroon-bells-1.height assets/rock/red-beds.json assets/terrain/maroon-bells-2.height 16 1 # water, ledges
 ```
 
 (recipe, output, seed, how many, texels along their picture, cells along a stone, detail levels). The
