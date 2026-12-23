@@ -95,6 +95,13 @@ void registerRendererSettings(Registry &r) {
       &S::pathMemory);
 
   add(r,
+      {.key = "path-tracing.motion-sharpness",
+       .doc = "Gives a moving picture back the sharpness the denoiser takes from it. At rest it does "
+              "nothing. 0: off; more than 1 looks harsh.",
+       .range = Range{0.0f, 1.5f}},
+      &S::pathMotionSharpness);
+
+  add(r,
       {.key = "land.on",
        .doc = "Where the terrain has a .ground.json: rock and ground as real relief near the eye and in "
               "their own colours far away, while path tracing."},

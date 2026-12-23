@@ -189,7 +189,11 @@ void Renderer::Impl::createSwapchain() {
   resolvedWrite.descriptorCount = 1;
   resolvedWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
   resolvedWrite.pImageInfo = &resolved;
-  vkUpdateDescriptorSets(device.device, 1, &resolvedWrite, 0, nullptr);
+  const VkDescriptorImageInfo moved{nearestSampler, motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet postWrites[] = {resolvedWrite, resolvedWrite};
+  postWrites[1].dstBinding = 6;
+  postWrites[1].pImageInfo = &moved;
+  vkUpdateDescriptorSets(device.device, 2, postWrites, 0, nullptr);
 
   createCloudTargets();
   if (giBuffer.buffer != VK_NULL_HANDLE) {
@@ -643,10 +647,10 @@ void Renderer::Impl::createDescriptors() {
   // Must match post.glsl.
   constexpr VkShaderStageFlags kPostStages =
       VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-  VkDescriptorSetLayoutBinding bindings[6]{};
-  for (uint32_t b = 0; b < 6; ++b) {
+  VkDescriptorSetLayoutBinding bindings[7]{};
+  for (uint32_t b = 0; b < 7; ++b) {
     bindings[b].binding = b;
-    bindings[b].descriptorType = b == 2 || b > 3
+    bindings[b].descriptorType = b == 2 || b == 4 || b == 5
                                      ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
                                      : VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
     bindings[b].descriptorCount = 1;
@@ -655,7 +659,7 @@ void Renderer::Impl::createDescriptors() {
 
   VkDescriptorSetLayoutCreateInfo layoutInfo{};
   layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-  layoutInfo.bindingCount = 6;
+  layoutInfo.bindingCount = 7;
   layoutInfo.pBindings = bindings;
   check(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &postSetLayout),
         "vkCreateDescriptorSetLayout");
@@ -691,7 +695,7 @@ void Renderer::Impl::createDescriptors() {
         "vkCreateDescriptorSetLayout");
 
   VkDescriptorPoolSize poolSizes[] = {
-      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 7},
+      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8},
       {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7},
   };
   VkDescriptorPoolCreateInfo poolInfo{};

@@ -690,6 +690,7 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->pathBounces = next.pathBounces;
   impl_->pathSamples = next.pathSamples;
   impl_->pathCap = next.pathCap;
+  impl_->pathMotionSharpness = next.pathMotionSharpness;
   impl_->pathMemory = next.pathMemory;
   impl_->plantsMove = next.plantsMove;
   impl_->plantReach = next.plantReach;
@@ -713,6 +714,7 @@ RendererSettings Renderer::settings() const {
   s.pathBounces = impl_->pathBounces;
   s.pathSamples = impl_->pathSamples;
   s.pathCap = impl_->pathCap;
+  s.pathMotionSharpness = impl_->pathMotionSharpness;
   s.pathMemory = impl_->pathMemory;
   s.plantsMove = impl_->plantsMove;
   s.plantReach = impl_->plantReach;
@@ -2141,6 +2143,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.duskMost = meter.duskMost;
   postConstants.glareFade = meter.glareFade;
   postConstants.nightSight = meter.nightSight;
+  postConstants.motionSharpness = impl_->aaSettings.rayReconstruction && !impl_->referencing ? impl_->pathMotionSharpness : 0.0f;
   postConstants.glare = meter.glare;
   postConstants.localFrom = meter.localFrom;
   postConstants.localHighlights = meter.localHighlights;

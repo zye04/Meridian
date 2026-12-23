@@ -506,9 +506,9 @@ void LandStream::makeGpuData() {
     const auto bytes = std::min(static_cast<VkDeviceSize>(static_cast<double>(room) * share), mostInOne - 65536) & ~VkDeviceSize{65535};
     to.make(own(r.createBuffer(bytes, usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, 0, 256)), bytes);
   };
-  pool(texels, 0.42, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-  pool(geometry, 0.21, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
-  pool(structures, 0.37, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+  pool(texels, 0.35, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+  pool(geometry, 0.25, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+  pool(structures, 0.40, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
   std::printf("Land: %.0f MiB for what doesn't change, %.0f for tiles\n", static_cast<double>(fixed) / (1 << 20), static_cast<double>(room) / (1 << 20));
 
   const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GpuLandPush)};

@@ -1732,11 +1732,12 @@ struct PostConstants {
   float localShadows = 1;
   float glareFade = 0;
   float nightSight = 0;
+  float motionSharpness = 0; // tonemap.frag
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);
 static_assert(offsetof(PostConstants, localFrom) == 92);
-static_assert(sizeof(PostConstants) == 112);
+static_assert(sizeof(PostConstants) == 120);
 
 // The grid of brightness across the picture (local_light.comp); its depth is
 // kLocalLightBins in post.glsl.

@@ -10,6 +10,9 @@ layout(set = 0, binding = 1) uniform sampler3D gradeLut;
 // The brightness around each place (local_light.comp): its sum, and of how much.
 layout(set = 0, binding = 3) uniform sampler3D localLight;
 
+// How the picture moved, in shares of it (render pixels).
+layout(set = 0, binding = 6) uniform sampler2D sceneMotion;
+
 // The brightness its bins cover, exposed: log2 from here on, this many.
 const float kLocalLightLow = -12.0;
 const float kLocalLightRange = 20.0;
@@ -53,4 +56,5 @@ layout(push_constant) uniform PostConstants {
     float localShadows;
     float glareFade;
     float nightSight;
+    float motionSharpness;
 } post;

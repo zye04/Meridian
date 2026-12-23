@@ -235,7 +235,8 @@ float leavesOn(Stands kinds, uint k, vec2 from, float high, vec2 way, float clim
                 continue;
             }
             float a = 0.87 / (r.across * one.size), b = 1.0 / (0.55 * r.tall * one.size), in_, out_, length_;
-            if (throughRound((from - one.at) * a, high * b - 0.82, way * a, climb * b, reach, in_, out_, length_) &&
+            // (A stone has no leaves for its own light to go through: its sunny side has all of it.)
+            if (throughRound((from - one.at) * a, high * b - 0.82, way * a, climb * b, reach, in_, out_, length_) && (r.grows || in_ > 0.01) &&
                 (seenBy(one.key, distance(vec3(one.at.x, eye.y, one.at.y), eye) / (itsSeen * one.size)) & seenBit) == 0u) {
                 sum += (out_ - in_) / length_ * r.thick * (r.grows ? 1.0 : 8.0);
             }
@@ -250,8 +251,8 @@ float stoodBack = 0.0; // m before the ground
 vec3 stoodNormal = vec3(0.0, 1.0, 0.0);
 float stoodSun = 1.0; // the share of the sun that gets there between them
 
-// `direction`: the ray's; `ground`: its normal; `flat_`: how steeply it is met (cosine to that).
-vec3 paintStands(vec3 position, vec3 direction, vec3 ground, float flat_, float wide, vec3 colour) {
+// `direction`: the ray's; `flat_`: how steeply it meets the ground (cosine to its normal).
+vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 colour) {
     paintedGrowth = 0.0;
     stoodBack = 0.0;
     stoodSun = 1.0;
@@ -264,7 +265,15 @@ vec3 paintStands(vec3 position, vec3 direction, vec3 ground, float flat_, float 
     vec3 sun = sunDiskDirection(pc.scene, 0.5, 0.5);
     float sunRise = max(sun.y, 0.05) / max(length(sun.xz), 0.05);
     // Over the slope of the ground here: how fast the ray came down to it, and the sun's goes up.
-    vec2 slope = -ground.xz / max(ground.y, 0.25);
+    // The land's slope, not its pebbles': rays beside each other must agree on it.
+    vec2 slope = vec2(0.0);
+    vec3 ground = vec3(0.0, 1.0, 0.0);
+    if (seenBit != 0u) {
+        const float kReach = 1.5;
+        slope = vec2(terrainHeight(pc.scene.terrain, position.xz + vec2(kReach, 0.0)) - terrainHeight(pc.scene.terrain, position.xz - vec2(kReach, 0.0)),
+                     terrainHeight(pc.scene.terrain, position.xz + vec2(0.0, kReach)) - terrainHeight(pc.scene.terrain, position.xz - vec2(0.0, kReach))) / (2.0 * kReach);
+        ground = normalize(vec3(-slope.x, 1.0, -slope.y));
+    }
     float level = max(length(direction.xz), 0.05), sunLevel = max(length(sun.xz), 0.05);
     vec2 onward = direction.xz / level, sunward = sun.xz / sunLevel;
     float fall = max(-direction.y / level + dot(slope, onward), 0.01), sunClimb = max(sun.y / sunLevel - dot(slope, sunward), 0.05);
@@ -391,6 +400,11 @@ const float kRadianceNear = 0.25; // of a cell
 const float kDiffuseSpread = 0.25;
 #endif
 
+// Blades and small leaves look every way. Where a pixel covers several, which one it meets is
+// chance, and would flicker: they take the light of all of them, as they face the sun on average.
+const float kBlade = 0.0015; // m
+const float kFacing = 0.52;
+float bladeShare = 0.0;
 vec3 madeNormal = vec3(0.0, 1.0, 0.0);
 // The hit's material as the raster path evaluates it.
 Surface hitSurface(RayHit hit, vec3 direction) {
@@ -434,6 +448,7 @@ Surface hitSurface(RayHit hit, vec3 direction) {
     bool madeFar = hit.terrain && pc.scene.terrain.enabled == kMadeTerrain;
 #ifdef SURFACE_FRAGMENT
     vec3 made = hit.tint;
+    bladeShare = 0.0;
     stoodBack = 0.0;
     stoodSun = 1.0;
     if (madeFar || hit.ground) { // plants end before the tiles of the land do
@@ -445,7 +460,7 @@ Surface hitSurface(RayHit hit, vec3 direction) {
             made = landColour(hit.position, wide, normal);
             madeNormal = normal;
         }
-        made = paintStands(hit.position, direction, hit.terrain ? normal : hit.normal, steep, seenBit == 0u ? wide / sqrt(steep) : wide, made);
+        made = paintStands(hit.position, direction, steep, seenBit == 0u ? wide / sqrt(steep) : wide, made);
         surfaceIn.tint = made;
         if (stoodBack > 0.0) {
             madeNormal = stoodNormal;
@@ -476,6 +491,12 @@ Surface hitSurface(RayHit hit, vec3 direction) {
     }
     Material material = pc.scene.materials.materials[hit.materialIndex];
     Surface s = materialSurface(material, hit.normal);
+#ifdef SURFACE_FRAGMENT
+    if (seenBit != 0u && hit.instance == kPatchInstance && hit.part != 0u &&
+        Stands(pc.scene.radiance.land.kinds).v[(hit.part & 0xFFFFu) - 1u].uneven > 0.0) {
+        bladeShare = smoothstep(kBlade, 5.0 * kBlade, pathCone.width + pathCone.spread * hit.t);
+    }
+#endif
     s.baseColor = mix(s.baseColor, hit.soil.rgb, hit.soil.a);
     s.perceptualRoughness = mix(s.perceptualRoughness, 0.95, hit.soil.a);
     if (material.diffuseTransmission > 0.0) {
@@ -690,7 +711,11 @@ vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out
     if (all(lessThanEqual(f, vec3(0.0))) || all(lessThanEqual(sun, vec3(0.0)))) {
         return vec3(0.0);
     }
-    return f * abs(NoL) * sun * sunRayVisibility(offsetAlong(hit, L), L, coarse, mask);
+    float facing = abs(NoL);
+#ifdef SURFACE_FRAGMENT
+    facing = mix(facing, kFacing, 0.8 * bladeShare);
+#endif
+    return f * facing * sun * sunRayVisibility(offsetAlong(hit, L), L, coarse, mask);
 }
 
 // Turns the path to where it goes on, by one lobe picked by its albedo; false:

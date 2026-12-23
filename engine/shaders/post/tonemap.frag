@@ -68,8 +68,40 @@ vec3 nightSight(vec3 color) {
     return mix(color, kNight * min(scotopic / 2.47, 4.0 * xyz.y), rods);
 }
 
+// Moving, a denoised picture is a third less sharp than at rest, since it is made from earlier
+// ones that were moved along. That comes back here, where it moves: contrast-adaptive
+// sharpening (the cross of AMD's CAS, sharpen.comp), on the picture alone, never on what the
+// next one is made from.
+vec3 sharpened(ivec2 pixel) {
+    vec3 color = texelFetch(resolved, pixel, 0).rgb;
+    if (post.motionSharpness <= 0.0) {
+        return color;
+    }
+    ivec2 size = textureSize(resolved, 0), render = textureSize(sceneMotion, 0);
+    float moves = length(texelFetch(sceneMotion, ivec2((vec2(pixel) + 0.5) * vec2(render) / vec2(size)), 0).xy * vec2(render));
+    float much = post.motionSharpness * clamp(moves / 0.5, 0.0, 1.0);
+    if (much <= 0.0) {
+        return color;
+    }
+    const vec3 kBright = vec3(0.2126, 0.7152, 0.0722);
+    float here = dot(color, kBright), least = here, most = here, sum = 0.0;
+    for (int k = 0; k < 4; ++k) {
+        ivec2 beside = clamp(pixel + ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1))[k], ivec2(0), size - 1);
+        float there = dot(texelFetch(resolved, beside, 0).rgb, kBright);
+        least = min(least, there);
+        most = max(most, there);
+        sum += there;
+    }
+    // Within 0 and 1 as CAS wants it, near how bright it is seen.
+    float a = sqrt(here / (1.0 + here)), low = sqrt(least / (1.0 + least)), high = sqrt(most / (1.0 + most)), around = sqrt(0.25 * sum / (1.0 + 0.25 * sum));
+    float weight = -sqrt(clamp(min(low, 1.0 - high) / max(high, 1e-4), 0.0, 1.0)) * 0.125 * much;
+    float sharp = clamp((a + 4.0 * weight * around) / (1.0 + 4.0 * weight), 0.8 * low, min(1.25 * high, 0.999));
+    float light = sharp * sharp / (1.0 - sharp * sharp);
+    return color * (here > 1e-6 ? light / here : 1.0);
+}
+
 void main() {
-    vec3 color = nightSight(texelFetch(resolved, ivec2(gl_FragCoord.xy), 0).rgb);
+    vec3 color = nightSight(sharpened(ivec2(gl_FragCoord.xy)));
     if (post.localHighlights < 1.0 || post.localShadows < 1.0) {
         color *= exp2(localExposure(color, gl_FragCoord.xy / vec2(textureSize(resolved, 0))));
     }
