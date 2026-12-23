@@ -874,7 +874,7 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     float sway; // the wind's strength, for plants
     uint whole; // tiles cover all the land there is
     uint relief;
-    uint spare;
+    float leafPixels; // blades and leaves thinner than so many pixels have the light of their tuft
     uvec2 fars; // FarShapes (path_tracing.glsl)
     uvec2 crumbs; // GroundTexels: what lies where nothing else does, for the dust on bare rock
     uint crumbSize;

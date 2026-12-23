@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <meridian/geometry/far_shape.h>
+#include <meridian/geometry/leaf_width.h>
 #include <meridian/geometry/stray.h>
 #include <meridian/geometry/mesh.h>
 #include <meridian/geometry/model.h>
@@ -117,4 +118,37 @@ TEST_CASE("far shape: a plant measured on its triangles") {
     }
   }
   CHECK(leaf == doctest::Approx(40 * 0.01f * 0.2f).epsilon(0.12));
+}
+
+TEST_CASE("leaf width: of blades and of round leaves") {
+  using namespace meridian;
+  MeshData mesh;
+  std::vector<Vec3> places;
+  const auto strip = [&](Vec3 at, Vec3 side, Vec3 up, int steps) { // from `at` along `up`, as wide as twice `side`
+    const auto from = static_cast<uint32_t>(places.size());
+    for (int k = 0; k <= steps; ++k) {
+      for (const Vec3 p : {at + up * (static_cast<float>(k) / static_cast<float>(steps)) - side, at + up * (static_cast<float>(k) / static_cast<float>(steps)) + side}) {
+        Vertex v;
+        v.position = p;
+        mesh.vertices.push_back(v);
+        places.push_back(p);
+      }
+    }
+    for (uint32_t k = 0; k < 2 * static_cast<uint32_t>(steps); k += 2) {
+      for (const uint32_t c : {0u, 1u, 2u, 2u, 1u, 3u}) {
+        mesh.indices.push_back(from + k + c);
+      }
+    }
+  };
+  for (int i = 0; i < 30; ++i) {
+    strip({0.02f * static_cast<float>(i), 0, 0}, {0.002f, 0, 0}, {0, 0.2f, 0.05f}, 5);
+  }
+  const MeshLook look;
+  CHECK(leafWidth(mesh, places, look) == doctest::Approx(0.004f).epsilon(0.02));
+  mesh = {};
+  places.clear();
+  for (int i = 0; i < 30; ++i) {
+    strip({0.05f * static_cast<float>(i), 0, 0}, {0.01f, 0, 0}, {0, 0.02f, 0}, 1);
+  }
+  CHECK(leafWidth(mesh, places, look) == doctest::Approx(0.02f).epsilon(0.02));
 }

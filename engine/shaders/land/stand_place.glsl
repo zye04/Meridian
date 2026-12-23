@@ -41,6 +41,7 @@ struct Stand { // must match GpuStand
     uint stones;     // the kind of those, and 1; 0: they don't matter to it
     uint far;        // FarShapes: the mean of its shapes
     float squares;   // the mean of their sizes squared
+    float blade;     // how wide its blades and leaves are, m at size 1
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 

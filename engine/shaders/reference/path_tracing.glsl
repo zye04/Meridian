@@ -882,6 +882,53 @@ float sunSeen(RayHit hit, vec3 L, bool coarse, uint mask) {
     return sunRayVisibility(from, L, coarse, mask);
 }
 
+#ifdef SURFACE_FRAGMENT
+// Which blade of a tuft a ray meets is chance where they are thinner than a pixel, and so are the way
+// it looks and whether another one shades it: noise, however right each is. There a blade has the
+// light of all of them at that place: from the tuft's leaf as it was measured (FarShape), as the
+// painted ones have it (paintStands), so that nothing changes where those begin. What else shades it is asked
+// for from outside the tuft.
+struct Tuft {
+    float share;  // of the pixel's rays that take the light of all; 0: thick enough, or no plant
+    Far far;
+    float size, high, radius; // times the measured one; where on it, over the ground, m; how wide, m
+    vec2 aside;   // from its middle, m
+};
+Tuft tuft;
+void findTuft(RayHit hit) {
+    LandLook land = pc.scene.radiance.land;
+    tuft.share = 0.0;
+    if (seenBit == 0u || hit.instance != kPatchInstance || hit.part == 0u || land.leafPixels <= 0.0) {
+        return;
+    }
+    Stands kinds = Stands(land.kinds);
+    uint k = (hit.part & 0xFFFFu) - 1u;
+    if (kinds.v[k].blade <= 0.0) {
+        return;
+    }
+    tuft.far = farOf(kinds.v[k].far);
+    float tall = unpackHalf2x16(hit.part).y * (1.0 - kinds.v[k].sunk);
+    tuft.size = tall / tuft.far.tall;
+    tuft.share = 1.0 - smoothstep(0.75, 2.5, kinds.v[k].blade * tuft.size / (land.leafPixels * (pathCone.width + pathCone.spread * hit.t)));
+    tuft.radius = tuft.far.radius * tuft.size;
+    tuft.high = clamp(hit.objectPosition.y * length(hit.stalk), 0.0, tall);
+    tuft.aside = hit.position.xz - hit.objectPosition.xz - hit.stalk.xz * hit.objectPosition.y;
+}
+// What of the sun gets through the tuft to that place. `gone`: how far it has to go through it, m.
+float throughTuft(vec3 L, out float gone) {
+    float tall = tuft.far.tall * tuft.size, a = max(dot(L.xz, L.xz), 1e-6), b = dot(tuft.aside, L.xz), inside = b * b - a * (dot(tuft.aside, tuft.aside) - tuft.radius * tuft.radius);
+    gone = inside > 0.0 ? max((sqrt(inside) - b) / a, 0.0) : 0.0;
+    gone = L.y > 1e-3 ? min(gone, max(tall - tuft.high, 0.0) / L.y) : gone;
+    float leaf = 0.0;
+    [[dont_unroll]] for (int i = 0; i < 3; ++i) {
+        float s = gone * (float(i) + 0.5) / 3.0;
+        leaf += farLeaf(tuft.far, length(tuft.aside + L.xz * s) / tuft.radius, clamp((tuft.high + L.y * s) / tall, 0.0, 1.0)) / 3.0;
+    }
+    // (All of its leaf, not `thin` of it: a place on a blade is where blades are close.)
+    return exp(-leaf * gone / tuft.size * farFacing(tuft.far.upward, L.y));
+}
+#endif
+
 // What it sends back of the sun's light; `sun`: what arrives where nothing is in
 // the way. `coarse`, `mask`: sunRayVisibility's.
 vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out vec3 sun) {
@@ -892,6 +939,13 @@ vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out
 #ifdef SURFACE_FRAGMENT
     if (paintedOn && (hit.terrain || hit.ground)) { // plants and stones, and the ground between them
         return any(greaterThan(paintedSun * sun, vec3(0.0))) ? paintedSun * sun * sunSeen(hit, L, coarse, mask) : vec3(0.0);
+    }
+#endif
+#ifdef SURFACE_FRAGMENT
+    if (tuft.share > 0.0 && u.x < tuft.share) {
+        vec3 colour = l.diffuse + l.transmitted;
+        float through = dot(l.transmitted, vec3(1.0)) / max(dot(colour, vec3(1.0)), 1e-5), gone, open_ = throughTuft(L, gone);
+        return colour * farShine(tuft.far.upward, through, p.V, L) / kPi * sun * open_ * sunRayVisibility(hit.position + L * (gone + 0.004), L, coarse, mask);
     }
 #endif
     // The lit side is the geometric normal's (mesh.frag's rule): a
@@ -1078,6 +1132,12 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         vec3 N = surface.N;
         vec2 dfg = surface.dfg;
         uint r = 1u + bounce * 4u;
+#ifdef SURFACE_FRAGMENT
+        tuft.share = 0.0;
+        if (bounce == 0u) {
+            findTuft(hit);
+        }
+#endif
         if (bounce == 0u) {
             start.hit = true;
             start.terrain = hit.terrain;

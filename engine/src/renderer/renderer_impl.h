@@ -174,7 +174,7 @@ struct Renderer::Impl {
   bool pathTracingRefused = false; // asked for without setRayTracing
   uint32_t pathBounces = 4;
   uint32_t pathSamples = 1;
-  float pathCap = 16.0f, pathMotionSharpness = 0.8f, pathSharpness = 0.4f;
+  float pathCap = 16.0f, pathMotionSharpness = 0.5f, pathSharpness = 0.0f;
   bool pathMemory = true;
   // The radiance cache's keys, sums and means; made when first wanted.
   std::array<Buffer, 3> radianceCache;

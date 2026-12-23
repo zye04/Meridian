@@ -878,6 +878,7 @@ struct LandSettings {
   bool wait = false; // each frame waits until all of it is there: for pictures
   bool check = false; // compares what the GPU makes with the CPU's, and says so at the end
   float budgetMs = 1.0f; // of the GPU, a frame
+  float leafPixels = 1.0f; // blades and leaves thinner than so many have the light of their whole tuft; 0: each its own
   bool relief = true; // what is seen and what lies in shadow is as fine as the texels, not as the triangles
   bool stands = true; // the stones and plants on it
   float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
@@ -920,7 +921,7 @@ struct RendererSettings {
   uint32_t pathBounces = 4;  // surfaces a path visits
   uint32_t pathSamples = 1;  // paths per render pixel and frame
   float pathCap = 16.0f;     // exposed luminance; 0: none
-  float pathMotionSharpness = 0.8f, pathSharpness = 0.4f; // moving and at rest: tonemap.frag
+  float pathMotionSharpness = 0.5f, pathSharpness = 0.0f; // moving and at rest: tonemap.frag
   bool pathMemory = true;    // paths end at the second surface where its light is known
   // Plants move in the wind (path tracing only): part by part within
   // plantReach meters, beyond it as a whole.

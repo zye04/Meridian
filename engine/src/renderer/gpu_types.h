@@ -1275,7 +1275,7 @@ struct GpuLandLook {
   float sway = 1.0f;  // the wind's strength, for plants
   uint32_t whole = 0; // tiles cover all the land there is: rays needn't look for it elsewhere
   uint32_t relief = 1; // LandSettings::relief
-  uint32_t spare = 0;
+  float leafPixels = 1; // LandSettings::leafPixels
   VkDeviceAddress fars = 0; // GpuFarShape, one after the other
   VkDeviceAddress crumbs = 0; // surfaceHalves() of the first layer: what lies where nothing else does
   uint32_t crumbSize = 0;
@@ -1305,8 +1305,9 @@ struct GpuStand {
   uint32_t stones = 0;
   uint32_t far = 0;   // GpuFarShapes: the mean of its shapes
   float squares = 1;  // the mean of their sizes squared
+  float blade = 0;    // how wide its blades and leaves are, m at size 1 (leafWidth())
 };
-static_assert(sizeof(GpuStand) == 176);
+static_assert(sizeof(GpuStand) == 180);
 struct GpuStandMesh {
   std::array<std::array<float, 4>, 3> rows{};
   VkDeviceAddress structure = 0;

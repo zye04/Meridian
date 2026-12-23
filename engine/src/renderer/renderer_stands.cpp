@@ -7,6 +7,7 @@
 #include "vulkan_util.h"
 
 #include <meridian/geometry/far_shape.h>
+#include <meridian/geometry/leaf_width.h>
 #include <meridian/geometry/model.h>
 #include <meridian/geometry/stray.h>
 #include <meridian/math/half.h>
@@ -60,6 +61,16 @@ GpuFarShape packed(const FarShape &s) {
     }
   }
   return to;
+}
+
+// How wide a cell of its leaves' opacity map is, m: its largest leaf has the coarsest ones.
+float opacityCell(uint32_t level, std::span<const Vec3> places, std::span<const uint32_t> triangles) {
+  float widest = 0.0f;
+  for (size_t t = 0; t + 2 < triangles.size(); t += 3) {
+    const Vec3 a = places[triangles[t]], b = places[triangles[t + 1]], c = places[triangles[t + 2]];
+    widest = std::max({widest, length(b - a), length(c - b), length(a - c)});
+  }
+  return widest / static_cast<float>(1u << level);
 }
 
 // How wide a texel of a mesh's picture is, m: `places` are its corners as they stand.
@@ -148,7 +159,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     std::ranges::copy(kind.altitude, to.altitude);
     std::vector<Vec3> finest;
     std::vector<FarShape> shapes;
-    float extent = 0.0f, texel = 0.0f;
+    float extent = 0.0f, texel = 0.0f, blades = 0.0f;
     for (size_t i = 0; i < model.drawItems.size(); ++i) {
       if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
         continue;
@@ -189,16 +200,13 @@ void Renderer::setStands(const std::filesystem::path &path) {
       };
       const MeshData &data = model.meshes.at(item.mesh.index - model.firstMesh);
       if (mesh.micromap != VK_NULL_HANDLE) {
-        const std::vector<Vec3> places = standing(data);
-        float widest = 0.0f; // its largest leaf has the coarsest cells
-        for (size_t t = 0; t + 2 < data.indices.size(); t += 3) {
-          const Vec3 a = places[data.indices[t]], b = places[data.indices[t + 1]], c = places[data.indices[t + 2]];
-          widest = std::max({widest, length(b - a), length(c - b), length(a - c)});
-        }
-        one.leaf = widest / static_cast<float>(1u << mesh.micromapUsage.subdivisionLevel);
+        one.leaf = opacityCell(mesh.micromapUsage.subdivisionLevel, standing(data), data.indices);
       }
       if (to.meshCount % to.levels == 0) {
         finest = standing(data);
+        if (kind.uneven > 0.0f || kind.sway > 0.0f) {
+          blades += leafWidth(data, finest, model.looks.at(item.mesh.index - model.firstMesh));
+        }
         Vec3 least = finest.empty() ? Vec3{} : finest[0], most = least;
         for (const Vec3 &v : finest) {
           least = {std::min(least.x, v.x), std::min(least.y, v.y), std::min(least.z, v.z)};
@@ -226,6 +234,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     }
     if (to.meshCount > 0) {
       to.extent = extent / static_cast<float>(to.meshCount / to.levels);
+      to.blade = blades / static_cast<float>(to.meshCount / to.levels);
       made->extents.push_back(to.extent);
       const FarShape mean = meanOf(shapes);
       to.far = static_cast<uint32_t>(fars.size()) * (sizeof(GpuFarShape) / 4);

@@ -215,8 +215,8 @@ Save writes the value the file was loaded with.
 | `path-tracing.bounces` | 1 .. 16 | `4` | live |  | Surfaces a path visits before it stops; fewer is faster and darker in deep shade. |
 | `path-tracing.cap` | 0 .. 1000 | `16` | live |  | Most exposed luminance one path's indirect light may add (grey is 0.18): lower is calmer and loses light. 0: no cap. |
 | `path-tracing.memory` | on, off | `on` | live |  | Remembers the light surfaces send back, over any number of bounces, and ends paths at their second surface where it is known: faster and calmer. Off: every path follows path-tracing.bounces surfaces. |
-| `path-tracing.motion-sharpness` | 0 .. 1.5 | `0.8` | live |  | Gives a moving picture back the sharpness the denoiser takes from it; less of it the closer it renders to full size. 0: off; more than 1 looks harsh. |
-| `path-tracing.sharpness` | 0 .. 1.5 | `0.4` | live |  | The same for a picture at rest, which loses less. |
+| `path-tracing.motion-sharpness` | 0 .. 1.5 | `0.5` | live |  | Gives a moving picture back the sharpness the denoiser takes from it; less of it the closer it renders to full size. 0: off; more than 1 looks harsh. |
+| `path-tracing.sharpness` | 0 .. 1.5 | `0` | live |  | The same for a picture at rest, which loses less. |
 | `path-tracing.samples` | 1 .. 8 | `1` | live |  | Paths per render pixel and frame. The cost grows with it, the noise shrinks. |
 | `renderer.path-tracing` | on, off | `off` | rebuild: recreates the render targets and the upscaler, which resets temporal history | `--path-tracing` | The whole scene path traced instead of rasterized, denoised by DLSS Ray Reconstruction (which it turns on). F9 switches. Needs --ray-tracing on, or this setting on, at launch. |
 | `shadows.cascade-blend` | 0.05 .. 0.75 | `0.15` | live | `--cascade-blend` | Share of each sun cascade's radius over which it cross-fades into the next, coarser one. A narrow band shows as a step from soft to sharp shadows. |
@@ -243,6 +243,7 @@ Save writes the value the file was loaded with.
 | `land.on` | on, off | `on` | live |  | Where the terrain has a .ground.json: rock and ground as real relief near the eye and in their own colours far away, while path tracing. |
 | `land.relief` | on, off | `on` | live |  | Rays and light walk over the land's texels: stones, cracks and ledges finer than its triangles have depth and shadow, and no change of detail is seen. Off: some 2 ms less on an RTX 4080. |
 | `land.stands` | on, off | `on` | live |  | The stones and plants that stand on the land. |
+| `land.leaf-pixels` | 0 .. 4 | `1` | live |  | Blades of grass and leaves thinner than so many pixels have the light of their whole tuft and not each its own: calmer, above all in motion. 0: each its own, as in a photograph, and restless. |
 | `land.seen` | 0.02 .. 3 | `1` | live |  | How far off stones and plants are there and not painted on the land. 1: until they are five pixels large. |
 | `land.things` | 0 .. 20 | `2.5` | live |  | GPU milliseconds a frame for putting stones and plants into the traced scene; if it takes longer, they are painted from nearer on. 0: whatever it takes. |
 | `land.grey` | on, off | `off` | live |  | The terrain in plain grey, to judge its shape. |

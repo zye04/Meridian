@@ -550,6 +550,18 @@ traced scene (0.1 ms, and plants would be missing for a frame).
 **Where the meadow's 15.5 ms go now:** tracing 6.4 (first ray 1.5, relief and stones 0.8, painted plants 2.5, sun 1.4), clouds and bounced light 3.3, DLSS 2.4, new land 1.3, traced scene 0.8, the rest 1.3. No part of it waits for nothing any more.
 90 fps (11.1 ms) takes something larger: the sun's and the first bounces' rays in a pass of their own that sorts them, or less exact far plants.
 
+## Calm plants (2026-12-23, late night)
+The user finds the grass, and perhaps all of the picture, noisier than they like, and values clear, realistic plants. Tuning towards the reference's finest contrast had gone the other way.
+- **It is not the path tracer's noise.** Settled pictures of the same ten places of a walk change more from one to the next (1.18 of 255 beyond their own movement) than the moving, denoised ones (0.65): blades are thinner than a pixel, and another one is in
+  front each time. No denoiser can take that away; NVIDIA's guide says as much of noisy guides (DLSS-RR Integration Guide, 3.5).
+- **A blade thinner than a pixel has the light of its whole tuft** (`findTuft()`, `throughTuft()`, path_tracing.glsl; `land.leaf-pixels`, 1): how its leaves face the sun and what of it gets through to that place, from what was measured of the plant (FarShape), as the painted
+  plants have it; what else shades it is asked for from outside the tuft. How wide its blades are is measured on loading (leaf_width.h). `bladeShare`, dropped the day before for the reference's sake, had done some of it with a fixed width and without the shade.
+- **The night's sharpening is taken back** (`path-tracing.sharpness` 0, `path-tracing.motion-sharpness` 0.5).
+- **Measured** (meadow at eye height, against the evening): contrast between neighbouring pixels 24 to 29 % less, 8 pixels apart 3 to 11 %, light and colour within 3 %; flicker walking 20 % less. 0.2 to 0.35 ms.
+- **Tried and dropped:** fewer and wider blades with as much leaf (coarse and patchy, contrast in the distance 28 % up, motion no calmer: 0.89 against 0.76 with the mean light alone); the mean of the leaves' colours (5 % calmer, but redder and less clear); calmer directions for the
+  denoiser (nothing); its responsivity mask (2 %, and NVIDIA advises against it); ground 1.5 times coarser (nothing); plants painted from half as far on (3 % in the distance).
+- Taller grass must be held against this: twice as large it flickered 43 % more, measured before the mean light.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.

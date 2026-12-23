@@ -119,6 +119,12 @@ void registerRendererSettings(Registry &r) {
       &S::land, &LandSettings::relief);
   add(r, {.key = "land.stands", .doc = "The stones and plants that stand on the land."}, &S::land, &LandSettings::stands);
   add(r,
+      {.key = "land.leaf-pixels",
+       .doc = "Blades of grass and leaves thinner than so many pixels have the light of their whole tuft and not each its own: "
+              "calmer, above all in motion. 0: each its own, as in a photograph, and restless.",
+       .range = Range{0.0f, 4.0f}},
+      &S::land, &LandSettings::leafPixels);
+  add(r,
       {.key = "land.seen",
        .doc = "How far off stones and plants are there and not painted on the land. 1: until they are "
               "five pixels large.",
