@@ -12,6 +12,7 @@
 #ifdef SURFACE_FRAGMENT
 #include "radiance_cache.glsl"
 #include "moving.glsl"
+#include "stand_place.glsl"
 #endif
 
 // ReferenceMode in renderer.h.
@@ -89,6 +90,56 @@ vec3 landColour(vec3 position, float wide, inout vec3 normal) {
     return colour;
 }
 
+
+#ifdef SURFACE_FRAGMENT
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer LandCauses { uint v[]; };
+
+// What stands on the land too far away to be there for the rays, painted where it stands: each
+// thing by itself while a pixel can tell, then the share of the ground they cover.
+vec3 paintStands(vec3 position, float wide, float far, vec3 colour) {
+    LandLook land = pc.scene.radiance.land;
+    if (land.kindCount == 0u) {
+        return colour;
+    }
+    vec2 p = position.xz, at = clamp(p / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0), vec2(land.width, land.height) - 1.001);
+    uvec2 corner = uvec2(at);
+    vec2 f = at - vec2(corner);
+    vec4 causes = vec4(0.0);
+    for (uint k = 0u; k < 4u; ++k) {
+        uint t = LandCauses(land.causes).v[(corner.y + (k >> 1u)) * land.width + corner.x + (k & 1u)];
+        causes += unpackUnorm4x8(t) * vec4(90.0, 1.0, 1.0, 1.0) * (((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y));
+    }
+    vec3 grown = grownTint(p, wide, 1.0);
+    for (uint k = 0u; k < land.kindCount; ++k) {
+        Stand s = Stands(land.kinds).v[k];
+        if (s.wide <= 0.0 || far < 0.85 * s.seen * s.low) {
+            continue;
+        }
+        float share = standShare(s, k, p, causes, position.y);
+        if (share <= 0.0) {
+            continue;
+        }
+        float apart = 1.0 - smoothstep(0.3, 0.8, wide / s.every), covered = 0.0, shaded = 0.0;
+        if (apart > 0.0) {
+            Standing one = standIn(s, k, ivec2(floor(p / s.every)));
+            if (one.luck < share) {
+                float reach = s.wide * one.size, away = distance(p, one.at), soft = 0.35 * reach + wide;
+                float gone = smoothstep(0.85, 1.0, far / (s.seen * one.size));
+                covered = gone * (1.0 - smoothstep(reach - 0.5 * soft, reach + 0.5 * soft, away));
+                shaded = gone * (1.0 - smoothstep(reach, 1.9 * reach + wide, away));
+            }
+        }
+        if (apart < 1.0) {
+            float size = s.low * pow(s.high / s.low, 0.36), area = 3.1416 * s.wide * s.wide * size * size / (s.every * s.every);
+            float gone = smoothstep(0.85 * s.seen * s.low, s.seen * s.high, far), mean = gone * (1.0 - exp(-share * area));
+            covered = mix(mean, covered, apart);
+            shaded = mix(0.0, shaded, apart);
+        }
+        colour = mix(colour * (1.0 - 0.35 * shaded), vec3(s.look[0], s.look[1], s.look[2]) * (s.uneven > 0.0 ? mix(vec3(1.0), grown, s.uneven) : vec3(1.0)), covered);
+    }
+    return colour;
+}
+#endif
 
 // Uniform in [0, 1) from the pixel, the frame and a per-use index.
 vec2 random2(uvec2 pixel, uint index) {
@@ -168,6 +219,12 @@ Surface hitSurface(RayHit hit, vec3 direction) {
             wide = pathCone.width + pathCone.spread * hit.t;
 #endif
             ground.baseColor = landColour(hit.position, wide, ground.normal);
+#ifdef SURFACE_FRAGMENT
+            { // where the ground is seen flat, a pixel covers more of it
+                float steep = max(abs(dot(normal, direction)), 0.03);
+                ground.baseColor = paintStands(hit.position, wide / sqrt(steep), length(hit.position - pc.scene.cameraPosition), ground.baseColor);
+            }
+#endif
             ground.perceptualRoughness = 0.95;
         } else {
             ground = pc.scene.terrain.enabled != 0u ? terrainSurface(normal) : proceduralTerrain(normal);

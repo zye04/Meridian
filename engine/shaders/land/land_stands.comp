@@ -8,30 +8,10 @@
 // which, how large and which way: nothing is kept or loaded, and it is always the same.
 layout(set = 0, binding = 1) uniform sampler2D textures[];
 #include "land_make.glsl"
+#include "stand_place.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-struct Stand { // must match GpuStand
-    float every;
-    float often;
-    float low, high; // size
-    float seen;      // so many times its size
-    float sunk;
-    float upright;
-    float tilt;
-    float clump;     // m
-    float clumped;
-    uint firstMesh;
-    uint meshCount;
-    uint levels;
-    float fine;
-    uint spare[2];
-    float steepness[4];
-    float debris[4];
-    float water[4];
-    float stream[4];
-    float altitude[4];
-};
 struct StandMesh { // must match GpuStandMesh
     vec4 rows[3];
     uvec2 structure;
@@ -45,7 +25,6 @@ struct TlasInstance {
     uint sbtOffsetFlags;
     uvec2 blasAddress;
 };
-layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandMeshes { StandMesh v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer Records { TlasInstance v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counter { uint count; };
@@ -79,14 +58,13 @@ void main() {
     make = push.make;
     Stand s = push.stands.v[push.stand];
     ivec2 square = push.from + ivec2(gl_GlobalInvocationID.xy);
-    uint key = mixKeys(uint(square.x), uint(square.y), 7001u + push.stand);
-    float luck = chance(key, 1u);
-    if (luck >= s.often) {
+    Standing one = standIn(s, push.stand, square);
+    if (one.luck >= s.often) {
         return;
     }
-    // Most are small.
-    float size = s.low * pow(s.high / s.low, pow(chance(key, 2u), 2.2)), range = s.seen * push.seen * size;
-    vec2 p = (vec2(square) + 0.05 + 0.9 * vec2(chance(key, 3u), chance(key, 4u))) * s.every;
+    uint key = one.key;
+    vec2 p = one.at;
+    float size = one.size, range = s.seen * push.seen * size;
     if (distance(p, push.eye.xz) >= range) {
         return;
     }
@@ -94,16 +72,8 @@ void main() {
     if (any(greaterThan(abs(p), half_))) {
         return;
     }
-    vec4 causes = causesAt(p);
-    float much = s.often * within(s.steepness, causes.x) * within(s.debris, causes.y) * within(s.water, causes.z) * within(s.stream, causes.w);
-    if (s.clumped > 0.0) {
-        much *= mix(1.0, ramp(-0.05, 0.35, layers(p.x / s.clump, p.y / s.clump, 7100u + push.stand, 3)), s.clumped);
-    }
-    if (luck >= much) {
-        return;
-    }
     float land = landAt(p);
-    if (luck >= much * within(s.altitude, land)) {
+    if (one.luck >= standShare(s, push.stand, p, causesAt(p), land)) {
         return;
     }
     float far = distance(vec3(p.x, land, p.y), push.eye);

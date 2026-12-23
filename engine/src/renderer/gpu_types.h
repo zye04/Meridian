@@ -1258,22 +1258,27 @@ struct GpuLandLook {
   float bandBottom = 0.0f, bandStep = 0.1f;
   uint32_t bandCount = 0; // of the finest level, a power of two
   float dip[2] = {};
-  VkDeviceAddress stands = 0; // eight floats a kind of what stands on it: tint, how much it varies; grain, 0, 0, 0
+  VkDeviceAddress stands = 0; // eight floats a kind of what stands on it: tint, how much it varies; grain, uneven, 0, 0
   VkDeviceAddress wear = 0;   // surfaceTexels() of the rock's scan
   uint32_t wearSize = 0;
   float wearMetres = 1.0f;
+  VkDeviceAddress causes = 0; // GroundCover::causeTexels()
+  VkDeviceAddress kinds = 0;  // GpuStand, all that stands on it
+  uint32_t kindCount = 0, spare = 0;
 };
-static_assert(sizeof(GpuLandLook) == 72);
+static_assert(sizeof(GpuLandLook) == 96);
 // Must match land_stands.comp.
 struct GpuStand {
   float every = 1, often = 1, low = 1, high = 1, seen = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
   uint32_t firstMesh = 0, meshCount = 0;
   uint32_t levels = 1;
   float fine = 4;
-  uint32_t spare[2] = {};
+  float uneven = 0;
+  uint32_t spare = 0;
   float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
+  float look[3] = {}, wide = 0;
 };
-static_assert(sizeof(GpuStand) == 144);
+static_assert(sizeof(GpuStand) == 160);
 struct GpuStandMesh {
   std::array<std::array<float, 4>, 3> rows{};
   VkDeviceAddress structure = 0;

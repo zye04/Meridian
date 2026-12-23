@@ -57,6 +57,9 @@ struct GroundStand {
   std::array<float, 2> clump{10.0f, 0.0f}; // groups so wide, m; 1: only in groups
   std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
   float vary = 0.0f;        // from one to the next, times its brightness
+  float uneven = 0.0f;      // it grows in darker and lighter, greener and drier drifts
+  std::array<float, 3> look{}; // its colour from afar, where it is painted on the land
+  float wide = 0.0f;        // half of what it covers at size 1, m; 0: it is not painted
   float grain = 0.0f;       // it is of the rock: what is finer than this, m at size 1, comes from the rock's scan
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
 };

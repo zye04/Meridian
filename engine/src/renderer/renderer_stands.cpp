@@ -75,8 +75,11 @@ void Renderer::setStands(const std::filesystem::path &path) {
     to.firstMesh = static_cast<uint32_t>(meshes.size());
     to.levels = static_cast<uint32_t>(std::max(kind.levels, 1));
     to.fine = kind.fine;
+    to.uneven = kind.uneven;
     std::ranges::copy(kind.steepness, to.steepness);
     std::ranges::copy(kind.debris, to.debris);
+    std::ranges::copy(kind.look, to.look);
+    to.wide = kind.wide;
     std::ranges::copy(kind.water, to.water);
     std::ranges::copy(kind.stream, to.stream);
     std::ranges::copy(kind.altitude, to.altitude);
@@ -114,7 +117,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     if (to.meshCount > 0) {
       stands.push_back(to);
       tints.push_back({kind.tint[0], kind.tint[1], kind.tint[2], kind.vary});
-      tints.push_back({kind.grain, 0.0f, 0.0f, 0.0f});
+      tints.push_back({kind.grain, kind.uneven, 0.0f, 0.0f});
       made->kinds.push_back(kind);
     }
   }
@@ -150,6 +153,9 @@ void Renderer::setStands(const std::filesystem::path &path) {
 }
 
 VkDeviceAddress Renderer::Impl::standTints() const { return stands ? stands->tints.address : 0; }
+std::pair<VkDeviceAddress, uint32_t> Renderer::Impl::standKinds() const {
+  return stands ? std::pair{stands->stands.address, static_cast<uint32_t>(stands->kinds.size())} : std::pair{VkDeviceAddress{0}, 0u};
+}
 
 // Into the traced scene's records from `behind` on; how many of them to read.
 uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye) {

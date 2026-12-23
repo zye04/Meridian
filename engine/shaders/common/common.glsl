@@ -838,7 +838,7 @@ layout(buffer_reference, std430) readonly buffer LandColours {
 layout(buffer_reference, std430) readonly buffer LandBands {
     vec4 bands[];
 };
-// Two a kind of what stands on the land: tint, how much its brightness varies; grain, 0, 0, 0.
+// Two a kind of what stands on the land: tint, how much its brightness varies; grain, uneven, 0, 0.
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandTints { vec4 tints[]; };
 layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLandLook
     LandColours colours;
@@ -854,6 +854,10 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     uvec2 wear; // RockTexels: the rock's scan, every level after the other
     uint wearSize;
     float wearMetres;
+    uvec2 causes; // Uints, as LandMake's
+    uvec2 kinds;  // Stands (stand_place.glsl)
+    uint kindCount;
+    uint spare;
 };
 struct RadianceCache {
     RadianceKeys keys;

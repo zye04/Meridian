@@ -21,6 +21,7 @@
 #include <mutex>
 #include <optional>
 #include <thread>
+#include <tuple>
 
 #ifdef __linux__
 #include <sys/resource.h>
@@ -378,6 +379,7 @@ void LandStream::makeGpuData() {
   const auto giveAll = [&](const auto &list) { return give(list.data(), list.size() * sizeof(list[0])); };
 
   // The rock's beds as the far view reads them: colour, and how far out they stand.
+  GpuLandMake data;
   GpuLandLook lookData;
   lookData.width = cover->farWidth();
   lookData.height = cover->farHeight();
@@ -401,10 +403,11 @@ void LandStream::makeGpuData() {
   lookData.wear = wear.address;
   lookData.wearSize = rock->worn().size() >> finest;
   lookData.wearMetres = rock->worn().metres();
+  std::tie(lookData.kinds, lookData.kindCount) = r.standKinds();
+  data.causes = lookData.causes = giveAll(causes).address;
   lookData.bands = giveAll(bands).address;
   look = give(&lookData, sizeof(lookData));
 
-  GpuLandMake data;
   const auto surface = [&](const SurfaceLevels &levels, const std::vector<std::array<uint32_t, 2>> &from) {
     return GpuMadeSurface{giveAll(from).address, levels.size() >> finest, levels.metres()};
   };
@@ -412,7 +415,6 @@ void LandStream::makeGpuData() {
   const std::vector<std::array<float, 8>> beds = rock->bedTable();
   data.beds = giveAll(beds).address;
   data.loud = giveAll(rock->loudTable()).address;
-  data.causes = giveAll(causes).address;
   data.heightTexture = r.terrain.heightTexture;
   data.bands = lookData.bands;
   data.worn = surface(rock->worn(), halves[0]);

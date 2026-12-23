@@ -3,6 +3,7 @@
 // attributes surface.glsl needs. For the path tracers.
 #ifndef RAY_HIT_GLSL
 #define RAY_HIT_GLSL
+#include "stand_place.glsl"
 
 struct RayHit {
     bool hit;
@@ -256,10 +257,14 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     if (named >= kStandBase) {
         uint kind = (named - kStandBase) / kStandMeshes;
         vec4 tint = pc.scene.radiance.land.stands.tints[2u * kind];
-        float grain = pc.scene.radiance.land.stands.tints[2u * kind + 1u].x;
+        vec2 more = pc.scene.radiance.land.stands.tints[2u * kind + 1u].xy;
+        float grain = more.x;
         uvec3 place = floatBitsToUint(toWorld[3]);
         uint key = (place.x ^ (place.z * 0x9E3779B1u)) * 0x85EBCA77u;
         hit.tint = tint.rgb * (1.0 + tint.a * (float((key ^ (key >> 15u)) & 0xFFFFu) / 32768.0 - 1.0));
+        if (more.y > 0.0) {
+            hit.tint *= grownTint(toWorld[3].xz, 0.0, more.y);
+        }
         if (grain > 0.0 && groundFinest > 0.0) { // only what the camera sees is looked at so closely
             float size = length(linear[0]);
             stoneGrain(objectPosition * size, normalize(w.x * v0.normal + w.y * v1.normal + w.z * v2.normal), linear / size,
