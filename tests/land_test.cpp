@@ -7,6 +7,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <regex>
 #include <sstream>
 #include <string>
@@ -16,33 +17,35 @@ namespace {
 
 using namespace meridian;
 
-// A level plane to lay nets over; its sides wear a small even scan.
-class Plane : public TileSource {
-public:
-  Plane() {
-    along = {1, 0, 0};
-    up = {0, 0, -1};
-    out = {0, 1, 0};
-    width = height = 100;
-    floor = true;
-    sides_ = SurfaceLevels(std::vector<SurfaceTexel>(64, {0.2f, 0.2f, 0.2f, 0.0f}), 8, 1.0f);
-  }
-  Look look(float, float) const override { return {0, 1}; }
-  std::unique_ptr<Reader> reader() const override { return nullptr; }
-  const SurfaceLevels &sides() const override { return sides_; }
-
-private:
-  SurfaceLevels sides_;
-};
-
-std::vector<float> corners(auto &&depth) {
-  std::vector<float> out;
+// Level land with something of such a height on it.
+std::vector<TileCorner> corners(auto &&height) {
+  std::vector<TileCorner> out;
+  const uint32_t up = packRockNormal({0, 1, 0});
   for (int j = 0; j < kNetCorners; ++j) {
     for (int i = 0; i < kNetCorners; ++i) {
-      out.push_back(depth(i - kNetAround, j - kNetAround));
+      out.push_back({height(i - kNetAround, j - kNetAround), 0.0f, up});
     }
   }
   return out;
+}
+
+// A scan with some relief, written as a file; and a description of a land that uses it.
+std::filesystem::path writeLand(const std::string &name, const std::string &layers) {
+  const auto dir = std::filesystem::temp_directory_path() / name;
+  std::filesystem::create_directories(dir);
+  std::ofstream(dir / "rock.json") << R"({"scan": "flat.surface"})";
+  std::ofstream(dir / "land.ground.json") << R"({"rock": "rock.json", "streamFrom": 0.1, "layers": [)" + layers + "]}";
+  std::ofstream scan(dir / "flat.surface", std::ios::binary);
+  const uint32_t size = 64;
+  const float metres = 1.0f;
+  scan.write("MSF1", 4);
+  scan.write(reinterpret_cast<const char *>(&size), 4);
+  scan.write(reinterpret_cast<const char *>(&metres), 4);
+  for (uint32_t i = 0; i < size * size; ++i) {
+    const float texel[4] = {0.2f, 0.15f, 0.1f, 0.001f * static_cast<float>(i % 7)};
+    scan.write(reinterpret_cast<const char *>(texel), sizeof(texel));
+  }
+  return dir;
 }
 
 // How far `p` is from the net's surface.
@@ -85,71 +88,148 @@ bool sound(const TileNet &net) {
 } // namespace
 
 TEST_CASE("land: a net covers a plane") {
-  const Plane plane;
   TileNet net;
-  CHECK(net.make(corners([](int, int) { return 1.003f; }), plane, 0, 0, 1.0f, 0.01f, false));
+  CHECK(net.make(corners([](int, int) { return 0.003f; }), 0.0f, 0.01f));
   CHECK(sound(net));
   // Its own cells and two around: two triangles each.
   CHECK(net.indices.size() / 3 >= 2u * kTileCells * kTileCells);
   for (const TileNet::Vertex &v : net.vertices) {
     const bool outer = std::min(v.x, -v.z) < -0.01f || std::max(v.x, -v.z) > 0.65f; // under the neighbours
     CHECK(std::abs(v.y - (outer ? 0.003f - kUnder * 0.01f : 0.003f)) < 1e-3f);
-  }
-}
-
-TEST_CASE("land: a net leaves out what is not there") {
-  const Plane plane;
-  TileNet net;
-  CHECK(net.make(corners([](int, int) { return kNothing; }), plane, 0, 0, 0, 0.002f, true));
-  CHECK(net.indices.empty());
-  // Half of it missing, in no order, at the finest size: nothing odd comes out.
-  CHECK(net.make(corners([](int i, int j) { return (i * 7 + j * 13) % 3 == 0 ? kNothing : 1800.0f + 0.001f * static_cast<float>(i); }), plane, 0, 0, 1800, 0.002f, true));
-  CHECK(sound(net));
-  CHECK(net.make(corners([](int i, int) { return i < 32 ? kNothing : 0.5f; }), plane, 0, 0, 0.5f, 0.01f, false));
-  CHECK(sound(net));
-  CHECK(!net.indices.empty());
-  for (const TileNet::Vertex &v : net.vertices) {
-    CHECK(v.x > 0.30f);
+    // Its place on the tile is where it lies.
+    CHECK(std::abs(static_cast<float>(v.cell & 0xffffu) / 65535.0f * TileNet::kCellSpan + TileNet::kCellFrom - v.x / 0.01f) < 0.01f);
+    CHECK(std::abs(static_cast<float>(v.cell >> 16) / 65535.0f * TileNet::kCellSpan + TileNet::kCellFrom + v.z / 0.01f) < 0.01f);
   }
 }
 
 TEST_CASE("land: a step gets a side of its own") {
-  const Plane plane;
   TileNet net;
-  const auto step = corners([](int i, int) { return i < 32 ? 0.0f : 0.2f; });
-  CHECK(net.make(step, plane, 0, 0, 0, 0.01f, true));
+  CHECK(net.make(corners([](int i, int) { return i < 32 ? 0.0f : 0.2f; }), 0.0f, 0.01f));
   CHECK(sound(net));
   const auto between = std::ranges::count_if(net.vertices, [](const TileNet::Vertex &v) { return v.y > 0.05f && v.y < 0.15f; });
   CHECK(between > 5 * kTileCells); // points all the way up, not one long triangle
-  // A step deeper than any rock's stays open.
-  CHECK(net.make(corners([](int i, int) { return i < 32 ? 0.0f : 50.0f; }), plane, 0, 0, 0, 0.01f, true));
+  // What is no number, or no rock's, is no tile.
+  CHECK(!net.make(corners([](int i, int) { return i < 32 ? 0.0f : 50.0f; }), 0.0f, 0.01f));
+  CHECK(!net.make(corners([](int i, int) { return i == 40 ? std::nanf("") : 0.0f; }), 0.0f, 0.01f));
+}
+
+TEST_CASE("land: things stand out of a slope the way it says") {
+  // 45 degrees up to the east; out of it is level, to the west.
+  std::vector<TileCorner> slope = corners([](int, int) { return 0.05f; });
+  for (int k = 0; k < static_cast<int>(slope.size()); ++k) {
+    slope[static_cast<size_t>(k)].land = 0.01f * static_cast<float>(k % kNetCorners - kNetAround);
+    slope[static_cast<size_t>(k)].out = packRockNormal({-1, 0, 0});
+  }
+  TileNet net;
+  CHECK(net.make(slope, 0.0f, 0.01f));
   CHECK(sound(net));
-  CHECK(std::ranges::none_of(net.vertices, [](const TileNet::Vertex &v) { return v.y > 1.0f && v.y < 49.0f; }));
+  for (const TileNet::Vertex &v : net.vertices) {
+    const float east = (static_cast<float>(v.cell & 0xffffu) / 65535.0f * TileNet::kCellSpan + TileNet::kCellFrom) * 0.01f;
+    if (std::min(east, -v.z) > -0.01f && std::max(east, -v.z) < 0.65f) { // not those under the neighbours
+      CHECK(v.x == doctest::Approx(east - 0.05f).epsilon(0.01));
+      CHECK(v.y == doctest::Approx(east).epsilon(0.01));
+    }
+  }
 }
 
 TEST_CASE("land: a net has a largest size") {
-  const Plane plane;
   TileNet net;
   // Three metres up and down between any two corners, at 2 mm.
-  CHECK(!net.make(corners([](int i, int j) { return (i + j) % 2 == 0 ? 0.0f : 2.9f; }), plane, 0, 0, 0, 0.002f, false));
+  CHECK(!net.make(corners([](int i, int j) { return (i + j) % 2 == 0 ? 0.0f : 2.9f; }), 0.0f, 0.002f));
 }
 
 TEST_CASE("land: a net goes on in the next tile") {
-  const Plane plane;
   const auto wavy = [](int i, int j) { return 0.05f * std::sin(0.21f * static_cast<float>(i)) + 0.04f * std::cos(0.17f * static_cast<float>(j)); };
-  TileNet left, right;
-  CHECK(left.make(corners(wavy), plane, 0, 0, 0, 0.01f, false));
-  CHECK(right.make(corners([&](int i, int j) { return wavy(i + kTileCells, j); }), plane, 0.64f, 0, 0, 0.01f, false));
-  CHECK(furthestApart(left, right, 0.64f) < 1e-4f);
+  const auto blocks = [](int i, int j) { return static_cast<float>(((i + 9) / 9 + (j + 7) / 7) % 3) * 0.12f + 0.0007f * static_cast<float>(i); };
+  for (const bool steps : {false, true}) {
+    const auto height = [&](int i, int j) { return steps ? blocks(i, j) : wavy(i, j); };
+    TileNet left, right;
+    CHECK(left.make(corners(height), 0.0f, 0.01f));
+    CHECK(right.make(corners([&](int i, int j) { return height(i + kTileCells, j); }), 0.0f, 0.01f));
+    CHECK(furthestApart(left, right, 0.64f) < 1e-4f);
+  }
 }
 
-TEST_CASE("land: steps go on in the next tile") {
-  const Plane plane;
-  const auto blocks = [](int i, int j) { return ((i / 9 + j / 7) % 3) * 0.12f + 0.0007f * static_cast<float>(i); };
-  TileNet left, right;
-  CHECK(left.make(corners(blocks), plane, 0, 0, 0, 0.01f, true));
-  CHECK(right.make(corners([&](int i, int j) { return blocks(i + kTileCells, j); }), plane, 0.64f, 0, 0, 0.01f, true));
-  CHECK(furthestApart(left, right, 0.64f) < 1e-4f);
+TEST_CASE("land: heights halve and stay where they are") {
+  std::vector<float> heights;
+  for (int j = 0; j < 128; ++j) {
+    for (int i = 0; i < 128; ++i) {
+      heights.push_back(100.0f + 0.5f * static_cast<float>(i) - 0.25f * static_cast<float>(j));
+    }
+  }
+  const Heightfield land = quantizeHeightfield(heights, 128, 128, 2.0f);
+  const HeightLevels levels(land);
+  CHECK(levels.levels().size() == 4); // the smallest is 8 wide
+  for (const float wide : {0.0f, 3.0f, 8.0f, 11.0f}) { // a plane is the same plane at any width
+    const HeightLevels::Point p = levels.at(13.7f, -21.3f, wide);
+    CHECK(p.height == doctest::Approx(100.0f + 0.25f * 13.7f + 0.25f * 63.5f + 0.125f * 21.3f).epsilon(1e-4));
+    CHECK(p.riseX == doctest::Approx(0.25f).epsilon(0.01));
+    CHECK(p.riseZ == doctest::Approx(-0.125f).epsilon(0.01));
+  }
+}
+
+// One surface: a tile twice as coarse lies where the finer one does. Any relief that is there at
+// one size and gone at another shows here, wherever it is in the recipe.
+TEST_CASE("land: the same shape at every level of detail") {
+  const auto dir = writeLand("meridian_level_test", R"({"surface": "flat.surface"})");
+  constexpr uint32_t kSize = 256;
+  std::vector<float> heights;
+  for (uint32_t j = 0; j < kSize; ++j) { // hills with cliffs of some 60 degrees between them
+    for (uint32_t i = 0; i < kSize; ++i) {
+      const float x = static_cast<float>(i) - 127.5f, z = static_cast<float>(j) - 127.5f;
+      heights.push_back(300.0f + 14.0f * std::tanh(0.12f * (x + 9.0f * std::sin(0.05f * z))) + 3.0f * std::sin(0.04f * z));
+    }
+  }
+  const Heightfield land = quantizeHeightfield(heights, kSize, kSize, 1.0f);
+  const GroundCover cover(land, dir / "land.ground.json");
+  const HeightLevels levels(land);
+  const LandShape shape(cover, levels);
+  // A tile, and the four times finer quarter of it that would take its place.
+  const auto net = [&](float x, float z, float cell) {
+    RockFace::Memory memory;
+    std::vector<TileCorner> grid;
+    for (int j = 0; j < kNetCorners; ++j) {
+      for (int i = 0; i < kNetCorners; ++i) {
+        grid.push_back(shape.corner(x + static_cast<float>(i - kNetAround) * cell, z - static_cast<float>(j - kNetAround) * cell, cell, memory));
+      }
+    }
+    TileNet made;
+    CHECK(made.make(grid, 300.0f, cell));
+    return made;
+  };
+  struct Swap {
+    bool steep;
+    float cell, half, most;
+  };
+  std::vector<std::future<Swap>> swaps;
+  for (const bool steep : {false, true}) {
+    for (const float cell : {0.032f, 0.064f, 0.128f, 0.256f, 0.512f}) {
+      swaps.push_back(std::async(std::launch::async, [&, steep, cell] {
+        const float x = (steep ? 0.0f : 60.0f) - 32.0f * cell, z = 32.0f * cell;
+        const TileNet coarse = net(x, z, cell), fine = net(x + 16.0f * cell, z - 16.0f * cell, 0.5f * cell);
+        std::vector<float> apart;
+        for (size_t k = 0; k < fine.vertices.size(); k += fine.vertices.size() / 400) {
+          const TileNet::Vertex &v = fine.vertices[k];
+          const float east = static_cast<float>(v.cell & 0xffffu) / 65535.0f * TileNet::kCellSpan + TileNet::kCellFrom, north = static_cast<float>(v.cell >> 16) / 65535.0f * TileNet::kCellSpan + TileNet::kCellFrom;
+          if (std::min(east, north) > 4.0f && std::max(east, north) < 60.0f) {
+            apart.push_back(awayFrom(coarse, {v.x + 16.0f * cell, v.y, v.z - 16.0f * cell}) / cell);
+          }
+        }
+        std::ranges::sort(apart);
+        return Swap{steep, cell, apart[apart.size() / 2], apart[apart.size() * 97 / 100]};
+      }));
+    }
+  }
+  for (std::future<Swap> &swap : swaps) { // a cell is about four pixels where it is swapped (LandStream::visit)
+    const auto [steep, cell, half, most] = swap.get();
+    CAPTURE(steep);
+    CAPTURE(cell);
+    // Edges of rock are as round as the triangles are large, and cracks narrower than those are gone.
+    CHECK(half < (steep ? 0.2f : 0.03f));
+    CHECK(most < (steep ? 0.8f : 0.1f));
+    MESSAGE(std::string(steep ? "cliff " : "open "), cell, " m: half ", half, ", 97 % ", most, " cells");
+  }
+  std::filesystem::remove_all(dir);
 }
 
 TEST_CASE("land: rock is the same whenever it is asked for") {
@@ -175,22 +255,7 @@ TEST_CASE("land: rock is the same whenever it is asked for") {
 }
 
 TEST_CASE("land: a stream finds its way out of a pit") {
-  const auto dir = std::filesystem::temp_directory_path() / "meridian_ground_test";
-  std::filesystem::create_directories(dir);
-  {
-    std::ofstream(dir / "rock.json") << R"({"scan": "flat.surface"})";
-    std::ofstream(dir / "land.ground.json") << R"({"rock": "rock.json", "streamFrom": 0.1, "layers": [{"surface": "flat.surface"}, {"surface": "flat.surface", "stream": [0.3, 0.5, 9, 10]}]})";
-    std::ofstream scan(dir / "flat.surface", std::ios::binary);
-    const uint32_t size = 64;
-    const float metres = 1.0f;
-    scan.write("MSF1", 4);
-    scan.write(reinterpret_cast<const char *>(&size), 4);
-    scan.write(reinterpret_cast<const char *>(&metres), 4);
-    for (uint32_t i = 0; i < size * size; ++i) {
-      const float texel[4] = {0.2f, 0.15f, 0.1f, 0.001f * static_cast<float>(i % 7)};
-      scan.write(reinterpret_cast<const char *>(texel), sizeof(texel));
-    }
-  }
+  const auto dir = writeLand("meridian_ground_test", R"({"surface": "flat.surface"}, {"surface": "flat.surface", "stream": [0.3, 0.5, 9, 10]})");
   // A valley that falls to the south, with a hole of 6 m in its floor and a bar behind it.
   constexpr uint32_t kSize = 256;
   std::vector<float> heights;
@@ -266,7 +331,5 @@ TEST_CASE("land: the shaders' numbers are the CPU's") {
   CHECK(number("kCells") == kTileCells);
   CHECK(number("kEach") == kTexelsPerCell);
   CHECK(number("kNetAround") == kNetAround);
-  CHECK(number("kSheetSize") == doctest::Approx(RockWall::kSize));
-  CHECK(number("kSheetSpacing") == doctest::Approx(RockSheet::kSpacing));
-  CHECK(number("kSheetAround") == RockSheet::kAround);
+  CHECK(number("kMeanReach") == kMeanReach);
 }

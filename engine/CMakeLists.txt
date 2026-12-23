@@ -140,6 +140,7 @@ foreach(source
   add_shader(${source} ${source})
 endforeach()
 add_shader(local_light.comp local_light_blur.comp LOCAL_LIGHT_BLUR)
+add_shader(land_tile.comp land_corners.comp CORNERS)
 add_shader(land_tile.comp land_texels.comp FINISH)
 add_shader(moving_pose.comp moving_select.comp SELECT)
 add_shader(clouds_march.comp clouds_march_grown.comp CLOUDS_GROWN)

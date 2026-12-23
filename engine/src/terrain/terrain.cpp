@@ -1,6 +1,7 @@
 #include <meridian/terrain/terrain.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <fstream>
@@ -169,6 +170,69 @@ Heightfield loadHeightfield(const std::filesystem::path &path) {
     throw std::runtime_error("truncated heightfield file: " + path.string());
   }
   return field;
+}
+
+HeightLevels::HeightLevels(const Heightfield &field) : field_(field) {
+  const std::vector<uint16_t> *from = &field.samples;
+  uint32_t width = field.width, height = field.height;
+  while (levels_.size() < kMost && std::min(width, height) >= 16) {
+    Level next{width / 2, height / 2, {}};
+    next.samples.resize(size_t{next.width} * next.height);
+    for (uint32_t j = 0; j < next.height; ++j) {
+      const uint16_t *row = from->data() + size_t{2} * j * width;
+      for (uint32_t i = 0; i < next.width; ++i) {
+        const uint32_t sum = uint32_t{row[2 * i]} + row[2 * i + 1] + row[width + 2 * i] + row[width + 2 * i + 1];
+        next.samples[size_t{j} * next.width + i] = static_cast<uint16_t>((sum + 2) / 4);
+      }
+    }
+    width = next.width;
+    height = next.height;
+    levels_.push_back(std::move(next));
+    from = &levels_.back().samples;
+  }
+}
+
+HeightLevels::Point HeightLevels::spline(uint32_t level, float x, float z) const {
+  const auto each = static_cast<float>(1u << level);
+  const int width = static_cast<int>(level == 0 ? field_.width : levels_[level - 1].width), height = static_cast<int>(level == 0 ? field_.height : levels_[level - 1].height);
+  const std::vector<uint16_t> &samples = level == 0 ? field_.samples : levels_[level - 1].samples;
+  const float u = (x / field_.spacing + 0.5f * static_cast<float>(field_.width)) / each - 0.5f, v = (z / field_.spacing + 0.5f * static_cast<float>(field_.height)) / each - 0.5f;
+  const float fu = std::floor(u), fv = std::floor(v);
+  const int i = static_cast<int>(fu), j = static_cast<int>(fv);
+  const auto weights = [](float t) {
+    const float s = 1 - t;
+    return std::array<float, 4>{s * s * s / 6, (3 * t * t * t - 6 * t * t + 4) / 6, (3 * s * s * s - 6 * s * s + 4) / 6, t * t * t / 6};
+  };
+  const auto slopes = [](float t) {
+    const float s = 1 - t;
+    return std::array<float, 4>{-0.5f * s * s, 1.5f * t * t - 2 * t, -1.5f * s * s + 2 * s, 0.5f * t * t};
+  };
+  const std::array<float, 4> wx = weights(u - fu), wz = weights(v - fv), sx = slopes(u - fu), sz = slopes(v - fv);
+  // Counted from the first of them: 16 bits of height leave few for the rest in 32.
+  const auto sample = [&](int a, int b) { return static_cast<int>(samples[static_cast<size_t>(std::clamp(j + b - 1, 0, height - 1)) * static_cast<size_t>(width) + static_cast<size_t>(std::clamp(i + a - 1, 0, width - 1))]); };
+  const int first = sample(1, 1);
+  Point sum{0, 0, 0};
+  for (int b = 0; b < 4; ++b) {
+    for (int a = 0; a < 4; ++a) {
+      const auto s = static_cast<float>(sample(a, b) - first);
+      sum.height += wx[static_cast<size_t>(a)] * wz[static_cast<size_t>(b)] * s;
+      sum.riseX += sx[static_cast<size_t>(a)] * wz[static_cast<size_t>(b)] * s;
+      sum.riseZ += wx[static_cast<size_t>(a)] * sz[static_cast<size_t>(b)] * s;
+    }
+  }
+  const float by = field_.heightScale / (each * field_.spacing);
+  return {field_.minHeight + field_.heightScale * (static_cast<float>(first) + sum.height), sum.riseX * by, sum.riseZ * by};
+}
+
+HeightLevels::Point HeightLevels::at(float x, float z, float wide) const {
+  const float level = std::clamp(std::log2(std::max(wide / field_.spacing, 1.0f)), 0.0f, static_cast<float>(levels_.size())), whole = std::floor(level), share = level - whole;
+  const auto l = static_cast<uint32_t>(whole);
+  const Point fine = spline(l, x, z);
+  if (share <= 0.0f || l >= levels_.size()) {
+    return fine;
+  }
+  const Point coarse = spline(l + 1, x, z);
+  return {std::lerp(fine.height, coarse.height, share), std::lerp(fine.riseX, coarse.riseX, share), std::lerp(fine.riseZ, coarse.riseZ, share)};
 }
 
 std::vector<HeightPyramidLevel> buildHeightPyramid(const Heightfield &field) {

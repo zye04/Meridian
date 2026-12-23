@@ -42,6 +42,31 @@ void saveHeightfield(const Heightfield &field, const std::filesystem::path &path
 Heightfield quantizeHeightfield(std::span<const float> heights, uint32_t width,
                                 uint32_t height, float spacing);
 
+// The land's heights halved again and again, each the mean of four, for a look at it from any
+// distance: the terrain's height texture has the same levels. The field itself is level 0.
+class HeightLevels {
+public:
+  explicit HeightLevels(const Heightfield &field);
+  // The land at a place without anything narrower than about two times `wide` metres, and how
+  // it rises there to the east and to the south. Cubic B-splines: no creases. Must match
+  // landAt() in land_make.glsl.
+  struct Point {
+    float height, riseX, riseZ;
+  };
+  Point at(float x, float z, float wide) const;
+  struct Level {
+    uint32_t width, height;
+    std::vector<uint16_t> samples;
+  };
+  const std::vector<Level> &levels() const { return levels_; } // from level 1
+  static constexpr uint32_t kMost = 12;
+
+private:
+  Point spline(uint32_t level, float x, float z) const;
+  const Heightfield &field_;
+  std::vector<Level> levels_;
+};
+
 // Min/max pyramid for culling bounds and the shadow march (Tevs 2008 maximum
 // mipmaps). Level 0 texel (x, z) bounds the bilinear cell from sample (x, z)
 // to (x + 1, z + 1), so level k bounds samples x * 2^k..(x + 1) * 2^k

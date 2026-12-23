@@ -56,6 +56,7 @@ struct RockTexel {
   uint32_t normal = 0; // octahedral, two snorm16
 };
 uint32_t packRockNormal(Vec3 normal);
+Vec3 unpackRockNormal(uint32_t packed);
 uint32_t packRockColour(Vec3 colour, float shade);
 // The same with heights, as halves: red green, blue height.
 // `from`: the finest level that is taken.

@@ -800,10 +800,11 @@ layout(buffer_reference, std430) buffer PathRayBuffer {
 };
 // The land near the eye (renderer_land.cpp).
 struct LandVertex { // TileNet::Vertex
-    vec3 position;
+    float position[3];
     uint normal;
+    uint cell; // where on the tile, in cells: -4 and 72 of them in 16 bits, east and north
 };
-layout(buffer_reference, std430) readonly buffer LandVertices {
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer LandVertices {
     LandVertex vertices[];
 };
 layout(buffer_reference, std430) readonly buffer LandIndices {
@@ -817,24 +818,23 @@ layout(buffer_reference, std430) readonly buffer RockTexels {
     RockTexel texels[];
 };
 // Blocks of 4 x 4 texels, six numbers each (land_tile.comp): two colours as above, where between
-// them each texel is (2 bits), least and most slant (snorm8), and where between those, along and up.
+// them each texel is (2 bits), least and most of its direction, octahedral around up (snorm8),
+// and where between those.
+const uint kTileTexels = 513u; // along a side
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer TileTexels {
     uint v[];
 };
 struct LandTile {    // must match GpuLandTile
-    float corner[3]; // on its plane's axes: along, up, out
-    float step;      // between texels, m
-    vec2 along;      // that axis in the world, x and z; 2, 0: a floor, along x and against z
+    float corner[3]; // its place in the world
+    float step;      // between texels as seen from above, m
+    float drawn;     // how much longer they are on its slope
     float wearMetres;
     uint wearSize;
+    uint material;
     TileTexels texels;
     RockTexels wear;
     LandVertices vertices;
     LandIndices indices;
-    uint first; // the texels there are: column | row << 16 of the first, and how many
-    uint size;
-    uint material;
-    uint spare;
 };
 layout(buffer_reference, std430) readonly buffer LandTiles {
     LandTile tiles[];

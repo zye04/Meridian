@@ -33,8 +33,8 @@ layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Lan
     uvec2 beds;    // Floats, 8 a bed: bottom, thickness, back, thin, tint (3), 0
     uvec2 loud;    // Floats: what catches the eye in the worn scan, summed over 2 x 2 squares
     uvec2 causes;  // Uints: steepness (of 90 degrees), debris, water, stream, 8 bits each
-    uint heightTexture; // the terrain's own, bindless
-    uint spareTexture;
+    uint heightTexture; // the terrain's own, bindless; its levels as HeightLevels'
+    uint heightLevels;
     uvec2 bands;   // Floats, 4 a band, as LandLook's
     MadeSurface worn;
     uint bedCount;
@@ -64,7 +64,8 @@ layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Lan
     float bandStep;
     uint bandCount;
     uint layerCount;
-    uint spare[2];
+    float rockMean;     // RockFace::meanDepth()
+    float upright;
     GroundLayer layers[8];
 };
 
@@ -161,8 +162,9 @@ float leafDepth(float x, float m, uint bedKey) {
     return 0.016 * noise(x * (0.8 + 2.5 * chance(uint(int(m)), bedKey, 69u)), m * 3.3, 66u) + 0.007 * layers(x * 6.5, m * 5.7, 70u, 3);
 }
 
-// RockFace::at(). tilt: how the beds rise along the face, and how much where x is 0.
-RockPoint rockAt(float x, float y, vec2 tilt, float cell) {
+// RockFace::at(). tilt: how the beds rise along the face, how much where x is 0, and how far the
+// land goes back a metre up.
+RockPoint rockAt(float x, float y, vec3 tilt, float cell) {
     float s = y - tilt.y - tilt.x * x - 0.22 * noise(x * 0.09, 0.5, 31u) - 0.05 * noise(x * 0.41, 0.5, 32u);
     int below = 0, over = int(make.bedCount); // the first bed whose bottom lies over s
     Floats beds = Floats(make.beds);
@@ -245,6 +247,7 @@ RockPoint rockAt(float x, float y, vec2 tilt, float cell) {
     for (uint i = 0u; i < make.faceCount; ++i) {
         z += flatFaces(vec2(wx - 0.5 * make.lean * wy, wy), make.faces[3u * i], make.faces[3u * i + 1u], make.faces[3u * i + 2u], 58u + i);
     }
+    z += tilt.z * make.upright * (0.55 + 0.6 * chance(id, 17u)) * qy;
     z += loose * (0.013 * bell(id, 1u, 0u) + qx * 0.028 * bell(id, 2u, 0u) + qy * 0.045 * bell(id, 3u, 0u));
     z -= 0.50 * make.slabs * ramp(0.24, 0.30, layers(blockX * 0.10, bedMiddle * 0.17, 101u, 3) + 0.06 * noise(x * 0.5, y * 0.5, 106u));
     z -= 0.28 * make.slabs * ramp(0.30, 0.318, layers(x * 0.13, y * 0.19, 103u, 3) + 0.09 * layers(x * 0.9, y * 1.2, 102u, 5, 0.55));
@@ -314,81 +317,115 @@ vec4 causesAt(vec2 xz) { // steepness in degrees, debris, water, stream
     return sum;
 }
 
-float landSample(ivec2 p) {
-    p = clamp(p, ivec2(0), ivec2(make.heightsWidth, make.heightsHeight) - 1);
-    return make.minHeight + make.heightScale * round(texelFetch(textures[make.heightTexture], p, 0).r * 65535.0);
-}
-
 vec4 splineWeights(float t) {
     float a = 1.0 - t;
     return vec4(a * a * a, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * a * a * a - 6.0 * a * a + 4.0, t * t * t) / 6.0;
 }
+vec4 splineSlopes(float t) {
+    float a = 1.0 - t;
+    return vec4(-0.5 * a * a, 1.5 * t * t - 2.0 * t, -1.5 * a * a + 2.0 * a, 0.5 * t * t);
+}
 
-// The land as GroundSource lays the ground on it: smooth, and never under the far view's.
-float landAt(vec2 xz) {
-    vec2 at = xz / make.heightsSpacing + 0.5 * (vec2(make.heightsWidth, make.heightsHeight) - 1.0);
+// HeightLevels::spline(): altitude, and how it rises a metre east and south.
+vec3 landSpline(vec2 xz, int level) {
+    float each = float(1 << level);
+    ivec2 size = max(ivec2(make.heightsWidth, make.heightsHeight) >> level, ivec2(1));
+    vec2 at = (xz / make.heightsSpacing + 0.5 * vec2(make.heightsWidth, make.heightsHeight)) / each - 0.5;
     ivec2 corner = ivec2(floor(at));
     vec2 f = at - vec2(corner);
-    vec4 wx = splineWeights(f.x), wy = splineWeights(f.y);
-    float smoothed = 0.0, h[4];
-    for (int j = 0; j < 4; ++j) {
-        for (int i = 0; i < 4; ++i) {
-            float s = landSample(corner + ivec2(i, j) - 1);
-            smoothed += wx[i] * wy[j] * s;
-            if ((i == 1 || i == 2) && (j == 1 || j == 2)) {
-                h[(j - 1) * 2 + i - 1] = s;
-            }
+    vec4 wx = splineWeights(f.x), wz = splineWeights(f.y), sx = splineSlopes(f.x), sz = splineSlopes(f.y);
+    // Counted from one of them: 16 bits of height leave few for the rest in 32.
+    float first = round(texelFetch(textures[make.heightTexture], clamp(corner, ivec2(0), size - 1), level).r * 65535.0);
+    vec3 sum = vec3(0.0);
+    for (int b = 0; b < 4; ++b) {
+        for (int a = 0; a < 4; ++a) {
+            float s = round(texelFetch(textures[make.heightTexture], clamp(corner + ivec2(a, b) - 1, ivec2(0), size - 1), level).r * 65535.0) - first;
+            sum += s * vec3(wx[a] * wz[b], sx[a] * wz[b], wx[a] * sz[b]);
         }
     }
-    float straight = mix(mix(h[0], h[1], f.x), mix(h[2], h[3], f.x), f.y), apart = smoothed - straight;
-    return straight + 0.5 * (apart + sqrt(apart * apart + 0.0016)) + 0.01;
+    float by = make.heightScale / (each * make.heightsSpacing);
+    return vec3(make.minHeight + make.heightScale * (first + sum.x), sum.yz * by);
 }
 
-vec3 bandTint(float height, float half_) {
-    float level = clamp(log2(max(2.0 * half_ / make.bandStep, 1.0)), 0.0, float(max(findMSB(make.bandCount), 2)) - 1.5);
-    uint l = uint(level + 0.5), count = make.bandCount >> l, first = 2u * make.bandCount - ((2u * make.bandCount) >> l);
-    float at = clamp((height - make.bandBottom) / (make.bandStep * float(1u << l)) - 0.5, 0.0, float(count) - 1.001);
-    Floats f = Floats(make.bands);
-    uint i = 4u * (first + uint(at));
-    vec3 colour = mix(vec3(f.v[i], f.v[i + 1u], f.v[i + 2u]), vec3(f.v[i + 4u], f.v[i + 5u], f.v[i + 6u]), fract(at));
-    return colour / vec3(make.mean[0], make.mean[1], make.mean[2]);
+// HeightLevels::at(): the smooth land without anything narrower than about two times `wide`.
+vec3 landRise(vec2 xz, float wide) {
+    float level = clamp(log2(max(wide / make.heightsSpacing, 1.0)), 0.0, float(make.heightLevels)), whole = floor(level), share = level - whole;
+    vec3 fine = landSpline(xz, int(whole));
+    return share <= 0.0 || uint(whole) >= make.heightLevels ? fine : mix(fine, landSpline(xz, int(whole) + 1), share);
 }
+float landAt(vec2 xz) { return landRise(xz, 0.0).x; }
 
-// Walls of rock (land_tile.comp's sheets) stand before the land only so far. In texels from this
-// width up it carries the same rock at the same places itself, a little behind them.
-const float kFarRock = 0.02;
-const float kWays = 8.0; // RockWall::kWays
+struct LandFrame {
+    float land;
+    vec2 rise;  // a metre east, a metre south
+    vec2 broad; // the same over some metres
+    vec3 out_;  // the way things stand out of it
+};
 
-// Colour, and how high the rock's face makes the land.
-vec4 rockFromAfar(vec2 p, float land, float cell) {
-    const float kReach = 4.0; // as GroundCover::wallsAround
-    vec2 rise = vec2(landAt(p + vec2(kReach, 0.0)) - landAt(p - vec2(kReach, 0.0)), landAt(p + vec2(0.0, kReach)) - landAt(p - vec2(0.0, kReach))) / (2.0 * kReach);
-    float steep = max(length(rise), 0.05), turn = atan(-rise.y, -rise.x) / 6.2831853 * kWays, way = floor(turn + 0.5), beside = turn - way;
-    vec2 dip = vec2(make.dip[0], make.dip[1]);
-    vec4 sum = vec4(0.0);
-    float share = smoothstep(0.3, 0.5, abs(beside)) * 0.5; // between two ways a wall may look, some of each
-    for (int k = 0; k < (share > 0.0 ? 2 : 1); ++k) {
-        float angle = (way + (k == 0 ? 0.0 : sign(beside))) / kWays * 6.2831853;
-        vec2 out_ = vec2(cos(angle), sin(angle)), along = vec2(out_.y, -out_.x);
-        RockPoint rock = rockAt(dot(p, along), land + 1.1 * min(steep, 3.0), vec2(dot(dip, along), dot(dip, out_) * dot(p, out_)), cell);
-        sum += (k == 0 ? 1.0 - share : share) * vec4(rock.colour, rock.depth);
+// landFrame() in ground_cover.cpp
+vec3 outOf(vec2 broad) {
+    float steep = length(broad);
+    if (steep <= 1e-3) {
+        return vec3(0.0, 1.0, 0.0);
     }
-    return vec4(sum.rgb, (1.1 + clamp(sum.w, -1.0, 1.5)) * min(steep, 3.0));
+    float lean = 1.5707963 * ramp(25.0, 62.0, atan(steep) * 57.29578);
+    vec2 side = -broad / steep * sin(lean);
+    return vec3(side.x, cos(lean), side.y);
+}
+const float kBroad = 4.0;
+LandFrame frameAt(vec2 p, float cell) {
+    LandFrame f;
+    vec3 here = landRise(p, cell);
+    f.land = here.x;
+    f.rise = here.yz;
+    f.broad = landRise(p, max(kBroad, cell)).yz;
+    f.out_ = outOf(f.broad);
+    return f;
+}
+
+// GroundCover::rockAt()
+RockPoint rockOn(vec2 p, LandFrame f, float cell) {
+    const float kWays = 8.0;
+    vec2 wide = landRise(p, max(10.0, cell)).yz;
+    float turn = atan(-wide.y, -wide.x) / 6.2831853 * kWays, way = floor(turn + 0.5), beside = turn - way;
+    float run = 1.0 / clamp(length(f.broad), 0.8, 8.0);
+    vec2 dip = vec2(make.dip[0], make.dip[1]);
+    RockPoint best;
+    best.depth = -1e9;
+    for (int k = 0; k < (abs(beside) > 0.27 ? 2 : 1); ++k) {
+        float angle = (way + (k == 0 ? 0.0 : (beside >= 0.0 ? 1.0 : -1.0))) / kWays * 6.2831853;
+        vec2 out_ = vec2(cos(angle), sin(angle)), along = vec2(out_.y, -out_.x);
+        RockPoint one = rockAt(dot(p, along), f.land, vec3(dot(dip, along), dot(dip, out_) * dot(p, out_), run), cell);
+        one.depth -= k == 0 ? 0.0 : 3.0 * ramp(0.5, 0.75, 1.0 - abs(beside));
+        if (one.depth > best.depth) {
+            best = one;
+        }
+    }
+    best.depth -= make.rockMean;
+    return best;
 }
 
 struct GroundPoint {
-    float height;
+    float height; // along LandFrame's out_
     vec3 colour;
     float shade;
 };
 
 // GroundCover::at()
-GroundPoint groundAt(vec2 p, float land, float cell) {
+GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     vec4 c = causesAt(p);
-    float altitude = land;
-    vec4 e = raggedCauses(p, c, altitude, 0.0);
+    float altitude = f.land;
+    vec4 e = raggedCauses(p, c, altitude, cell);
     float steepness = e.x, debris = e.y, water = e.z, stream = e.w;
-    float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], steepness), rest = 1.0 - bare;
+    float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], 0.5 * (c.x + atan(length(f.broad)) * 57.29578) + 3.0 * layersTo(p, 0.17, 302u, 3, cell)); // its own relief makes the rim
+    RockPoint rock;
+    if (bare >= 0.02) {
+        rock = rockOn(p, f, cell);
+        if (bare > 0.98) { // nothing else shows
+            return GroundPoint(rock.depth, rock.colour, rock.shade);
+        }
+    }
+    float rest = 1.0;
     float share[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = int(make.layerCount) - 1; i >= 0; --i) {
         float s = i == 0 ? 1.0 : within(make.layers[i].steepness, steepness) * within(make.layers[i].debris, debris) *
@@ -396,11 +433,11 @@ GroundPoint groundAt(vec2 p, float land, float cell) {
         share[i] = rest * s;
         rest -= share[i];
     }
-    float broad = 1.0 + 0.12 * layers(p.x * 0.45, p.y * 0.45, 305u, 3);
+    float broad = 1.0 + 0.12 * layersTo(p, 0.45, 305u, 3, cell);
     // The highest grain so far, and what stands within reach of it.
     const float kReach = 0.6;
-    vec4 found[14]; // colour, height
-    vec2 rank[14];  // score, shade
+    vec4 found[12]; // colour, height
+    vec2 rank[12];  // score, shade
     int count = 0;
     float best = -1e9;
     // The four that have most of the place: more never matter, and memory is short here.
@@ -448,22 +485,6 @@ GroundPoint groundAt(vec2 p, float land, float cell) {
             ++count;
         }
     }
-    float far = bare >= 0.02 ? ramp(kFarRock, 2.0 * kFarRock, cell) : 0.0;
-    if (far > 0.0) {
-        vec4 rock = rockFromAfar(p, land, cell);
-        found[count] = vec4(rock.rgb, max(rock.w, 0.0));
-        rank[count] = vec2(2.0 + 5.0 * log(bare) + 6.0 * log(max(far, 0.01)), 0.0);
-        best = max(best, rank[count].x);
-        ++count;
-    }
-    if (bare >= 0.02 && far < 1.0) {
-        vec4 t = surfaceAt(make.worn, p, cell);
-        vec3 tint = bandTint(land - make.dip[0] * p.x - make.dip[1] * p.y, 0.1 + cell);
-        found[count] = vec4(t.rgb * tint * broad, max(t.w + 0.02, 0.0));
-        rank[count] = vec2(2.0 + 5.0 * log(bare), dot(tint, vec3(0.2126, 0.7152, 0.0722)));
-        best = max(best, rank[count].x);
-        ++count;
-    }
     vec4 sum = vec4(0.0);
     float shade = 0.0, weights = 0.0;
     for (int k = 0; k < count; ++k) {
@@ -473,7 +494,15 @@ GroundPoint groundAt(vec2 p, float land, float cell) {
         shade += w * rank[k].y;
     }
     sum /= weights;
-    return GroundPoint(sum.w + 0.05 * (1.0 + layers(p.x * 0.6, p.y * 0.6, 306u, 3)), sum.rgb, shade / weights);
+    shade /= weights;
+    sum.w += 0.05 * (1.0 + layersTo(p, 0.6, 306u, 3, cell)); // low swells between the land's samples and the grains
+    if (bare < 0.02) {
+        return GroundPoint(sum.w, sum.rgb, shade);
+    }
+    // Rock comes out of the soil block by block, and soil lies in its joints as long as there is any.
+    float stone = rock.depth - 0.8 * (1.0 - bare), soil = sum.w - 1.8 * ramp(0.45, 1.0, bare), rim = max(0.012, 0.75 * cell);
+    float w = ramp(-rim, rim, stone - soil);
+    return GroundPoint(mix(soil, stone, w), mix(sum.rgb, rock.colour, w), mix(shade, rock.shade, w));
 }
 
 #endif

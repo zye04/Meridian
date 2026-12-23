@@ -81,5 +81,15 @@ inline float layers(float x, float y, uint32_t seed, int octaves, float gain = 0
   }
   return sum;
 }
+// layers(), without what is finer than `wide` metres: it is its own average. As in stand_place.glsl.
+inline float layersTo(float x, float y, float frequency, uint32_t seed, int octaves, float wide) {
+  x *= frequency;
+  y *= frequency;
+  float height = 1.0f, sum = 0.0f, across = wide * frequency;
+  for (int i = 0; i < octaves && across < 0.9f; ++i, height *= 0.5f, x *= 2.03f, y *= 2.03f, across *= 2.03f) {
+    sum += height * noise(x, y, seed + static_cast<uint32_t>(i) * 17);
+  }
+  return sum;
+}
 
 } // namespace meridian::placed

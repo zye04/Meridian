@@ -847,6 +847,9 @@ void Runner::printStats(int frameCount, uint32_t validationErrors) {
     separator = ", ";
   }
   std::printf("\n");
+  if (const LandStats land = renderer.landStats(); land.tiles > 0) {
+    std::printf("Land: %u tiles, %.1f M triangles, %.0f MiB (texels %.0f %%, triangles %.0f %%, structures %.0f %% full), %.2f times too coarse at most, all %.2f times coarser\n", land.tiles, static_cast<double>(land.triangles) * 1e-6, land.usedMb, 100 * land.filled[0], 100 * land.filled[1], 100 * land.filled[2], land.worst, land.coarser);
+  }
   game.printStats(*this);
   for (const bool cascades : {false, true}) {
     const CullNeed need = renderer.cullNeed(cascades);

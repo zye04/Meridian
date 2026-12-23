@@ -279,6 +279,16 @@ uint32_t packRockNormal(Vec3 n) {
   return pack(x) | pack(y) << 16;
 }
 
+Vec3 unpackRockNormal(uint32_t packed) { // fromOctahedral() in common.glsl
+  const auto part = [](uint32_t bits) { return std::max(static_cast<float>(static_cast<int16_t>(bits)) / 32767.0f, -1.0f); };
+  Vec3 n{part(packed & 0xffffu), part(packed >> 16), 0.0f};
+  n.z = 1.0f - std::abs(n.x) - std::abs(n.y);
+  const float fold = std::max(-n.z, 0.0f);
+  n.x += n.x >= 0.0f ? -fold : fold;
+  n.y += n.y >= 0.0f ? -fold : fold;
+  return normalize(n);
+}
+
 uint32_t packRockColour(Vec3 c, float shade) {
   const auto pack = [](float v) { return static_cast<uint32_t>(std::lround(clamp01(v) * 255.0f)); };
   return pack(std::sqrt(std::max(c.x, 0.0f))) | pack(std::sqrt(std::max(c.y, 0.0f))) << 8 | pack(std::sqrt(std::max(c.z, 0.0f))) << 16 | pack(0.5f * shade) << 24;

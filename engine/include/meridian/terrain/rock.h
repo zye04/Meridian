@@ -33,6 +33,7 @@ struct RockRecipe {
   float slabs = 1.0f;                // how deep fallen slabs have left the face
   float roughness = 1.0f;
   float weather = 1.0f;              // streaks of water and pale patches
+  float upright = 0.75f;             // on a slope: 1: every bed breaks off sheer, 0: as the land slopes
   std::vector<std::array<float, 3>> bedTints{{1.0f, 1.0f, 1.0f}}, groupTints{{1.0f, 1.0f, 1.0f}};
   // What is taken from the scan: relief in forms up to `plate` wide, between two depths.
   float plate = 0.2f;
@@ -61,11 +62,12 @@ public:
     uint32_t block = 0;
     float u = 0, v = 0, width = -1;
   };
-  // How the beds lie on one plane: how they rise along it, and how much where x is 0.
+  // How the beds lie on one plane: how they rise along it, and how much where x is 0. `run`: how
+  // far the land behind the face goes back for every metre up; 0: a sheer face.
   struct Tilt {
-    float along = 0, there = 0;
+    float along = 0, there = 0, run = 0;
   };
-  // `y`: the altitude. `cell`: the distance between points; nothing finer is put in.
+  // `y`: the altitude. `cell`: the distance between points; what is finer is there on average.
   RockPoint at(float x, float y, Tilt tilt, float cell, Memory &memory) const;
   // Across the beds: what altitude a place would have if they lay level.
   float bedHeight(float x, float y, float z) const { return y - recipe_.dip[0] * x - recipe_.dip[1] * z; }
@@ -85,6 +87,7 @@ public:
   float bottom() const { return beds_.front().bottom; }
   float top() const { return beds_.back().bottom + beds_.back().thickness; }
   Vec3 meanColour() const { return mean_; }
+  float meanDepth() const { return meanDepth_; } // over the whole face
   // The scan's fine surface by itself, as the sides of blocks wear it.
   const SurfaceLevels &worn() const { return worn_; }
 
@@ -101,6 +104,7 @@ private:
   uint32_t size_ = 0;
   float metres_ = 1.0f;
   Vec3 mean_;
+  float meanDepth_ = 0.0f;
   SurfaceLevels worn_;
   static constexpr uint32_t kLoud = 256;
   std::vector<float> loud_; // what catches the eye in it, summed over a table of 2 x 2 squares
@@ -110,39 +114,5 @@ private:
 
 // A recipe's rock with beds through the whole land: the same wherever it is asked for.
 std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &recipe);
-
-// One square of the walls that steep land stands behind: planes that look one of eight ways,
-// cut into blocks fixed in the world, so that neighbours go on in each other.
-struct RockWall {
-  static constexpr float kSize = 65.536f; // along, up and out, m: finest cells times 64 times a power of two
-  static constexpr int kWays = 8;
-  int way = 0; // looks to angle way / 8 of a turn, from x to z
-  int along = 0, up = 0, out = 0;
-  auto operator<=>(const RockWall &) const = default;
-};
-
-// The land's own shape there as depth over the wall's plane, and how much of it is bare
-// rock that looks this way (0 to 1).
-class RockSheet {
-public:
-  RockSheet(const Heightfield &land, const RockWall &wall, std::array<float, 2> steepness);
-  struct Point {
-    float depth, bare;
-  };
-  Point at(float x, float y) const; // from the wall's middle
-  // For land_tile.comp: depth in 22 bits from -64 to 64 m, how bare in 10.
-  std::vector<uint32_t> texels() const;
-  static constexpr uint32_t texelCount() { return static_cast<uint32_t>(kSamples) * kSamples; }
-
-  Vec3 middle, along, out; // `along` x up = `out`
-
-  // These must match land_tile.comp.
-  static constexpr float kSpacing = 0.512f;
-  static constexpr int kAround = 14; // samples beyond its edges: neighbours smooth alike
-
-private:
-  static constexpr int kSamples = static_cast<int>(RockWall::kSize / kSpacing + 0.5f) + 2 * kAround + 1;
-  std::vector<Point> points_;
-};
 
 } // namespace meridian

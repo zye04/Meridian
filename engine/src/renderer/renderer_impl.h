@@ -407,6 +407,7 @@ struct Renderer::Impl {
 
   // A copy of setTerrain's heightfield: placement reads its samples.
   Heightfield heightfield;
+  std::unique_ptr<HeightLevels> heightLevels; // of it
   // setGeoChannels: the channels on the CPU (the Debug checks' reference)
   // and on the GPU (a uvec2 per texel).
   std::optional<GeoChannels> geo;

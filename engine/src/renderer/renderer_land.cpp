@@ -1,9 +1,9 @@
-// The land near the eye, made as it is needed (terrain/land_tiles.h, ground_cover.h). Squares
-// of rock walls and ground halve toward the eye. Each frame picks the squares it wants, has
-// the GPU make the points of a few that are missing, the most needed first, and lays nets of
-// triangles over points that have come back, on threads of its own. Nothing here waits for
-// anything: until a square is there its parent is shown, and before that the land as it
-// looks from afar. What was made is kept while there is room.
+// The land, made as it is needed (terrain/land_tiles.h, ground_cover.h): one surface in squares
+// that halve toward the eye. Each frame picks the squares it wants, has the GPU make the points
+// of a few that are missing, the most needed first, and lays nets of triangles over points that
+// have come back, on threads of its own. Nothing here waits for anything: until a square is
+// there its parent is shown, the same shape and less sharp. What was made is kept while there
+// is room.
 #include "pipeline_registry.h"
 #include "renderer_impl.h"
 
@@ -17,7 +17,6 @@
 #include <cstring>
 #include <deque>
 #include <future>
-#include <map>
 #include <mutex>
 #include <optional>
 #include <thread>
@@ -35,18 +34,19 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double since(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
 
-constexpr float kFinest = 0.004f;       // the smallest cell, m
-constexpr float kGroundRange = 1e9f;    // the ground is made of tiles as far as there is land
-constexpr float kRockRange = 380.0f;    // and rock
-constexpr float kLookAgain = 12.0f;     // walls are looked for again after so much of a way, m
+constexpr float kFinest = 0.004f;       // the smallest cell, m on the slope
+constexpr float kMostDrawn = 8.0f;      // no slope is allowed for beyond this
+constexpr float kMostOff = 0.4f;        // pixels a tile's surface may be off
 constexpr VkDeviceSize kBlockBytes = 24; // 4 x 4 texels: land_tile.comp
-constexpr float kStandsIn = 6.0f;      // a square stands in for finer ones up to so many times too coarse
 constexpr uint32_t kMostSlots = 128;    // squares on their way at once
 constexpr uint32_t kBuildsAtOnce = 64;  // structures in one frame
 constexpr uint32_t kLooks = 5;          // along a square's side, to know how far it is
-constexpr VkDeviceSize kScratchBytes = VkDeviceSize{kTileTexels + 2} * (kTileTexels + 2) * 8; // the texels and one around them
+constexpr VkDeviceSize kKeptBytes = VkDeviceSize{kTileTexels + 2} * (kTileTexels + 2) * 8; // the texels and one around them
+constexpr uint32_t kMadeWide = kTileTexels + 2 * (kTexelsPerCell * kNetAround + 2 * kMeanReach); // points along a side, with all around
+constexpr VkDeviceSize kScratchBytes = kKeptBytes + VkDeviceSize{(kMadeWide + 1) / 2} * ((kMadeWide + 1) / 2) * 4 / 256 * 256 + 256;
+constexpr VkDeviceSize kTexelBytes = VkDeviceSize{(kTileTexels + 3) / 4} * ((kTileTexels + 3) / 4) * kBlockBytes;
 // Rounded up: what two threads read never shares a piece of cache the device may handle whole.
-constexpr VkDeviceSize kCornerBytes = ((VkDeviceSize{kNetCorners} * kNetCorners + 1) * sizeof(float) + 255) / 256 * 256;
+constexpr VkDeviceSize kCornerBytes = (VkDeviceSize{kNetCorners} * kNetCorners * sizeof(TileCorner) + 255) / 256 * 256;
 constexpr VkDeviceSize kStagingEach = VkDeviceSize{1} << 20; // for a square on its way; most take less
 constexpr VkDeviceSize kBuildScratchBytes = VkDeviceSize{32} << 20; // a frame
 constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -116,20 +116,13 @@ struct LandStream {
     uint32_t triangles = 0, table = ~0u;
     uint64_t serial = 0; // no two tiles have the same
   };
-  // Nothing: no surface there. Thin: so little of it that this size shows none. Refused: too
-  // large to be made. Finer ones take the place of the last two.
-  enum class State : uint8_t { Missing, Coming, Ready, Nothing, Thin, Refused };
-  struct Source {
-    std::unique_ptr<TileSource> surface;
-    std::optional<RockWall> wall;
-    int32_t root = -1;
-    uint32_t sheet = ~0u;
-    bool gone = false; // too far away: goes once nothing of it is on its way
-  };
+  // Nothing: outside the land. Refused: too large to be made; finer ones take its place.
+  enum class State : uint8_t { Missing, Coming, Ready, Nothing, Refused };
   struct Node {
-    float x = 0, y = 0, cell = 0; // its lower corner on the source's plane
-    std::array<float, kLooks * kLooks> depths{};
-    uint32_t source = 0;
+    float x = 0, y = 0, cell = 0; // its south-western corner, m to the east and to the north
+    float drawn = 1; // how much longer its texels are on the slope than seen from above: a guess until it is made
+    float off = 0;   // how far its surface may be from what it stands for, m; known once it was made
+    std::array<float, kLooks * kLooks> heights{};
     std::array<int32_t, 4> children{-1, -1, -1, -1};
     int32_t parent = -1;
     State state = State::Missing;
@@ -145,12 +138,10 @@ struct LandStream {
   // A square on its way: points on the GPU, corners on the CPU, triangles in staging memory.
   struct Slot {
     int32_t node = -1;
-    const TileSource *surface = nullptr;
     uint64_t tick = 0; // when its points were asked for
     Pool::Part staging;
-    uint32_t vertices = 0, indices = 0, first = 0, size = 0;
-    float base = 0;
-    bool worn = false, any = false; // `any`: some of it is there
+    uint32_t vertices = 0, indices = 0;
+    float base = 0, drawn = 1, off = 0;
     bool refused = false;
     GpuLandJob job{};
   };
@@ -158,12 +149,6 @@ struct LandStream {
     uint64_t tick;
     std::function<void()> act;
   };
-  struct Found {
-    std::vector<RockWall> all;
-    std::vector<std::pair<RockWall, std::unique_ptr<RockSource>>> fresh;
-    std::vector<std::vector<uint32_t>> sheets;
-  };
-
   void prepare(std::filesystem::path path);
   void makeGpuData();
   bool ready();
@@ -172,19 +157,18 @@ struct LandStream {
   // The parts of a step.
   void sendCorners(uint64_t completed);
   void netWorker(const std::stop_token &stop);
-  void compare(const Slot &slot, std::span<const float> depths);
+  static void measure(Slot &slot, std::span<const TileCorner> corners);
+  void compare(const Slot &slot, std::span<const TileCorner> corners);
   void buildArrived(VkCommandBuffer cmd);
   void compact(VkCommandBuffer cmd, uint64_t completed);
-  void lookForWalls(VkCommandBuffer cmd);
   void choose();
   bool visit(int32_t node);
   void askFor(VkCommandBuffer cmd);
   void makeRoom();
   void dropTile(Tile &tile);
   void dropNode(int32_t node);
-  bool anyComing(int32_t node) const;
   bool idle(const std::array<int32_t, 4> &children) const;
-  int32_t newNode(uint32_t source, float x, float y, float cell, int32_t parent);
+  int32_t newNode(float x, float y, float cell, int32_t parent);
   void writeRecords(uint32_t frameSlot);
   void defer(std::function<void()> act) { later.push_back({tick, std::move(act)}); }
   void upload(VkCommandBuffer cmd, const Buffer &to, VkDeviceSize offset, const void *data, VkDeviceSize bytes);
@@ -193,6 +177,7 @@ struct LandStream {
   std::future<void> preparing;
   std::shared_ptr<const RockFace> rock;
   std::unique_ptr<GroundCover> cover;
+  std::unique_ptr<LandShape> shape; // the same as the GPU makes, to check it
   std::vector<uint32_t> farColours, causes;
   std::vector<std::vector<std::array<uint32_t, 2>>> halves; // the rock's scan, then each layer's
   std::vector<RockTexel> wearTexels;
@@ -203,22 +188,21 @@ struct LandStream {
   float sway = 1.0f;
   uint32_t whole = 0; // GpuLandLook
   float seen = 1.0f; // what the far view knows of LandSettings::standsSeen
-  Buffer make, look, wear, table, scratch, corners, jobs, buildScratch, sheets, staging;
+  Buffer make, look, wear, table, scratch, corners, jobs, buildScratch, staging;
   std::array<Buffer, kFramesInFlight> records;
   Pool texels, geometry, structures, stagingPool;
   std::mutex stagingLock;
   VkPipelineLayout layout = VK_NULL_HANDLE;
-  VkPipeline points = VK_NULL_HANDLE, finish = VK_NULL_HANDLE;
+  VkPipeline points = VK_NULL_HANDLE, means = VK_NULL_HANDLE, finish = VK_NULL_HANDLE;
   VkQueryPool sizes = VK_NULL_HANDLE;
-  uint32_t slotCount = kMostSlots, sheetCount = 0; // as many as the memory allows
+  uint32_t slotCount = kMostSlots; // as many as the memory allows
   size_t finest = 0;                               // the level of the scans that is kept
   VkDeviceSize cap = 0;
   uint32_t material = 0;
   VkDeviceSize scratchAlignment = 256;
 
-  std::vector<Source> sources;
-  std::map<RockWall, uint32_t> walls;
-  std::vector<uint32_t> freeSources, freeSheets, freeTable;
+  std::vector<uint32_t> freeTable;
+  int32_t root = -1;
   std::vector<Node> nodes;
   std::vector<int32_t> freeNodes, drawn, open; // `open`: nothing covers them yet
   std::vector<Request> requests;
@@ -233,11 +217,6 @@ struct LandStream {
   };
   std::deque<Compaction> compactions;
   std::vector<uint32_t> freeQueries;
-  std::future<Found> looking;
-  Found found;
-  size_t foundNext = 0; // of its fresh walls
-  Vec3 lookedAt{1e9f, 0, 0};
-
   std::vector<std::jthread> workers;
   std::mutex netLock;
   std::condition_variable_any netWork;
@@ -245,12 +224,13 @@ struct LandStream {
   std::vector<uint32_t> netted;
   std::atomic<uint32_t> netting = 0;
   std::mutex checkLock;
-  std::array<std::vector<float>, 2> apart; // land.check: ground, rock
+  std::vector<float> apart; // land.check
 
   uint64_t tick = 0, serials = 0;
   size_t swept = 0;    // how far the search for forgotten squares has come
   bool tight = false;  // something found no room
   Vec3 eye, forward{0, 0, -1};
+  float pixel = 0.001f; // what one covers in the middle of the picture, m at 1 m
   float angle = 0.002f, coarser = 1.0f; // a cell's size over its distance; what room makes of it
   float worst = 1.0f;                   // how much too coarse the worst square in view is
   uint32_t bare = 0;                    // how many in view nothing covers yet
@@ -265,9 +245,6 @@ struct LandStream {
 LandStream::~LandStream() {
   if (preparing.valid()) {
     preparing.wait();
-  }
-  if (looking.valid()) {
-    looking.wait();
   }
   for (std::jthread &worker : workers) {
     worker.request_stop();
@@ -296,15 +273,14 @@ LandStream::~LandStream() {
   for (Buffer &buffer : owned) {
     r.destroyBuffer(buffer);
   }
-  for (size_t kind = 0; kind < apart.size(); ++kind) {
-    if (std::vector<float> &all = apart[kind]; !all.empty()) {
-      std::ranges::sort(all);
-      std::printf("Land check, %s: GPU and CPU differ by %.4f mm in the middle, %.3f mm at 99 of 100 places, %.1f mm at most (%zu places)\n", kind == 0 ? "ground" : "rock", 1e3 * all[all.size() / 2],
-                  1e3 * all[all.size() * 99 / 100], 1e3 * all.back(), all.size());
-    }
+  if (!apart.empty()) {
+    std::ranges::sort(apart);
+    std::printf("Land check: GPU and CPU differ by %.4f mm in the middle, %.3f mm at 99 of 100 places, %.1f mm at most (%zu places)\n", 1e3 * apart[apart.size() / 2], 1e3 * apart[apart.size() * 99 / 100],
+                1e3 * apart.back(), apart.size());
   }
   if (layout != VK_NULL_HANDLE) {
     destroyPipeline(r.device.device, points);
+    destroyPipeline(r.device.device, means);
     destroyPipeline(r.device.device, finish);
     vkDestroyPipelineLayout(r.device.device, layout, nullptr);
     vkDestroyQueryPool(r.device.device, sizes, nullptr);
@@ -330,13 +306,13 @@ void LandStream::prepare(std::filesystem::path path) {
   cap = std::max(cap, kLeast);
   finest = cap < (VkDeviceSize{2200} << 20) ? 1 : 0;
   slotCount = std::clamp(static_cast<uint32_t>(cap >> 25), 32u, kMostSlots);
-  sheetCount = std::clamp(static_cast<uint32_t>(cap >> 21), 320u, 1536u);
   std::printf("Land: %.0f of the GPU's %.0f MiB\n", static_cast<double>(cap) / (1 << 20), static_cast<double>(size) / (1 << 20));
   preparing = std::async(std::launch::async, [this, path = std::move(path)] {
     const Clock::time_point start = Clock::now();
     const Heightfield &land = r.heightfield;
     cover = std::make_unique<GroundCover>(land, path);
     rock = cover->rockFace();
+    shape = std::make_unique<LandShape>(*cover, *r.heightLevels);
     farColours = cover->farColours();
     causes = cover->causeTexels();
     halves.push_back(surfaceHalves(rock->worn(), finest));
@@ -422,6 +398,9 @@ void LandStream::makeGpuData() {
   data.beds = giveAll(beds).address;
   data.loud = giveAll(rock->loudTable()).address;
   data.heightTexture = r.terrain.heightTexture;
+  data.heightLevels = static_cast<uint32_t>(r.heightLevels->levels().size());
+  data.rockMean = rock->meanDepth();
+  data.upright = recipe.upright;
   data.bands = lookData.bands;
   data.worn = surface(rock->worn(), halves[0]);
   data.bedCount = static_cast<uint32_t>(beds.size());
@@ -481,7 +460,6 @@ void LandStream::makeGpuData() {
   scratch = own(r.createBuffer(kScratchBytes * slotCount, kStorage, 0));
   corners = own(r.createBuffer(kCornerBytes * slotCount, kStorage, VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT));
   jobs = own(r.createBuffer(VkDeviceSize{sizeof(GpuLandJob)} * 2 * kMostSlots * kFramesInFlight, kStorage, kWrite));
-  sheets = own(r.createBuffer(VkDeviceSize{RockSheet::texelCount()} * 4 * sheetCount, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0));
   table = own(r.createBuffer(sizeof(GpuLandTile) * kMaxLandTiles, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0));
   staging = own(r.createBuffer(kStagingEach * slotCount, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, kWrite));
   stagingPool.make(staging, kStagingEach * slotCount);
@@ -500,7 +478,7 @@ void LandStream::makeGpuData() {
   const VkDeviceSize mostInOne = std::min(limits.maxMemoryAllocationSize, VkDeviceSize{4} << 30);
   scratchAlignment = properties.minAccelerationStructureScratchOffsetAlignment;
   buildScratch = own(r.createBuffer(kBuildScratchBytes * kFramesInFlight, kStorage, 0, scratchAlignment));
-  fixed += scratch.size + sheets.size + buildScratch.size;
+  fixed += scratch.size + buildScratch.size;
   const VkDeviceSize room = std::max(cap > fixed ? cap - fixed : 0, VkDeviceSize{256} << 20);
   const auto pool = [&](Pool &to, double share, VkBufferUsageFlags usage) {
     const auto bytes = std::min(static_cast<VkDeviceSize>(static_cast<double>(room) * share), mostInOne - 65536) & ~VkDeviceSize{65535};
@@ -520,6 +498,7 @@ void LandStream::makeGpuData() {
   layoutInfo.pPushConstantRanges = &range;
   check(vkCreatePipelineLayout(r.device.device, &layoutInfo, nullptr, &layout), "vkCreatePipelineLayout");
   points = createComputePipeline(r.device.device, "land_tile.comp", layout);
+  means = createComputePipeline(r.device.device, "land_corners.comp", layout);
   finish = createComputePipeline(r.device.device, "land_texels.comp", layout);
   constexpr uint32_t kQueries = 1024;
   VkQueryPoolCreateInfo queryInfo{};
@@ -533,13 +512,9 @@ void LandStream::makeGpuData() {
     }
   };
   numbers(freeQueries, kQueries);
-  numbers(freeSheets, sheetCount);
   numbers(freeTable, kMaxLandTiles);
   numbers(freeSlots, slotCount);
 
-  Source ground;
-  ground.surface = std::make_unique<GroundSource>(*cover, r.heightfield, kGroundRange);
-  sources.push_back(std::move(ground));
   for (unsigned i = 0; i < helpers(); ++i) {
     workers.emplace_back([this](const std::stop_token &stop) { netWorker(stop); });
   }
@@ -554,7 +529,7 @@ void LandStream::upload(VkCommandBuffer cmd, const Buffer &to, VkDeviceSize offs
 
 // ---------------------------------------------------------------- squares
 
-int32_t LandStream::newNode(uint32_t source, float x, float y, float cell, int32_t parent) {
+int32_t LandStream::newNode(float x, float y, float cell, int32_t parent) {
   int32_t index;
   if (freeNodes.empty()) {
     index = static_cast<int32_t>(nodes.size());
@@ -564,40 +539,32 @@ int32_t LandStream::newNode(uint32_t source, float x, float y, float cell, int32
     freeNodes.pop_back();
   }
   Node &node = nodes[static_cast<size_t>(index)];
-  node = Node{};
+  node = {};
+  node.free = false;
   node.x = x;
   node.y = y;
   node.cell = cell;
-  node.source = source;
   node.parent = parent;
-  node.free = false;
   node.seen = tick;
-  const TileSource &surface = *sources[source].surface;
-  const float size = cell * kTileCells;
-  float bare = 0.0f;
+  const Heightfield &land = r.heightfield;
+  const float size = cell * kTileCells, halfX = 0.5f * land.spacing * static_cast<float>(land.width - 8), halfY = 0.5f * land.spacing * static_cast<float>(land.height - 8);
+  std::array<float, kLooks * kLooks> steep;
   for (uint32_t j = 0; j < kLooks; ++j) {
     for (uint32_t i = 0; i < kLooks; ++i) {
-      const TileSource::Look p = surface.look(x + size * static_cast<float>(i) / (kLooks - 1), y + size * static_cast<float>(j) / (kLooks - 1));
-      node.depths[j * kLooks + i] = p.depth;
-      bare = std::max(bare, p.bare);
+      const float px = x + size * static_cast<float>(i) / (kLooks - 1), py = y + size * static_cast<float>(j) / (kLooks - 1);
+      node.heights[j * kLooks + i] = land.heightAt(px, -py);
+      steep[j * kLooks + i] = cover->causes(px, -py).steepness;
     }
   }
-  const bool outside = x > 0.5f * surface.width || x + size < -0.5f * surface.width || y > 0.5f * surface.height || y + size < -0.5f * surface.height;
-  // Looked at every half metre or closer, what is there can't be missed.
-  if (outside || (size < 0.5f * (kLooks - 1) && bare < 0.01f)) {
+  // Squares are cut as seen from above: on a slope their texels are drawn out, and have to be
+  // that much finer. As most of it asks for.
+  std::ranges::nth_element(steep, steep.begin() + kLooks * kLooks * 3 / 4);
+  node.drawn = std::min(1.0f / std::cos(steep[kLooks * kLooks * 3 / 4] / 57.29578f), kMostDrawn);
+  if (x > halfX || x + size < -halfX || y > halfY || y + size < -halfY) {
     node.state = State::Nothing;
   }
   ++freshNodes;
   return index;
-}
-
-bool LandStream::anyComing(int32_t index) const {
-  const Node &node = nodes[static_cast<size_t>(index)];
-  bool any = node.state == State::Coming;
-  for (const int32_t child : node.children) {
-    any = any || (child >= 0 && anyComing(child));
-  }
-  return any;
 }
 
 bool LandStream::idle(const std::array<int32_t, 4> &children) const {
@@ -644,43 +611,30 @@ bool LandStream::visit(int32_t index) {
   if (node->state == State::Nothing) {
     return true;
   }
-  const TileSource &surface = *sources[node->source].surface;
-  const Vec3 from = eye - surface.middle;
-  const float ex = dot(from, surface.along), ey = dot(from, surface.up), ez = dot(from, surface.out), size = node->cell * kTileCells;
-  // The nearest of the places looked at, and of the one right before the eye.
+  const float ex = eye.x, ey = -eye.z, ez = eye.y, size = node->cell * kTileCells;
+  // The nearest of the places looked at, and of the one right under the eye.
   float nearest = 1e18f;
   const float step = size / (kLooks - 1);
   for (uint32_t j = 0; j < kLooks; ++j) {
     const float dy = node->y + static_cast<float>(j) * step - ey;
     for (uint32_t i = 0; i < kLooks; ++i) {
-      const float dx = node->x + static_cast<float>(i) * step - ex, dz = node->depths[j * kLooks + i] - ez;
+      const float dx = node->x + static_cast<float>(i) * step - ex, dz = node->heights[j * kLooks + i] - ez;
       nearest = std::min(nearest, dx * dx + dy * dy + dz * dz);
     }
   }
   {
-    const float x = std::clamp(ex, node->x, node->x + size), y = std::clamp(ey, node->y, node->y + size);
-    float depth;
-    if (size > 4.0f) { // too much lies between the places looked at
-      depth = surface.look(x, y).depth;
-    } else {
-      const float u = std::min((x - node->x) / step, kLooks - 1.001f), v = std::min((y - node->y) / step, kLooks - 1.001f);
-      const auto i = static_cast<uint32_t>(u), j = static_cast<uint32_t>(v);
-      const float *d = &node->depths[j * kLooks + i], a = u - static_cast<float>(i), b = v - static_cast<float>(j);
-      depth = std::lerp(std::lerp(d[0], d[1], a), std::lerp(d[kLooks], d[kLooks + 1], a), b);
-    }
-    nearest = std::min(nearest, (x - ex) * (x - ex) + (y - ey) * (y - ey) + (depth - ez) * (depth - ez));
+    const float x = std::clamp(ex, node->x, node->x + size), y = std::clamp(ey, node->y, node->y + size), height = r.heightfield.heightAt(x, -y);
+    nearest = std::min(nearest, (x - ex) * (x - ex) + (y - ey) * (y - ey) + (height - ez) * (height - ez));
   }
   nearest = std::max(std::sqrt(nearest), 0.05f);
-  if (nearest > surface.range) {
-    return true;
-  }
   // Behind the back half as fine will do.
-  const float middle = node->depths[kLooks * kLooks / 2];
-  const Vec3 to = surface.middle + surface.along * (node->x + 0.5f * size) + surface.up * (node->y + 0.5f * size) + surface.out * middle - eye;
+  const Vec3 to = Vec3{node->x + 0.5f * size, node->heights[kLooks * kLooks / 2], -node->y - 0.5f * size} - eye;
   const float away = length(to), ahead = dot(to, forward);
   const bool behind = ahead < -0.7f * size && ahead < -0.25f * away;
   const float seen = behind ? 1.8f : 1.0f;
-  const float ratio = node->cell / (1.4f * angle * coarser * r.landSettings.coarser * seen * nearest);
+  // Too coarse for its texels, or for its shape: cliffs and ridges ask for smaller triangles
+  // than the open ground around them.
+  const float ratio = std::max(node->cell * node->drawn / (1.4f * angle), node->off / (kMostOff * pixel)) / (coarser * r.landSettings.coarser * seen * nearest);
   node->ratio = ratio;
   node->behind = behind;
   const float urgency = ratio * (behind ? 0.25f : 1.0f);
@@ -693,16 +647,12 @@ bool LandStream::visit(int32_t index) {
     }
     return all;
   };
-  const bool finest = node->cell <= 1.5f * kFinest;
-  if (node->state == State::Thin && (finest || ratio < 0.3f)) {
-    return true; // less than a pixel of it
-  }
-  if ((ratio > 1.0f || node->state == State::Thin || node->state == State::Refused) && !finest) {
+  const bool finest = node->cell * node->drawn <= 1.5f * kFinest;
+  if ((ratio > 1.0f || node->state == State::Refused) && !finest) {
     if (node->children[0] < 0 && freshNodes < 600) {
       const float half = 0.5f * size, x = node->x, y = node->y, cell = 0.5f * node->cell;
-      const uint32_t source = node->source;
       for (int c = 0; c < 4; ++c) {
-        const int32_t child = newNode(source, x + (c & 1 ? half : 0.0f), y + (c & 2 ? half : 0.0f), cell, index);
+        const int32_t child = newNode(x + (c & 1 ? half : 0.0f), y + (c & 2 ? half : 0.0f), cell, index);
         nodes[static_cast<size_t>(index)].children[static_cast<size_t>(c)] = child;
       }
       node = &nodes[static_cast<size_t>(index)];
@@ -711,11 +661,8 @@ bool LandStream::visit(int32_t index) {
       return true; // it may go, when room is short
     }
     node = &nodes[static_cast<size_t>(index)];
-    if (ratio > kStandsIn && node->children[0] >= 0) {
-      return true; // far too coarse to stand in for them: what is there stays, the rest is bare for now
-    }
     node->seen = tick;
-    if (node->state == State::Missing && size < 2.5f * surface.range) { // it stands in for them until they are there
+    if (node->state == State::Missing) { // it stands in for them until they are there
       requests.push_back({urgency * 2.0f, index});
     }
     if (node->state == State::Ready) {
@@ -748,25 +695,16 @@ void LandStream::choose() {
   open.clear();
   requests.clear();
   freshNodes = 0;
-  for (uint32_t s = 0; s < sources.size(); ++s) {
-    if (!sources[s].surface || sources[s].gone) {
-      continue;
+  if (root < 0) {
+    const float widest = r.heightfield.spacing * static_cast<float>(std::max(r.heightfield.width, r.heightfield.height));
+    float cell = kFinest;
+    while (cell * kTileCells < 0.999f * widest) {
+      cell *= 2.0f;
     }
-    if (sources[s].root < 0) {
-      if (freshNodes > 600) {
-        continue;
-      }
-      const TileSource &surface = *sources[s].surface;
-      float cell = kFinest;
-      while (cell * kTileCells < 0.999f * std::max(surface.width, surface.height)) {
-        cell *= 2.0f;
-      }
-      const float half = 0.5f * cell * kTileCells;
-      const int32_t root = newNode(s, -half, -half, cell, -1);
-      sources[s].root = root;
-    }
-    visit(sources[s].root);
+    const float half = 0.5f * cell * kTileCells;
+    root = newNode(-half, -half, cell, -1);
   }
+  visit(root);
   worst = 1.0f;
   for (const int32_t index : drawn) {
     const Node &node = nodes[static_cast<size_t>(index)];
@@ -815,96 +753,6 @@ void LandStream::makeRoom() {
   }
 }
 
-// ---------------------------------------------------------------- walls
-
-void LandStream::lookForWalls(VkCommandBuffer cmd) {
-  if (looking.valid() && looking.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-    found = looking.get();
-    foundNext = 0;
-  // The list is in order; a wall that isn't on it is out of reach.
-    for (auto it = walls.begin(); it != walls.end();) {
-      if (std::ranges::binary_search(found.all, it->first)) {
-        ++it;
-      } else {
-        sources[it->second].gone = true;
-        it = walls.erase(it);
-      }
-    }
-  }
-  constexpr size_t kAtOnce = 48; // their shapes are copied to the GPU in this frame
-  for (size_t n = 0; n < kAtOnce && foundNext < found.fresh.size() && !freeSheets.empty(); ++n, ++foundNext) {
-    uint32_t s;
-    if (freeSources.empty()) {
-      s = static_cast<uint32_t>(sources.size());
-      sources.emplace_back();
-    } else {
-      s = freeSources.back();
-      freeSources.pop_back();
-    }
-    Source source;
-    source.wall = found.fresh[foundNext].first;
-    source.surface = std::move(found.fresh[foundNext].second);
-    source.sheet = freeSheets.back();
-    freeSheets.pop_back();
-    const VkDeviceSize bytes = found.sheets[foundNext].size() * sizeof(uint32_t);
-    upload(cmd, sheets, source.sheet * bytes, found.sheets[foundNext].data(), bytes);
-    walls[*source.wall] = s;
-    sources[s] = std::move(source);
-  }
-  const bool more = foundNext < found.fresh.size() && !freeSheets.empty();
-  for (uint32_t s = 1; s < sources.size(); ++s) {
-    Source &source = sources[s];
-    if (source.gone && source.surface && (source.root < 0 || !anyComing(source.root))) {
-      if (source.root >= 0) {
-        dropNode(source.root);
-      }
-      defer([this, sheet = source.sheet] { freeSheets.push_back(sheet); });
-      source = {};
-      freeSources.push_back(s);
-    }
-  }
-  if (looking.valid() || more || length(eye - lookedAt) < kLookAgain) {
-    return;
-  }
-  lookedAt = eye;
-  std::vector<RockWall> known;
-  for (const auto &[wall, source] : walls) {
-    known.push_back(wall);
-  }
-  looking = std::async(std::launch::async, [this, at = eye, known = std::move(known)] {
-    stepBack();
-    Found result;
-    result.all = cover->wallsAround(at.x, at.z, kRockRange + 2.0f * kLookAgain);
-    std::vector<RockWall> fresh;
-    std::ranges::set_difference(result.all, known, std::back_inserter(fresh));
-    // Those nearby first, for when there are too many.
-    const auto away = [&](const RockWall &wall) {
-      const float turn = 6.2831853f * static_cast<float>(wall.way) / RockWall::kWays;
-      const Vec3 out{std::cos(turn), 0.0f, std::sin(turn)}, along{out.z, 0.0f, -out.x};
-      const auto middle = [](int block) { return (static_cast<float>(block) + 0.5f) * RockWall::kSize; };
-      return length(along * middle(wall.along) + out * middle(wall.out) + Vec3{0.0f, middle(wall.up), 0.0f} - at);
-    };
-    std::ranges::sort(fresh, {}, away);
-    result.fresh.resize(fresh.size());
-    result.sheets.resize(fresh.size());
-    std::atomic<size_t> next = 0;
-    std::vector<std::jthread> threads;
-    for (unsigned t = 0; t < helpers(); ++t) {
-      threads.emplace_back([&] {
-        stepBack();
-        for (size_t i = next++; i < fresh.size(); i = next++) {
-          auto source = std::make_unique<RockSource>(*rock, r.heightfield, fresh[i], cover->rockSteepness());
-          source->range = kRockRange;
-          result.sheets[i] = source->sheet().texels();
-          result.fresh[i] = {fresh[i], std::move(source)};
-        }
-      });
-    }
-    threads.clear();
-    return result;
-  });
-}
-
 // ---------------------------------------------------------------- making
 
 void LandStream::askFor(VkCommandBuffer cmd) {
@@ -924,24 +772,13 @@ void LandStream::askFor(VkCommandBuffer cmd) {
     slot = {};
     slot.node = requests[i].node;
     slot.tick = tick;
-    const Source &source = sources[node.source];
-    slot.surface = source.surface.get();
     GpuLandJob &job = slot.job;
     job.scratch = scratch.address + index * kScratchBytes;
+    job.heights = job.scratch + kKeptBytes;
     job.corners = corners.address + index * kCornerBytes;
     job.x = node.x;
     job.y = node.y;
     job.cell = node.cell;
-    if (source.wall) {
-      const auto &wall = static_cast<const RockSource &>(*source.surface);
-      job.sheet = sheets.address + VkDeviceSize{source.sheet} * RockSheet::texelCount() * 4;
-      job.start = wall.start();
-      job.middle[0] = wall.middle.x;
-      job.middle[1] = wall.middle.y;
-      job.middle[2] = wall.middle.z;
-      job.along[0] = wall.along.x;
-      job.along[1] = wall.along.z;
-    }
     list[i] = job;
     node.state = State::Coming;
     evaluating.push_back(index);
@@ -951,8 +788,11 @@ void LandStream::askFor(VkCommandBuffer cmd) {
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, points);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &r.materialSet, 0, nullptr);
   vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-  constexpr uint32_t kGroups = (kTileWide + 7) / 8;
+  constexpr uint32_t kGroups = (kMadeWide + 7) / 8, kCornerGroups = (kNetCorners + 7) / 8;
   vkCmdDispatch(cmd, kGroups, kGroups, static_cast<uint32_t>(count));
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, means);
+  vkCmdDispatch(cmd, kCornerGroups, kCornerGroups, static_cast<uint32_t>(count));
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_HOST_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_HOST_READ_BIT);
 }
@@ -976,7 +816,7 @@ void LandStream::sendCorners(uint64_t completed) {
 void LandStream::netWorker(const std::stop_token &stop) {
   stepBack();
   TileNet net;
-  std::vector<float> depths(static_cast<size_t>(kNetCorners) * kNetCorners);
+  std::vector<TileCorner> grid(static_cast<size_t>(kNetCorners) * kNetCorners);
   for (;;) {
     uint32_t index;
     {
@@ -988,35 +828,15 @@ void LandStream::netWorker(const std::stop_token &stop) {
       toNet.pop_front();
     }
     Slot &slot = slots[index];
-    const auto *from = reinterpret_cast<const float *>(static_cast<const char *>(corners.mapped) + index * kCornerBytes);
-    std::copy_n(from, depths.size(), depths.begin());
-    slot.worn = from[depths.size()] > 0.0f;
+    std::memcpy(grid.data(), static_cast<const char *>(corners.mapped) + index * kCornerBytes, grid.size() * sizeof(TileCorner));
     if (r.landSettings.check) {
-      compare(slot, depths);
-    }
-    // The texels that will be asked for: those under corners that have a surface.
-    int left = kTileCells, right = -1, low = kTileCells, high = -1;
-    float base = 0.0f, count = 0.0f;
-    for (int j = 0; j <= kTileCells; ++j) {
-      for (int i = 0; i <= kTileCells; ++i) {
-        const float d = depths[static_cast<size_t>(j + kNetAround) * kNetCorners + static_cast<size_t>(i + kNetAround)];
-        if (d > 0.5f * kNothing) {
-          left = std::min(left, i);
-          right = std::max(right, i);
-          low = std::min(low, j);
-          high = std::max(high, j);
-          base += d;
-          count += 1.0f;
-        }
-      }
+      compare(slot, grid);
     }
     slot.vertices = slot.indices = 0;
-    slot.any = right >= 0;
-    if (right > left && high > low) {
-      slot.base = base / count;
-      slot.first = static_cast<uint32_t>(left * kTexelsPerCell) | static_cast<uint32_t>(low * kTexelsPerCell) << 16;
-      slot.size = static_cast<uint32_t>((right - left) * kTexelsPerCell + 1) | static_cast<uint32_t>((high - low) * kTexelsPerCell + 1) << 16;
-      slot.refused = !net.make(depths, *slot.surface, slot.job.x, slot.job.y, slot.base, slot.job.cell, slot.worn);
+    slot.base = grid[grid.size() / 2].land;
+    measure(slot, grid);
+    {
+      slot.refused = !net.make(grid, slot.base, slot.job.cell);
       const VkDeviceSize vertexBytes = net.vertices.size() * sizeof(TileNet::Vertex), indexBytes = net.indices.size() * sizeof(uint32_t);
       slot.refused = slot.refused || vertexBytes + indexBytes > stagingPool.size / 8;
       while (!slot.refused && !net.indices.empty()) {
@@ -1045,22 +865,63 @@ void LandStream::netWorker(const std::stop_token &stop) {
   }
 }
 
-// land.check: the GPU's depths against those the CPU makes for the same places.
-void LandStream::compare(const Slot &slot, std::span<const float> depths) {
-  const std::unique_ptr<TileSource::Reader> reader = slot.surface->reader();
+// How far the smooth land under a tile is off, and how much it draws the tile's texels out: from
+// its corners. (What stands out of the land has edges, and an edge stays one at any size.)
+void LandStream::measure(Slot &slot, std::span<const TileCorner> grid) {
+  thread_local std::vector<Vec3> places;
+  thread_local std::vector<float> off;
+  thread_local std::vector<std::pair<float, float>> drawn; // how much, and on how much of the surface
+  const float cell = slot.job.cell;
+  places.resize(grid.size());
+  for (size_t k = 0; k < grid.size(); ++k) {
+    places[k] = Vec3{static_cast<float>(k % kNetCorners) * cell, grid[k].land - slot.base, -static_cast<float>(k / kNetCorners) * cell};
+  }
+  off.clear();
+  drawn.clear();
+  float surface = 0.0f;
+  for (int j = kNetAround; j < kNetAround + kTileCells; ++j) {
+    for (int i = kNetAround; i < kNetAround + kTileCells; ++i) {
+      const size_t k = static_cast<size_t>(j) * kNetCorners + static_cast<size_t>(i);
+      const Vec3 here = places[k], west = places[k - 1], east = places[k + 1], south = places[k - kNetCorners], north = places[k + kNetCorners];
+      const Vec3 across = cross(east - west, north - south);
+      const float size = length(across);
+      const Vec3 n = across * (1.0f / std::max(size, 1e-12f));
+      // Each corner against its neighbours' middle: so far would one twice as coarse be off, and
+      // this one half of that.
+      off.push_back(0.5f * std::max(std::abs(dot(here - (east + west) * 0.5f, n)), std::abs(dot(here - (north + south) * 0.5f, n))));
+      drawn.push_back({std::max(length(east - west), length(north - south)) / (2.0f * cell), size});
+      surface += size;
+    }
+  }
+  const auto most = off.begin() + static_cast<ptrdiff_t>(off.size() * 995 / 1000);
+  std::ranges::nth_element(off, most);
+  slot.off = *most;
+  std::ranges::sort(drawn);
+  float sum = 0.0f;
+  for (const auto &[much, size] : drawn) {
+    slot.drawn = much;
+    sum += size;
+    if (sum > 0.8f * surface) {
+      break;
+    }
+  }
+  slot.drawn = std::clamp(slot.drawn, 1.0f, kMostDrawn);
+}
+
+// land.check: the GPU's corners against those the CPU makes for the same places.
+void LandStream::compare(const Slot &slot, std::span<const TileCorner> grid) {
+  RockFace::Memory memory;
   std::vector<float> found;
-  for (int j = 0; j <= kTileCells; j += 9) {
-    for (int i = 0; i <= kTileCells; i += 9) {
-      const float gpu = depths[static_cast<size_t>(j + kNetAround) * kNetCorners + static_cast<size_t>(i + kNetAround)];
-      const TileSource::Sample cpu = reader->at(slot.job.x + static_cast<float>(i) * slot.job.cell, slot.job.y + static_cast<float>(j) * slot.job.cell, slot.job.cell / kTexelsPerCell);
-      if (gpu > 0.5f * kNothing && cpu.bare > 0.5f) {
-        found.push_back(std::abs(gpu - cpu.depth));
-      }
+  for (int j = 4; j <= kTileCells; j += 21) {
+    for (int i = 4; i <= kTileCells; i += 21) {
+      const TileCorner &gpu = grid[static_cast<size_t>(j + kNetAround) * kNetCorners + static_cast<size_t>(i + kNetAround)];
+      const TileCorner cpu = shape->corner(slot.job.x + static_cast<float>(i) * slot.job.cell, -(slot.job.y + static_cast<float>(j) * slot.job.cell), slot.job.cell, memory);
+      const Vec3 a = Vec3{0, gpu.land - cpu.land, 0} + unpackRockNormal(gpu.out) * gpu.height - unpackRockNormal(cpu.out) * cpu.height;
+      found.push_back(length(a));
     }
   }
   const std::scoped_lock lock(checkLock);
-  std::vector<float> &all = apart[slot.surface->floor ? 0 : 1];
-  all.insert(all.end(), found.begin(), found.end());
+  apart.insert(apart.end(), found.begin(), found.end());
 }
 
 // Gives squares whose triangles are laid their place on the GPU, and their structures.
@@ -1097,12 +958,14 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
         freeSlots.push_back(index);
       });
     };
+    node.drawn = slot.drawn;
+    node.off = slot.off;
     if (slot.indices == 0) {
-      node.state = slot.refused ? State::Refused : slot.any ? State::Thin : State::Nothing;
+      node.state = State::Refused;
       release();
       continue;
     }
-    const uint32_t columns = slot.size & 0xffffu, rows = slot.size >> 16u, triangles = slot.indices / 3;
+    const uint32_t triangles = slot.indices / 3;
     const VkDeviceSize vertexBytes = VkDeviceSize{slot.vertices} * sizeof(TileNet::Vertex);
     VkAccelerationStructureGeometryKHR &shape = geometries[infos.size()];
     shape = {};
@@ -1141,7 +1004,7 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
       part = got.value_or(Pool::Part{});
       return got.has_value();
     };
-    if (!placed(texels, tile.texels, VkDeviceSize{(columns + 3) / 4} * ((rows + 3) / 4) * kBlockBytes, 16) || !placed(geometry, tile.geometry, slot.staging.size, 16) ||
+    if (!placed(texels, tile.texels, kTexelBytes, 16) || !placed(geometry, tile.geometry, slot.staging.size, 16) ||
         !placed(structures, tile.structure, size.accelerationStructureSize, 256)) {
       texels.give(tile.texels);
       geometry.give(tile.geometry);
@@ -1169,29 +1032,22 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
     tile.table = freeTable.back();
     freeTable.pop_back();
 
-    const TileSource &surface = *sources[node.source].surface;
-    const Vec3 place = surface.middle + surface.along * node.x + surface.up * node.y + surface.out * slot.base;
-    tile.place = {place.x, place.y, place.z};
+    tile.place = {node.x, slot.base, -node.y};
     GpuLandTile entry;
     entry.corner[0] = node.x;
-    entry.corner[1] = node.y;
-    entry.corner[2] = slot.base;
+    entry.corner[1] = slot.base;
+    entry.corner[2] = -node.y;
     entry.step = node.cell / kTexelsPerCell;
-    entry.along[0] = surface.floor ? 2.0f : surface.along.x;
-    entry.along[1] = surface.floor ? 0.0f : surface.along.z;
-    entry.wearMetres = surface.sides().metres();
-    entry.wearSize = surface.sides().size() >> finest;
+    entry.drawn = node.drawn;
+    entry.wearMetres = rock->worn().metres();
+    entry.wearSize = rock->worn().size() >> finest;
     entry.texels = texels.buffer.address + tile.texels.offset;
     entry.wear = wear.address;
     entry.vertices = t.vertexData.deviceAddress;
     entry.indices = t.indexData.deviceAddress;
-    entry.first = slot.first;
-    entry.size = slot.size;
     entry.material = material;
     upload(cmd, table, tile.table * sizeof(entry), &entry, sizeof(entry));
     slot.job.texels = entry.texels;
-    slot.job.first = slot.first;
-    slot.job.size = slot.size;
     list[infos.size()] = slot.job;
     infos.push_back(info);
     ranges.push_back({triangles, 0, 0, 0});
@@ -1323,16 +1179,14 @@ void LandStream::step(VkCommandBuffer cmd, uint64_t completed, uint32_t frameSlo
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_TRANSFER_BIT | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT | VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_ACCELERATION_STRUCTURE_READ_BIT_KHR | VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR);
   sendCorners(completed);
-  lookForWalls(cmd);
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
   buildArrived(cmd);
   compact(cmd, completed);
   makeRoom();
   choose();
   askFor(cmd);
   writeRecords(frameSlot);
-  // Calm once everything wanted is there, and no wall is being looked for.
-  const bool calm = requests.empty() && evaluating.empty() && netting == 0 && arrived.empty() && !looking.valid() && foundNext >= found.fresh.size() && freshNodes == 0;
+  // Calm once everything wanted is there.
+  const bool calm = requests.empty() && evaluating.empty() && netting == 0 && arrived.empty() && freshNodes == 0;
   if (calm && !settled) {
     stats.settledMs = static_cast<float>(since(unsettledSince));
   } else if (!calm && settled) {
@@ -1399,6 +1253,7 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
   // Texels are about a pixel of the finished picture, triangles eight. Beside the middle a
   // pixel covers less of an angle, at the edge of a wide view much less: between the two.
   const float tall = std::tan(0.5f * camera.fovY), wide = tall * static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height);
+  l.pixel = 2.0f * tall / static_cast<float>(swapchain.extent.height);
   l.angle = 0.64f * static_cast<float>(kTexelsPerCell) * 2.0f * tall / static_cast<float>(swapchain.extent.height) / std::sqrt(1.0f + wide * wide);
   if (landSettings.wait) { // for pictures: everything at once, however long it takes
     check(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle");

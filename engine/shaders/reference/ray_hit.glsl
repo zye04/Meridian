@@ -58,24 +58,24 @@ void rockTexel(uvec2 list, uint first, uvec2 size, vec2 at, bool wraps, out vec4
     }
 }
 
-// The same in a tile's own texels, kept in blocks (land_tile.comp); `slant`: the surface's
-// direction along the tile's plane and up it.
-void tileTexel(uvec2 list, uvec2 size, vec2 at, out vec4 colour, out vec2 slant) {
+// The same in a tile's own texels, kept in blocks (land_tile.comp); `way`: the surface's
+// direction, octahedral around up.
+void tileTexel(uvec2 list, vec2 at, out vec4 colour, out vec2 way) {
     ivec2 corner = ivec2(floor(at));
     vec2 f = at - vec2(corner);
     colour = vec4(0.0);
-    slant = vec2(0.0);
+    way = vec2(0.0);
     uint read = ~0u, shares[3];
-    vec4 from, to, slants;
+    vec4 from, to, ways;
     for (int k = 0; k < 4; ++k) {
-        uvec2 place = uvec2(clamp(corner + ivec2(k & 1, k >> 1), ivec2(0), ivec2(size) - 1));
-        uint block = ((place.y >> 2u) * ((size.x + 3u) >> 2u) + (place.x >> 2u)) * 6u;
+        uvec2 place = uvec2(clamp(corner + ivec2(k & 1, k >> 1), 0, int(kTileTexels) - 1));
+        uint block = ((place.y >> 2u) * ((kTileTexels + 3u) >> 2u) + (place.x >> 2u)) * 6u;
         if (block != read) {
             read = block;
             TileTexels texels = TileTexels(list);
             from = unpackUnorm4x8(texels.v[block]);
             to = unpackUnorm4x8(texels.v[block + 1u]);
-            slants = unpackSnorm4x8(texels.v[block + 3u]);
+            ways = unpackSnorm4x8(texels.v[block + 3u]);
             shares = uint[3](texels.v[block + 2u], texels.v[block + 4u], texels.v[block + 5u]);
         }
         uint bit = 2u * ((place.y & 3u) * 4u + (place.x & 3u));
@@ -83,48 +83,57 @@ void tileTexel(uvec2 list, uvec2 size, vec2 at, out vec4 colour, out vec2 slant)
         float weight = ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y);
         vec4 c = mix(from, to, share.x);
         colour += weight * vec4(c.rgb * c.rgb, 2.0 * c.a);
-        slant += weight * mix(slants.xy, slants.zw, share.yz);
+        way += weight * mix(ways.xy, ways.zw, share.yz);
     }
 }
 
-// Rock at `local`, from its tile's place; `normal`: the triangles' own, then the surface's.
-// Fronts take the tile's texels, sides the scan as seen from the side.
-void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour, out float solid) {
-    bool level = tile.along.x > 1.5;
-    vec3 along = level ? vec3(1.0, 0.0, 0.0) : vec3(tile.along.x, 0.0, tile.along.y);
-    vec3 above = level ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
-    vec3 forward = level ? vec3(0.0, 1.0, 0.0) : vec3(-along.z, 0.0, along.x);
-    vec3 at = vec3(dot(local, along), dot(local, above), dot(local, forward));
-    vec3 n = vec3(dot(normal, along), dot(normal, above), dot(normal, forward));
+// The scan's average: its last level.
+vec3 unpackRockMean(LandTile tile) {
+    vec3 c = unpackUnorm4x8(RockTexels(uvec2(tile.wear)).texels[(tile.wearSize * tile.wearSize - 16u) / 3u * 4u].colour).rgb;
+    return c * c;
+}
+
+// The land at `local`, from its tile's place, and `cell` on the tile; `normal`: the triangles'
+// own, then the surface's. `longest`: how far the triangle draws a texel out. Where that is much
+// more than the tile is made for, on the sides of blocks, the scan is worn as seen from the side.
+void landTexel(LandTile tile, vec3 local, vec2 cell, float longest, inout vec3 normal, out vec3 colour, out float stone) {
     vec4 front;
-    vec2 slant;
-    tileTexel(uvec2(tile.texels), uvec2(tile.size & 0xffffu, tile.size >> 16u), at.xy / tile.step - vec2(tile.first & 0xffffu, tile.first >> 16u), front, slant);
-    vec3 frontNormal = along * slant.x + above * slant.y + forward * sqrt(max(1.0 - dot(slant, slant), 1e-4));
+    vec2 way;
+    tileTexel(uvec2(tile.texels), cell * 8.0, front, way);
+    vec3 n = fromOctahedral(way), frontNormal = vec3(n.x, n.z, -n.y);
     colour = front.rgb;
-    solid = landSolid(level ? 0.0 : 1.0);
-    // sideShare() and sideWear() in land_tiles.cpp
-    float side = front.a < 0.02 ? 1.0 : smoothstep(0.35, 0.65, n.z);
-    if (side == 1.0) {
-        normal = normalize(frontNormal);
+    stone = front.a;
+    float side = smoothstep(1.7, 3.0, longest / tile.drawn);
+    if (side == 0.0) {
+        normal = frontNormal;
         return;
     }
-    vec3 place = vec3(tile.corner[0], tile.corner[1], tile.corner[2]) + at;
-    bool across = abs(n.x) > abs(n.y);
-    vec2 uv = across ? vec2(place.z + 0.7 * place.x, -place.y) : vec2(place.x, place.z + 0.7 * place.y);
-    if (level) {
-        uv = across ? vec2(place.y + 0.7 * place.x, -place.z) : vec2(place.x + 0.7 * place.y, -place.z);
+    // The nearest of the three planes, its picture upright.
+    vec3 place = vec3(tile.corner[0], tile.corner[1], tile.corner[2]) + local, flat_ = abs(normal), u, v;
+    vec2 uv;
+    if (flat_.y > max(flat_.x, flat_.z)) {
+        uv = place.xz;
+        u = vec3(1.0, 0.0, 0.0);
+        v = vec3(0.0, 0.0, 1.0);
+    } else {
+        bool across = flat_.x > flat_.z;
+        uv = vec2(across ? place.z + 0.7 * place.x : place.x + 0.7 * place.z, -place.y);
+        u = across ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+        v = vec3(0.0, -1.0, 0.0);
     }
-    uint halved = uint(log2(max(tile.step * float(tile.wearSize) / tile.wearMetres, 1.0)) + 0.5);
+    uint halved = uint(log2(max(tile.step * tile.drawn * float(tile.wearSize) / tile.wearMetres, 1.0)) + 0.5);
     uint row = max(tile.wearSize >> halved, 4u);
     vec4 worn;
     vec3 grain;
     rockTexel(uvec2(tile.wear), (tile.wearSize * tile.wearSize - row * row) / 3u * 4u, uvec2(row), uv / tile.wearMetres * float(row) - 0.5, true, worn, grain);
-    vec3 u = across ? (level ? above : forward) : along, v = level ? -forward : across ? -above : forward;
     u -= normal * dot(normal, u);
     v -= normal * dot(normal, v);
     vec3 sideNormal = normalize(normal * max(grain.z, 0.1) + u * grain.x + v * grain.y);
-    colour = mix(worn.rgb * front.a, front.rgb, side);
-    normal = normalize(mix(sideNormal, normalize(frontNormal), side));
+    // Rock is the scan in its own tint; soil only takes the scan's light and dark.
+    vec3 mean = unpackRockMean(tile);
+    vec3 soil = front.rgb * clamp(dot(worn.rgb, vec3(0.333)) / dot(mean, vec3(0.333)), 0.4, 1.8);
+    colour = mix(front.rgb, mix(soil, worn.rgb * front.a, smoothstep(0.4, 0.7, front.a)), side);
+    normal = normalize(mix(frontNormal, sideNormal, side));
 }
 
 // A tile of the land: its material is plain, `tint` its colour.
@@ -193,11 +202,20 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     hit.materialIndex = tile.material;
     hit.instance = kPatchInstance;
     // Tiles are moved, not turned.
-    hit.geometricNormal = normalize(cross(v1.position - v0.position, v2.position - v0.position));
+    vec3 p0 = vec3(v0.position[0], v0.position[1], v0.position[2]), e1 = vec3(v1.position[0], v1.position[1], v1.position[2]) - p0, e2 = vec3(v2.position[0], v2.position[1], v2.position[2]) - p0;
+    vec3 area = cross(e1, e2);
+    hit.geometricNormal = normalize(area);
     hit.normal = normalize((1.0 - b.x - b.y) * fromOctahedral(unpackSnorm2x16(v0.normal)) +
                            b.x * fromOctahedral(unpackSnorm2x16(v1.normal)) + b.y * fromOctahedral(unpackSnorm2x16(v2.normal)));
-    hit.ground = tile.along.x > 1.5;
-    rockHit(tile, hit.position - vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]), hit.normal, hit.tint, hit.solid);
+    vec2 c0 = unpackUnorm2x16(v0.cell) * 72.0 - 4.0, c1 = unpackUnorm2x16(v1.cell) * 72.0 - 4.0 - c0, c2 = unpackUnorm2x16(v2.cell) * 72.0 - 4.0 - c0;
+    // How long a metre of the tile is on the triangle, at most: the larger of its map's two stretches.
+    float turned = c1.x * c2.y - c1.y * c2.x, metre = 8.0 * tile.step;
+    vec3 east = e1 * c2.y - e2 * c1.y, north = e2 * c1.x - e1 * c2.x;
+    float a = dot(east, east), d = dot(north, north), m = dot(east, north);
+    float longest = sqrt(0.5 * (a + d + sqrt((a - d) * (a - d) + 4.0 * m * m))) / (max(abs(turned), 1e-4) * metre), stone;
+    landTexel(tile, hit.position - vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]), c0 + b.x * c1 + b.y * c2, longest, hit.normal, hit.tint, stone);
+    hit.ground = stone < 0.6; // nothing grows on bare rock
+    hit.solid = landSolid(smoothstep(0.4, 0.7, stone));
     if (dot(hit.geometricNormal, direction) > 0.0) {
         hit.geometricNormal = -hit.geometricNormal;
     }

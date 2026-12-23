@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <future>
-#include <map>
 #include <numeric>
 
 namespace meridian {
@@ -18,6 +17,18 @@ namespace {
 float within(const CauseRange &range, float value) { return smooth(range[0], range[1], value) * (1.0f - smooth(range[2], range[3], value)); }
 
 } // namespace
+
+LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell) {
+  constexpr float kBroad = 4.0f, kDegrees = 57.29578f;
+  const HeightLevels::Point here = heights.at(x, z, cell), broad = heights.at(x, z, std::max(kBroad, cell));
+  LandFrame frame{here.height, here.riseX, here.riseZ, broad.riseX, broad.riseZ, {0, 1, 0}};
+  const float steep = std::hypot(broad.riseX, broad.riseZ);
+  if (steep > 1e-3f) {
+    const float lean = 1.5707963f * smooth(25.0f, 62.0f, std::atan(steep) * kDegrees), side = std::sin(lean) / steep;
+    frame.out = {-broad.riseX * side, std::cos(lean), -broad.riseZ * side};
+  }
+  return frame;
+}
 
 GroundRecipe loadGroundRecipe(const std::filesystem::path &path) { return readJson<GroundRecipe>(path); }
 
@@ -239,16 +250,19 @@ GroundCover::Causes GroundCover::causes(float x, float z) const {
   return {bilinear(steepness_, x, z), bilinear(debris_, x, z), bilinear(water_, x, z), bilinear(stream_, x, z), bilinear(altitude_, x, z)};
 }
 
-std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, float x, float z) const {
+float GroundCover::bareAt(float steepness, float x, float z, float cell) const {
+  return smooth(recipe_.rockSteepness[0], recipe_.rockSteepness[1], steepness + 3.0f * layersTo(x, z, 0.17f, 302, 3, cell)); // its own relief makes the rim
+}
+
+std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, float bare, float x, float z, float cell) const {
   // Nothing on land ends along a line: tongues, then patches, then a ragged rim.
-  const float tongues = layers(x * 0.026f, z * 0.026f, 301, 3), patches = layers(x * 0.17f, z * 0.17f, 302, 3), rim = layers(x * 1.3f, z * 1.3f, 303, 2);
+  const float tongues = layersTo(x, z, 0.026f, 301, 3, cell), patches = layersTo(x, z, 0.17f, 302, 3, cell), rim = layersTo(x, z, 1.3f, 303, 2, cell);
   const float steepness = c.steepness + 3.0f * patches + 1.5f * rim, debris = c.debris + 0.14f * tongues + 0.12f * patches + 0.05f * rim;
   const float water = c.water + 0.08f * tongues + 0.05f * patches, altitude = c.altitude + 60.0f * tongues, stream = c.stream + 0.10f * patches + 0.06f * rim;
   std::array<float, kMost + 1> out{};
   float left = 1.0f;
-  const float rock = smooth(recipe_.rockSteepness[0], recipe_.rockSteepness[1], steepness);
-  out[kMost] = rock;
-  left -= rock;
+  out[kMost] = bare;
+  left -= bare;
   for (size_t i = layers_.size(); i-- > 0;) {
     const GroundLayer &r = layers_[i].recipe;
     const float share = i == 0 ? 1.0f : within(r.steepness, steepness) * within(r.debris, debris) * within(r.water, water) * within(r.stream, stream) * within(r.altitude, altitude);
@@ -258,17 +272,49 @@ std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, f
   return out;
 }
 
-GroundPoint GroundCover::at(float x, float z, float altitude, float cell) const {
+// The bare rock at a place of the land. A face looks one of eight ways and has its cracks and
+// blocks by that; where the land turns from one to the next both are there, and where one goes
+// under the other is an edge, as rock has.
+RockPoint GroundCover::rockAt(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const {
+  constexpr float kWays = 8.0f;
+  const HeightLevels::Point wide = heights.at(x, z, std::max(10.0f, cell));
+  const float turn = std::atan2(-wide.riseZ, -wide.riseX) / 6.2831853f * kWays, way = std::floor(turn + 0.5f), beside = turn - way;
+  const float run = 1.0f / std::clamp(std::hypot(frame.broadX, frame.broadZ), 0.8f, 8.0f);
+  const std::array<float, 2> dip = rock_->dip();
+  RockPoint best;
+  best.depth = -1e9f;
+  for (int k = 0; k < (std::abs(beside) > 0.27f ? 2 : 1); ++k) {
+    const float angle = (way + (k == 0 ? 0.0f : std::copysign(1.0f, beside))) / kWays * 6.2831853f, ox = std::cos(angle), oz = std::sin(angle), ax = oz, az = -ox;
+    const RockFace::Tilt tilt{dip[0] * ax + dip[1] * az, (dip[0] * ox + dip[1] * oz) * (x * ox + z * oz), run};
+    RockPoint p = rock_->at(x * ax + z * az, frame.land, tilt, cell, memory);
+    p.depth -= k == 0 ? 0.0f : 3.0f * smooth(0.5f, 0.75f, 1.0f - std::abs(beside));
+    if (p.depth > best.depth) {
+      best = p;
+    }
+  }
+  best.depth -= rock_->meanDepth();
+  return best;
+}
+
+GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const {
   Causes c = causes(x, z);
-  c.altitude = altitude;
-  const std::array<float, kMost + 1> share = shares(c, x, z);
+  c.altitude = frame.land;
+  const float bare = bareAt(0.5f * (c.steepness + std::atan(std::hypot(frame.broadX, frame.broadZ)) * 57.29578f), x, z, cell);
+  std::array<float, kMost + 1> share = shares(c, bare, x, z, cell);
+  if (bare > 0.98f) { // nothing else shows
+    const RockPoint rock = rockAt(x, z, heights, frame, cell, memory);
+    return {rock.depth, rock.colour, rock.shade};
+  }
+  for (size_t l = 0; l < layers_.size(); ++l) { // of the soil alone
+    share[l] /= 1.0f - bare;
+  }
   struct Candidate {
     float score, height, shade;
     Vec3 colour;
   };
-  std::array<Candidate, 3 * kMost + 1> all;
+  std::array<Candidate, 3 * kMost> all;
   size_t count = 0;
-  const float broad = 1.0f + 0.12f * layers(x * 0.45f, z * 0.45f, 305, 3);
+  const float broad = 1.0f + 0.12f * layersTo(x, z, 0.45f, 305, 3, cell);
   float best = -1e9f;
   std::array<float, kMost + 1> left = share;
   for (int n = 0; n < 4; ++n) { // the four that have most of the place, as in land_make.glsl
@@ -315,12 +361,6 @@ GroundPoint GroundCover::at(float x, float z, float altitude, float cell) const 
       best = std::max(best, out.score);
     }
   }
-  if (const float bare = share[kMost]; bare >= 0.02f) { // its relief stands in walls of its own (rock.h)
-    const SurfaceTexel t = rock_->worn().at(x, z, cell);
-    const Vec3 tint = rock_->band(rock_->bedHeight(x, altitude, z), 0.1f + cell).tint;
-    all[count++] = {2.0f + 5.0f * std::log(bare), std::max(t.height + 0.02f, 0.0f), dot(tint, {0.2126f, 0.7152f, 0.0722f}), times({t.r, t.g, t.b}, tint) * broad};
-    best = std::max(best, all[count - 1].score);
-  }
   GroundPoint out;
   float sum = 0.0f;
   for (size_t k = 0; k < count; ++k) {
@@ -331,49 +371,18 @@ GroundPoint GroundCover::at(float x, float z, float altitude, float cell) const 
     out.colour = out.colour + all[k].colour * w;
   }
   const float by = 1.0f / sum;
-  out.height *= by;
   out.shade *= by;
   out.colour = out.colour * by;
   // Low swells between the land's samples and the grains.
-  out.height += 0.05f * (1.0f + layers(x * 0.6f, z * 0.6f, 306, 3));
-  return out;
-}
-
-std::vector<RockWall> GroundCover::wallsAround(float x, float z, float reach) const {
-  std::map<RockWall, int> found;
-  const int across = static_cast<int>(reach / spacing_);
-  const int ci = static_cast<int>(x / spacing_ + 0.5f * static_cast<float>(width_)), cj = static_cast<int>(z / spacing_ + 0.5f * static_cast<float>(height_));
-  for (int j = std::max(cj - across, 2); j <= std::min(cj + across, static_cast<int>(height_) - 3); ++j) {
-    for (int i = std::max(ci - across, 2); i <= std::min(ci + across, static_cast<int>(width_) - 3); ++i) {
-      const size_t k = static_cast<size_t>(j) * width_ + i;
-      if (steepness_[k] < recipe_.rockSteepness[0]) {
-        continue;
-      }
-      const Vec3 at{(static_cast<float>(i) - 0.5f * static_cast<float>(width_) + 0.5f) * spacing_, altitude_[k], (static_cast<float>(j) - 0.5f * static_cast<float>(height_) + 0.5f) * spacing_};
-      const float fallX = altitude_[k - 2] - altitude_[k + 2], fallZ = altitude_[k - 2 * width_] - altitude_[k + 2 * width_];
-      const int way = static_cast<int>(std::lround(std::atan2(fallZ, fallX) / 6.2831853f * RockWall::kWays) + RockWall::kWays) % RockWall::kWays;
-      const float angle = 6.2831853f * static_cast<float>(way) / RockWall::kWays;
-      const Vec3 out{std::cos(angle), 0.0f, std::sin(angle)}, along{out.z, 0.0f, -out.x};
-      const auto block = [](float v) { return static_cast<int>(std::floor(v / RockWall::kSize)); };
-      ++found[{way, block(dot(at, along)), block(at.y), block(dot(at, out))}];
-    }
+  out.height = out.height * by + 0.05f * (1.0f + layersTo(x, z, 0.6f, 306, 3, cell));
+  if (bare < 0.02f) {
+    return out;
   }
-  std::vector<RockWall> walls;
-  const auto large = [&](const RockWall &wall) { // m2 of land, seen from above
-    const auto it = found.find(wall);
-    return it != found.end() && static_cast<float>(it->second) * spacing_ * spacing_ >= 40.0f;
-  };
-  for (const auto &[wall, cells] : found) {
-    // A small one stays where it goes on from a large one, or there would be a hole.
-    bool stays = large(wall);
-    for (const int step : {-1, 1}) {
-      stays = stays || large({wall.way, wall.along + step, wall.up, wall.out}) || large({wall.way, wall.along, wall.up + step, wall.out}) || large({wall.way, wall.along, wall.up, wall.out + step});
-    }
-    if (stays) {
-      walls.push_back(wall);
-    }
-  }
-  return walls;
+  // Rock comes out of the soil block by block, and soil lies in its joints as long as there is any.
+  const RockPoint rock = rockAt(x, z, heights, frame, cell, memory);
+  const float stone = rock.depth - 0.8f * (1.0f - bare), soil = out.height - 1.8f * smooth(0.45f, 1.0f, bare), rim = std::max(0.012f, 0.75f * cell);
+  const float w = smooth(-rim, rim, stone - soil);
+  return {std::lerp(soil, stone, w), blend(out.colour, rock.colour, w), std::lerp(out.shade, rock.shade, w)};
 }
 
 std::vector<uint32_t> GroundCover::causeTexels() const {
@@ -392,7 +401,7 @@ std::vector<uint32_t> GroundCover::farColours() const {
       const size_t k = static_cast<size_t>(j) * width_ + i;
       const float x = (static_cast<float>(i) - 0.5f * static_cast<float>(width_) + 0.5f) * spacing_, z = (static_cast<float>(j) - 0.5f * static_cast<float>(height_) + 0.5f) * spacing_;
       const Causes c{steepness_[k], debris_[k], water_[k], stream_[k], altitude_[k]};
-      const std::array<float, kMost + 1> share = shares(c, x, z);
+      const std::array<float, kMost + 1> share = shares(c, bareAt(c.steepness, x, z, spacing_), x, z, spacing_);
       Vec3 colour;
       float sum = 1e-4f;
       for (size_t l = 0; l < layers_.size(); ++l) {

@@ -82,10 +82,22 @@ struct GroundRecipe {
 GroundRecipe loadGroundRecipe(const std::filesystem::path &path);
 
 struct GroundPoint {
-  float height = 0.0f; // over the smooth land, m
+  float height = 0.0f; // out of the smooth land, along LandFrame::out, m
   Vec3 colour;
   float shade = 0.0f;  // as RockPoint's, where its steep sides are rock; 0: they are not
 };
+
+// The smooth land at a place, and which way everything on it stands out: up where it is
+// gentle, level where it is steep, so that ledges lie flat and walls overhang. There is one
+// surface, this one; whatever the land is made of is a height over it.
+struct LandFrame {
+  float land = 0.0f;           // altitude
+  float riseX = 0, riseZ = 0;  // a metre east, a metre south
+  float broadX = 0, broadZ = 0; // the same over some metres: what decides `out`
+  Vec3 out{0, 1, 0};
+};
+// `cell`: nothing much finer is in it. Must match frameAt() in land_make.glsl.
+LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell);
 
 class GroundCover {
 public:
@@ -96,10 +108,8 @@ public:
     float steepness, debris, water, stream, altitude;
   };
   Causes causes(float x, float z) const;
-  // `altitude`: of the smooth land there.
-  GroundPoint at(float x, float z, float altitude, float cell) const;
-  // The walls bare rock stands in within `reach` of a place.
-  std::vector<RockWall> wallsAround(float x, float z, float reach) const;
+  // The land's own surface, rock and soil as one solid: what stands higher is seen.
+  GroundPoint at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   std::array<float, 2> rockSteepness() const { return recipe_.rockSteepness; }
 
   const std::shared_ptr<const RockFace> &rockFace() const { return rock_; }
@@ -124,8 +134,10 @@ public:
 
 private:
   static constexpr size_t kMost = 8;
-  // How much of the ground each layer has, rock last. Sums to 1.
-  std::array<float, kMost + 1> shares(const Causes &causes, float x, float z) const;
+  // How much of the ground each layer has where rock is `bare`; that last. Sums to 1.
+  std::array<float, kMost + 1> shares(const Causes &causes, float bare, float x, float z, float cell) const;
+  float bareAt(float steepness, float x, float z, float cell) const; // degrees, over some metres
+  RockPoint rockAt(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   float bilinear(const std::vector<float> &map, float x, float z) const;
   void flow(const std::vector<float> &heights);
 

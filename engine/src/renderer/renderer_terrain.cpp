@@ -59,15 +59,29 @@ void Renderer::Impl::writeTexture(uint32_t index, VkImageView view, VkSampler sa
 
 // The samples as an R16_UNORM image, read exactly with texelFetch.
 void Renderer::Impl::uploadTerrainHeights(const Heightfield &field) {
+  // Its levels are the land's (HeightLevels): as many as a texture of that size has them.
+  const std::vector<HeightLevels::Level> &levels = heightLevels->levels();
+  const auto count = static_cast<uint32_t>(levels.size()) + 1;
   terrainHeightImage =
       createImage(VK_FORMAT_R16_UNORM, {field.width, field.height, 1},
                   VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
-                  VK_IMAGE_ASPECT_COLOR_BIT);
-  const VkDeviceSize bytes = field.samples.size() * sizeof(uint16_t);
+                  VK_IMAGE_ASPECT_COLOR_BIT, count);
+  std::vector<VkBufferImageCopy> regions(count);
+  VkDeviceSize bytes = 0;
+  for (uint32_t l = 0; l < count; ++l) {
+    const VkExtent3D size = l == 0 ? VkExtent3D{field.width, field.height, 1} : VkExtent3D{levels[l - 1].width, levels[l - 1].height, 1};
+    regions[l].bufferOffset = bytes;
+    regions[l].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, l, 0, 1};
+    regions[l].imageExtent = size;
+    bytes = (bytes + VkDeviceSize{size.width} * size.height * sizeof(uint16_t) + 15) / 16 * 16;
+  }
   Buffer staging = createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                                 VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
                                     VMA_ALLOCATION_CREATE_MAPPED_BIT);
-  std::memcpy(staging.mapped, field.samples.data(), bytes);
+  std::memcpy(staging.mapped, field.samples.data(), field.samples.size() * sizeof(uint16_t));
+  for (uint32_t l = 1; l < count; ++l) {
+    std::memcpy(static_cast<char *>(staging.mapped) + regions[l].bufferOffset, levels[l - 1].samples.data(), levels[l - 1].samples.size() * sizeof(uint16_t));
+  }
   check(vmaFlushAllocation(allocator, staging.allocation, 0, VK_WHOLE_SIZE),
         "vmaFlushAllocation");
   submitNow([&](VkCommandBuffer cmd) {
@@ -75,11 +89,8 @@ void Renderer::Impl::uploadTerrainHeights(const Heightfield &field) {
                           VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                           VK_PIPELINE_STAGE_2_NONE, 0, VK_PIPELINE_STAGE_2_COPY_BIT,
                           VK_ACCESS_2_TRANSFER_WRITE_BIT});
-    VkBufferImageCopy region{};
-    region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    region.imageExtent = {field.width, field.height, 1};
     vkCmdCopyBufferToImage(cmd, staging.buffer, terrainHeightImage.image,
-                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, count, regions.data());
     transitionImage(cmd, {terrainHeightImage.image, VK_IMAGE_ASPECT_COLOR_BIT,
                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
@@ -286,12 +297,13 @@ void Renderer::setTerrain(const Heightfield &field) {
     terrain.normalTexture = terrain.heightTexture + 1;
     impl_->textures.resize(impl_->textures.size() + 2);
   }
+  impl_->heightfield = field;
+  impl_->heightLevels = std::make_unique<HeightLevels>(impl_->heightfield);
   impl_->uploadTerrainHeights(field);
   impl_->buildTerrainNormals(field);
   impl_->terrainPyramid =
       impl_->uploadStorage(pyramid.data(), pyramid.size() * sizeof(uint32_t));
 
-  impl_->heightfield = field;
   impl_->uploadWindLand(field);
   // The old terrain's channels and forest floor no longer apply.
   impl_->geo.reset();

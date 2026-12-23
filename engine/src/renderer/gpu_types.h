@@ -1242,20 +1242,18 @@ constexpr uint32_t kStandMeshes = 1u << 14;
 static_assert(kStandBase + kStandMeshes * 255 <= (1u << 24));
 // Must match LandTile in common.glsl.
 struct GpuLandTile {
-  float corner[3] = {}; // on its plane's axes: along, up, out
-  float step = 0;       // between texels, m
-  float along[2] = {};  // that axis in the world, x and z; 2, 0: a floor, along x and against z
+  float corner[3] = {}; // its place in the world
+  float step = 0;       // between texels as seen from above, m
+  float drawn = 1;      // how much longer they are on its slope
   float wearMetres = 1.0f;
   uint32_t wearSize = 0;
-  VkDeviceAddress texels = 0; // RockTexels
+  uint32_t material = 0;
+  VkDeviceAddress texels = 0; // TileTexels
   VkDeviceAddress wear = 0;   // surfaceTexels() of what its sides wear
   VkDeviceAddress vertices = 0; // TileNet::Vertex
   VkDeviceAddress indices = 0;
-  uint32_t first = 0, size = 0; // the texels there are: column | row << 16 of the first, and how many
-  uint32_t material = 0;
-  uint32_t spare = 0;
 };
-static_assert(sizeof(GpuLandTile) == 80);
+static_assert(sizeof(GpuLandTile) == 64);
 // The land from afar (terrain/ground_cover.h). Must match LandLook in common.glsl.
 struct GpuLandLook {
   VkDeviceAddress colours = 0; // GroundCover::farColours()
@@ -1325,7 +1323,7 @@ struct GpuGroundLayer {
 static_assert(sizeof(GpuGroundLayer) == 128);
 struct GpuLandMake {
   VkDeviceAddress beds = 0, loud = 0, causes = 0;
-  uint32_t heightTexture = 0, spareTexture = 0;
+  uint32_t heightTexture = 0, heightLevels = 0;
   VkDeviceAddress bands = 0;
   GpuMadeSurface worn;
   uint32_t bedCount = 0, loudSize = 0;
@@ -1337,16 +1335,16 @@ struct GpuLandMake {
   float causesSpacing = 1;
   uint32_t heightsWidth = 0, heightsHeight = 0;
   float heightsSpacing = 1, minHeight = 0, heightScale = 1, bandBottom = 0, bandStep = 1;
-  uint32_t bandCount = 0, layerCount = 0, spare[2] = {};
+  uint32_t bandCount = 0, layerCount = 0;
+  float rockMean = 0, upright = 0;
   GpuGroundLayer layers[8];
 };
 static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 128);
 struct GpuLandJob {
-  VkDeviceAddress scratch = 0, corners = 0, texels = 0, sheet = 0;
-  float x = 0, y = 0, cell = 0, start = 0, middle[3] = {}, along[2] = {};
-  uint32_t first = 0, size = 0, spare = 0;
+  VkDeviceAddress scratch = 0, heights = 0, corners = 0, texels = 0;
+  float x = 0, y = 0, cell = 0, spare = 0;
 };
-static_assert(sizeof(GpuLandJob) == 80);
+static_assert(sizeof(GpuLandJob) == 48);
 struct GpuLandPush {
   VkDeviceAddress make = 0, jobs = 0;
 };

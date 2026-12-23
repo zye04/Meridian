@@ -92,7 +92,11 @@ void main() {
         return;
     }
     float scale = size * (s.uneven > 0.0 ? 1.0 + 0.3 * stones.y : 1.0); // what grows in a stone's shelter grows higher
-    float ground = land + (far < 110.0 ? groundAt(p, land, clamp(0.25 * size, 0.02, 0.05)).height : 0.05);
+    vec3 foot = vec3(p.x, land + 0.05, p.y);
+    if (far < 110.0) {
+        LandFrame frame = frameAt(p, 0.0);
+        foot = vec3(p.x, land, p.y) + frame.out_ * groundAt(p, frame, clamp(0.25 * size, 0.02, 0.05)).height;
+    }
 
     float reach = max(0.5 * size, 0.5 * make.heightsSpacing);
     vec3 normal = normalize(vec3(landAt(p - vec2(reach, 0.0)) - landAt(p + vec2(reach, 0.0)), 2.0 * reach,
@@ -112,7 +116,7 @@ void main() {
     vec3 right = normalize(cross(up, vec3(sin(yaw), 0.0, cos(yaw))));
     mat3 turn = scale * mat3(right, up, cross(right, up));
 
-    vec3 origin = vec3(p.x, ground, p.y) - up * scale * (mesh.low + s.sunk * (mesh.high - mesh.low));
+    vec3 origin = foot - up * scale * (mesh.low + s.sunk * (mesh.high - mesh.low));
 
     uint at = atomicAdd(push.counter.count, 1u);
     if (at >= push.most) {
