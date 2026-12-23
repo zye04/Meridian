@@ -135,7 +135,7 @@ foreach(source
     clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag
-    radiance_cache_resolve.comp land_tile.comp land_stands.comp
+    radiance_cache_resolve.comp land_tile.comp land_stands.comp micromap.comp
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
@@ -148,6 +148,25 @@ add_shader(sky_capture.comp sky_capture_grown.comp CLOUDS_GROWN)
 add_shader(path_trace.frag path_trace_first.frag PATH_FIRST CLOUDS_GROWN)
 add_shader(path_bounce.comp path_bounce.comp CLOUDS_GROWN)
 add_shader(radiance_cache_update.comp radiance_cache_update.comp CLOUDS_GROWN)
+# For GPUs with opacity micromaps (renderer_micromap.cpp), if the compiler knows them.
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/micromap_check.comp "#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_EXT_opacity_micromap : require
+#extension GL_EXT_opacity_micromap_ray_query_mode : require
+layout(constant_id = 90) gl_EnableOpacityMicromapEXT;
+void main() {}
+")
+get_target_property(GLSLC Vulkan::glslc IMPORTED_LOCATION)
+execute_process(COMMAND ${GLSLC} --target-env=vulkan1.3 ${CMAKE_CURRENT_BINARY_DIR}/micromap_check.comp -o ${CMAKE_CURRENT_BINARY_DIR}/micromap_check.spv
+  RESULT_VARIABLE MICROMAP_CHECK OUTPUT_QUIET ERROR_QUIET)
+if(MICROMAP_CHECK EQUAL 0)
+  add_shader(path_trace.frag path_trace_maps.frag MICROMAPS)
+  add_shader(path_trace.frag path_trace_first_maps.frag PATH_FIRST CLOUDS_GROWN MICROMAPS)
+  add_shader(path_bounce.comp path_bounce_maps.comp CLOUDS_GROWN MICROMAPS)
+  add_shader(radiance_cache_update.comp radiance_cache_update_maps.comp CLOUDS_GROWN MICROMAPS)
+else()
+  message(STATUS "glslc knows no opacity micromaps: every leaf is tested")
+endif()
 add_shader(moving_pose.comp moving_pose.comp)
 add_shader(wind_cover.comp wind_cover.comp)
 add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})
@@ -228,6 +247,7 @@ add_library(meridian STATIC
     src/renderer/renderer_clouds.cpp
     src/renderer/renderer_cloud_volume.cpp
     src/renderer/renderer_reference.cpp src/renderer/renderer_path_tracing.cpp
+    src/renderer/renderer_micromap.cpp
     src/renderer/renderer_stands.cpp
     src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
     src/renderer/renderer_global_illumination.cpp
@@ -274,6 +294,9 @@ add_dependencies(meridian shaders)
 
 target_include_directories(meridian PUBLIC include)
 target_compile_features(meridian PUBLIC cxx_std_23)
+if(MICROMAP_CHECK EQUAL 0)
+  target_compile_definitions(meridian PRIVATE MERIDIAN_MICROMAPS)
+endif()
 target_compile_definitions(meridian PRIVATE
     MERIDIAN_SHADER_DIR="${SHADER_DIR}"
     # For live shader reload (app/shader_watcher.cpp).

@@ -2,7 +2,7 @@
 // A change there needs the same change here; `land.check` compares the two.
 #ifndef LAND_MAKE_GLSL
 #define LAND_MAKE_GLSL
-#include "placed_noise.glsl"
+#include "stand_place.glsl"
 
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Floats { float v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Uints { uint v[]; };
@@ -363,9 +363,9 @@ struct GroundPoint {
 // GroundCover::at()
 GroundPoint groundAt(vec2 p, float land, float cell) {
     vec4 c = causesAt(p);
-    float tongues = layers(p.x * 0.026, p.y * 0.026, 301u, 3), patches = layers(p.x * 0.17, p.y * 0.17, 302u, 3), rim = layers(p.x * 1.3, p.y * 1.3, 303u, 2);
-    float steepness = c.x + 3.0 * patches + 1.5 * rim, debris = c.y + 0.14 * tongues + 0.12 * patches + 0.05 * rim;
-    float water = c.z + 0.08 * tongues + 0.05 * patches, altitude = land + 60.0 * tongues, stream = c.w + 0.10 * patches + 0.06 * rim;
+    float altitude = land;
+    vec4 e = raggedCauses(p, c, altitude);
+    float steepness = e.x, debris = e.y, water = e.z, stream = e.w;
     float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], steepness), rest = 1.0 - bare;
     float share[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = int(make.layerCount) - 1; i >= 0; --i) {

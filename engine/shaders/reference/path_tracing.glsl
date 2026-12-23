@@ -107,6 +107,19 @@ layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Lan
 
 // What stands on the land too far away to be there for the rays, painted where it stands: each
 // thing by itself while a pixel can tell, then the share of the ground they cover.
+vec4 standCauses(vec2 p) {
+    LandLook land = pc.scene.radiance.land;
+    vec2 at = clamp(p / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0), vec2(land.width, land.height) - 1.001);
+    uvec2 corner = uvec2(at);
+    vec2 f = at - vec2(corner);
+    vec4 sum = vec4(0.0);
+    for (uint n = 0u; n < 4u; ++n) {
+        sum += unpackUnorm4x8(LandCauses(land.causes).v[(corner.y + (n >> 1u)) * land.width + corner.x + (n & 1u)]) *
+               (((n & 1u) == 0u ? 1.0 - f.x : f.x) * ((n >> 1u) == 0u ? 1.0 - f.y : f.y));
+    }
+    return sum * vec4(90.0, 1.0, 1.0, 1.0);
+}
+
 // Which of the four kinds of rays this one is (seenBy), 0x10 to 0x80; 0: bounced light.
 uint seenBit = 0u;
 
@@ -123,9 +136,8 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     vec3 sun = sunDiskDirection(pc.scene, 0.5, 0.5);
     vec2 sunward = sun.xz / max(length(sun.xz), 1e-4);
     float sunRise = max(sun.y, 0.05) / max(length(sun.xz), 0.05);
-    vec2 p = position.xz, at = clamp(p / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0), vec2(land.width, land.height) - 1.001);
-    uvec2 corner = uvec2(at);
-    vec2 f = at - vec2(corner);
+    vec2 p = position.xz;
+    float altitude = position.y;
     vec4 causes = vec4(0.0);
     bool known = false, bounced = seenBit == 0u;
     vec3 grown = vec3(1.0);
@@ -139,23 +151,24 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         }
         if (!known) {
             known = true;
-            for (uint n = 0u; n < 4u; ++n) {
-                uint t = LandCauses(land.causes).v[(corner.y + (n >> 1u)) * land.width + corner.x + (n & 1u)];
-                causes += unpackUnorm4x8(t) * vec4(90.0, 1.0, 1.0, 1.0) * (((n & 1u) == 0u ? 1.0 - f.x : f.x) * ((n >> 1u) == 0u ? 1.0 - f.y : f.y));
-            }
+            causes = bounced ? standCauses(p) : raggedCauses(p, standCauses(p), altitude);
             if (!bounced) {
                 grown = grownTint(p, wide, 1.0);
             }
         }
         Stand s = kinds.v[k];
         s.seen *= land.seen;
-        float share = standShare(s, k, p, causes, position.y, !bounced);
+        float share = standShare(s, k, p, causes, altitude, !bounced);
         if (share <= 0.0) {
             continue;
         }
         StandMesh first_ = StandMeshes(land.shapes).v[s.firstMesh];
         float tall = (first_.high - first_.low) * (1.0 - s.sunk);
         float apart = 1.0 - smoothstep(0.3, 0.8, wide / s.every), covered = 0.0, shaded = 0.0;
+        if (apart > 0.0 && s.stones > 0u) {
+            vec2 stones = standsBeside(kinds, s.stones - 1u, p, position.y);
+            share *= (1.0 - stones.x) * (1.0 + s.beside * stones.y);
+        }
         vec3 look = vec3(s.look[0], s.look[1], s.look[2]);
         if (apart > 0.0) {
             // Those in the four squares nearest, in leaves, not in discs: their edge is ragged as far as it can be seen.
@@ -302,6 +315,8 @@ Surface hitSurface(RayHit hit, vec3 direction) {
     }
 #endif
     Surface s = materialSurface(material, hit.normal);
+    s.baseColor = mix(s.baseColor, hit.soil.rgb, hit.soil.a);
+    s.perceptualRoughness = mix(s.perceptualRoughness, 0.95, hit.soil.a);
     if (material.diffuseTransmission > 0.0) {
         s.perceptualRoughness = max(s.perceptualRoughness, pc.scene.foliageRoughnessFloor);
     }
@@ -413,7 +428,7 @@ float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
     }
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas),
-                          gl_RayFlagsTerminateOnFirstHitEXT,
+                          gl_RayFlagsTerminateOnFirstHitEXT | LEAF_RAY_FLAGS,
                           mask, origin, 0.0, direction,
                           kShadowRayLength);
     while (rayQueryProceedEXT(query)) {

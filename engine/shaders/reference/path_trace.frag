@@ -1,4 +1,7 @@
 #version 460
+#ifdef MICROMAPS
+#extension GL_EXT_opacity_micromap_ray_query_mode : require
+#endif
 #extension GL_GOOGLE_include_directive : require
 #extension GL_EXT_ray_query : require
 #extension GL_EXT_buffer_reference_uvec2 : require
@@ -12,6 +15,9 @@
 #define TERRAIN_MARCH_HIT_AT_END
 #define TERRAIN_MARCH_CURVED
 #define SURFACE_FRAGMENT
+#ifdef MICROMAPS // set for every pipeline (vulkan_util.cpp): the GPU knows what is leaf (micromap.comp)
+layout(constant_id = 90) gl_EnableOpacityMicromapEXT;
+#endif
 #include "common.glsl"
 #include "atmosphere.glsl"
 #include "night.glsl"

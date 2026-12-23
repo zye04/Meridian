@@ -1489,6 +1489,30 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
       throw std::runtime_error("GPU lacks subgroup arithmetic in compute shaders");
     }
   }
+  { // rays pass through leaves faster where the GPU can be told what is leaf
+    VkPhysicalDeviceOpacityMicromapFeaturesEXT feature{};
+    feature.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_EXT;
+    feature.micromap = VK_TRUE;
+    impl_->micromaps = std::getenv("MERIDIAN_NO_MICROMAPS") == nullptr && physical.value().is_extension_present(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME) &&
+                       physical.value().enable_extension_features_if_present(feature) &&
+                       physical.value().enable_extension_if_present(VK_EXT_OPACITY_MICROMAP_EXTENSION_NAME);
+#if defined(VK_KHR_OPACITY_MICROMAP_EXTENSION_NAME) && defined(MERIDIAN_MICROMAPS) // inline rays use them only where a shader may say so
+    VkPhysicalDeviceOpacityMicromapFeaturesKHR inlineRays{};
+    inlineRays.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_OPACITY_MICROMAP_FEATURES_KHR;
+    inlineRays.micromap = VK_TRUE;
+    VkPhysicalDeviceDeviceAddressCommandsFeaturesKHR addresses{}; // it depends on these
+    addresses.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEVICE_ADDRESS_COMMANDS_FEATURES_KHR;
+    addresses.deviceAddressCommands = VK_TRUE;
+    impl_->micromaps = impl_->micromaps && physical.value().is_extension_present(VK_KHR_OPACITY_MICROMAP_EXTENSION_NAME) &&
+                       physical.value().enable_extension_features_if_present(addresses) &&
+                       physical.value().enable_extension_if_present(VK_KHR_DEVICE_ADDRESS_COMMANDS_EXTENSION_NAME) &&
+                       physical.value().enable_extension_features_if_present(inlineRays) &&
+                       physical.value().enable_extension_if_present(VK_KHR_OPACITY_MICROMAP_EXTENSION_NAME);
+#else
+    impl_->micromaps = false;
+#endif
+    std::printf("Opacity micromaps: %s\n", impl_->micromaps ? "on" : "not available; every leaf is tested");
+  }
   if (provider) {
     for (const char *extension : provider->deviceExtensions(
              impl_->instance.instance, physical.value().physical_device)) {
@@ -1661,6 +1685,7 @@ Renderer::~Renderer() {
   for (GpuMesh &mesh : impl_->meshes) {
     impl_->destroyAccelerationStructure(mesh.blas);
   }
+  impl_->destroyMicromaps();
   for (AccelerationStructure &blas : impl_->prototypeBlas) {
     impl_->destroyAccelerationStructure(blas);
   }

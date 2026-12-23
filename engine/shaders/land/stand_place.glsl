@@ -28,7 +28,9 @@ struct Stand { // must match GpuStand
     float look[3];   // its colour from afar
     float wide;      // half of what it covers at size 1, m; 0: not painted
     float sway;      // how easily the wind bends it
-    float spare[3];
+    float beside;    // so many times more of it right beside a large stone
+    uint stones;     // the kind of those, and 1; 0: they don't matter to it
+    float spare;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 
@@ -90,6 +92,15 @@ uint seenBy(uint key, float part) {
 // Bounced light meets plants only so near; further off, their colour on the ground.
 const float kPlantsBounce = 14.0;
 
+// Nothing on land ends along a line: tongues, then patches, then a ragged rim. The same for
+// the ground's layers (groundAt) and what grows on them. `causes`: steepness in degrees,
+// debris, water, stream; `altitude` goes with them.
+vec4 raggedCauses(vec2 p, vec4 causes, inout float altitude) {
+    float tongues = layers(p.x * 0.026, p.y * 0.026, 301u, 3), patches = layers(p.x * 0.17, p.y * 0.17, 302u, 3), rim = layers(p.x * 1.3, p.y * 1.3, 303u, 2);
+    altitude += 60.0 * tongues;
+    return causes + vec4(3.0 * patches + 1.5 * rim, 0.14 * tongues + 0.12 * patches + 0.05 * rim, 0.08 * tongues + 0.05 * patches, 0.10 * patches + 0.06 * rim);
+}
+
 uint shapeOf(Stand s, uint key) {
     uint shapes = s.meshCount / s.levels;
     return min(uint(chance(key, 9u) * float(shapes)), shapes - 1u);
@@ -108,6 +119,29 @@ float standShare(Stand s, uint kind, vec2 p, vec4 causes, float altitude, bool g
         much *= mix(1.0, ramp(-0.05, 0.35, layers(p.x / s.clump, p.y / s.clump, 7100u + kind, 3)), s.clumped);
     }
     return much;
+}
+
+// The land's causes at a place: whoever asks for standsBeside() says where they are.
+vec4 standCauses(vec2 p);
+
+// Large stones near a place: x: it lies under one; y: right beside one.
+vec2 standsBeside(Stands kinds, uint which, vec2 p, float altitude) {
+    Stand s = kinds.v[which];
+    ivec2 first = ivec2(floor(p / s.every - 0.5));
+    vec2 found = vec2(0.0);
+    for (int n = 0; n < 4; ++n) {
+        Standing one = standIn(s, which, first + ivec2(n & 1, n >> 1));
+        float away = distance(p, one.at) / (s.wide * one.size);
+        if (one.luck >= s.often || away > 2.6) {
+            continue;
+        }
+        float its = altitude;
+        vec4 causes = raggedCauses(one.at, standCauses(one.at), its);
+        if (one.luck < standShare(s, which, one.at, causes, its, true)) {
+            found = max(found, vec2(1.0 - smoothstep(0.72, 1.0, away), smoothstep(0.8, 1.05, away) * (1.0 - smoothstep(1.3, 2.6, away))));
+        }
+    }
+    return found;
 }
 
 #endif

@@ -106,6 +106,12 @@ void registerRendererSettings(Registry &r) {
               "for slower machines.",
        .range = Range{0.1, 3}},
       &S::land, &LandSettings::standsSeen);
+  add(r,
+      {.key = "land.fps",
+       .doc = "Frames a second to aim for: stones and plants are seen as far as that allows, from a third to "
+              "twice as far; beyond, they are painted on the land. 0: exactly as far as land.seen says.",
+       .range = Range{0, 500}},
+      &S::land, &LandSettings::framesPerSecond);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
   add(r,
       {.key = "land.wait",
@@ -126,7 +132,7 @@ void registerRendererSettings(Registry &r) {
   add(r,
       {.key = "land.memory",
        .doc = "MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for "
-              "longest goes; if all is needed, everything gets a little coarser. 0: a fifth of what "
+              "longest goes; if all is needed, everything gets a little coarser. 0: two sevenths of what "
               "the GPU has. Read when a terrain is loaded.",
        .range = Range{0, 32768}},
       &S::land, &LandSettings::memoryMb);

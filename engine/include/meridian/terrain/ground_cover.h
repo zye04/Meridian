@@ -57,6 +57,9 @@ struct GroundStand {
   std::array<float, 2> clump{10.0f, 0.0f}; // groups so wide, m; 1: only in groups
   std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
   float vary = 0.0f;        // from one to the next, times its brightness
+  std::string by;           // the `name` of a kind of large stones: none of this under them,
+  float beside = 0.0f;      // and so many times more of it right beside them
+  std::string name;
   float sway = 0.0f;        // how easily the wind bends it: grass 1, a bush 0.2
   float uneven = 0.0f;      // it grows in darker and lighter, greener and drier drifts
   std::array<float, 3> look{}; // its colour from afar, where it is painted on the land

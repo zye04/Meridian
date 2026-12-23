@@ -1,0 +1,135 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_nonuniform_qualifier : require
+// Which small parts of a leaf's triangles are leaf and which are not (renderer_micromap.cpp),
+// so that rays needn't ask: four states each, by all the texels it covers.
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+
+layout(local_size_x = 32) in;
+layout(set = 0, binding = 1) uniform sampler2D micromapTextures[];
+
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer States { uint words[]; };
+layout(buffer_reference, std430, buffer_reference_align = 8) writeonly buffer Triangles { uvec2 triangles[]; };
+
+layout(push_constant) uniform Push { // must match MicromapPush
+    IndexBuffer indices;
+    VertexBuffer vertices;
+    States states;
+    Triangles triangles;
+    vec2 uvOffset;
+    vec2 uvScale;
+    uint firstIndex;
+    int vertexOffset;
+    uint count;
+    uint level;
+    uint map;
+    float cutoff;
+    float factor;
+} push;
+
+// Vulkan's order of the parts of a triangle ("BarycentricsToSpaceFillingCurveIndex").
+uint curveIndex(float u, float v, uint level) {
+    uint n = 1u << level;
+    float fu = clamp(u, 0.0, 1.0) * float(n), fv = clamp(v, 0.0, 1.0) * float(n);
+    uint iu = uint(fu), iv = uint(fv);
+    float uf = fu - float(iu), vf = fv - float(iv);
+    iu = min(iu, n - 1u);
+    iv = min(iv, n - 1u);
+    uint iuv = iu + iv;
+    if (iuv >= n) {
+        iu -= iuv - n + 1u;
+    }
+    uint iw = ~(iu + iv);
+    if (uf + vf >= 1.0 && iuv < n - 1u) {
+        --iw;
+    }
+    uint b0 = ~(iu ^ iw) & (n - 1u);
+    uint t = (iu ^ iv) & b0;
+    uint f = t;
+    f ^= f >> 1u;
+    f ^= f >> 2u;
+    f ^= f >> 4u;
+    f ^= f >> 8u;
+    uint b1 = ((f ^ iu) & ~b0) | t;
+    b0 = (b0 | (b0 << 8u)) & 0x00ff00ffu;
+    b0 = (b0 | (b0 << 4u)) & 0x0f0f0f0fu;
+    b0 = (b0 | (b0 << 2u)) & 0x33333333u;
+    b0 = (b0 | (b0 << 1u)) & 0x55555555u;
+    b1 = (b1 | (b1 << 8u)) & 0x00ff00ffu;
+    b1 = (b1 | (b1 << 4u)) & 0x0f0f0f0fu;
+    b1 = (b1 | (b1 << 2u)) & 0x33333333u;
+    b1 = (b1 | (b1 << 1u)) & 0x55555555u;
+    return b0 | (b1 << 1u);
+}
+
+const uint kOpen = 0u, kLeaf = 1u, kMostlyOpen = 2u, kMostlyLeaf = 3u;
+
+uint stateOf(vec2 a, vec2 b, vec2 c, float least, float most) {
+    ivec2 size = textureSize(micromapTextures[push.map], 0);
+    // Every texel a bilinear read inside may touch.
+    ivec2 low = ivec2(floor(min(a, min(b, c)) * vec2(size) - 0.5)) - 0, high = ivec2(floor(max(a, max(b, c)) * vec2(size) - 0.5)) + 1;
+    if (any(greaterThan(high - low, ivec2(24)))) {
+        return kMostlyLeaf;
+    }
+    float lowest = 1.0, highest = 0.0, sum = 0.0;
+    for (int y = low.y; y <= high.y; ++y) {
+        for (int x = low.x; x <= high.x; ++x) {
+            float alpha = texelFetch(micromapTextures[push.map], ((ivec2(x, y) % size) + size) % size, 0).a;
+            lowest = min(lowest, alpha);
+            highest = max(highest, alpha);
+            sum += alpha;
+        }
+    }
+    // A little to spare: the ray's own read is rounded.
+    if (lowest * least > push.cutoff + 0.004) {
+        return kLeaf;
+    }
+    if (highest * most < push.cutoff - 0.004) {
+        return kOpen;
+    }
+    return sum * least > push.cutoff * float((high.x - low.x + 1) * (high.y - low.y + 1)) ? kMostlyLeaf : kMostlyOpen;
+}
+
+void main() {
+    uint triangle = gl_GlobalInvocationID.x;
+    if (triangle >= push.count) {
+        return;
+    }
+    vec2 uv[3];
+    float least = 1.0, most = 0.0;
+    for (uint k = 0u; k < 3u; ++k) {
+        uint base = uint(int(push.indices.indices[push.firstIndex + 3u * triangle + k]) + push.vertexOffset) * 5u;
+        uv[k] = push.uvOffset + push.uvScale * unpackUnorm2x16(push.vertices.words[base + 4u]);
+        float alpha = unpackUnorm2x16(push.vertices.words[base + 1u]).y * push.factor;
+        least = min(least, alpha);
+        most = max(most, alpha);
+    }
+    uint n = 1u << push.level, perTriangle = max((n * n) / 16u, 1u);
+    uint words[64];
+    for (uint i = 0u; i < perTriangle; ++i) {
+        words[i] = 0u;
+    }
+    float step = 1.0 / float(n);
+    for (uint i = 0u; i < n; ++i) {
+        for (uint j = 0u; i + j < n; ++j) {
+            for (uint turned = 0u; turned < 2u; ++turned) {
+                if (turned == 1u && i + j + 1u >= n) {
+                    continue;
+                }
+                vec2 a = turned == 0u ? vec2(i, j) : vec2(i + 1u, j + 1u);
+                vec2 b = turned == 0u ? vec2(i + 1u, j) : vec2(i, j + 1u), c = turned == 0u ? vec2(i, j + 1u) : vec2(i + 1u, j);
+                vec2 middle = (a + b + c) * step / 3.0;
+                vec2 e = uv[1] - uv[0], g = uv[2] - uv[0];
+                uint state = stateOf(uv[0] + step * (a.x * e + a.y * g), uv[0] + step * (b.x * e + b.y * g), uv[0] + step * (c.x * e + c.y * g), least, most);
+                uint at = curveIndex(middle.x, middle.y, push.level);
+                words[at >> 4u] |= state << (2u * (at & 15u));
+            }
+        }
+    }
+    for (uint i = 0u; i < perTriangle; ++i) {
+        push.states.words[triangle * perTriangle + i] = words[i];
+    }
+    // VkMicromapTriangleEXT: where its states begin; level and format (4 states: 2).
+    push.triangles.triangles[triangle] = uvec2(triangle * perTriangle * 4u, push.level | (2u << 16u));
+}

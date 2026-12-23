@@ -10,7 +10,6 @@ layout(set = 0, binding = 1) uniform sampler2D textures[];
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #include "common.glsl"
 #include "land_make.glsl"
-#include "stand_place.glsl"
 #include "stand_wind.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -47,6 +46,8 @@ mat3 turned(vec3 axis, float angle) {
                 t * axis.x * axis.z + s * axis.y, t * axis.y * axis.z - s * axis.x, t * axis.z * axis.z + c);
 }
 
+vec4 standCauses(vec2 p) { return causesAt(p); }
+
 void main() {
     if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(push.wide)))) {
         return;
@@ -55,7 +56,7 @@ void main() {
     Stand s = push.stands.v[push.stand];
     ivec2 square = push.from + ivec2(gl_GlobalInvocationID.xy);
     Standing one = standIn(s, push.stand, square);
-    if (one.luck >= s.often) {
+    if (one.luck >= s.often * (1.0 + s.beside)) {
         return;
     }
     uint key = one.key;
@@ -69,8 +70,18 @@ void main() {
         return;
     }
     float land = landAt(p);
-    if (one.luck >= standShare(s, push.stand, p, causesAt(p), land, true)) {
+    float altitude = land;
+    vec4 causes = raggedCauses(p, causesAt(p), altitude);
+    float share = standShare(s, push.stand, p, causes, altitude, true);
+    if (one.luck >= share * (1.0 + s.beside)) {
         return;
+    }
+    vec2 stones = vec2(0.0);
+    if (s.stones > 0u) {
+        stones = standsBeside(push.stands, s.stones - 1u, p, land);
+        if (one.luck >= share * (1.0 - stones.x) * (1.0 + s.beside * stones.y)) {
+            return;
+        }
     }
     float far = distance(vec3(p.x, land, p.y), push.eye);
     if (far >= range) {
@@ -80,7 +91,7 @@ void main() {
     if (seen == 0u) {
         return;
     }
-    float scale = size;
+    float scale = size * (s.uneven > 0.0 ? 1.0 + 0.3 * stones.y : 1.0); // what grows in a stone's shelter grows higher
     float ground = land + (far < 110.0 ? groundAt(p, land, clamp(0.25 * size, 0.02, 0.5)).height : 0.05);
 
     float reach = max(0.5 * size, 0.5 * make.heightsSpacing);

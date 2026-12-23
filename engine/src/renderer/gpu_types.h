@@ -144,6 +144,12 @@ struct GpuMesh {
   float boundsRadius = 0.0f;
   // Bounding box half size around boundsCenter: the vertex dequantization.
   Vec3 halfExtent;
+  float uvOffset[2] = {}, uvScale[2] = {1.0f, 1.0f}; // MeshInfo's
+  float uvTriangle = 0.0f; // a triangle's width in texture coordinates, on average
+  // Which parts of its leaves are leaf (renderer_micromap.cpp), where the GPU has that.
+  VkMicromapEXT micromap = VK_NULL_HANDLE;
+  Buffer micromapBuffer;
+  VkMicromapUsageEXT micromapUsage{};
   // Bottom-level acceleration structure: the mesh's triangles for ray
   // tracing. Built when an instance first uses the mesh (placed prototypes
   // have their own).
@@ -1233,7 +1239,6 @@ constexpr uint32_t kMaxLandTiles = 1u << 14;
 // kStandMeshes, and its mesh. Must match common.glsl.
 constexpr uint32_t kStandBase = kLandBase + kMaxLandTiles;
 constexpr uint32_t kStandMeshes = 1u << 14;
-constexpr uint32_t kMaxStands = 3u << 16;
 static_assert(kStandBase + kStandMeshes * 255 <= (1u << 24));
 // Must match LandTile in common.glsl.
 struct GpuLandTile {
@@ -1281,7 +1286,9 @@ struct GpuStand {
   float uneven = 0, dense = 1;
   float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
   float look[3] = {}, wide = 0;
-  float sway = 0, spare[3] = {};
+  float sway = 0, beside = 0;
+  uint32_t stones = 0;
+  float spare = 0;
 };
 static_assert(sizeof(GpuStand) == 176);
 struct GpuStandMesh {

@@ -3,6 +3,9 @@
 // attributes surface.glsl needs. For the path tracers.
 #ifndef RAY_HIT_GLSL
 #define RAY_HIT_GLSL
+#ifndef LEAF_RAY_FLAGS
+#define LEAF_RAY_FLAGS gl_RayFlagsNoneEXT
+#endif
 #include "stand_place.glsl"
 
 struct RayHit {
@@ -23,6 +26,7 @@ struct RayHit {
     uint part;        // of a moving plant, or 0
     vec3 objectPosition;
     vec3 stalk;  // what stands on the land: its axis, one metre of its own long; its foot is in objectPosition (x, height over it, z)
+    vec4 soil;   // what lies on it, and how much of it that hides
     bool ground; // a tile of the land's soil
     float solid; // 1: a closed surface; less: soil and growth, whose hollows swallow its shine
 };
@@ -129,6 +133,20 @@ void stoneGrain(vec3 place, vec3 looks, mat3 turn, float fine, float coarse, ino
     normal = normalize(normal + share * (turn * change));
 }
 
+// Soil and dust on a stone: it creeps up from the ground, as high as grains are thrown, and stays
+// where the stone is level. `foot`: a place of the stone that is on the ground.
+vec4 soilOn(vec3 position, vec3 normal, vec3 foot, float size) {
+    LandLook land = pc.scene.radiance.land;
+    float over = (position.y - terrainHeight(pc.scene.terrain, position.xz)) - (foot.y - terrainHeight(pc.scene.terrain, foot.xz));
+    float rough = layers(position.x * 5.0 + 3.0 * position.y, position.z * 5.0 - 2.0 * position.y, 7501u, 3), patches = noise(position.x * 1.7 + position.y, position.z * 1.7, 7502u);
+    float reach = 0.03 + 0.09 * sqrt(size);
+    float share = 0.9 * (1.0 - smoothstep(-0.2 * reach, reach, over + 0.8 * reach * rough));
+    share = max(share, 0.55 * smoothstep(0.72, 0.97, normal.y) * smoothstep(-0.15, 0.45, patches + 0.5 * rough));
+    uvec2 at = uvec2(clamp(position.xz / land.spacing + 0.5 * vec2(land.width, land.height), vec2(0.0), vec2(land.width, land.height) - 1.0));
+    vec3 ground = unpackUnorm4x8(land.colours.colours[at.y * land.width + at.x]).rgb;
+    return vec4(ground * ground * (0.92 + 0.2 * rough), share);
+}
+
 void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     LandTile tile = pc.scene.radiance.ground.tiles[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase];
     uint first = 3u * rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
@@ -167,10 +185,11 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.terrain = false;
     hit.part = 0u;
     hit.solid = 1.0;
+    hit.soil = vec4(0.0);
     hit.ground = false;
     hit.t = tMax;
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), gl_RayFlagsNoneEXT,
+    rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), LEAF_RAY_FLAGS,
                           mask, origin, 0.0, direction, tMax);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) ==
@@ -275,6 +294,9 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         float foot = mesh.boundsCenter.y - mesh.halfExtentY * (1.0 - 2.0 * more.z);
         hit.stalk = toWorld[1];
         hit.objectPosition = vec3(toWorld[3].x + toWorld[1].x * foot, objectPosition.y - foot, toWorld[3].z + toWorld[1].z * foot);
+        if (more.y == 0.0 && more.w == 0.0) { // a stone
+            hit.soil = soilOn(hit.position, hit.normal, vec3(hit.objectPosition.x, toWorld[3].y + toWorld[1].y * foot, hit.objectPosition.z), length(toWorld[1]) * 2.0 * mesh.halfExtentX);
+        }
         hit.part = (kind + 1u) | packHalf2x16(vec2(0.0, 2.0 * mesh.halfExtentY * length(toWorld[1]))); // and its height
         if (more.y > 0.0) {
             hit.tint *= grownTint(toWorld[3].xz, 0.0, more.y);

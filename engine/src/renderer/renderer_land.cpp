@@ -50,7 +50,7 @@ constexpr VkDeviceSize kBuildScratchBytes = VkDeviceSize{32} << 20; // a frame
 constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
 
 // Threads for work beside the frame: half of what the machine has, at least one.
-unsigned helpers() { return std::clamp(std::thread::hardware_concurrency() / 2, 1u, 12u); }
+unsigned helpers() { return std::clamp(std::thread::hardware_concurrency(), 4u, 34u) - 2; } // they give way to all else
 
 // The picture comes first: helpers get what the frame's own threads leave.
 void stepBack() {
@@ -323,7 +323,7 @@ void LandStream::prepare(std::filesystem::path path) {
     }
   }
   constexpr VkDeviceSize kLeast = VkDeviceSize{700} << 20;
-  cap = r.landSettings.memoryMb > 0 ? VkDeviceSize{r.landSettings.memoryMb} << 20 : std::min(size / 5, open / 2);
+  cap = r.landSettings.memoryMb > 0 ? VkDeviceSize{r.landSettings.memoryMb} << 20 : std::min(size / 7 * 2, open / 2);
   cap = std::max(cap, kLeast);
   finest = cap < (VkDeviceSize{2200} << 20) ? 1 : 0;
   slotCount = std::clamp(static_cast<uint32_t>(cap >> 24), 48u, kMostSlots);
@@ -1359,6 +1359,7 @@ void Renderer::setGroundCover(const std::filesystem::path &path) {
 LandStats Renderer::landStats() const {
   LandStats stats = impl_->land ? impl_->land->stats : LandStats{};
   stats.stands = impl_->standCount;
+  stats.seen = impl_->standsSeen();
   return stats;
 }
 
@@ -1390,8 +1391,8 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
     return;
   }
   LandStream &l = *land;
-  if (l.seen != landSettings.standsSeen || l.sway != plantsSway()) { // the far view paints what isn't there any more
-    l.seen = landSettings.standsSeen;
+  if (l.seen != standsSeen() || l.sway != plantsSway()) { // the far view paints what isn't there any more
+    l.seen = standsSeen();
     l.sway = plantsSway();
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, seen), sizeof(float), &l.seen);

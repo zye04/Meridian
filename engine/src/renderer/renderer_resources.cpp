@@ -196,6 +196,7 @@ AccelerationStructure Renderer::Impl::buildBlas(std::span<const uint32_t> meshIn
   std::vector<VkAccelerationStructureGeometryKHR> geometries;
   std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
   std::vector<uint32_t> triangleCounts;
+  std::vector<VkAccelerationStructureTrianglesOpacityMicromapEXT> links(meshIndices.size());
   // Each geometry's transform dequantizes its mesh's snorm16 positions
   // (vertex_pack.h); a BLAS holds several meshes, so the TLAS instance
   // transform can't.
@@ -212,6 +213,9 @@ AccelerationStructure Renderer::Impl::buildBlas(std::span<const uint32_t> meshIn
     geometries.push_back(blasGeometry(
         mesh, indexPool.address + VkDeviceSize{mesh.firstIndex} * sizeof(uint32_t),
         transformData[g], transforms.address + g * sizeof(VkTransformMatrixKHR)));
+    if (attachMicromap(index, links[g])) {
+      geometries.back().geometry.triangles.pNext = &links[g];
+    }
     triangleCounts.push_back(mesh.indexCount / 3);
     ranges.push_back({mesh.indexCount / 3, 0, 0, 0});
   }
@@ -452,6 +456,8 @@ TextureId Renderer::uploadTexture(const TextureData &texture) {
   vkUpdateDescriptorSets(impl_->device.device, 1, &write, 0, nullptr);
 
   impl_->textures.push_back(image);
+  impl_->textureWidths.resize(impl_->textures.size());
+  impl_->textureWidths.back() = texture.width;
   return {index};
 }
 
@@ -759,12 +765,15 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
       picture += std::abs((b.uvX - a.uvX) * (c.uvY - a.uvY) - (b.uvY - a.uvY) * (c.uvX - a.uvX));
     }
     info.uvPerMetre = static_cast<float>(std::sqrt(picture / std::max(surface, 1e-12)));
+    mesh.uvTriangle = static_cast<float>(std::sqrt(picture / std::max<double>(static_cast<double>(data.indices.size()) / 3.0, 1.0)));
   }
   info.boundsCenter = quantization.center;
   info.halfExtent = quantization.halfExtent;
   for (int k = 0; k < 2; ++k) {
     info.uvOffset[k] = quantization.uvOffset[k];
     info.uvScale[k] = quantization.uvScale[k];
+    mesh.uvOffset[k] = info.uvOffset[k];
+    mesh.uvScale[k] = info.uvScale[k];
   }
   for (const Vertex &v : data.vertices) {
     info.boundsRadius =

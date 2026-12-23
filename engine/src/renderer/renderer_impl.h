@@ -572,6 +572,7 @@ struct Renderer::Impl {
   Buffer materialBuffer;
   uint32_t materialCount = 0;
   std::vector<Image> textures;
+  std::vector<uint32_t> textureWidths;
   // Renderer::uploadTexture(contentKey, load).
   std::unordered_map<uint64_t, TextureId> texturesByContent;
   // CPU copy of what draw ordering and acceleration structures need.
@@ -1088,6 +1089,17 @@ struct Renderer::Impl {
   // What stands on it (renderer_stands.cpp).
   std::shared_ptr<struct LandStands> stands;
   uint32_t standCount = 0; // two frames ago
+  uint32_t mostStands = 0; // as many as the GPU's memory has room for
+  float standsFit = 1.0f;  // how far they are seen, times what is asked for, so that the frame rate holds
+  float standsSeen() const { return landSettings.standsSeen * standsFit; }
+  void fitStands();
+  float gpuUsualMs = 0.0f;
+  // Opacity micromaps (renderer_micromap.cpp), where the GPU has them.
+  bool micromaps = false;
+  VkPipelineLayout micromapLayout = VK_NULL_HANDLE;
+  VkPipeline micromapPipeline = VK_NULL_HANDLE;
+  bool attachMicromap(uint32_t meshIndex, VkAccelerationStructureTrianglesOpacityMicromapEXT &link);
+  void destroyMicromaps();
   float plantsSway() const { return plantsMove ? plantWind : 0.0f; }
   VkDeviceAddress standTints() const;
   VkDeviceAddress standShapes() const;

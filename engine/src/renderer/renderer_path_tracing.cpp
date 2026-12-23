@@ -29,8 +29,8 @@ void Renderer::setPathTracing(bool on) {
     const VkFormat formats[] = {kHdrFormat,    kMotionFormat, kTransparencyMaskFormat,
                                 kAlbedoFormat, kAlbedoFormat, kNormalRoughnessFormat,
                                 kSunLightFormat, kDebugIdFormat};
-    for (const auto &[pipeline, shader] : {std::pair{&r.pathPipeline, "path_trace.frag"},
-                                           std::pair{&r.pathFirstPipeline, "path_trace_first.frag"}}) {
+    for (const auto &[pipeline, shader] : {std::pair{&r.pathPipeline, r.micromaps ? "path_trace_maps.frag" : "path_trace.frag"},
+                                           std::pair{&r.pathFirstPipeline, r.micromaps ? "path_trace_first_maps.frag" : "path_trace_first.frag"}}) {
       *pipeline = createGraphicsPipeline(r.device.device, {.vertexShader = "path_trace.vert",
                                                            .fragmentShader = shader,
                                                            .layout = r.sceneLayout,
@@ -71,10 +71,10 @@ GpuRadianceCache Renderer::Impl::radianceCacheNow() {
                                       0);
     }
     radianceUpdatePipeline =
-        createComputePipeline(device.device, "radiance_cache_update.comp", sceneLayout);
+        createComputePipeline(device.device, micromaps ? "radiance_cache_update_maps.comp" : "radiance_cache_update.comp", sceneLayout);
     radianceResolvePipeline =
         createComputePipeline(device.device, "radiance_cache_resolve.comp", sceneLayout);
-    pathBouncePipeline = createComputePipeline(device.device, "path_bounce.comp", cloudMarchLayout);
+    pathBouncePipeline = createComputePipeline(device.device, micromaps ? "path_bounce_maps.comp" : "path_bounce.comp", cloudMarchLayout);
   }
   const VkDeviceSize rays = VkDeviceSize{renderExtent.width} * renderExtent.height * kPathRayBytes;
   if (pathsCut() && pathRays.size < rays) { // the picture grew

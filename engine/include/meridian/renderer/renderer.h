@@ -879,14 +879,16 @@ struct LandSettings {
   bool check = false; // compares what the GPU makes with the CPU's, and says so at the end
   float budgetMs = 1.5f; // of the GPU, a frame
   bool stands = true; // the stones and plants on it
+  float framesPerSecond = 72.0f; // to aim for, by how far things are seen; 0: exactly as asked
   float standsSeen = 1.0f; // how far they are seen, times what the land's file says
-  uint32_t memoryMb = 0; // of the GPU; 0: a fifth of what it has, if so much is free
+  uint32_t memoryMb = 0; // of the GPU; 0: two sevenths of what it has, if so much is free
   bool operator==(const LandSettings &) const = default;
 };
 struct LandStats {
   uint32_t tiles = 0, waiting = 0; // drawn; still missing
   uint64_t triangles = 0, made = 0;
   uint32_t stands = 0;  // stones and plants around the eye
+  float seen = 1.0f;    // how far they are seen, times what the land's file says
   float worst = 0.0f;   // how many times too coarse the worst of what is in view is
   uint32_t bare = 0;    // squares in view that nothing covers yet
   std::array<float, 3> filled{}; // the memory for texels, triangles and structures

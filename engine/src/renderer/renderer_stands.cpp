@@ -77,6 +77,13 @@ void Renderer::setStands(const std::filesystem::path &path) {
     to.fine = kind.fine;
     to.uneven = kind.uneven;
     to.sway = kind.sway;
+    to.beside = kind.beside;
+    if (const auto of = std::ranges::find(made->kinds, kind.by, &GroundStand::name); !kind.by.empty()) {
+      if (of == made->kinds.end()) {
+        throw std::runtime_error(path.string() + ": no kind before it is named " + kind.by);
+      }
+      to.stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
+    }
     std::ranges::copy(kind.steepness, to.steepness);
     std::ranges::copy(kind.debris, to.debris);
     std::ranges::copy(kind.look, to.look);
@@ -153,6 +160,14 @@ void Renderer::setStands(const std::filesystem::path &path) {
   info.pPushConstantRanges = &push;
   check(vkCreatePipelineLayout(r.device.device, &info, nullptr, &made->layout), "vkCreatePipelineLayout");
   made->place = createComputePipeline(r.device.device, "land_stands.comp", made->layout);
+  // More on a larger GPU; every record is some 200 bytes in the traced scene.
+  VkPhysicalDeviceMemoryProperties memory{};
+  vkGetPhysicalDeviceMemoryProperties(r.device.physical_device, &memory);
+  VkDeviceSize size = 0;
+  for (uint32_t heap = 0; heap < memory.memoryHeapCount; ++heap) {
+    size = (memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 ? std::max(size, memory.memoryHeaps[heap].size) : size;
+  }
+  r.mostStands = size >= VkDeviceSize{11} << 30 ? 1u << 19 : size >= VkDeviceSize{5} << 30 ? 1u << 18 : 1u << 17;
   std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", stands.size(), meshes.size());
   r.stands = std::move(made);
 }
@@ -163,6 +178,29 @@ std::pair<VkDeviceAddress, uint32_t> Renderer::Impl::standKinds() const {
   return stands ? std::pair{stands->stands.address, static_cast<uint32_t>(stands->kinds.size())} : std::pair{VkDeviceAddress{0}, 0u};
 }
 
+// Things reach as far as the machine can carry them: nobody sees where they end, since they are
+// painted from there on (stand_place.glsl), so that is what gives way, and what grows.
+void Renderer::Impl::fitStands() {
+  const float asked = landSettings.framesPerSecond;
+  // Room first: with too many, some would be missing.
+  if (standCount > mostStands / 100 * 94) {
+    standsFit *= std::max(std::sqrt(0.90f * static_cast<float>(mostStands) / static_cast<float>(standCount)), 0.7f);
+  } else if (asked <= 0.0f) {
+    if (standCount < mostStands / 100 * 80) {
+      standsFit = std::min(standsFit * 1.004f, 1.0f);
+    }
+  } else if (gpuFrameMs > 0.0f) {
+    gpuUsualMs = gpuUsualMs > 0.0f ? std::lerp(gpuUsualMs, gpuFrameMs, 0.05f) : gpuFrameMs;
+    const float target = 1000.0f / asked;
+    if (gpuUsualMs > 0.98f * target) {
+      standsFit *= 0.996f;
+    } else if (gpuUsualMs < 0.90f * target && standCount < mostStands / 100 * 80) {
+      standsFit *= 1.003f;
+    }
+  }
+  standsFit = std::clamp(standsFit, 0.3f, asked > 0.0f ? 2.0f : 1.0f);
+}
+
 // Into the traced scene's records from `behind` on; how many of them to read.
 uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye) {
   standCount = 0;
@@ -171,14 +209,15 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
   }
   LandStands &s = *stands;
   // About as many as in this slot's last frame; the rest of the room stays empty.
-  uint32_t most = kMaxStands;
+  uint32_t most = mostStands;
   if (s.used[frameSlot]) {
     check(vmaInvalidateAllocation(allocator, s.counted[frameSlot].allocation, 0, VK_WHOLE_SIZE), "vmaInvalidateAllocation");
     const uint32_t last = *static_cast<const uint32_t *>(s.counted[frameSlot].mapped);
-    standCount = std::min(last, kMaxStands);
-    most = std::min(kMaxStands, last + last / 4 + 4096);
+    standCount = std::min(last, mostStands);
+    most = std::min(mostStands, last + last / 4 + 4096);
   }
   s.used[frameSlot] = true;
+  fitStands();
   constexpr VkDeviceSize kRecord = sizeof(VkAccelerationStructureInstanceKHR);
   vkCmdFillBuffer(cmd, tlasRecords.buffer, behind * kRecord, most * kRecord, 0);
   vkCmdFillBuffer(cmd, s.counter.buffer, 0, VK_WHOLE_SIZE, 0);
@@ -188,14 +227,14 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1, &materialSet, 0, nullptr);
   for (size_t i = 0; i < s.kinds.size(); ++i) {
     const GroundStand &kind = s.kinds[i];
-    const float reach = kind.seen * kind.size[1] * landSettings.standsSeen;
+    const float reach = kind.seen * kind.size[1] * standsSeen();
     GpuStandPush push;
     push.make = landMake();
     push.stands = s.stands.address;
     push.meshes = s.meshes.address;
     push.records = tlasRecords.address + behind * kRecord;
     push.counter = s.counter.address;
-    push.seen = landSettings.standsSeen;
+    push.seen = standsSeen();
     push.sway = plantsSway();
     push.wind = wind;
     push.eye[0] = eye.x;

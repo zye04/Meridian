@@ -1418,7 +1418,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->uploadInstances(cmd, frame);
     if (impl_->rayTracing) {
       if (impl_->tlas.handle == VK_NULL_HANDLE) {
-        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + kMaxStands);
+        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + impl_->mostStands);
       }
       if (!impl_->landOn) { // else it is built below, once the land is there
         impl_->buildTlas(cmd, frame);

@@ -109,6 +109,14 @@ VkShaderModule loadShader(VkDevice device, const std::string &name) {
   return module;
 }
 
+// Lets rays use opacity micromaps in the shaders built for it (MICROMAPS): constant 90.
+const VkSpecializationInfo &micromapSwitch() {
+  static const VkBool32 on = VK_TRUE;
+  static const VkSpecializationMapEntry entry{90, 0, sizeof(VkBool32)};
+  static const VkSpecializationInfo info{1, &entry, sizeof(on), &on};
+  return info;
+}
+
 VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   VkShaderModule vertModule = loadShader(
       device, desc.meshShader ? desc.meshShader : desc.vertexShader);
@@ -125,6 +133,7 @@ VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
   stages[1].module = fragModule;
   stages[1].pName = "main";
+  stages[1].pSpecializationInfo = &micromapSwitch();
 
   // Vertices are read in the shader through a buffer address ("vertex
   // pulling"), so the fixed-function vertex input stays empty.
@@ -287,6 +296,7 @@ VkPipeline buildComputePipeline(VkDevice device, const char *shader, VkPipelineL
   info.stage.stage = VK_SHADER_STAGE_COMPUTE_BIT;
   info.stage.module = module;
   info.stage.pName = "main";
+  info.stage.pSpecializationInfo = &micromapSwitch();
   info.layout = layout;
 
   VkPipeline pipeline = VK_NULL_HANDLE;
