@@ -1284,8 +1284,9 @@ struct GpuLandLook {
   float crumbMean[3] = {1.0f, 1.0f, 1.0f};
   uint32_t spare2 = 0;
   VkDeviceAddress wearHeights = 0; // surfaceHalves() of the rock's scan
+  VkDeviceAddress gusts = 0;       // the wind around the eye, this frame's and the last one's
 };
-static_assert(sizeof(GpuLandLook) == 176);
+static_assert(sizeof(GpuLandLook) == 184);
 // FarShape (far_shape.h) in 44 numbers. Must match farOf() in path_tracing.glsl.
 struct GpuFarShape {
   std::array<uint32_t, 4> head{};    // two halves each: radius, tall; upward, through; above, beside; thinned for either
@@ -1329,7 +1330,17 @@ struct GpuStandPush {
   int32_t from[2] = {};
   float pixel = 0; // its width over its distance
   uint32_t most = 0;
+  VkDeviceAddress gusts = 0;
+  uint32_t turn = 0; // whose frame of them
+  float time = 0;    // the wind's
+};
+// Must match land_gusts.comp and stand_wind.glsl.
+constexpr uint32_t kGustCells = 256;
+struct GpuGustPush {
   GpuWind wind;
+  VkDeviceAddress gusts = 0;
+  float eye[2] = {};
+  uint32_t turn = 0, pad = 0;
 };
 // What land_stands.comp counts, and what is in view. Must match its Counter.
 struct GpuStandView {
@@ -1339,7 +1350,7 @@ struct GpuStandView {
   float sides[4][4] = {}; // the view's, from the eye, pointing inwards
 };
 static_assert(sizeof(GpuStandView) == 80);
-static_assert(offsetof(GpuStandPush, eye) == 48 && sizeof(GpuStandPush) == 128); // the least every GPU has
+static_assert(offsetof(GpuStandPush, eye) == 48 && sizeof(GpuStandPush) == 96);
 // What land_tile.comp makes the land from: must match land_make.glsl.
 struct GpuMadeSurface {
   VkDeviceAddress texels = 0; // surfaceHalves()

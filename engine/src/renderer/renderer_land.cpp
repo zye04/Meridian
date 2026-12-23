@@ -404,6 +404,7 @@ void LandStream::makeGpuData() {
   lookData.stands = r.standTints();
   lookData.shapes = r.standShapes();
   lookData.fars = r.standFars();
+  lookData.gusts = r.standGusts();
   wear = giveAll(wearTexels);
   lookData.wear = wear.address;
   lookData.wearSize = rock->worn().size() >> finest;

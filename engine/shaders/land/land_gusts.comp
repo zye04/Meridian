@@ -1,0 +1,23 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+// The wind around the eye for this frame, for all that leans in it (stand_wind.glsl).
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "wind.glsl"
+#include "stand_wind.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(push_constant) uniform Push { // must match GpuGustPush
+    Wind wind;
+    Gusts gusts;
+    vec2 eye;
+    uint turn;
+} push;
+
+void main() {
+    ivec2 cell = ivec2(floor(push.eye / kGustCell)) - kGustCells / 2 + ivec2(gl_GlobalInvocationID.xy);
+    AirColumn air = airColumn(push.wind, (vec2(cell) + 0.5) * kGustCell);
+    push.gusts.v[gustIndex(cell, push.turn)] = uvec2(packHalf2x16(columnWind(air, kGustLow, 1.0).xz), packHalf2x16(columnWind(air, kGustHigh, 1.0).xz));
+}

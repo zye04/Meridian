@@ -3,26 +3,49 @@
 // function of last frame's wind.
 #ifndef STAND_WIND_GLSL
 #define STAND_WIND_GLSL
-#include "wind.glsl"
+
+// The wind among what stands on the land, kept for this frame and the last (land_gusts.comp): asked
+// for each plant and each pixel of one it took as long as a sun's ray. Two winds a cell, halves:
+// at kGustLow and at kGustHigh over the ground. A cell is always the same place of the land, the
+// table goes on around the eye; `turn`: whose frame.
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Gusts { uvec2 v[]; };
+const int kGustCells = 256;
+const float kGustCell = 0.75, kGustLow = 0.15, kGustHigh = 1.0; // m
+uint gustIndex(ivec2 cell, uint turn) {
+    uvec2 c = uvec2(cell & (kGustCells - 1));
+    return (turn * uint(kGustCells) + c.y) * uint(kGustCells) + c.x;
+}
+vec2 gustAt(Gusts gusts, uint turn, vec2 place, float height) {
+    vec2 at = place / kGustCell - 0.5;
+    ivec2 first = ivec2(floor(at));
+    vec2 f = at - vec2(first);
+    vec4 both = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        ivec2 corner = ivec2(k & 1, k >> 1);
+        uvec2 packed = gusts.v[gustIndex(first + corner, turn)];
+        both += vec4(unpackHalf2x16(packed.x), unpackHalf2x16(packed.y)) * ((corner.x == 0 ? 1.0 - f.x : f.x) * (corner.y == 0 ? 1.0 - f.y : f.y));
+    }
+    return mix(both.xy, both.zw, clamp(log(height / kGustLow) / log(kGustHigh / kGustLow), 0.0, 1.3));
+}
 
 const float kSwayReach = 90.0; // m
 
-// How far its top is carried, over its height. `sway`: how easily it bends, times the wind's
-// strength; `height`: its own, m; `far`: from the eye.
-vec2 standLean(Wind wind, vec2 foot, float height, float sway, float far) {
+// How far its top is carried, over its height. `time`: the wind's; `sway`: how easily it bends,
+// times the wind's strength; `height`: its own, m; `far`: from the eye.
+vec2 standLean(Gusts gusts, uint turn, float time, vec2 foot, float height, float sway, float far) {
     float much = sway * (1.0 - smoothstep(0.6, 1.0, far / kSwayReach));
     if (much <= 0.0) {
         return vec2(0.0);
     }
-    vec2 v = columnWind(airColumn(wind, foot), max(0.8 * height, 0.15), 1.0).xz;
+    vec2 v = gustAt(gusts, turn, foot, max(0.8 * height, 0.15));
     float speed = length(v);
     // Drag bends it, less and less the flatter it lies; it shivers in what passes.
     float bend = 0.9 * (1.0 - exp(-much * 0.055 * pow(speed, 1.35)));
     float phase = dot(foot, vec2(3.7, 5.1)), beat = 1.7 / sqrt(max(height, 0.1) * 2.5);
-    float shiver = sin(6.2831853 * fract(round(beat * kWindTimePeriod) / kWindTimePeriod * wind.time + phase)) +
-                   0.6 * sin(6.2831853 * fract(round(2.3 * beat * kWindTimePeriod) / kWindTimePeriod * wind.time + 1.7 * phase));
+    float shiver = sin(6.2831853 * fract(round(beat * kWindTimePeriod) / kWindTimePeriod * time + phase)) +
+                   0.6 * sin(6.2831853 * fract(round(2.3 * beat * kWindTimePeriod) / kWindTimePeriod * time + 1.7 * phase));
     vec2 along = v / max(speed, 1e-3);
-    return along * bend * (1.0 + 0.16 * shiver) + vec2(-along.y, along.x) * bend * 0.10 * sin(6.2831853 * fract(round(0.7 * beat * kWindTimePeriod) / kWindTimePeriod * wind.time + 2.9 * phase));
+    return along * bend * (1.0 + 0.16 * shiver) + vec2(-along.y, along.x) * bend * 0.10 * sin(6.2831853 * fract(round(0.7 * beat * kWindTimePeriod) / kWindTimePeriod * time + 2.9 * phase));
 }
 
 #endif

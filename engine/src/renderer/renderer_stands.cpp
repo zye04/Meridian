@@ -27,20 +27,21 @@ struct LandStands {
   Renderer::Impl &r;
   std::vector<GroundStand> kinds;
   std::vector<float> extents; // of each kind, m at size 1
-  Buffer stands, meshes, tints, fars, counter;
+  Buffer stands, meshes, tints, fars, counter, gusts;
   std::array<Buffer, kFramesInFlight> counted;
   std::array<bool, kFramesInFlight> used{};
   uint32_t lately = 0; // the most there were in the last second or so
   VkPipelineLayout layout = VK_NULL_HANDLE;
-  VkPipeline place = VK_NULL_HANDLE;
+  VkPipeline place = VK_NULL_HANDLE, blow = VK_NULL_HANDLE;
 };
 
 LandStands::~LandStands() {
-  for (Buffer *buffer : {&stands, &meshes, &tints, &fars, &counter, &counted[0], &counted[1]}) {
+  for (Buffer *buffer : {&stands, &meshes, &tints, &fars, &counter, &gusts, &counted[0], &counted[1]}) {
     r.destroyBuffer(*buffer);
   }
   if (layout != VK_NULL_HANDLE) {
     destroyPipeline(r.device.device, place);
+    destroyPipeline(r.device.device, blow);
     vkDestroyPipelineLayout(r.device.device, layout, nullptr);
   }
 }
@@ -281,11 +282,13 @@ void Renderer::setStands(const std::filesystem::path &path) {
   made->meshes = give(meshes);
   made->tints = give(tints);
   made->fars = give(fars);
+  made->gusts = r.createBuffer(VkDeviceSize{2} * kGustCells * kGustCells * 8, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
+  r.submitNow([&](VkCommandBuffer cmd) { vkCmdFillBuffer(cmd, made->gusts.buffer, 0, VK_WHOLE_SIZE, 0); });
   made->counter = r.createBuffer(sizeof(GpuStandView), kStorage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
   for (Buffer &buffer : made->counted) {
     buffer = r.createBuffer(16, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
   }
-  const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GpuStandPush)};
+  const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, std::max(sizeof(GpuStandPush), sizeof(GpuGustPush))};
   VkPipelineLayoutCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
   info.setLayoutCount = 1;
@@ -294,6 +297,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
   info.pPushConstantRanges = &push;
   check(vkCreatePipelineLayout(r.device.device, &info, nullptr, &made->layout), "vkCreatePipelineLayout");
   made->place = createComputePipeline(r.device.device, "land_stands.comp", made->layout);
+  made->blow = createComputePipeline(r.device.device, "land_gusts.comp", made->layout);
   // More on a larger GPU; every record is some 200 bytes in the traced scene.
   VkPhysicalDeviceMemoryProperties memory{};
   vkGetPhysicalDeviceMemoryProperties(r.device.physical_device, &memory);
@@ -309,6 +313,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
 VkDeviceAddress Renderer::Impl::standTints() const { return stands ? stands->tints.address : 0; }
 VkDeviceAddress Renderer::Impl::standShapes() const { return stands ? stands->meshes.address : 0; }
 VkDeviceAddress Renderer::Impl::standFars() const { return stands ? stands->fars.address : 0; }
+VkDeviceAddress Renderer::Impl::standGusts() const { return stands ? stands->gusts.address : 0; }
 std::pair<VkDeviceAddress, uint32_t> Renderer::Impl::standKinds() const {
   return stands ? std::pair{stands->stands.address, static_cast<uint32_t>(stands->kinds.size())} : std::pair{VkDeviceAddress{0}, 0u};
 }
@@ -391,6 +396,20 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
   vkCmdUpdateBuffer(cmd, s.counter.buffer, 0, sizeof(view), &view);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  const uint32_t turn = static_cast<uint32_t>((frameNumber - cutFrame) & 1); // as scene.frameIndex goes
+  if (plantsSway() > 0.0f) {
+    GpuGustPush blow;
+    blow.wind = wind;
+    blow.gusts = s.gusts.address;
+    blow.eye[0] = eye.x;
+    blow.eye[1] = eye.z;
+    blow.turn = turn;
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.blow);
+    vkCmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(blow), &blow);
+    vkCmdDispatch(cmd, kGustCells / 8, kGustCells / 8, 1);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+  }
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.place);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1, &materialSet, 0, nullptr);
   for (size_t i = 0; i < s.kinds.size(); ++i) {
@@ -411,7 +430,9 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
     push.counter = s.counter.address;
     push.seen = standsSeen();
     push.sway = plantsSway();
-    push.wind = wind;
+    push.gusts = s.gusts.address;
+    push.turn = turn;
+    push.time = wind.time;
     push.eye[0] = eye.x;
     push.eye[1] = eye.y;
     push.eye[2] = eye.z;

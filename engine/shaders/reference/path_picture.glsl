@@ -35,7 +35,8 @@ vec3 windMotion(PathStart start) {
         // As land_stands.comp leans it, now and a frame ago.
         vec2 foot = start.objectPosition.xz;
         float size = length(start.stalk), far = length(start.relative), height = unpackHalf2x16(start.part).y;
-        vec2 change = standLean(pc.scene.wind, foot, height, sway, far) - standLean(pc.scene.previousWind, foot, height, sway, far);
+        vec2 change = standLean(Gusts(land.gusts), pc.scene.frameIndex & 1u, pc.scene.wind.time, foot, height, sway, far) -
+                      standLean(Gusts(land.gusts), ~pc.scene.frameIndex & 1u, pc.scene.previousWind.time, foot, height, sway, far);
         vec3 axis = start.stalk / size, by = vec3(change.x, 0.0, change.y);
         return (by - axis * dot(axis, by)) * size * start.objectPosition.y;
     }

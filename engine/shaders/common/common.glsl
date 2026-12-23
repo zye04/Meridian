@@ -884,6 +884,7 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     float crumbMean[3];
     uint spare2;
     uvec2 wearHeights; // GroundTexels: the rock's scan again, with its heights
+    uvec2 gusts;       // Gusts (stand_wind.glsl)
 };
 struct RadianceCache {
     RadianceKeys keys;
