@@ -135,11 +135,12 @@ foreach(source
     clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag
-    radiance_cache_resolve.comp ground_wind.comp
+    radiance_cache_resolve.comp land_tile.comp
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
 add_shader(local_light.comp local_light_blur.comp LOCAL_LIGHT_BLUR)
+add_shader(land_tile.comp land_texels.comp FINISH)
 add_shader(moving_pose.comp moving_select.comp SELECT)
 add_shader(clouds_march.comp clouds_march_grown.comp CLOUDS_GROWN)
 add_shader(sky_capture.comp sky_capture_grown.comp CLOUDS_GROWN)
@@ -231,7 +232,7 @@ add_library(meridian STATIC
     src/renderer/renderer_global_illumination.cpp
     src/renderer/renderer_visibility.cpp
     src/renderer/renderer_wind.cpp
-    src/renderer/renderer_ground_test.cpp
+    src/renderer/renderer_land.cpp
     src/renderer/renderer_shadows.cpp
     src/renderer/renderer_far_forest.cpp
     src/renderer/renderer_far_shadow.cpp
@@ -246,7 +247,7 @@ add_library(meridian STATIC
     src/lighting/global_illumination.cpp
     src/terrain/ground_cover.cpp
     src/terrain/rock.cpp
-    src/terrain/rock_tiles.cpp
+    src/terrain/land_tiles.cpp
     src/terrain/surface_scan.cpp
     src/terrain/terrain.cpp
     src/terrain/terrain_channels.cpp

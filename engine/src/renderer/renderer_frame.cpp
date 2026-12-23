@@ -555,7 +555,7 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
   VkAccelerationStructureBuildRangeInfoKHR range{};
   range.primitiveCount = placedCount + static_cast<uint32_t>(instances.size()) +
                          (plantsMoving ? kMaxPartRecords : 0u);
-  range.primitiveCount += copyGroundRecords(cmd, range.primitiveCount);
+  range.primitiveCount += copyLandRecords(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount);
   const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
   {
     DriverLeakScope driverLeak;
@@ -693,7 +693,7 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->plantsMove = next.plantsMove;
   impl_->plantReach = next.plantReach;
   impl_->plantWind = next.plantWind;
-  impl_->groundTest.parts = next.groundTestParts;
+  impl_->landSettings = next.land;
   impl_->exposure = next.exposure;
   impl_->cloudSettings = next.cloudSettings;
   if (next.pathTracing != impl_->pathTracing) {
@@ -716,7 +716,7 @@ RendererSettings Renderer::settings() const {
   s.plantsMove = impl_->plantsMove;
   s.plantReach = impl_->plantReach;
   s.plantWind = impl_->plantWind;
-  s.groundTestParts = impl_->groundTest.parts;
+  s.land = impl_->landSettings;
   s.exposure = impl_->exposure;
   s.cloudSettings = impl_->cloudSettings;
   return s;
@@ -1316,46 +1316,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.farMatte = impl_->effects.farMatte ? 1u : 0u;
   scene.groundCanopy = impl_->effects.groundCanopy ? 1u : 0u;
   scene.moving = pathTracing && impl_->plantsMove ? impl_->moving.address : 0;
-  {
-    Impl::GroundTest &ground = impl_->groundTest;
-    if (pathTracing && (ground.parts & Impl::GroundTest::kGrey) != 0) {
-      scene.terrain.enabled = 2; // must match kGreyTerrain in path_tracing.glsl
-    }
-    const uint32_t asked = ground.parts & ~Impl::GroundTest::kGrey & (impl_->groundCover.empty() ? ~uint32_t{Impl::GroundTest::kRock | Impl::GroundTest::kLand} : ~0u);
-    if (pathTracing && (asked & Impl::GroundTest::kLand) != 0) {
-      scene.terrain.enabled = 3; // must match kMadeTerrain in path_tracing.glsl
-    }
-    ground.on = pathTracing && asked != 0 && !impl_->heightfield.samples.empty();
-    const bool missing = (asked & ~ground.made) != 0;
-    if (ground.on && (missing || impl_->rockWantsRemaking(camera.position, deltaSeconds))) {
-      MaterialData grass;
-      grass.baseColorFactor[0] = 0.045f;
-      grass.baseColorFactor[1] = 0.09f;
-      grass.baseColorFactor[2] = 0.022f;
-      grass.metallicFactor = 0.0f;
-      grass.roughnessFactor = 0.55f;
-      grass.doubleSided = true;
-      grass.diffuseTransmission = 0.4f;
-      grass.diffuseTransmissionColor = {0.06f, 0.12f, 0.015f};
-      MaterialData stone;
-      stone.baseColorFactor[0] = 0.2f;
-      stone.baseColorFactor[1] = 0.18f;
-      stone.baseColorFactor[2] = 0.15f;
-      stone.metallicFactor = 0.0f;
-      stone.roughnessFactor = 0.8f;
-      if (ground.materials[0] == 0) {
-        ground.materials[0] = createMaterial(grass).index;
-        ground.materials[1] = createMaterial(stone).index;
-        MaterialData rock;
-        rock.metallicFactor = 0.0f;
-        rock.roughnessFactor = 0.9f;
-        ground.materials[2] = createMaterial(rock).index;
-      }
-      // Its texels are about a pixel of the finished picture, its triangles four.
-      ground.rockAngle = 4.0f * 2.0f * std::tan(0.5f * camera.fovY) / static_cast<float>(impl_->swapchain.extent.height);
-      impl_->buildGroundTest(camera.position, 1000.0 * scene.atmosphere.bottomRadius);
-    }
-  }
 
   scene.leafLight = impl_->leafLight;
   const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);
@@ -1370,11 +1330,20 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.weather = impl_->weather;
   if (pathTracing) {
     scene.radiance = impl_->radianceCacheNow();
-    scene.radiance.land = impl_->landLook.address;
-    scene.radiance.ground = impl_->groundTest.on ? impl_->groundTest.pieces.address : 0;
-    if (impl_->groundTest.shows(Impl::GroundTest::Coarse) || impl_->groundTest.shows(Impl::GroundTest::Fine)) {
-      scene.radiance.on |= 2u;
+    if (impl_->rockMaterial == 0) {
+      MaterialData rock;
+      rock.metallicFactor = 0.0f;
+      rock.roughnessFactor = 0.9f;
+      impl_->rockMaterial = createMaterial(rock).index;
     }
+    if (impl_->beginLand(scene.radiance, impl_->rockMaterial)) {
+      scene.terrain.enabled = 3; // must match kMadeTerrain in path_tracing.glsl
+    }
+    if (impl_->landSettings.grey) {
+      scene.terrain.enabled = 2; // must match kGreyTerrain
+    }
+  } else {
+    impl_->landOn = false;
   }
   scene.weather.history = frame.weatherHistory.address;
   impl_->placeCloudShade(light.direction, camera.position);
@@ -1444,19 +1413,17 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->uploadInstances(cmd, frame);
     if (impl_->rayTracing) {
       if (impl_->tlas.handle == VK_NULL_HANDLE) {
-        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxGroundRecords);
+        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles);
       }
       impl_->buildTlas(cmd, frame);
     }
     impl_->instancesDirty = false;
   }
-  impl_->recordGroundWind(cmd, impl_->groundTestSeconds += deltaSeconds);
-  endPass("ground wind");
-  impl_->recordGroundRemake(cmd);
-  endPass("ground remake");
+  impl_->recordLand(cmd, frameSlot, camera);
+  endPass("land");
   if (const bool move = pathTracing && impl_->plantsMove; impl_->moving.buffer != VK_NULL_HANDLE && (move || impl_->plantsMoving)) {
     impl_->recordMovingPlants(cmd, frame, move, camera.position);
-  } else if (impl_->groundTest.on && impl_->rayTracing) {
+  } else if (impl_->landOn && impl_->rayTracing) {
     impl_->buildTlas(cmd, frame);
   }
   endPass("upload + tlas");
@@ -1787,12 +1754,12 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   };
 
   if (pathTracing) {
-    if ((scene.radiance.on & 1u) != 0) {
+    if (scene.radiance.on != 0) {
       impl_->resolveRadianceCache(cmd, scenePush);
       endPass("light memory");
     }
     impl_->drawPathTraced(cmd, sceneRendering, scenePush);
-    if ((scene.radiance.on & 1u) != 0 && !impl_->pathsCut()) {
+    if (scene.radiance.on != 0 && !impl_->pathsCut()) {
       impl_->updateRadianceCache(cmd, scenePush);
     }
     endPass("path tracing");

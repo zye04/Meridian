@@ -796,23 +796,16 @@ const uint kNoPathRay = 0xffffffffu;
 layout(buffer_reference, std430) buffer PathRayBuffer {
     PathRay rays[];
 };
-// The ground speed test (renderer_ground_test.cpp). Must match GpuGroundPiece.
-struct GroundVertex {
+// The land near the eye (renderer_land.cpp).
+struct LandVertex { // TileNet::Vertex
     vec3 position;
     uint normal;
 };
-layout(buffer_reference, std430) readonly buffer GroundVertices {
-    GroundVertex vertices[];
+layout(buffer_reference, std430) readonly buffer LandVertices {
+    LandVertex vertices[];
 };
-layout(buffer_reference, std430) readonly buffer GroundIndices {
+layout(buffer_reference, std430) readonly buffer LandIndices {
     uint indices[];
-};
-struct GroundPiece {
-    GroundVertices vertices;
-    GroundVertices before;
-    GroundIndices indices;
-    uint material;
-    uint kind; // 0: the ground itself, 1: something on it, 2: rock, `before` its RockTile
 };
 struct RockTexel { // must match RockTexel in rock.h
     uint colour;   // square roots of the linear reflectance, unorm8; last half its shade
@@ -821,16 +814,23 @@ struct RockTexel { // must match RockTexel in rock.h
 layout(buffer_reference, std430) readonly buffer RockTexels {
     RockTexel texels[];
 };
-layout(buffer_reference, std430) readonly buffer RockTile { // must match GpuRockTile
-    vec4 corner; // on the stand's axes: along, up, out; w: between texels, m
-    vec2 along;  // that axis in the world, x and z; 2, 0: a floor, along x and against z
+struct LandTile {    // must match GpuLandTile
+    float corner[3]; // on its plane's axes: along, up, out
+    float step;      // between texels, m
+    vec2 along;      // that axis in the world, x and z; 2, 0: a floor, along x and against z
     float wearMetres;
     uint wearSize;
     RockTexels texels;
     RockTexels wear;
+    LandVertices vertices;
+    LandIndices indices;
+    uint first; // the texels there are: column | row << 16 of the first, and how many
+    uint size;
+    uint material;
+    uint spare;
 };
-layout(buffer_reference, std430) readonly buffer GroundPieces {
-    GroundPiece pieces[];
+layout(buffer_reference, std430) readonly buffer LandTiles {
+    LandTile tiles[];
 };
 layout(buffer_reference, std430) readonly buffer LandColours {
     uint colours[];
@@ -854,9 +854,9 @@ struct RadianceCache {
     RadianceSums sums;
     RadianceCells cells;
     float angle; // a cell's width over its distance, at most
-    uint on;     // bit 0; bit 1: the ground is triangles
+    uint on;
     PathRayBuffer rays;
-    GroundPieces ground; // the ground speed test's; 0: off
+    LandTiles ground;    // the land near the eye, tile by tile
     LandLook land;       // 0: none
     uvec2 spare;
 };
@@ -1206,8 +1206,8 @@ uint instanceMesh(SceneBuffer scene, uint id, uint geometry) {
 // TLAS custom indices from here on are records of moving parts.
 // Must match kMovingBase in C++.
 const uint kMovingBase = 1u << 23;
-// From here on, pieces of the ground speed test. Must match kGroundBase in C++.
-const uint kGroundBase = kMovingBase + (1u << 22);
+// From here on, tiles of the land. Must match kLandBase in C++.
+const uint kLandBase = kMovingBase + (1u << 22);
 
 // What a ray hit: the instance, its mesh, and the triangle's vertices (with
 // the mesh's vertexOffset). `part` is 0 for a whole object.

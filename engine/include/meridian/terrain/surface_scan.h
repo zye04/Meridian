@@ -4,6 +4,7 @@
 
 #include <meridian/math/vec3.h>
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <vector>
@@ -55,7 +56,10 @@ struct RockTexel {
 };
 uint32_t packRockNormal(Vec3 normal);
 uint32_t packRockColour(Vec3 colour, float shade);
+// The same with heights, as halves: red green, blue height.
+// `from`: the finest level that is taken.
+std::vector<std::array<uint32_t, 2>> surfaceHalves(const SurfaceLevels &surface, size_t from = 0);
 // Every level after the other from the finest. Normals: x and y along u and v, z out.
-std::vector<RockTexel> surfaceTexels(const SurfaceLevels &surface);
+std::vector<RockTexel> surfaceTexels(const SurfaceLevels &surface, size_t from = 0);
 
 } // namespace meridian

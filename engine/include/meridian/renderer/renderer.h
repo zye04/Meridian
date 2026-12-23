@@ -434,6 +434,8 @@ struct DrawItem {
 
 class Weather;
 struct RendererSettings;
+struct LandStats;
+struct LandStream;
 
 class Renderer {
 public:
@@ -466,6 +468,7 @@ public:
   // The file that says what lies on the terrain (terrain/ground_cover.h). Read when it is
   // first shown.
   void setGroundCover(const std::filesystem::path &path);
+  LandStats landStats() const;
   void setTerrainMaterial(const TerrainMaterial &material);
 
   // Places the layers' prototypes over the terrain (call after setTerrain)
@@ -854,8 +857,32 @@ private:
                           const std::filesystem::path &cacheDir);
   // The core's TAA backend creates its images through Impl.
   friend class TaaUpscaler;
+  friend struct LandStream; // renderer_land.cpp
   struct Impl;
   std::unique_ptr<Impl> impl_;
+};
+
+// The land near the eye, made as it is needed (renderer_land.cpp); path tracing only.
+struct LandSettings {
+  bool on = true;
+  bool grey = false; // the terrain in plain grey, to judge its shape
+  bool wait = false; // each frame waits until all of it is there: for pictures
+  bool check = false; // compares what the GPU makes with the CPU's, and says so at the end
+  float budgetMs = 1.5f; // of the GPU, a frame
+  uint32_t memoryMb = 0; // of the GPU; 0: a fifth of what it has, if so much is free
+  bool operator==(const LandSettings &) const = default;
+};
+struct LandStats {
+  uint32_t tiles = 0, waiting = 0; // drawn; still missing
+  uint64_t triangles = 0, made = 0;
+  float worst = 0.0f;   // how many times too coarse the worst of what is in view is
+  uint32_t bare = 0;    // squares in view that nothing covers yet
+  std::array<float, 3> filled{}; // the memory for texels, triangles and structures
+  float coarser = 1.0f; // what the memory's limit makes of everything's fineness
+  float usedMb = 0.0f;
+  float cpuMs = 0.0f; // of the frame's thread
+  bool settled = false;
+  float settledMs = 0.0f; // how long it last took
 };
 
 // What the settings registry edits on the renderer: every value here is a
@@ -883,7 +910,7 @@ struct RendererSettings {
   bool plantsMove = true;
   float plantReach = 60.0f;
   float plantWind = 1.0f; // times the weather's wind speed
-  uint32_t groundTestParts = 0; // the ground speed test (renderer_ground_test.cpp)
+  LandSettings land;
   Exposure exposure;
   CloudSettings cloudSettings;
 

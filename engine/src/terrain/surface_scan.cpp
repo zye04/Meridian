@@ -2,8 +2,10 @@
 
 #include "placed_noise.h"
 
+#include <bit>
 #include <cstring>
 #include <fstream>
+#include <ranges>
 #include <stdexcept>
 
 namespace meridian {
@@ -184,12 +186,12 @@ SurfaceTexel SurfaceLevels::at(float u, float v, float cell) const {
   return out;
 }
 
-std::vector<RockTexel> surfaceTexels(const SurfaceLevels &surface) {
+std::vector<RockTexel> surfaceTexels(const SurfaceLevels &surface, size_t from) {
   const std::vector<std::vector<SurfaceTexel>> &levels = surface.levels();
   const uint32_t size = surface.size();
   const float metres = surface.metres();
   std::vector<RockTexel> out;
-  for (size_t level = 0; level < levels.size(); ++level) {
+  for (size_t level = from; level < levels.size(); ++level) {
     const int n = static_cast<int>(size >> level);
     const float twice = 2.0f * metres / static_cast<float>(n);
     const std::vector<SurfaceTexel> &t = levels[level];
@@ -200,6 +202,28 @@ std::vector<RockTexel> surfaceTexels(const SurfaceLevels &surface) {
         const Vec3 normal = normalize(Vec3{(height(x - 1, y) - height(x + 1, y)) / twice, (height(x, y - 1) - height(x, y + 1)) / twice, 1.0f});
         out.push_back({packRockColour({s.r, s.g, s.b}, 1.0f), packRockNormal(normal)});
       }
+    }
+  }
+  return out;
+}
+
+namespace {
+uint32_t toHalf(float value) { // rounds; too small becomes 0, none here are too large
+  const auto bits = std::bit_cast<uint32_t>(value);
+  const uint32_t sign = bits >> 16 & 0x8000u;
+  const float size = std::abs(value);
+  if (size < 0x1p-14f) {
+    return sign | static_cast<uint32_t>(std::lround(size * 0x1p24f));
+  }
+  return sign | ((std::bit_cast<uint32_t>(size) + 0x1000u - (112u << 23)) >> 13);
+}
+} // namespace
+
+std::vector<std::array<uint32_t, 2>> surfaceHalves(const SurfaceLevels &surface, size_t from) {
+  std::vector<std::array<uint32_t, 2>> out;
+  for (const std::vector<SurfaceTexel> &level : surface.levels() | std::views::drop(from)) {
+    for (const SurfaceTexel &t : level) {
+      out.push_back({toHalf(t.r) | toHalf(t.g) << 16, toHalf(t.b) | toHalf(t.height) << 16});
     }
   }
   return out;

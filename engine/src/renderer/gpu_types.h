@@ -644,9 +644,9 @@ struct GpuRadianceCache {
   VkDeviceAddress sums = 0;
   VkDeviceAddress cells = 0;
   float angle = 0.025f;
-  uint32_t on = 0; // bit 0; bit 1: the ground is triangles
+  uint32_t on = 0;
   VkDeviceAddress rays = 0; // PathRay, one a pixel
-  VkDeviceAddress ground = 0; // GpuGroundPiece of the ground test, 0: off
+  VkDeviceAddress ground = 0; // GpuLandTile, 0: none
   VkDeviceAddress land = 0;   // GpuLandLook, 0: none
   VkDeviceAddress spare = 0;
 };
@@ -1223,18 +1223,26 @@ struct GpuMoving {
 };
 static_assert(sizeof(GpuMoving) == 48);
 constexpr uint32_t kMovingBase = 1u << 23;
-// The ground speed test's records (renderer_ground_test.cpp): custom indices from
-// kGroundBase name a piece. Must match GroundPiece, kGroundBase in common.glsl.
-constexpr uint32_t kGroundBase = kMovingBase + (1u << 22);
-constexpr uint32_t kMaxGroundRecords = 1u << 17;
-struct GpuGroundPiece {
-  VkDeviceAddress vertices = 0;
-  VkDeviceAddress before = 0; // where they were last frame
+// Tiles of the land (renderer_land.cpp): custom indices from kLandBase name one. Must match
+// kLandBase in common.glsl.
+constexpr uint32_t kLandBase = kMovingBase + (1u << 22);
+constexpr uint32_t kMaxLandTiles = 1u << 14;
+// Must match LandTile in common.glsl.
+struct GpuLandTile {
+  float corner[3] = {}; // on its plane's axes: along, up, out
+  float step = 0;       // between texels, m
+  float along[2] = {};  // that axis in the world, x and z; 2, 0: a floor, along x and against z
+  float wearMetres = 1.0f;
+  uint32_t wearSize = 0;
+  VkDeviceAddress texels = 0; // RockTexels
+  VkDeviceAddress wear = 0;   // surfaceTexels() of what its sides wear
+  VkDeviceAddress vertices = 0; // TileNet::Vertex
   VkDeviceAddress indices = 0;
+  uint32_t first = 0, size = 0; // the texels there are: column | row << 16 of the first, and how many
   uint32_t material = 0;
-  uint32_t kind = 0; // 0: the ground itself, 1: something on it, 2: rock, `before` its GpuRockTile
+  uint32_t spare = 0;
 };
-static_assert(sizeof(GpuGroundPiece) == 32);
+static_assert(sizeof(GpuLandTile) == 80);
 // The land from afar (terrain/ground_cover.h). Must match LandLook in common.glsl.
 struct GpuLandLook {
   VkDeviceAddress colours = 0; // GroundCover::farColours()
@@ -1246,24 +1254,44 @@ struct GpuLandLook {
   float dip[2] = {};
 };
 static_assert(sizeof(GpuLandLook) == 48);
-// Must match RockTile in common.glsl.
-struct GpuRockTile {
-  float corner[3]; // on the stand's axes: along, up, out
-  float step;      // between texels, m
-  float along[2];  // that axis in the world, x and z; 2, 0: a floor, along x and against z
-  float wearMetres = 1.0f;
-  uint32_t wearSize = 0;
-  VkDeviceAddress texels = 0; // kRockTileTexels squared RockTexels
-  VkDeviceAddress wear = 0;   // RockFace::wearTexels()
+// What land_tile.comp makes the land from: must match land_make.glsl.
+struct GpuMadeSurface {
+  VkDeviceAddress texels = 0; // surfaceHalves()
+  uint32_t size = 0;
+  float metres = 1.0f;
 };
-static_assert(sizeof(GpuRockTile) == 48);
-// Must match the push constants in ground_wind.comp.
-struct GroundWindConstants {
-  VkDeviceAddress rest = 0;
-  VkDeviceAddress blades = 0;
-  VkDeviceAddress pose = 0;
-  uint32_t count = 0;
-  float seconds = 0.0f;
+struct GpuGroundLayer {
+  GpuMadeSurface scan;
+  float piece = 1, relief = 1, rockColour = 0, damp = 1, low = 0, spread = 1, spare[2] = {};
+  float steepness[4] = {}, debris[4] = {}, water[4] = {}, altitude[4] = {};
+};
+static_assert(sizeof(GpuGroundLayer) == 112);
+struct GpuLandMake {
+  VkDeviceAddress beds = 0, loud = 0, causes = 0;
+  uint32_t heightTexture = 0, spareTexture = 0;
+  VkDeviceAddress bands = 0;
+  GpuMadeSurface worn;
+  uint32_t bedCount = 0, loudSize = 0;
+  float massiveBed = 1, lean = 0, longCracks = 1, gullies = 0, gullyDepth = 0, slabs = 0, roughness = 0, weather = 0;
+  uint32_t faceCount = 0;
+  float faces[12] = {};
+  float dip[2] = {}, mean[3] = {}, rockSteepness[2] = {};
+  uint32_t causesWidth = 0, causesHeight = 0;
+  float causesSpacing = 1;
+  uint32_t heightsWidth = 0, heightsHeight = 0;
+  float heightsSpacing = 1, minHeight = 0, heightScale = 1, bandBottom = 0, bandStep = 1;
+  uint32_t bandCount = 0, layerCount = 0, spare[2] = {};
+  GpuGroundLayer layers[8];
+};
+static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 112);
+struct GpuLandJob {
+  VkDeviceAddress scratch = 0, corners = 0, texels = 0, sheet = 0;
+  float x = 0, y = 0, cell = 0, start = 0, middle[3] = {}, along[2] = {};
+  uint32_t first = 0, size = 0, spare = 0;
+};
+static_assert(sizeof(GpuLandJob) == 80);
+struct GpuLandPush {
+  VkDeviceAddress make = 0, jobs = 0;
 };
 // Part records in the TLAS, at most: plants beyond it stay whole.
 constexpr uint32_t kMaxPartRecords = 1u << 17;

@@ -1,0 +1,441 @@
+// The land's rock and ground, point by point: rock.cpp and ground_cover.cpp for the GPU.
+// A change there needs the same change here; `land.check` compares the two.
+#ifndef LAND_MAKE_GLSL
+#define LAND_MAKE_GLSL
+#include "placed_noise.glsl"
+
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Floats { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Uints { uint v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Pairs { uvec2 v[]; };
+
+// Must match GpuMadeSurface, GpuGroundLayer, GpuLandMake (gpu_types.h).
+struct MadeSurface {
+    uvec2 texels; // Pairs of halves: red green, blue height; every level after the other
+    uint size;
+    float metres;
+};
+struct GroundLayer {
+    MadeSurface scan;
+    float piece;
+    float relief;
+    float rockColour;
+    float damp;
+    float low;
+    float spread;
+    float spare[2];
+    float steepness[4];
+    float debris[4];
+    float water[4];
+    float altitude[4];
+};
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer LandMake {
+    uvec2 beds;    // Floats, 8 a bed: bottom, thickness, back, thin, tint (3), 0
+    uvec2 loud;    // Floats: what catches the eye in the worn scan, summed over 2 x 2 squares
+    uvec2 causes;  // Uints: steepness (10 bits, of 90 degrees), debris (11), water (11)
+    uint heightTexture; // the terrain's own, bindless
+    uint spareTexture;
+    uvec2 bands;   // Floats, 4 a band, as LandLook's
+    MadeSurface worn;
+    uint bedCount;
+    uint loudSize;
+    float massiveBed;
+    float lean;
+    float longCracks;
+    float gullies;
+    float gullyDepth;
+    float slabs;
+    float roughness;
+    float weather;
+    uint faceCount;
+    float faces[12];
+    float dip[2];
+    float mean[3];
+    float rockSteepness[2];
+    uint causesWidth;
+    uint causesHeight;
+    float causesSpacing;
+    uint heightsWidth;
+    uint heightsHeight;
+    float heightsSpacing;
+    float minHeight;
+    float heightScale;
+    float bandBottom;
+    float bandStep;
+    uint bandCount;
+    uint layerCount;
+    uint spare[2];
+    GroundLayer layers[8];
+};
+
+LandMake make;
+
+vec4 surfaceAt(MadeSurface surface, vec2 uv, float cell) {
+    float texels = max(cell * float(surface.size) / surface.metres, 1.0);
+    uint level = uint(log2(texels) + 0.5), row = max(surface.size >> level, 4u);
+    uint first = (surface.size * surface.size - row * row) / 3u * 4u;
+    vec2 at = uv / surface.metres * float(row) - 0.5;
+    ivec2 corner = ivec2(floor(at));
+    vec2 f = at - vec2(corner);
+    vec4 sum = vec4(0.0);
+    for (int k = 0; k < 4; ++k) {
+        ivec2 place = (corner + ivec2(k & 1, k >> 1)) & int(row - 1u);
+        uvec2 t = Pairs(surface.texels).v[first + uint(place.y) * row + uint(place.x)];
+        sum += vec4(unpackHalf2x16(t.x), unpackHalf2x16(t.y)) * (((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y));
+    }
+    return sum; // colour, height
+}
+
+struct Bed {
+    float bottom, thickness, back;
+    bool thin;
+    vec3 tint;
+};
+Bed bedAt(int k) {
+    Floats f = Floats(make.beds);
+    uint i = uint(k) * 8u;
+    return Bed(f.v[i], f.v[i + 1u], f.v[i + 2u], f.v[i + 3u] > 0.5, vec3(f.v[i + 4u], f.v[i + 5u], f.v[i + 6u]));
+}
+float bedEdge(int k, float x) {
+    Floats f = Floats(make.beds);
+    float thinner = min(f.v[uint(k) * 8u + 1u], f.v[uint(max(k - 1, 0)) * 8u + 1u]), n = float(k);
+    return f.v[uint(k) * 8u] + 0.22 * thinner * noise(x * 0.33, n * 7.3, 21u) + min(0.012, 0.1 * thinner) * layers(x * 3.1, n * 3.7, 22u, 4);
+}
+
+float loudness(vec2 uv, float width, float height) {
+    uint size = make.loudSize, side = 2u * size + 1u;
+    float scale = float(size) / make.worn.metres;
+    uint x = uint(uv.x * scale) % size, y = uint(uv.y * scale) % size;
+    uint w = clamp(uint(width * scale), 1u, size), h = clamp(uint(height * scale), 1u, size);
+    Floats f = Floats(make.loud);
+    return (f.v[(y + h) * side + x + w] - f.v[y * side + x + w] - f.v[(y + h) * side + x] + f.v[y * side + x]) / float(w * h);
+}
+
+float flatFaces(vec2 p, float width, float height, float slope, uint seed) {
+    float u = p.x / width, v = p.y / height, highest = -1e9;
+    int i = int(floor(u)), j = int(floor(v));
+    for (int b = j - 1; b <= j + 1; ++b) {
+        for (int a = i - 1; a <= i + 1; ++a) {
+            uint key = mixKeys(uint(a), uint(b), seed);
+            float du = u - float(a) - 0.15 - 0.7 * chance(key, 1u), dv = v - float(b) - 0.15 - 0.7 * chance(key, 2u);
+            float beyond = max(0.0, sqrt(du * du + dv * dv) - 0.55);
+            highest = max(highest, width * slope * (0.5 * chance(key, 3u) + (2.0 * chance(key, 4u) - 1.0) * du +
+                                                    0.7 * (2.0 * chance(key, 5u) - 1.0) * dv - 5.0 * beyond * beyond));
+        }
+    }
+    return highest;
+}
+
+struct RockPoint {
+    float depth;
+    vec3 colour;
+    float shade;
+};
+
+float edgeDepth(float d, float open, uint which, float along, Bed bed, uint bedKey, float broken, float ragged, float cell) {
+    float n = float(which), z = 0.0;
+    float chip = clamp(0.5 + 0.8 * noise(along * 3.3, n * 0.37, 71u), 0.0, 1.0);
+    float rounded = 0.002 + (bed.thin ? 0.012 : 0.045) * chip * chip * open * open;
+    if (d < rounded) {
+        z -= 0.8 * rounded * (1.0 - d / rounded) * (1.0 - d / rounded);
+    }
+    float gap = 0.018 * open * open * open * clamp(0.35 + noise(along * 1.6, n * 0.7, 72u), 0.0, 1.0);
+    if (gap > 0.0004) {
+        z -= 0.16 * min(1.0, gap / (0.7 * cell)) * (1.0 - ramp(0.5 * gap, 0.5 * gap + max(cell, 0.003), d));
+    }
+    if (!bed.thin) {
+        float bite = (noise(along * 1.9, n * 0.91, 74u) + 0.35 * noise(along * 6.1, n * 0.91, 75u) - 0.28 - 0.25 * (1.0 - broken)) * 0.16 * min(1.0, 3.0 * bed.thickness) + 0.05 * ragged;
+        if (bite > 0.0) {
+            z -= (0.008 + 0.05 * chance(which, 76u, bedKey)) * (1.0 - ramp(bite - 0.012, bite, d));
+        }
+    }
+    return z;
+}
+float contactOpen(int upper, float broken) {
+    Floats f = Floats(make.beds);
+    bool massive = f.v[uint(upper) * 8u + 1u] >= make.massiveBed && f.v[uint(upper - 1) * 8u + 1u] >= make.massiveBed;
+    float open = chance(uint(upper), 73u) * (massive ? 0.4 : 1.0) * (0.45 + 0.6 * broken);
+    return open < 0.45 ? 0.7 * open : open;
+}
+float leafDepth(float x, float m, uint bedKey) {
+    return 0.016 * noise(x * (0.8 + 2.5 * chance(uint(int(m)), bedKey, 69u)), m * 3.3, 66u) + 0.007 * layers(x * 6.5, m * 5.7, 70u, 3);
+}
+
+// RockFace::at(). tilt: how the beds rise along the face, and how much where x is 0.
+RockPoint rockAt(float x, float y, vec2 tilt, float cell) {
+    float s = y - tilt.y - tilt.x * x - 0.22 * noise(x * 0.09, 0.5, 31u) - 0.05 * noise(x * 0.41, 0.5, 32u);
+    int below = 0, over = int(make.bedCount); // the first bed whose bottom lies over s
+    Floats beds = Floats(make.beds);
+    while (below < over) {
+        int middle = (below + over) / 2;
+        if (s < beds.v[uint(middle) * 8u]) {
+            over = middle;
+        } else {
+            below = middle + 1;
+        }
+    }
+    int k = clamp(below - 1, 1, int(make.bedCount) - 3);
+    if (s < bedEdge(k, x)) {
+        --k;
+    } else if (s >= bedEdge(k + 1, x)) {
+        ++k;
+    }
+    Bed bed = bedAt(k);
+    uint bedKey = uint(k);
+    float bedNumber = float(k), fromBottom = s - bedEdge(k, x), toTop = bedEdge(k + 1, x) - s, up = s - bed.bottom;
+
+    float apart = bed.thickness >= make.massiveBed ? 1.3 * make.massiveBed : clamp(bed.thickness * (1.1 + 1.9 * chance(bedKey, 40u)), 0.32, 1.05);
+    float jagged = 0.018 * layers(s * 5.0, x * 0.5, 41u + bedKey, 4) + 0.05 * noise(s * 1.7, bedNumber * 1.7, 42u);
+    int near = int(floor((x - make.lean * up) / apart)) - 1, block = near;
+    float left = -1e9, right = 1e9;
+    for (int i = near - 1; i <= near + 4; ++i) {
+        if ((i & 1) != 0 && chance(uint(i), bedKey, 44u) <= 0.62) {
+            continue;
+        }
+        uint h = mixKeys(uint(i), bedKey, 43u);
+        float at = (float(i) + 0.5 + 0.47 * (2.0 * chance(h, 1u) - 1.0)) * apart + (chance(h, 2u) - 0.5) * (chance(h, 5u) < 0.3 ? 1.1 : 0.35) * up +
+                   make.lean * up + jagged * (0.4 + 1.2 * chance(h, 3u));
+        if (at <= x && at > left) {
+            left = at;
+            block = i;
+        }
+        if (at > x && at < right) {
+            right = at;
+        }
+    }
+    float toLeft = left < -1e8 ? apart : x - left, toRight = right > 1e8 ? apart : right - x;
+    uint id = mixKeys(uint(block), bedKey, 45u);
+    float openLeft = chance(uint(block), bedKey, 46u), openRight = chance(mixKeys(uint(int((x + toRight) * 7.0)), bedKey), 46u);
+
+    float gully = 0.0;
+    int longNear = int(floor((x - make.lean * y) / make.longCracks));
+    for (int m = longNear - 1; m <= longNear + 1; ++m) {
+        uint h = mixKeys(uint(m), 77u);
+        float number = float(m);
+        if (noise(y * 0.16, number * 5.0, 49u) < -0.25) {
+            continue;
+        }
+        float at = (number + 0.5 + 0.4 * (2.0 * chance(h, 1u) - 1.0)) * make.longCracks + 1.2 * noise(y * 0.09, number * 4.0, 47u) + make.lean * y + 0.10 * layers(y * 0.9, number * 3.0, 48u, 5, 0.55);
+        float from = x - at;
+        if (chance(h, 6u) < make.gullies) {
+            float wide = (0.35 + 1.1 * chance(h, 7u)) * (1.0 + 0.5 * noise(y * 0.35, number * 2.0, 110u));
+            float within = 1.0 - abs(from + 0.10 * noise(y * 1.7, x, 111u)) / wide;
+            gully = max(gully, within * wide * make.gullyDepth * ramp(-0.35, 0.2, noise(y * 0.07, number * 9.0, 112u)));
+        }
+        if (from >= 0.0 && from < toLeft) {
+            toLeft = from;
+            openLeft = 0.55 + 0.45 * chance(h, 5u);
+            id = mixKeys(id, uint(m), 50u);
+        } else if (from < 0.0 && -from < toRight) {
+            toRight = -from;
+            openRight = 0.55 + 0.45 * chance(h, 5u);
+        }
+    }
+
+    float broken = ramp(-0.35, 0.45, layers(x * 0.075, y * 0.11, 100u, 3)), loose = 0.2 + 1.2 * broken;
+    openLeft *= 0.25 + 0.85 * broken;
+    openRight *= 0.25 + 0.85 * broken;
+
+    float width = toLeft + toRight, middle = x - toLeft + 0.5 * width, bedMiddle = bed.bottom + 0.5 * bed.thickness;
+    float qx = x - middle, qy = s - bedMiddle;
+    float blockX = (float(block) + 0.5) * apart, blockY = bedMiddle + tilt.y + tilt.x * blockX;
+    float wx = x + 0.22 * (blockX + make.lean * qy - x) + 0.35 * layers(y * 0.5, x * 0.1, 108u, 3);
+    float wy = y + 0.22 * (blockY - y) + 0.30 * layers(x * 0.4, y * 0.1, 109u, 3);
+    float z = bed.back - gully;
+    for (uint i = 0u; i < make.faceCount; ++i) {
+        z += flatFaces(vec2(wx - 0.5 * make.lean * wy, wy), make.faces[3u * i], make.faces[3u * i + 1u], make.faces[3u * i + 2u], 58u + i);
+    }
+    z += loose * (0.013 * bell(id, 1u, 0u) + qx * 0.028 * bell(id, 2u, 0u) + qy * 0.045 * bell(id, 3u, 0u));
+    z -= 0.50 * make.slabs * ramp(0.24, 0.30, layers(blockX * 0.10, bedMiddle * 0.17, 101u, 3) + 0.06 * noise(x * 0.5, y * 0.5, 106u));
+    z -= 0.28 * make.slabs * ramp(0.30, 0.318, layers(x * 0.13, y * 0.19, 103u, 3) + 0.09 * layers(x * 0.9, y * 1.2, 102u, 5, 0.55));
+    z += 0.06 * layers(x * 0.35, y * 0.35, 61u, 3) + 0.045 * layers(x * 0.55, bedNumber * 5.1, 67u, 3) + 0.035 * noise(float(block) * 0.45 + 0.3, bedNumber * 2.7, 68u);
+    if (!bed.thin && chance(id, 4u) < 0.055 * broken) {
+        z -= 0.07 + 0.15 * chance(id, 5u);
+    }
+
+    float bx = x + 50.0 * chance(id, 6u), by = s + 50.0 * chance(id, 7u);
+    z += 0.009 * make.roughness * (bed.thin ? 0.5 : 0.5 + chance(id, 8u)) * layers(bx * 1.7, by * 2.3, 62u, 3);
+    float ragged = 0.13 * layers(bx * 7.0, by * 9.0, 63u, 5, 0.6);
+    for (uint q = 0u; q < 3u; ++q) {
+        float n = float(q), limit = 0.10 + 0.75 * chance(id, 9u, q);
+        z -= (0.003 + 0.022 * chance(id, 10u, q) / (1.0 + n)) *
+             ramp(limit, limit + 0.02 + 0.10 * chance(id, 16u, q), layers(bx * (0.55 + 0.5 * n), by * (1.5 + 1.6 * n), 64u + q, 2) + ragged);
+    }
+    if (!bed.thin && chance(id, 11u) < 0.30) {
+        float angle = 6.2831853 * chance(id, 12u), ux = cos(angle), uy = sin(angle);
+        float reach = 0.5 * (abs(ux) * width + abs(uy) * bed.thickness);
+        z -= max(qx * ux + qy * uy - reach * (0.45 + 0.4 * chance(id, 13u)) + 0.07 * ragged, 0.0) * (0.25 + 0.5 * chance(id, 14u));
+    }
+    if (bed.thin) {
+        float q = s * 38.0 + 0.5 * noise(x * 0.5, s * 3.0, 66u), n = floor(q), e = q - n;
+        z += mix(leafDepth(x, n, bedKey), leafDepth(x, n + 1.0, bedKey), ramp(0.86, 1.0, e)) - 0.004 * (1.0 - ramp(0.0, 0.16, e));
+    }
+
+    z += edgeDepth(toLeft, openLeft, uint(block) & 1023u, s, bed, bedKey, broken, ragged, cell);
+    z += edgeDepth(toRight, openRight, (uint(block) & 1023u) ^ 512u, s, bed, bedKey, broken, ragged, cell);
+    z += edgeDepth(fromBottom, contactOpen(max(k, 1), broken), bedKey, x, bed, bedKey, broken, ragged, cell);
+    z += edgeDepth(toTop, contactOpen(k + 1, broken), bedKey + 1u, x, bed, bedKey, broken, ragged, cell);
+
+    vec3 tint = bed.tint * ((1.0 + 0.07 * bell(id, 15u, 0u)) * (1.0 + 0.07 * layers(x * 0.5, s * 13.0, 81u, 3) + 0.20 * layers(x * 0.13, y * 0.16, 82u, 4)));
+    float wet = make.weather * ramp(-0.05, 0.6, noise(x * 0.23, y * 0.15, 83u) + 0.15) * ramp(-0.15, 0.6, layers(x * 3.1, y * 0.21, 84u, 4));
+    float pale = make.weather * ramp(0.1, 0.8, layers(x * 0.4 + 9.0, s * 0.8, 85u, 4));
+    tint *= mix(vec3(1.0), vec3(0.52, 0.58, 0.70), 0.85 * min(wet, 1.0));
+    tint *= mix(vec3(1.0), vec3(1.02, 1.22, 1.40), 0.5 * min(pale, 1.0));
+
+    float best = 1e9;
+    vec2 piece = vec2(0.0);
+    for (uint c = 0u; c < 8u; ++c) {
+        vec2 uv = vec2(chance(id, 21u, c), chance(id, 22u, c)) * make.worn.metres;
+        float loud = loudness(uv, min(1.5 * apart, 1.6), min(bed.thickness + 0.1, 1.4)) * (0.75 + 0.5 * chance(id, 23u, c));
+        if (loud < best) {
+            best = loud;
+            piece = uv;
+        }
+    }
+    float across = x - blockX, u = chance(id, 20u) < 0.5 ? -across : across + 0.2, v = bed.bottom + bed.thickness + 0.05 - s;
+    float turn = 0.05 * (chance(id, 24u) - 0.5);
+    vec4 t = surfaceAt(make.worn, piece + vec2(u + turn * v, v - turn * u), cell);
+    return RockPoint(z + t.w, t.rgb * tint, dot(tint, vec3(0.2126, 0.7152, 0.0722)));
+}
+
+float within(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
+
+vec3 causesAt(vec2 xz) { // steepness in degrees, debris, water
+    vec2 size = vec2(make.causesWidth, make.causesHeight);
+    vec2 at = clamp(xz / make.causesSpacing + 0.5 * size - 0.5, vec2(0.0), size - 1.001);
+    uvec2 corner = uvec2(at);
+    vec2 f = at - vec2(corner);
+    vec3 sum = vec3(0.0);
+    for (uint k = 0u; k < 4u; ++k) {
+        uint t = Uints(make.causes).v[(corner.y + (k >> 1u)) * make.causesWidth + corner.x + (k & 1u)];
+        sum += vec3(float(t & 1023u) * (90.0 / 1023.0), float((t >> 10u) & 2047u) / 2047.0, float(t >> 21u) / 2047.0) *
+               (((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y));
+    }
+    return sum;
+}
+
+float landSample(ivec2 p) {
+    p = clamp(p, ivec2(0), ivec2(make.heightsWidth, make.heightsHeight) - 1);
+    return make.minHeight + make.heightScale * round(texelFetch(textures[make.heightTexture], p, 0).r * 65535.0);
+}
+
+vec4 splineWeights(float t) {
+    float a = 1.0 - t;
+    return vec4(a * a * a, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * a * a * a - 6.0 * a * a + 4.0, t * t * t) / 6.0;
+}
+
+// The land as GroundSource lays the ground on it: smooth, and never under the far view's.
+float landAt(vec2 xz) {
+    vec2 at = xz / make.heightsSpacing + 0.5 * (vec2(make.heightsWidth, make.heightsHeight) - 1.0);
+    ivec2 corner = ivec2(floor(at));
+    vec2 f = at - vec2(corner);
+    vec4 wx = splineWeights(f.x), wy = splineWeights(f.y);
+    float smoothed = 0.0, h[4];
+    for (int j = 0; j < 4; ++j) {
+        for (int i = 0; i < 4; ++i) {
+            float s = landSample(corner + ivec2(i, j) - 1);
+            smoothed += wx[i] * wy[j] * s;
+            if ((i == 1 || i == 2) && (j == 1 || j == 2)) {
+                h[(j - 1) * 2 + i - 1] = s;
+            }
+        }
+    }
+    float straight = mix(mix(h[0], h[1], f.x), mix(h[2], h[3], f.x), f.y), apart = smoothed - straight;
+    return straight + 0.5 * (apart + sqrt(apart * apart + 0.0016)) + 0.01;
+}
+
+vec3 bandTint(float height, float half_) {
+    float level = clamp(log2(max(2.0 * half_ / make.bandStep, 1.0)), 0.0, 12.0);
+    uint l = uint(level + 0.5), count = make.bandCount >> l, first = 2u * make.bandCount - ((2u * make.bandCount) >> l);
+    float at = clamp((height - make.bandBottom) / (make.bandStep * float(1u << l)) - 0.5, 0.0, float(count) - 1.001);
+    Floats f = Floats(make.bands);
+    uint i = 4u * (first + uint(at));
+    vec3 colour = mix(vec3(f.v[i], f.v[i + 1u], f.v[i + 2u]), vec3(f.v[i + 4u], f.v[i + 5u], f.v[i + 6u]), fract(at));
+    return colour / vec3(make.mean[0], make.mean[1], make.mean[2]);
+}
+
+struct GroundPoint {
+    float height;
+    vec3 colour;
+    float shade;
+};
+
+// GroundCover::at()
+GroundPoint groundAt(vec2 p, float land, float cell) {
+    vec3 c = causesAt(p);
+    float tongues = layers(p.x * 0.026, p.y * 0.026, 301u, 3), patches = layers(p.x * 0.17, p.y * 0.17, 302u, 3), rim = layers(p.x * 1.3, p.y * 1.3, 303u, 2);
+    float steepness = c.x + 3.0 * patches + 1.5 * rim, debris = c.y + 0.14 * tongues + 0.12 * patches + 0.05 * rim;
+    float water = c.z + 0.08 * tongues + 0.05 * patches, altitude = land + 60.0 * tongues;
+    float bare = ramp(make.rockSteepness[0], make.rockSteepness[1], steepness), rest = 1.0 - bare;
+    float share[8];
+    for (int i = int(make.layerCount) - 1; i >= 0; --i) {
+        float s = i == 0 ? 1.0 : within(make.layers[i].steepness, steepness) * within(make.layers[i].debris, debris) *
+                                 within(make.layers[i].water, water) * within(make.layers[i].altitude, altitude);
+        share[i] = rest * s;
+        rest -= share[i];
+    }
+    float broad = 1.0 + 0.12 * layers(p.x * 0.45, p.y * 0.45, 305u, 3);
+    // The highest grain so far, and what stands within reach of it.
+    const float kReach = 0.6;
+    vec4 found[10]; // colour, height
+    vec2 rank[10];  // score, shade
+    int count = 0;
+    float best = -1e9;
+    for (uint l = 0u; l < make.layerCount && count < 7; ++l) {
+        if (share[l] < 0.02) {
+            continue;
+        }
+        float size = make.layers[l].piece;
+        vec2 w = p + 0.12 * size * vec2(layers(p.x * 1.5 / size, p.y * 1.5 / size, 311u, 3), layers(p.x * 1.5 / size, p.y * 1.5 / size, 312u, 3));
+        ivec2 at = ivec2(floor(w / size));
+        vec4 near[3] = vec4[3](vec4(1e9), vec4(1e9), vec4(1e9)); // how far, its middle, its number's bits
+        for (int b = -1; b <= 1; ++b) {
+            for (int a = -1; a <= 1; ++a) {
+                uint id = mixKeys(uint(at.x + a), uint(at.y + b), 313u + l);
+                vec2 middle = (vec2(at + ivec2(a, b)) + 0.15 + 0.7 * vec2(chance(id, 1u), chance(id, 2u))) * size;
+                vec4 piece = vec4(length(w - middle) / size, middle, uintBitsToFloat((id & 0x7fffffu) | 0x3f800000u));
+                for (int n = 0; n < 3; ++n) {
+                    if (piece.x < near[n].x) {
+                        vec4 other = near[n];
+                        near[n] = piece;
+                        piece = other;
+                    }
+                }
+            }
+        }
+        float wet = mix(1.0, make.layers[l].damp, c.z) * broad, metres = make.layers[l].scan.metres;
+        for (int n = 0; n < 3; ++n) {
+            if (near[n].x > near[0].x + 0.45) {
+                break;
+            }
+            uint id = floatBitsToUint(near[n].w) & 0x7fffffu;
+            float turn = 6.2831853 * chance(id, 3u), co = cos(turn), si = sin(turn);
+            vec2 d = p - near[n].yz;
+            vec4 t = surfaceAt(make.layers[l].scan, (vec2(chance(id, 4u), chance(id, 5u)) + 4.0) * metres + vec2(d.x * co - d.y * si, d.x * si + d.y * co), cell);
+            float grain = clamp((t.w - make.layers[l].low) / make.layers[l].spread, -1.0, 6.0);
+            found[count] = vec4(t.rgb * wet, max(t.w - make.layers[l].low, 0.0) * make.layers[l].relief);
+            rank[count] = vec2(grain - 9.0 * (near[n].x - near[0].x) + 5.0 * log(share[l]), make.layers[l].rockColour);
+            best = max(best, rank[count].x);
+            ++count;
+        }
+    }
+    if (bare >= 0.02) {
+        vec4 t = surfaceAt(make.worn, p, cell);
+        vec3 tint = bandTint(land - make.dip[0] * p.x - make.dip[1] * p.y, 0.1 + cell);
+        found[count] = vec4(t.rgb * tint * broad, max(t.w + 0.02, 0.0));
+        rank[count] = vec2(2.0 + 5.0 * log(bare), dot(tint, vec3(0.2126, 0.7152, 0.0722)));
+        best = max(best, rank[count].x);
+        ++count;
+    }
+    vec4 sum = vec4(0.0);
+    float shade = 0.0, weights = 0.0;
+    for (int k = 0; k < count; ++k) {
+        float w = max(0.0, 1.0 - (best - rank[k].x) / kReach);
+        weights += w;
+        sum += w * found[k];
+        shade += w * rank[k].y;
+    }
+    sum /= weights;
+    return GroundPoint(sum.w + 0.05 * (1.0 + layers(p.x * 0.6, p.y * 0.6, 306u, 3)), sum.rgb, shade / weights);
+}
+
+#endif

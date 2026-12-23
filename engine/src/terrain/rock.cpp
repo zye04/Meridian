@@ -108,13 +108,25 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
                0.4f * std::min(std::abs(t.height) / 0.01f, 1.0f);
     }
   });
-  const size_t side = 2 * size_t{size_} + 1;
-  eyeCatching_.assign(side * side, 0.0);
-  for (size_t y = 0; y + 1 < side; ++y) {
+  constexpr size_t kSide = 2 * size_t{kLoud} + 1;
+  loud_.assign(kSide * kSide, 0.0f);
+  const size_t each = std::max(size_ / kLoud, 1u);
+  const auto coarse = [&](size_t x, size_t y) {
+    float sum = 0.0f;
+    for (size_t b = 0; b < each; ++b) {
+      for (size_t a = 0; a < each; ++a) {
+        sum += odd[(y % kLoud * each + b) * size_ + x % kLoud * each + a];
+      }
+    }
+    return sum / static_cast<float>(each * each);
+  };
+  std::vector<double> above(kSide, 0.0);
+  for (size_t y = 0; y + 1 < kSide; ++y) {
     double row = 0.0;
-    for (size_t x = 0; x + 1 < side; ++x) {
-      row += odd[(y % size_) * size_ + x % size_];
-      eyeCatching_[(y + 1) * side + x + 1] = eyeCatching_[y * side + x + 1] + row;
+    for (size_t x = 0; x + 1 < kSide; ++x) {
+      row += coarse(x, y);
+      above[x + 1] += row;
+      loud_[(y + 1) * kSide + x + 1] = static_cast<float>(above[x + 1]);
     }
   }
   worn_ = SurfaceLevels(std::move(texels), size_, metres_);
@@ -179,18 +191,26 @@ RockFace::Band RockFace::band(float bedHeight, float half) const {
   return {{static_cast<float>((b[0] - a[0]) * by), static_cast<float>((b[1] - a[1]) * by), static_cast<float>((b[2] - a[2]) * by)}, static_cast<float>((b[3] - a[3]) * by)};
 }
 
+std::vector<std::array<float, 8>> RockFace::bedTable() const {
+  std::vector<std::array<float, 8>> out;
+  for (const Bed &bed : beds_) {
+    out.push_back({bed.bottom, bed.thickness, bed.back, bed.thin ? 1.0f : 0.0f, bed.tint.x, bed.tint.y, bed.tint.z, 0.0f});
+  }
+  return out;
+}
+
 float RockFace::bedEdge(int bed, float x) const {
   const float thinner = std::min(beds_[bed].thickness, beds_[std::max(bed - 1, 0)].thickness), k = static_cast<float>(bed);
   return beds_[bed].bottom + 0.22f * thinner * noise(x * 0.33f, k * 7.3f, 21) + std::min(0.012f, 0.1f * thinner) * layers(x * 3.1f, k * 3.7f, 22, 4);
 }
 
 float RockFace::conspicuous(float u, float v, float width, float height) const {
-  const size_t side = 2 * size_t{size_} + 1, size = size_;
-  const float scale = static_cast<float>(size_) / metres_;
-  const size_t x = static_cast<size_t>(u * scale) % size, y = static_cast<size_t>(v * scale) % size;
-  const size_t w = std::clamp<size_t>(static_cast<size_t>(width * scale), 1, size), h = std::clamp<size_t>(static_cast<size_t>(height * scale), 1, size);
-  const double sum = eyeCatching_[(y + h) * side + x + w] - eyeCatching_[y * side + x + w] - eyeCatching_[(y + h) * side + x] + eyeCatching_[y * side + x];
-  return static_cast<float>(sum / (static_cast<double>(w) * static_cast<double>(h)));
+  constexpr uint32_t side = 2 * kLoud + 1;
+  constexpr auto size = static_cast<float>(kLoud);
+  const float scale = size / metres_;
+  const uint32_t x = static_cast<uint32_t>(u * scale) % kLoud, y = static_cast<uint32_t>(v * scale) % kLoud;
+  const uint32_t w = std::clamp(static_cast<uint32_t>(width * scale), 1u, kLoud), h = std::clamp(static_cast<uint32_t>(height * scale), 1u, kLoud);
+  return (loud_[(y + h) * side + x + w] - loud_[y * side + x + w] - loud_[(y + h) * side + x] + loud_[y * side + x]) / static_cast<float>(w * h);
 }
 
 RockPoint RockFace::at(float x, float y, Tilt tilt, float cell, Memory &memory) const {
@@ -351,7 +371,7 @@ RockPoint RockFace::at(float x, float y, Tilt tilt, float cell, Memory &memory) 
   // chance the calmest, by weights of chance too.
   if (memory.block != id || std::abs(memory.width - width) > 0.06f) {
     float best = 1e9f;
-    for (uint32_t c = 0; c < 14; ++c) {
+    for (uint32_t c = 0; c < 8; ++c) {
       const float u = chance(id, 21, c) * metres_, v = chance(id, 22, c) * metres_;
       const float loud = conspicuous(u, v, std::min(1.5f * apart, 1.6f), std::min(bed.thickness + 0.1f, 1.4f)) * (0.75f + 0.5f * chance(id, 23, c));
       if (loud < best) {
@@ -385,9 +405,9 @@ RockSheet::RockSheet(const Heightfield &land, const RockWall &wall, std::array<f
       const Vec3 p = middle + along * from(i) + out * (static_cast<float>(d) * kStep - kReach);
       profile[static_cast<size_t>(d)] = land.heightAt(p.x, p.z);
     }
-    for (int j = 0; j < kSamples; ++j) { // the outermost place as high as this
+    int d = kSteps; // the outermost place as high as y: the higher, the further back
+    for (int j = 0; j < kSamples; ++j) {
       const float y = middle.y + from(j);
-      int d = kSteps;
       while (d > 0 && profile[static_cast<size_t>(d)] < y) {
         --d;
       }
@@ -397,19 +417,30 @@ RockSheet::RockSheet(const Heightfield &land, const RockWall &wall, std::array<f
     }
   }
   const auto softened = [&](const std::vector<float> &from, float sigma) {
-    std::vector<float> a = from, b(from.size());
     const int reach = static_cast<int>(std::ceil(2.5f * sigma / kSpacing));
-    for (const bool up : {false, true}) {
+    std::vector<float> weights;
+    float sum = 0.0f;
+    for (int o = -reach; o <= reach; ++o) {
+      const float e = static_cast<float>(o) * kSpacing / sigma;
+      sum += weights.emplace_back(std::exp(-0.5f * e * e));
+    }
+    for (float &w : weights) {
+      w /= sum;
+    }
+    // Along the rows, written as columns; twice, and it lies as before.
+    std::vector<float> a = from, b(from.size()), row(static_cast<size_t>(kSamples + 2 * reach));
+    for (int pass = 0; pass < 2; ++pass) {
       for (int j = 0; j < kSamples; ++j) {
+        const float *line = &a[static_cast<size_t>(j) * kSamples];
+        for (int i = 0; i < kSamples + 2 * reach; ++i) {
+          row[static_cast<size_t>(i)] = line[std::clamp(i - reach, 0, kSamples - 1)];
+        }
         for (int i = 0; i < kSamples; ++i) {
-          float sum = 0.0f, weights = 0.0f;
-          for (int o = -reach; o <= reach; ++o) {
-            const int si = std::clamp(up ? i : i + o, 0, kSamples - 1), sj = std::clamp(up ? j + o : j, 0, kSamples - 1);
-            const float e = static_cast<float>(o) * kSpacing / sigma, w = std::exp(-0.5f * e * e);
-            sum += w * a[static_cast<size_t>(sj) * kSamples + si];
-            weights += w;
+          float value = 0.0f;
+          for (size_t o = 0; o < weights.size(); ++o) {
+            value += weights[o] * row[static_cast<size_t>(i) + o];
           }
-          b[static_cast<size_t>(j) * kSamples + i] = sum / weights;
+          b[static_cast<size_t>(i) * kSamples + j] = value;
         }
       }
       std::swap(a, b);
@@ -433,6 +464,14 @@ RockSheet::RockSheet(const Heightfield &land, const RockWall &wall, std::array<f
   for (size_t i = 0; i < points_.size(); ++i) {
     points_[i] = {shape[i], bare[i]};
   }
+}
+
+std::vector<uint32_t> RockSheet::texels() const {
+  std::vector<uint32_t> out;
+  for (const Point &p : points_) {
+    out.push_back(static_cast<uint32_t>(std::lround((std::clamp(p.depth, -64.0f, 64.0f) + 64.0f) / 128.0f * 4194303.0f)) << 10 | static_cast<uint32_t>(std::lround(clamp01(p.bare) * 1023.0f)));
+  }
+  return out;
 }
 
 RockSheet::Point RockSheet::at(float x, float y) const {

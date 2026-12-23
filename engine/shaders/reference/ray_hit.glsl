@@ -29,24 +29,17 @@ const uint kSeenMask = kShadowCasterMask | kFarFieldCasterMask;
 // The finest ground that matters to the ray, as a share of the way there; 0: all.
 float groundFinest = 0.0;
 
-// What the ground speed test's triangles are: ground takes the terrain's material, its
-// own normal left in `tangent`; anything on it a plain material, and in
-// `objectPosition` how far it moved since last frame.
-bool groundIsMesh() {
-    return (pc.scene.radiance.on & 2u) != 0u;
-}
-
-// Colour, shade (w) and direction between the four texels around `at`, rows of `row`,
+// Colour, shade (w) and direction between the four texels around `at` in a picture of `size`,
 // wrapping if asked; `first`: where the picture begins.
-void rockTexel(uvec2 list, uint first, uint row, vec2 at, bool wraps, out vec4 colour, out vec3 normal) {
+void rockTexel(uvec2 list, uint first, uvec2 size, vec2 at, bool wraps, out vec4 colour, out vec3 normal) {
     ivec2 corner = ivec2(floor(at));
     vec2 f = at - vec2(corner);
     colour = vec4(0.0);
     normal = vec3(0.0);
     for (int k = 0; k < 4; ++k) {
         ivec2 place = corner + ivec2(k & 1, k >> 1);
-        place = wraps ? place & int(row - 1u) : clamp(place, ivec2(0), ivec2(row - 1u));
-        RockTexel texel = RockTexels(list).texels[first + uint(place.y) * row + uint(place.x)];
+        place = wraps ? place & ivec2(size - 1u) : clamp(place, ivec2(0), ivec2(size) - 1);
+        RockTexel texel = RockTexels(list).texels[first + uint(place.y) * size.x + uint(place.x)];
         float weight = ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y);
         vec4 c = unpackUnorm4x8(texel.colour);
         colour += weight * vec4(c.rgb * c.rgb, 2.0 * c.a);
@@ -56,8 +49,7 @@ void rockTexel(uvec2 list, uint first, uint row, vec2 at, bool wraps, out vec4 c
 
 // Rock at `local`, from its tile's place; `normal`: the triangles' own, then the surface's.
 // Fronts take the tile's texels, sides the scan as seen from the side.
-void rockHit(RockTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
-    const uint kTexels = 257u; // must match kRockTileTexels
+void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
     bool level = tile.along.x > 1.5;
     vec3 along = level ? vec3(1.0, 0.0, 0.0) : vec3(tile.along.x, 0.0, tile.along.y);
     vec3 above = level ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
@@ -66,25 +58,26 @@ void rockHit(RockTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
     vec3 n = vec3(dot(normal, along), dot(normal, above), dot(normal, forward));
     vec4 front;
     vec3 frontNormal;
-    rockTexel(uvec2(tile.texels), 0u, kTexels, at.xy / tile.corner.w, false, front, frontNormal);
+    rockTexel(uvec2(tile.texels), 0u, uvec2(tile.size & 0xffffu, tile.size >> 16u),
+              at.xy / tile.step - vec2(tile.first & 0xffffu, tile.first >> 16u), false, front, frontNormal);
     colour = front.rgb;
-    // sideShare() and sideWear() in rock_tiles.cpp
+    // sideShare() and sideWear() in land_tiles.cpp
     float side = front.a < 0.02 ? 1.0 : smoothstep(0.35, 0.65, n.z);
     if (side == 1.0) {
         normal = normalize(frontNormal);
         return;
     }
-    vec3 place = tile.corner.xyz + at;
+    vec3 place = vec3(tile.corner[0], tile.corner[1], tile.corner[2]) + at;
     bool across = abs(n.x) > abs(n.y);
     vec2 uv = across ? vec2(place.z + 0.7 * place.x, -place.y) : vec2(place.x, place.z + 0.7 * place.y);
     if (level) {
         uv = across ? vec2(place.y + 0.7 * place.x, -place.z) : vec2(place.x + 0.7 * place.y, -place.z);
     }
-    uint halved = uint(log2(max(tile.corner.w * float(tile.wearSize) / tile.wearMetres, 1.0)) + 0.5);
+    uint halved = uint(log2(max(tile.step * float(tile.wearSize) / tile.wearMetres, 1.0)) + 0.5);
     uint row = max(tile.wearSize >> halved, 4u);
     vec4 worn;
     vec3 grain;
-    rockTexel(uvec2(tile.wear), (tile.wearSize * tile.wearSize - row * row) / 3u * 4u, row, uv / tile.wearMetres * float(row) - 0.5, true, worn, grain);
+    rockTexel(uvec2(tile.wear), (tile.wearSize * tile.wearSize - row * row) / 3u * 4u, uvec2(row), uv / tile.wearMetres * float(row) - 0.5, true, worn, grain);
     vec3 u = across ? (level ? above : forward) : along, v = level ? -forward : across ? -above : forward;
     u -= normal * dot(normal, u);
     v -= normal * dot(normal, v);
@@ -93,57 +86,33 @@ void rockHit(RockTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
     normal = normalize(mix(sideNormal, normalize(frontNormal), side));
 }
 
-void groundHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
-    GroundPiece piece = pc.scene.radiance.ground.pieces
-                            [rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kGroundBase];
+// A tile of the land: its material is plain, `tint` its colour.
+void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
+    LandTile tile = pc.scene.radiance.ground.tiles[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase];
     uint first = 3u * rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
-    uvec3 at = uvec3(piece.indices.indices[first], piece.indices.indices[first + 1u],
-                     piece.indices.indices[first + 2u]);
+    LandVertex v0 = tile.vertices.vertices[tile.indices.indices[first]];
+    LandVertex v1 = tile.vertices.vertices[tile.indices.indices[first + 1u]];
+    LandVertex v2 = tile.vertices.vertices[tile.indices.indices[first + 2u]];
     vec2 b = rayQueryGetIntersectionBarycentricsEXT(query, true);
-    vec3 w = vec3(1.0 - b.x - b.y, b);
-    mat3 toWorld = mat3(rayQueryGetIntersectionObjectToWorldEXT(query, true)); // turned, not scaled
-    GroundVertex v0 = piece.vertices.vertices[at.x];
-    GroundVertex v1 = piece.vertices.vertices[at.y];
-    GroundVertex v2 = piece.vertices.vertices[at.z];
-    vec3 normal = normalize(toWorld * (w.x * fromOctahedral(unpackSnorm2x16(v0.normal)) +
-                                       w.y * fromOctahedral(unpackSnorm2x16(v1.normal)) +
-                                       w.z * fromOctahedral(unpackSnorm2x16(v2.normal))));
     hit.position = origin + direction * hit.t;
     hit.uv = vec2(0.0);
     hit.tangent = vec4(0.0);
-    hit.tint = vec3(1.0);
     hit.height = 0.0;
     hit.uvPerMetre = 0.0;
     hit.part = 0u;
     hit.objectPosition = vec3(0.0);
-    hit.materialIndex = piece.material;
-    if (piece.kind == 0u) {
-        hit.terrain = true;
-        hit.position.y += curvatureDrop(pc.scene, hit.position - pc.scene.cameraPosition);
-        hit.geometricNormal = vec3(0.0, 1.0, 0.0);
-        hit.normal = hit.geometricNormal;
-        hit.tangent = vec4(normal, 1.0);
-        hit.instance = 0u;
-        return;
-    }
+    hit.materialIndex = tile.material;
     hit.instance = kPatchInstance;
-    hit.geometricNormal = normalize(toWorld * cross(v1.position - v0.position, v2.position - v0.position));
-    hit.normal = normal;
-    if (piece.kind == 2u) {
-        vec3 place = vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]);
-        rockHit(RockTile(uvec2(piece.before)), hit.position - place, hit.normal, hit.tint);
-    }
+    // Tiles are moved, not turned.
+    hit.geometricNormal = normalize(cross(v1.position - v0.position, v2.position - v0.position));
+    hit.normal = normalize((1.0 - b.x - b.y) * fromOctahedral(unpackSnorm2x16(v0.normal)) +
+                           b.x * fromOctahedral(unpackSnorm2x16(v1.normal)) + b.y * fromOctahedral(unpackSnorm2x16(v2.normal)));
+    rockHit(tile, hit.position - vec3(rayQueryGetIntersectionObjectToWorldEXT(query, true)[3]), hit.normal, hit.tint);
     if (dot(hit.geometricNormal, direction) > 0.0) {
         hit.geometricNormal = -hit.geometricNormal;
     }
     if (dot(hit.normal, hit.geometricNormal) < 0.0) {
         hit.normal = -hit.normal;
-    }
-    if (piece.kind == 1u && uvec2(piece.before) != uvec2(piece.vertices)) {
-        vec3 now = w.x * v0.position + w.y * v1.position + w.z * v2.position;
-        vec3 then = w.x * piece.before.vertices[at.x].position + w.y * piece.before.vertices[at.y].position +
-                    w.z * piece.before.vertices[at.z].position;
-        hit.objectPosition = toWorld * (now - then);
     }
 }
 
@@ -166,7 +135,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     bool object = rayQueryGetIntersectionTypeEXT(query, true) !=
                   gl_RayQueryCommittedIntersectionNoneEXT;
     float objectT = object ? rayQueryGetIntersectionTEXT(query, true) : tMax;
-    float terrainT = groundIsMesh() ? -1.0 : terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
+    float terrainT = terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
     if (terrainT >= 0.0 && terrainT < objectT) {
         hit.hit = true;
         hit.terrain = true;
@@ -193,10 +162,10 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     if (!object) {
         return hit;
     }
-    if (rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) >= kGroundBase) {
+    if (rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) >= kLandBase) {
         hit.hit = true;
         hit.t = objectT;
-        groundHit(query, origin, direction, hit);
+        landHit(query, origin, direction, hit);
         return hit;
     }
     HitTriangle triangle =

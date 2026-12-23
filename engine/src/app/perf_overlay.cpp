@@ -102,7 +102,24 @@ void PerfOverlay::addFrame(float frameMs, const Renderer &renderer) {
     window_.pop_front();
   }
   if (recording_) {
-    recordRow(frameMs, cpuMs, gpuMs, passes);
+    // How the land near the eye keeps up goes behind the passes' times.
+    std::vector<PassTime> columns(passes.begin(), passes.end());
+    const LandStats land = renderer.landStats();
+    if (land.tiles > 0 || land.waiting > 0) {
+      columns.push_back({"land missing", static_cast<float>(land.waiting)});
+      columns.push_back({"land too coarse", land.worst});
+      columns.push_back({"land bare", static_cast<float>(land.bare)});
+      columns.push_back({"land texels full", land.filled[0]});
+      columns.push_back({"land geometry full", land.filled[1]});
+      columns.push_back({"land structures full", land.filled[2]});
+      columns.push_back({"land tiles", static_cast<float>(land.tiles)});
+      columns.push_back({"land triangles (M)", static_cast<float>(land.triangles) * 1e-6f});
+      columns.push_back({"land made", static_cast<float>(land.made)});
+      columns.push_back({"land MiB", land.usedMb});
+      columns.push_back({"land coarser", land.coarser});
+      columns.push_back({"land cpu ms", land.cpuMs});
+    }
+    recordRow(frameMs, cpuMs, gpuMs, columns);
   }
   lastFrameMs_ = frameMs;
   lastCpuMs_ = cpuMs;

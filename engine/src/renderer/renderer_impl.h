@@ -7,7 +7,7 @@
 #include "vulkan_util.h"
 
 #include <unordered_map>
-#include <meridian/terrain/rock_tiles.h>
+#include <meridian/terrain/land_tiles.h>
 #include <meridian/geometry/moving_parts.h>
 #include <meridian/lighting/global_illumination.h>
 #include <meridian/placement/placement.h>
@@ -27,7 +27,6 @@
 #include <functional>
 #include <future>
 #include <filesystem>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -35,6 +34,8 @@
 #include <vector>
 
 namespace meridian {
+
+struct LandStream; // renderer_land.cpp
 
 struct Renderer::Impl {
   GLFWwindow *window = nullptr;
@@ -1070,89 +1071,15 @@ struct Renderer::Impl {
   Buffer moving, movingParts, movingPlants, movingGeometries, movingIndices, movingRecords,
       movingCounter;
   std::vector<Buffer> partBlasBuffers;
-  // The ground speed test (renderer_ground_test.cpp).
-  struct GroundTest {
-    enum Section : uint32_t { Coarse, Fine, Pieces, Clumps, Still, Moving, Rock, Land, kSections };
-    // RendererSettings::groundTestParts, one bit each: the ground as triangles, coarse
-    // or fine; stones and twigs; grass; its nearest blades in the wind.
-    enum Part : uint32_t { kCoarse = 1, kFine = 2, kPieces = 4, kGrass = 8, kWind = 16, kRemake = 32, kGrey = 64, kRock = 128, kLand = 256 };
-    static constexpr uint32_t kSpeedTest = 63; // the parts that stand for ground, not show it
-    uint32_t parts = 0;
-    uint32_t made = 0; // the parts there is something built for
-    bool on = false;    // this frame: asked for, and paths are traced
-    bool built = false;
-    bool posed = false; // both poses hold a frame's blades
-    uint32_t pose = 0;
-    Vec3 middle;
-    float rockAngle = 0.002f; // a cell of rock's size over its distance
-    std::array<uint32_t, 3> materials{}; // grass, stone, rock (its tiles colour it); 0: not made yet
-    struct Range {
-      uint32_t first = 0, count = 0;
-    };
-    std::array<Range, kSections> sections{};
-    struct MovingMesh {
-      VkDeviceAddress vertices, indices;
-      uint32_t vertexCount, triangles;
-      VkAccelerationStructureKHR blas;
-    };
-    std::vector<MovingMesh> moving;
-    std::vector<GpuGroundPiece> movingPieces;
-    uint32_t firstMovingPiece = 0, movingVertices = 0;
-    std::vector<VkDeviceSize> updateScratchOffsets;
-    VkDeviceSize updateScratchBytes = 0;
-    // As many blocks as a run at 5 m/s would newly need in a frame, built again and
-    // again beside the ones that are seen: what new ground costs.
-    std::vector<MovingMesh> remade;
-    Buffer remadeScratch;
-    std::vector<VkDeviceSize> remadeOffsets;
-    // `buffers` owns them all.
-    std::vector<Buffer> buffers;
-    Buffer rest, blades, records, pieces, updateScratch;
-    std::array<Buffer, 2> poses;
-    std::vector<VkAccelerationStructureKHR> structures;
-    VkMicromapEXT opacity = VK_NULL_HANDLE;
-    VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkPipeline pipeline = VK_NULL_HANDLE;
-    bool shows(Section s) const {
-      if (!on) {
-        return false;
-      }
-      switch (s) {
-      case Coarse: return (parts & kCoarse) != 0 && (parts & kFine) == 0;
-      case Fine: return (parts & kFine) != 0;
-      case Pieces: return (parts & kPieces) != 0;
-      case Clumps: return (parts & kGrass) != 0;
-      case Still: return (parts & kGrass) != 0 && (parts & kWind) == 0;
-      case Moving: return (parts & kGrass) != 0 && (parts & kWind) != 0;
-      case Rock: return (parts & kRock) != 0;
-      case Land: return (parts & kLand) != 0;
-      default: return false;
-      }
-    }
-  };
-  GroundTest groundTest;
-  // What setGroundCover() named (terrain/ground_cover.h), made ready once: the rock, its
-  // walls as they are needed, and the ground.
-  std::filesystem::path groundCover;
-  std::map<RockWall, std::unique_ptr<TileSource>> rockWalls;
-  std::unique_ptr<GroundCover> cover;
-  std::unique_ptr<TileSource> groundSource;
-  Buffer landLook, landColours, landBands; // the cover from afar
-  // Where the camera has stood still since, and what the rock's tiles were made for.
-  Vec3 restedAt;
-  double restedFor = 0.0;
-  std::vector<const TileSource *> wallsAround(Vec3 camera);
-  void prepareGround();
-  void destroyLand();
-  bool rockWantsRemaking(Vec3 camera, double seconds);
-  double groundTestSeconds = 0.0;
-  bool opacityMaps = false; // the device has VK_EXT_opacity_micromap
-  void buildGroundTest(Vec3 camera, double radius); // the planet's, m
-  void destroyGroundTest();
-  std::array<uint32_t, 3> materials3() const;
-  void recordGroundWind(VkCommandBuffer cmd, double seconds);
-  void recordGroundRemake(VkCommandBuffer cmd);
-  uint32_t copyGroundRecords(VkCommandBuffer cmd, uint32_t behind);
+  // The land near the eye, made as it is needed (renderer_land.cpp).
+  std::shared_ptr<LandStream> land;
+  LandSettings landSettings;
+  bool landOn = false; // this frame
+  bool beginLand(GpuRadianceCache &scene, uint32_t rockMaterial);
+  void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera);
+  uint32_t copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind);
+  VkDeviceAddress structureAddress(VkAccelerationStructureKHR handle) const;
+  uint32_t rockMaterial = 0; // plain; the land's tiles colour it; 0: not made yet
   std::vector<VkAccelerationStructureKHR> partBlas;
   VkPipelineLayout movingLayout = VK_NULL_HANDLE;
   VkPipeline movingSelect = VK_NULL_HANDLE, movingPose = VK_NULL_HANDLE;

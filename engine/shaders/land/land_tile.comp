@@ -1,0 +1,155 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+// Tiles of the land, one a job (renderer_land.cpp). First every point's depth and colour,
+// into scratch memory, and the depths at the triangles' corners for the CPU, which lays the
+// net of triangles over them (rock_tiles.h). Then, once there is a place for them (FINISH),
+// the texels: colour, and direction from the depths around.
+layout(set = 0, binding = 1) uniform sampler2D textures[];
+#include "land_make.glsl"
+
+layout(local_size_x = 8, local_size_y = 8) in;
+
+const int kCells = 64, kEach = 4, kTexels = kCells * kEach + 1, kNetAround = 3; // must match rock_tiles.h
+const int kAround = kEach * kNetAround, kWide = kTexels + 2 * kAround, kCorners = kCells + 2 * kNetAround + 1;
+
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Scratch { vec2 v[]; }; // depth, colour's bits
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Corners { float v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 8) writeonly buffer Texels { uvec2 v[]; };
+
+struct Job { // must match GpuLandJob
+    uvec2 scratch;
+    uvec2 corners;
+    uvec2 texels;
+    uvec2 sheet; // Uints; 0: the ground
+    float x, y;  // its lower corner on its plane
+    float cell;
+    float start; // where along the endless wall x is 0
+    float middle[3];
+    float along[2]; // x and z
+    uint first;     // the kept texels: the first one's column | row << 16
+    uint size;      // and how many: columns | rows << 16
+    uint spare;
+};
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Jobs { Job jobs[]; };
+layout(push_constant) uniform Constants {
+    uvec2 make;
+    uvec2 jobs;
+} pc;
+
+const float kForward = 1.5, kSunk = 2.5, kLeastBare = 0.02; // must match rock_tiles.cpp
+const float kSheetSize = 65.536, kSheetSpacing = 0.512;     // RockWall, RockSheet
+const int kSheetAround = 14, kSheetSamples = int(kSheetSize / kSheetSpacing + 0.5) + 2 * kSheetAround + 1;
+
+vec2 sheetAt(uvec2 sheet, vec2 p) { // depth, how bare
+    vec2 at = clamp((p + 0.5 * kSheetSize) / kSheetSpacing + float(kSheetAround), vec2(1.0), vec2(float(kSheetSamples) - 2.001));
+    ivec2 corner = ivec2(at);
+    vec2 f = at - vec2(corner), sum = vec2(0.0);
+    vec4 wx = splineWeights(f.x), wy = splineWeights(f.y);
+    for (int j = 0; j < 4; ++j) {
+        for (int i = 0; i < 4; ++i) {
+            uint t = Uints(sheet).v[uint((corner.y + j - 1) * kSheetSamples + corner.x + i - 1)];
+            sum += wx[i] * wy[j] * vec2(float(t >> 10u) * (128.0 / 4194303.0) - 64.0, float(t & 1023u) / 1023.0);
+        }
+    }
+    return sum;
+}
+
+uint packColour(vec3 colour, float shade) { return packUnorm4x8(vec4(sqrt(max(colour, vec3(0.0))), 0.5 * shade)); }
+
+#ifndef FINISH
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy) - kAround;
+    if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(kWide)))) {
+        return;
+    }
+    bool corner = ((p.x | p.y) & (kEach - 1)) == 0;
+    if (!corner && (min(p.x, p.y) < -1 || max(p.x, p.y) > kTexels)) {
+        return; // around the tile only the triangles' corners are asked for
+    }
+    make = LandMake(pc.make);
+    Job job = Jobs(pc.jobs).jobs[gl_WorkGroupID.z];
+    float cell = job.cell / float(kEach), depth, bare = 1.0, shade;
+    vec2 at = vec2(job.x, job.y) + vec2(p) * cell;
+    vec3 colour;
+    if (job.sheet == uvec2(0u)) {
+        vec2 xz = vec2(at.x, -at.y);
+        float land = landAt(xz);
+        GroundPoint ground = groundAt(xz, land, cell);
+        depth = land + ground.height;
+        colour = ground.colour;
+        shade = ground.shade;
+    } else {
+        vec2 land = sheetAt(job.sheet, at);
+        depth = land.x - kSunk;
+        bare = land.y;
+        colour = vec3(make.mean[0], make.mean[1], make.mean[2]);
+        shade = 1.0;
+        if (bare > 0.001) {
+            vec2 along = vec2(job.along[0], job.along[1]), forward = vec2(-along.y, along.x), dip = vec2(make.dip[0], make.dip[1]);
+            vec2 there = vec2(job.middle[0], job.middle[2]) + along * at.x + forward * land.x;
+            vec2 tilt;
+            tilt.x = dot(dip, along);
+            tilt.y = dot(dip, there) - tilt.x * (job.start + at.x);
+            RockPoint rock = rockAt(job.start + at.x, job.middle[1] + at.y, tilt, cell);
+            float back = 1.35 + rock.depth, held = back > 0.2 ? rock.depth : -1.15 - 0.2 * exp(5.0 * back - 1.0);
+            depth += bare * (kSunk + kForward + held);
+            colour = rock.colour;
+            shade = rock.shade;
+        }
+    }
+    int k = int(gl_GlobalInvocationID.y) * kWide + int(gl_GlobalInvocationID.x);
+    Scratch(job.scratch).v[k] = vec2(depth, uintBitsToFloat(packColour(colour, shade)));
+    if (corner) {
+        ivec2 c = p / kEach + kNetAround;
+        Corners(job.corners).v[c.y * kCorners + c.x] = bare > kLeastBare ? depth : -1e9;
+        if (p == ivec2(kTexels / 2)) {
+            Corners(job.corners).v[kCorners * kCorners] = shade;
+        }
+    }
+}
+#else
+float slope(float before, float here, float after, float cell, float whole, bool plain) {
+    float a = (here - before) / cell, b = (after - here) / cell, middle = 0.5 * (a + b);
+    if (plain) {
+        return middle;
+    }
+    // Beside a step that has triangles of its own the direction comes from the side that is
+    // no step; smaller ones are only seen in it.
+    float weightA = 1.0 / (0.1 + a * a * a * a), weightB = 1.0 / (0.1 + b * b * b * b);
+    float cells = max(abs(a), abs(b)) * cell / whole;
+    return mix(middle, (a * weightA + b * weightB) / (weightA + weightB), clamp(cells - 1.0, 0.0, 1.0));
+}
+
+vec2 octahedral(vec3 n) {
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    return n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+}
+
+void main() {
+    Job job = Jobs(pc.jobs).jobs[gl_WorkGroupID.z];
+    ivec2 size = ivec2(job.size & 0xffffu, job.size >> 16u), p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, size))) {
+        return;
+    }
+    ivec2 at = p + ivec2(job.first & 0xffffu, job.first >> 16u) + kAround;
+    Scratch scratch = Scratch(job.scratch);
+    int k = at.y * kWide + at.x;
+    vec2 here = scratch.v[k];
+    uint colour = floatBitsToUint(here.y);
+    bool plain = colour >> 24u == 0u; // its sides are no surface of their own
+    float cell = job.cell / float(kEach);
+    float dx = slope(scratch.v[k - 1].x, here.x, scratch.v[k + 1].x, cell, job.cell, plain);
+    float dy = slope(scratch.v[k - kWide].x, here.x, scratch.v[k + kWide].x, cell, job.cell, plain);
+    vec3 normal;
+    if (job.sheet == uvec2(0u)) { // along x, against z, out of the ground
+        normal = vec3(-dx, 1.0, dy);
+    } else {
+        vec3 along = vec3(job.along[0], 0.0, job.along[1]);
+        normal = vec3(-along.z, 0.0, along.x) - along * dx - vec3(0.0, dy, 0.0);
+    }
+    Texels(job.texels).v[p.y * size.x + p.x] = uvec2(colour, packSnorm2x16(octahedral(normalize(normal))));
+}
+#endif

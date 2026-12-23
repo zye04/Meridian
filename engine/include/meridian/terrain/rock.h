@@ -76,6 +76,12 @@ public:
   };
   Band band(float bedHeight, float half) const;
   std::array<float, 2> dip() const { return recipe_.dip; }
+  // For land_make.glsl: the recipe, 8 floats a bed (bottom, thickness, back, thin, tint, 0),
+  // and the table of what catches the eye.
+  const RockRecipe &recipe() const { return recipe_; }
+  std::vector<std::array<float, 8>> bedTable() const;
+  const std::vector<float> &loudTable() const { return loud_; }
+  static constexpr uint32_t loudSize() { return kLoud; }
   float bottom() const { return beds_.front().bottom; }
   float top() const { return beds_.back().bottom + beds_.back().thickness; }
   Vec3 meanColour() const { return mean_; }
@@ -96,7 +102,8 @@ private:
   float metres_ = 1.0f;
   Vec3 mean_;
   SurfaceLevels worn_;
-  std::vector<double> eyeCatching_;               // summed over a table of 2 x 2 squares
+  static constexpr uint32_t kLoud = 256;
+  std::vector<float> loud_; // what catches the eye in it, summed over a table of 2 x 2 squares
   std::vector<Bed> beds_;
   std::vector<std::array<double, 4>> bandSums_; // up to each bed's bottom: thickness times tint, times back
 };
@@ -123,6 +130,9 @@ public:
     float depth, bare;
   };
   Point at(float x, float y) const; // from the wall's middle
+  // For land_tile.comp: depth in 22 bits from -64 to 64 m, how bare in 10.
+  std::vector<uint32_t> texels() const;
+  static constexpr uint32_t texelCount() { return static_cast<uint32_t>(kSamples) * kSamples; }
 
   Vec3 middle, along, out; // `along` x up = `out`
 

@@ -225,10 +225,11 @@ streamed.** Then: whole mountains instead of one stand, colour against measured 
 rock meets land, finer cracks as beads up close, 2 GB at arm's length. Benchmarks in motion wait for streaming.
 
 ## The valley in its materials, first version (2026-12-23)
-`ground-test.parts` 384 (128 rock, 256 ground). Look at it with
+(At that time `ground-test.parts` 384; now it is on by itself where a terrain has a `.ground.json`: `land.on`.)
+Look at it with
 
     ./play.sh --terrain assets/terrain/maroon-bells-1.height --placement off --path-tracing on \
-      --dlss-mode quality --weather fair --sun 0.87 0.47 -0.12 --set ground-test.parts=384 \
+      --dlss-mode quality --weather fair --sun 0.87 0.47 -0.12 \
       --camera -1378.5 1796.9 -12.7 -1.115 0.342
 
 - **Causes** (`terrain/ground_cover.h`), from the land alone, for 8 x 8 km: how steep it is, where
@@ -255,6 +256,40 @@ Not good yet: some 30 s to make it at the foot of a cliff, the picture stopped m
 streamed); no plants, so gentle land looks like desert; no loose stones and boulders as pieces of their own; scree is
 flat in the middle distance; beyond 380 m rock is only shaded, and the change may show in motion;
 colour only judged by eye.
+
+## Made while playing (2026-12-23, night)
+The owner: having to wait 10 to 15 seconds for full quality makes no sense, in play or in debug views. The
+speed test is gone; rock and ground have a system of their own (`renderer_land.cpp`, `shaders/land/`).
+
+- Ground and walls are quadtrees of tiles that halve toward the eye. The GPU makes a tile's points; its
+  corner depths come back two frames later; threads beside the frame lay the net of triangles; the
+  GPU gets them, the texels and a structure, which later shrinks. **Nothing waits.** Until a tile is there its
+  parent is shown, before that the land as from afar. What was made is kept while there is room.
+- The CPU's version of the recipe stays, as the yardstick: `land.check` compares both. They differ by 0.12 mm
+  in the middle and 1.2 mm at 99 of 100 places: what 32-bit numbers can say 1800 m up.
+- `land.wait` makes everything before each picture, for captures.
+
+A route at the foot of the cliff, every frame, Quality, 2560 x 1440 (walk 1.5 m/s, run 6 to 7, a full turn in
+4 s, jumps of 1.8 km, flight at 20 m/s):
+
+| | mean ms | slowest frame | GPU for new land | sharp again after |
+|---|---|---|---|---|
+| walk | 9.7 | 15.3 | 0.5 | |
+| run | 9.9 | 13.7 | 0.7 | |
+| turn | 10.2 | 14.3 | 1.0 | |
+| jump away | 8.6 | 12.0 | 0.1 | 0.2 s |
+| jump back | 9.7 | 15.8 | 0.8 | about 1.4 s |
+| fly | 8.7 | 12.7 | 0.4 | |
+
+Before: some 30 s, the picture stopped. 2000 to 3500 tiles a second.
+
+**Not for one machine** (owner, 2026-12-23). Memory: a fifth of what the GPU has, or `land.memory`; when it is
+full the longest unused goes, then everything gets coarser. Time: measured per tile, `land.budget`. Threads: half
+of those there are, behind the frame's. No extension beyond plain ray queries. Tried with 1 GB and four
+threads: no frame over 24 ms, but up to three times too coarse; a third of that gigabyte is maps
+and scans that don't change. On other makers' cards nothing has been tried.
+
+Open: whether changes of fineness can be seen in motion; a turn shows bare spots for a moment; the smallest cards.
 
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.

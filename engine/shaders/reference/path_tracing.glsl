@@ -21,7 +21,7 @@ const uint kReferenceWhite = 2u;
 const uint kReferenceLeaf = 3u;
 const uint kReferenceSun = 4u;
 const float kRayLength = 1.0e6;
-// The ground in plain grey, to judge its shape (RendererSettings::groundTestParts).
+// The ground in plain grey, to judge its shape (LandSettings::grey).
 const uint kGreyTerrain = 2u;
 const vec3 kGreyGround = vec3(0.3);
 // Terrain in what its own causes laid on it (ground_cover.h).
@@ -171,9 +171,6 @@ Surface hitSurface(RayHit hit, vec3 direction) {
         } else {
             ground = pc.scene.terrain.enabled != 0u ? terrainSurface(normal) : proceduralTerrain(normal);
         }
-        if (hit.tangent.w != 0.0) { // the ground speed test's: the triangles' relief on top
-            ground.normal = normalize(ground.normal + hit.tangent.xyz - normal);
-        }
         return ground;
     }
     Material material = pc.scene.materials.materials[hit.materialIndex];
@@ -298,7 +295,7 @@ float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
     if (ground >= 0.0) {
         return ground;
     }
-    return !groundIsMesh() && terrainOccludes(pc.scene, origin, direction, kShadowRayLength) ? 0.0 : 1.0;
+    return terrainOccludes(pc.scene, origin, direction, kShadowRayLength) ? 0.0 : 1.0;
 }
 
 // Sun irradiance at `world` relative to the sun's illuminance: atmosphere
@@ -521,7 +518,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             break;
         }
 #ifdef SURFACE_FRAGMENT
-        if (bounce > 0u && (pc.scene.radiance.on & 1u) != 0u) {
+        if (bounce > 0u && pc.scene.radiance.on != 0u) {
             vec3 known;
             if (rememberedLight(hit, pathCone.spread, random2(pixel, 1u + bounce * 4u), true, known)) {
                 radiance += throughput * known;

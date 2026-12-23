@@ -76,13 +76,18 @@ public:
   uint32_t farHeight() const { return height_; }
   float farSpacing() const { return spacing_; }
 
-private:
+  // For land_make.glsl: steepness (10 bits, of 90 degrees), debris and water (11 each), laid
+  // out as farColours().
+  std::vector<uint32_t> causeTexels() const;
   struct Layer {
     GroundLayer recipe;
     SurfaceLevels scan;
     Vec3 mean;
     float low, spread; // of its heights, m
   };
+  const std::vector<Layer> &made() const { return layers_; }
+
+private:
   static constexpr size_t kMost = 8;
   // How much of the ground each layer has, rock last. Sums to 1.
   std::array<float, kMost + 1> shares(const Causes &causes, float x, float z) const;

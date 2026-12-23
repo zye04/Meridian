@@ -95,16 +95,34 @@ void registerRendererSettings(Registry &r) {
       &S::pathMemory);
 
   add(r,
-      {.key = "ground-test.parts",
-       .doc = "A speed test, while path tracing: what is on the ground around where it was first "
-              "asked for. A sum of 1 ground as triangles, 2 as four times as many, 4 stones and "
-              "twigs, 8 grass, 16 its nearest blades in the wind, 32 builds each frame as much ground as "
-              "a run at 5 m/s newly nears, unseen, 64 the ground in plain grey, to judge its "
-              "shape, 128 bare rock as real relief wherever the land is steep; it "
-              "sharpens around the camera when that rests, 256 the ground in what its .ground.json "
-              "lays on it, near as relief too. 0: off.",
-       .range = Range{0, 511}},
-      &S::groundTestParts);
+      {.key = "land.on",
+       .doc = "Where the terrain has a .ground.json: rock and ground as real relief near the eye and in "
+              "their own colours far away, while path tracing."},
+      &S::land, &LandSettings::on);
+  add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
+  add(r,
+      {.key = "land.wait",
+       .doc = "Each frame waits until all of the land near the eye is made: for pictures, not for "
+              "playing."},
+      &S::land, &LandSettings::wait);
+  add(r,
+      {.key = "land.check",
+       .doc = "Compares the land the GPU makes with what the CPU makes of the same recipe, and prints "
+              "how far they are apart when the terrain is let go. Slow."},
+      &S::land, &LandSettings::check);
+  add(r,
+      {.key = "land.budget",
+       .doc = "GPU milliseconds a frame for making land that is newly near; three times as many while "
+              "much of what is in view is missing.",
+       .range = Range{0.2, 20}},
+      &S::land, &LandSettings::budgetMs);
+  add(r,
+      {.key = "land.memory",
+       .doc = "MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for "
+              "longest goes; if all is needed, everything gets a little coarser. 0: a fifth of what "
+              "the GPU has. Read when a terrain is loaded.",
+       .range = Range{0, 32768}},
+      &S::land, &LandSettings::memoryMb);
 
   add(r,
       {.key = "wind.plants", .doc = "Plants move in the wind while path tracing."},

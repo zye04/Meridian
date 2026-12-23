@@ -183,7 +183,8 @@ std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, f
 }
 
 GroundPoint GroundCover::at(float x, float z, float altitude, float cell) const {
-  const Causes c = causes(x, z);
+  Causes c = causes(x, z);
+  c.altitude = altitude;
   const std::array<float, kMost + 1> share = shares(c, x, z);
   struct Candidate {
     float score, height, shade;
@@ -208,7 +209,7 @@ GroundPoint GroundCover::at(float x, float z, float altitude, float cell) const 
     std::array<Piece, 3> near;
     for (int b = -1; b <= 1; ++b) {
       for (int a = -1; a <= 1; ++a) {
-        const uint32_t id = mixKeys(static_cast<uint32_t>(i + a), static_cast<uint32_t>(j + b), 313 + static_cast<uint32_t>(seed));
+        const uint32_t id = mixKeys(static_cast<uint32_t>(i + a), static_cast<uint32_t>(j + b), 313 + static_cast<uint32_t>(seed)); // land_make.glsl keeps 23 bits of it
         Piece p{0, (static_cast<float>(i + a) + 0.15f + 0.7f * chance(id, 1)) * size, (static_cast<float>(j + b) + 0.15f + 0.7f * chance(id, 2)) * size, id};
         p.away = std::hypot(wx - p.x, wz - p.z) / size;
         for (Piece &n : near) {
@@ -223,8 +224,9 @@ GroundPoint GroundCover::at(float x, float z, float altitude, float cell) const 
       if (p.away > near[0].away + 0.45f) {
         continue; // no grain is high enough to win from there
       }
-      const float turn = 6.2831853f * chance(p.id, 3), co = std::cos(turn), si = std::sin(turn), dx = x - p.x, dz = z - p.z;
-      const SurfaceTexel t = layer.scan.at((chance(p.id, 4) + 4.0f) * layer.scan.metres() + dx * co - dz * si, (chance(p.id, 5) + 4.0f) * layer.scan.metres() + dx * si + dz * co, cell);
+      const uint32_t id = p.id & 0x7fffffu;
+      const float turn = 6.2831853f * chance(id, 3), co = std::cos(turn), si = std::sin(turn), dx = x - p.x, dz = z - p.z;
+      const SurfaceTexel t = layer.scan.at((chance(id, 4) + 4.0f) * layer.scan.metres() + dx * co - dz * si, (chance(id, 5) + 4.0f) * layer.scan.metres() + dx * si + dz * co, cell);
       Candidate &out = all[count++];
       const float grain = std::clamp((t.height - layer.low) / layer.spread, -1.0f, 6.0f);
       out.height = std::max(t.height - layer.low, 0.0f) * layer.recipe.relief;
@@ -293,6 +295,15 @@ std::vector<RockWall> GroundCover::wallsAround(float x, float z, float reach) co
     }
   }
   return walls;
+}
+
+std::vector<uint32_t> GroundCover::causeTexels() const {
+  std::vector<uint32_t> out(steepness_.size());
+  for (size_t k = 0; k < out.size(); ++k) {
+    const auto pack = [](float v, float most) { return static_cast<uint32_t>(std::lround(clamp01(v) * most)); };
+    out[k] = pack(steepness_[k] / 90.0f, 1023.0f) | pack(debris_[k], 2047.0f) << 10 | pack(water_[k], 2047.0f) << 21;
+  }
+  return out;
 }
 
 std::vector<uint32_t> GroundCover::farColours() const {
