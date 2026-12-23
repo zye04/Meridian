@@ -12,12 +12,12 @@ layout(set = 0, binding = 1) uniform sampler2D textures[];
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
-const int kCells = 64, kEach = 4, kTexels = kCells * kEach + 1, kNetAround = 6; // must match rock_tiles.h
-const int kAround = kEach * kNetAround, kWide = kTexels + 2 * kAround, kCorners = kCells + 2 * kNetAround + 1;
+const int kCells = 64, kEach = 8, kTexels = kCells * kEach + 1, kNetAround = 6; // must match rock_tiles.h
+const int kAround = kEach * kNetAround, kWide = kTexels + 2 * kAround, kKept = kTexels + 2, kCorners = kCells + 2 * kNetAround + 1;
 
 layout(buffer_reference, std430, buffer_reference_align = 8) buffer Scratch { vec2 v[]; }; // depth, colour's bits
 layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Corners { float v[]; };
-layout(buffer_reference, std430, buffer_reference_align = 8) writeonly buffer Texels { uvec2 v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) writeonly buffer Texels { uint v[]; };
 
 struct Job { // must match GpuLandJob
     uvec2 scratch;
@@ -100,8 +100,9 @@ void main() {
             shade = rock.shade;
         }
     }
-    int k = int(gl_GlobalInvocationID.y) * kWide + int(gl_GlobalInvocationID.x);
-    Scratch(job.scratch).v[k] = vec2(depth, uintBitsToFloat(packColour(colour, shade)));
+    if (min(p.x, p.y) >= -1 && max(p.x, p.y) <= kTexels) { // the texels, and one around them
+        Scratch(job.scratch).v[(p.y + 1) * kKept + p.x + 1] = vec2(depth, uintBitsToFloat(packColour(colour, shade)));
+    }
     if (corner) {
         ivec2 c = p / kEach + kNetAround;
         Corners(job.corners).v[c.y * kCorners + c.x] = bare > kLeastBare ? depth : -1e9;
@@ -123,33 +124,72 @@ float slope(float before, float here, float after, float cell, float whole, bool
     return mix(middle, (a * weightA + b * weightB) / (weightA + weightB), clamp(cells - 1.0, 0.0, 1.0));
 }
 
-vec2 octahedral(vec3 n) {
-    n /= abs(n.x) + abs(n.y) + abs(n.z);
-    return n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+// Texels are kept in blocks of 4 x 4, 24 bytes each (TileTexels, common.glsl): two colours and
+// where between them each texel is, and the same for its slant along either side.
+shared vec4 colours[64];
+shared vec2 slants[64];
+
+uint shares(float t[16]) {
+    uint bits = 0u;
+    for (int i = 0; i < 16; ++i) {
+        bits |= uint(clamp(t[i], 0.0, 1.0) * 3.0 + 0.5) << (2 * i);
+    }
+    return bits;
 }
 
 void main() {
     Job job = Jobs(pc.jobs).jobs[gl_WorkGroupID.z];
-    ivec2 size = ivec2(job.size & 0xffffu, job.size >> 16u), p = ivec2(gl_GlobalInvocationID.xy);
-    if (any(greaterThanEqual(p, size))) {
+    ivec2 size = ivec2(job.size & 0xffffu, job.size >> 16u), p = ivec2(gl_GlobalInvocationID.xy), group = ivec2(gl_WorkGroupID.xy) * 8;
+    if (any(greaterThanEqual(group, size))) {
         return;
     }
-    ivec2 at = p + ivec2(job.first & 0xffffu, job.first >> 16u) + kAround;
+    ivec2 at = min(p, size - 1) + ivec2(job.first & 0xffffu, job.first >> 16u) + 1;
     Scratch scratch = Scratch(job.scratch);
-    int k = at.y * kWide + at.x;
+    int k = at.y * kKept + at.x;
     vec2 here = scratch.v[k];
-    uint colour = floatBitsToUint(here.y);
-    bool plain = colour >> 24u == 0u; // its sides are no surface of their own
+    vec4 colour = unpackUnorm4x8(floatBitsToUint(here.y));
+    bool plain = colour.a == 0.0; // its sides are no surface of their own
     float cell = job.cell / float(kEach);
     float dx = slope(scratch.v[k - 1].x, here.x, scratch.v[k + 1].x, cell, job.cell, plain);
-    float dy = slope(scratch.v[k - kWide].x, here.x, scratch.v[k + kWide].x, cell, job.cell, plain);
-    vec3 normal;
-    if (job.sheet == uvec2(0u)) { // along x, against z, out of the ground
-        normal = vec3(-dx, 1.0, dy);
-    } else {
-        vec3 along = vec3(job.along[0], 0.0, job.along[1]);
-        normal = vec3(-along.z, 0.0, along.x) - along * dx - vec3(0.0, dy, 0.0);
+    float dy = slope(scratch.v[k - kKept].x, here.x, scratch.v[k + kKept].x, cell, job.cell, plain);
+    colours[gl_LocalInvocationIndex] = colour;
+    slants[gl_LocalInvocationIndex] = normalize(vec3(-dx, -dy, 1.0)).xy; // along the plane, and up it
+    barrier();
+    if (any(notEqual(gl_LocalInvocationID.xy & 3u, uvec2(0u))) || any(greaterThanEqual(p, size))) {
+        return;
     }
-    Texels(job.texels).v[p.y * size.x + p.x] = uvec2(colour, packSnorm2x16(octahedral(normalize(normal))));
+    vec4 low = vec4(1.0), high = vec4(0.0), mean = vec4(0.0), with_ = vec4(0.0);
+    vec2 least = vec2(1.0), most = vec2(-1.0);
+    for (int i = 0; i < 16; ++i) {
+        uint n = gl_LocalInvocationIndex + uint(i & 3) + 8u * uint(i >> 2);
+        low = min(low, colours[n]);
+        high = max(high, colours[n]);
+        mean += colours[n] / 16.0;
+        least = min(least, slants[n]);
+        most = max(most, slants[n]);
+    }
+    for (int i = 0; i < 16; ++i) { // which colours rise with green, and which fall
+        vec4 off = colours[gl_LocalInvocationIndex + uint(i & 3) + 8u * uint(i >> 2)] - mean;
+        with_ += off * off.g;
+    }
+    vec4 from = mix(low, high, lessThan(with_, vec4(0.0))), to = low + high - from;
+    vec4 between = to - from;
+    float along = max(dot(between, between), 1e-6);
+    vec2 wide = max(most - least, vec2(1e-4));
+    float c[16], x[16], y[16];
+    for (int i = 0; i < 16; ++i) {
+        uint n = gl_LocalInvocationIndex + uint(i & 3) + 8u * uint(i >> 2);
+        c[i] = dot(colours[n] - from, between) / along;
+        x[i] = (slants[n].x - least.x) / wide.x;
+        y[i] = (slants[n].y - least.y) / wide.y;
+    }
+    int first = ((p.y >> 2) * ((size.x + 3) >> 2) + (p.x >> 2)) * 6;
+    Texels texels = Texels(job.texels);
+    texels.v[first] = packUnorm4x8(from);
+    texels.v[first + 1] = packUnorm4x8(to);
+    texels.v[first + 2] = shares(c);
+    texels.v[first + 3] = packSnorm4x8(vec4(least, most));
+    texels.v[first + 4] = shares(x);
+    texels.v[first + 5] = shares(y);
 }
 #endif

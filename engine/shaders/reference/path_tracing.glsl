@@ -101,6 +101,11 @@ float growthShine(vec3 toEye, vec3 toSun) {
     float c = dot(toEye, toSun), apart = acos(clamp(c, -1.0, 1.0));
     return 1.08 + 0.29 * c + 0.88 * exp(-apart / 0.3);
 }
+// The same for plants met one by one, whose shadows are seen: light through their leaves.
+float stoodShine(vec3 toEye, vec3 toSun) {
+    float c = dot(toEye, toSun);
+    return 1.36 + 0.17 * c + 0.065 * c * c;
+}
 
 #ifdef SURFACE_FRAGMENT
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer LandCauses { uint v[]; };
@@ -122,112 +127,242 @@ vec4 standCauses(vec2 p) {
 
 // Which of the four kinds of rays this one is (seenBy), 0x10 to 0x80; 0: bounced light.
 uint seenBit = 0u;
+uvec2 pathPixel = uvec2(0u);
 
-// `direction`: the ray's; `flat_`: how steeply it meets the ground (cosine to its normal).
-vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 colour) {
+// Things on the land that are too many for the traced scene, met by the ray itself: it walks over
+// the squares of their grids, and each is an upright round of leaves where the real one would be.
+struct Met {
+    float along;  // m, level, from where the walk began; < 0: none
+    uint key;
+    vec3 normal;
+    float high;   // over the ground, as a share of the thing's height
+    float leaf;   // which of its leaves, 0 to 1
+};
+
+const float kUpright = 2.0; // leaves stand: so much denser from the side than from above
+
+// A kind of them, as walks over its squares need it.
+struct Round {
+    float every, across, tall, thick;
+    bool grows;
+};
+Round roundOf(Stands kinds, uint k, float climb) {
+    StandMesh shape = StandMeshes(pc.scene.radiance.land.shapes).v[kinds.v[k].firstMesh];
+    bool grows = kinds.v[k].uneven > 0.0;
+    float thick = -log(1.0 - min(kinds.v[k].dense, 0.98)) * (grows ? 1.0 + kUpright * kinds.v[k].dense * (1.0 - abs(climb) / sqrt(1.0 + climb * climb)) : 1.0);
+    return Round(kinds.v[k].every, kinds.v[k].wide, (shape.high - shape.low) * (1.0 - kinds.v[k].sunk), thick, grows);
+}
+
+// Where a way (from `off` level and `up` from its middle, `onward` and `rise` a metre, all in its
+// own size) is in one of them: an ellipsoid that stands on the ground, a little in it.
+bool throughRound(vec2 off, float up, vec2 onward, float rise, float reach, out float in_, out float out_, out float length_) {
+    float A = dot(onward, onward) + rise * rise, B = dot(off, onward) + up * rise, inside = B * B - A * (dot(off, off) + up * up - 1.0);
+    if (inside <= 0.0) {
+        return false;
+    }
+    inside = sqrt(inside);
+    in_ = max((-B - inside) / A, 0.0);
+    out_ = min((-B + inside) / A, reach);
+    length_ = 2.0 / sqrt(A);
+    return out_ > in_;
+}
+
+// One thing of kind `k`, or none, on a walk from `from` (level), `high` over the ground, in
+// direction `way` (one metre level), `climb` over the ground a metre, `reach` metres. `leaf`: how
+// large its leaves are, or bunches of them, m.
+Met meetStands(Stands kinds, uint k, vec2 from, float high, vec2 way, float climb, float reach, int steps, float share, float itsSeen, float leaf) {
+    Met met = Met(-1.0, 0u, vec3(0.0, 1.0, 0.0), 0.0, 0.5);
+    Round r = roundOf(kinds, k, climb);
+    vec3 eye = pc.scene.cameraPosition;
+    for (int step_ = 0; step_ < steps && met.along < 0.0; ++step_) {
+        if (float(step_) * r.every > reach) {
+            break;
+        }
+        ivec2 first = ivec2(floor((from + way * (float(step_) + 0.5) * r.every) / r.every - 0.5));
+        float nearest = 1e9;
+        for (int n = 0; n < 4; ++n) {
+            Standing one = standIn(kinds, k, first + ivec2(n & 1, n >> 1));
+            if (one.luck >= share) {
+                continue;
+            }
+            float a = 0.87 / (r.across * one.size), b = 1.0 / (0.55 * r.tall * one.size), up = high * b - 0.82, in_, out_, length_;
+            vec2 off = (from - one.at) * a, onward = way * a;
+            if (!throughRound(off, up, onward, climb * b, reach, in_, out_, length_) || in_ >= nearest) {
+                continue;
+            }
+            // How far through the leaves it gets: always as far at the same place of the same plant.
+            ivec3 place = ivec3(floor(vec3((from - one.at) + way * in_, high + climb * in_) / leaf));
+            uvec3 h = pcg3d(uvec3(one.key, uint(place.x) | uint(place.y) << 16u, uint(place.z)));
+            float at = in_ - log(1.0 - float(h.x >> 8u) * (1.0 / 16777216.0)) / r.thick * length_;
+            if (at >= out_ || at >= nearest) {
+                continue;
+            }
+            // Its rim is lobed, no two the same.
+            vec2 side = off + onward * at;
+            float around = atan(side.y, side.x), rim = 0.80 + 0.11 * sin(3.0 * around + 6.2832 * chance(one.key, 13u)) + 0.09 * sin(7.0 * around + 6.2832 * chance(one.key, 14u));
+            if (r.grows && dot(side, side) > rim * rim) {
+                continue;
+            }
+            if ((seenBy(one.key, distance(vec3(one.at.x, eye.y, one.at.y), eye) / (itsSeen * one.size)) & seenBit) != 0u) {
+                continue; // the real one stands there
+            }
+            nearest = at;
+            met.along = at;
+            met.key = one.key;
+            met.leaf = float(h.y >> 24u) * (1.0 / 255.0);
+            met.normal = normalize(vec3(side.x * a, max(up + climb * b * at, -0.4) * b, side.y * a));
+            met.high = clamp((high + climb * at) / (r.tall * one.size), 0.0, 1.0);
+        }
+    }
+    return met;
+}
+
+// How many leaves lie on such a way, on average.
+float leavesOn(Stands kinds, uint k, vec2 from, float high, vec2 way, float climb, float reach, int steps, float share, float itsSeen) {
+    Round r = roundOf(kinds, k, climb);
+    vec3 eye = pc.scene.cameraPosition;
+    float sum = 0.0;
+    ivec2 before = ivec2(1 << 30);
+    for (int step_ = 0; step_ < steps && float(step_) * r.every <= reach; ++step_) {
+        ivec2 first = ivec2(floor((from + way * (float(step_) + 0.5) * r.every) / r.every - 0.5));
+        for (int n = 0; n < 4; ++n) {
+            ivec2 square = first + ivec2(n & 1, n >> 1);
+            if (all(greaterThanEqual(square, before)) && all(lessThanEqual(square, before + 1))) {
+                continue; // counted
+            }
+            Standing one = standIn(kinds, k, square);
+            if (one.luck >= share) {
+                continue;
+            }
+            float a = 0.87 / (r.across * one.size), b = 1.0 / (0.55 * r.tall * one.size), in_, out_, length_;
+            if (throughRound((from - one.at) * a, high * b - 0.82, way * a, climb * b, reach, in_, out_, length_) &&
+                (seenBy(one.key, distance(vec3(one.at.x, eye.y, one.at.y), eye) / (itsSeen * one.size)) & seenBit) == 0u) {
+                sum += (out_ - in_) / length_ * r.thick * (r.grows ? 1.0 : 8.0);
+            }
+        }
+        before = first;
+    }
+    return sum;
+}
+
+// What the last ray of the eye met among them.
+float stoodBack = 0.0; // m before the ground
+vec3 stoodNormal = vec3(0.0, 1.0, 0.0);
+float stoodSun = 1.0; // the share of the sun that gets there between them
+
+// `direction`: the ray's; `ground`: its normal; `flat_`: how steeply it is met (cosine to that).
+vec3 paintStands(vec3 position, vec3 direction, vec3 ground, float flat_, float wide, vec3 colour) {
     paintedGrowth = 0.0;
+    stoodBack = 0.0;
+    stoodSun = 1.0;
     LandLook land = pc.scene.radiance.land;
     if (land.kindCount == 0u) {
         return colour;
     }
     vec3 eye = pc.scene.cameraPosition;
     float far = distance(position, eye), rise = max(flat_, 0.08) / sqrt(max(1.0 - flat_ * flat_, 0.01));
-    vec2 onward = direction.xz / max(length(direction.xz), 1e-4);
     vec3 sun = sunDiskDirection(pc.scene, 0.5, 0.5);
-    vec2 sunward = sun.xz / max(length(sun.xz), 1e-4);
     float sunRise = max(sun.y, 0.05) / max(length(sun.xz), 0.05);
+    // Over the slope of the ground here: how fast the ray came down to it, and the sun's goes up.
+    vec2 slope = -ground.xz / max(ground.y, 0.25);
+    float level = max(length(direction.xz), 0.05), sunLevel = max(length(sun.xz), 0.05);
+    vec2 onward = direction.xz / level, sunward = sun.xz / sunLevel;
+    float fall = max(-direction.y / level + dot(slope, onward), 0.01), sunClimb = max(sun.y / sunLevel - dot(slope, sunward), 0.05);
     vec2 p = position.xz;
     float altitude = position.y;
     vec4 causes = vec4(0.0);
     bool known = false, bounced = seenBit == 0u;
-    float relief = 0.0;
     vec3 grown = vec3(1.0);
     Stands kinds = Stands(land.kinds);
-    uint stonesOf = 0u;
+    uint stonesOf = 0u, walked = 0u;
     vec2 stones = vec2(0.0);
+    float shares[24];
+    float dice = float(pcg3d(uvec3(pathPixel, PATH_FRAME * 64u + 61u)).x >> 8u) * (1.0 / 16777216.0);
+    Met best = Met(-1.0, 0u, vec3(0.0), 0.0, 0.5);
+    float leaf = exp2(floor(log2(max(wide, 0.03))));
+    uint bestKind = 0u;
     for (uint k = 0u; k < land.kindCount; ++k) {
         // From where on this ray may miss it.
         bool grows = kinds.v[k].uneven > 0.0;
-        float from = bounced && grows ? kPlantsBounce : 0.78 * land.seen * kinds.v[k].seen * kinds.v[k].low;
+        float itsSeen = kinds.v[k].seen * land.seen, from = bounced && grows ? kPlantsBounce : 0.78 * itsSeen * kinds.v[k].low;
         if (far < from || kinds.v[k].wide <= 0.0) {
             continue;
         }
         if (!known) {
             known = true;
             causes = bounced ? standCauses(p) : raggedCauses(p, standCauses(p), altitude, wide);
-            if (!bounced) {
-                grown = grownTint(p, wide, 1.0);
-                // Clumps of it are lit on one side and dark on the other, as far as a pixel can tell.
-                for (float across = 0.8; across < 8.0; across *= 2.7) {
-                    float seen = 1.0 - smoothstep(0.3 * across, 0.8 * across, wide);
-                    if (seen > 0.0) {
-                        vec2 q = p / across;
-                        relief += seen * pow(across / 0.8, -0.75) * (noise(q, 7601u) - noise(q + sunward * 0.45, 7601u));
-                    }
-                }
-                relief *= clamp(0.55 / sunRise, 0.35, 1.0);
-            }
+            grown = bounced ? vec3(1.0) : grownTint(p, wide, 1.0);
         }
-        float itsSeen = kinds.v[k].seen * land.seen;
+        // One by one while they are not much smaller than a pixel, then the share of the ground they cover.
+        bool apart = !bounced && k < 24u && dice >= smoothstep(1.0, 2.2, wide / kinds.v[k].every);
         float share = standShare(kinds, k, p, causes, altitude, !bounced, wide);
         if (share <= 0.0) {
             continue;
         }
-        StandMesh first_ = StandMeshes(land.shapes).v[kinds.v[k].firstMesh];
-        float tall = (first_.high - first_.low) * (1.0 - kinds.v[k].sunk);
-        float apart = 1.0 - smoothstep(0.3, 0.8, wide / kinds.v[k].every), covered = 0.0, shaded = 0.0;
-        if (apart > 0.0 && kinds.v[k].stones > 0u) {
+        if (apart && kinds.v[k].stones > 0u) {
             if (stonesOf != kinds.v[k].stones) { // mostly the same ones for all
                 stonesOf = kinds.v[k].stones;
                 stones = standsBeside(kinds, kinds.v[k].stones - 1u, p, position.y);
             }
             share *= (1.0 - stones.x) * (1.0 + kinds.v[k].beside * stones.y);
         }
-        vec3 look = vec3(kinds.v[k].look[0], kinds.v[k].look[1], kinds.v[k].look[2]);
-        if (apart > 0.0) {
-            // Those in the four squares nearest, in leaves, not in discs: their edge is ragged as far as it can be seen.
-            float leaves = wide < 0.12 ? 0.5 * (noise(p * 14.0, 7401u) + noise(p * 31.0, 7402u)) * (1.0 - smoothstep(0.03, 0.12, wide)) : 0.0;
-            leaves += wide < 0.4 ? 0.45 * noise(p * 5.0, 7403u) * (1.0 - smoothstep(0.12, 0.4, wide)) : 0.0;
-            ivec2 first = ivec2(floor(p / kinds.v[k].every - 0.5));
-            vec3 sum = vec3(0.0);
-            float most = 0.0, open = 1.0;
-            for (int n = 0; n < 4; ++n) {
-                Standing one = standIn(kinds, k, first + ivec2(n & 1, n >> 1));
-                if (one.luck >= share) {
-                    continue;
-                }
-                float itsFar = distance(vec3(one.at.x, position.y, one.at.y), eye);
-                bool real = bounced && grows ? itsFar < kPlantsBounce : (seenBy(one.key, itsFar / (itsSeen * one.size)) & (seenBit == 0u ? kAllSee : seenBit)) != 0u;
-                if (real) {
-                    continue;
-                }
-                // It stands up: it hides what lies behind it.
-                vec2 off = p - one.at, shadow = off;
-                off -= onward * clamp(dot(off, onward), 0.0, min(0.8 * tall * one.size / rise, 0.6 * kinds.v[k].every));
-                float reach = kinds.v[k].wide * one.size, ragged = 0.55 * reach * leaves, soft = 0.45 * reach + wide;
-                float here = clamp(kinds.v[k].dense * (1.0 + 1.1 * leaves), 0.0, 1.0) * (1.0 - smoothstep(reach - 0.4 * soft, reach + 0.6 * soft, length(off) + ragged));
-                // And its shadow falls away from the sun.
-                shadow += sunward * clamp(-dot(shadow, sunward), 0.0, min(0.8 * tall * one.size / sunRise, 0.8 * kinds.v[k].every));
-                shaded = 1.0 - (1.0 - shaded) * (1.0 - kinds.v[k].dense * (1.0 - smoothstep(reach - 0.3 * soft, reach + 0.7 * soft, length(shadow) + ragged)));
-                float[3] own = StandMeshes(land.shapes).v[kinds.v[k].firstMesh + shapeOf(kinds, k, one.key) * kinds.v[k].levels].look;
-                sum += here * vec3(own[0], own[1], own[2]) * (1.0 + 0.3 * leaves);
-                most += here;
-                open *= 1.0 - here;
+        StandMesh first_ = StandMeshes(land.shapes).v[kinds.v[k].firstMesh];
+        float tall = (first_.high - first_.low) * (1.0 - kinds.v[k].sunk);
+        if (apart) {
+            walked |= 1u << k;
+            shares[k] = share;
+            const int kSteps = 8;
+            float begin = min(tall * kinds.v[k].high / fall, float(kSteps) * kinds.v[k].every);
+            Met met = meetStands(kinds, k, p - onward * begin, begin * fall, onward, -fall, begin, kSteps, share, itsSeen, leaf);
+            if (met.along >= 0.0 && begin - met.along > best.along) {
+                best = met;
+                best.along = begin - met.along; // before the ground
+                bestKind = k;
             }
-            covered = 1.0 - open;
-            look = mix(look, sum / max(most, 1e-4), apart * step(1e-4, most));
+        } else {
+            vec3 look = vec3(kinds.v[k].look[0], kinds.v[k].look[1], kinds.v[k].look[2]);
+            float size = kinds.v[k].low * pow(kinds.v[k].high / kinds.v[k].low, 0.36), cell = kinds.v[k].every * kinds.v[k].every;
+            float area = kinds.v[k].dense * size * size * kinds.v[k].wide * (3.1416 * kinds.v[k].wide + 1.4 * tall / rise) / cell;
+            float gone = bounced && grows ? 1.0 : smoothstep(0.78 * itsSeen * kinds.v[k].low, itsSeen * kinds.v[k].high, far);
+            float covered = gone * (1.0 - exp(-share * area));
+            float shaded = 1.0 - exp(-gone * share * kinds.v[k].dense * size * size * kinds.v[k].wide * (3.1416 * kinds.v[k].wide + 1.4 * tall / sunRise) / cell);
+            colour = mix(colour * (1.0 - 0.55 * shaded), look * (grows ? mix(vec3(1.0), grown, kinds.v[k].uneven) : vec3(1.0)), covered);
+            paintedGrowth = mix(paintedGrowth, grows ? 1.0 : 0.0, covered);
         }
-        if (apart < 1.0) {
-            float size = kinds.v[k].low * pow(kinds.v[k].high / kinds.v[k].low, 0.36);
-            float area = kinds.v[k].dense * size * size * kinds.v[k].wide * (3.1416 * kinds.v[k].wide + 1.4 * tall / rise) / (kinds.v[k].every * kinds.v[k].every);
-            float gone = bounced && grows ? 1.0 : smoothstep(0.78 * itsSeen * kinds.v[k].low, itsSeen * kinds.v[k].high, far), mean = gone * (1.0 - exp(-share * area));
-            covered = mix(mean, covered, apart);
-            shaded = mix(1.0 - exp(-gone * share * kinds.v[k].dense * size * size * kinds.v[k].wide * (3.1416 * kinds.v[k].wide + 1.4 * tall / sunRise) / (kinds.v[k].every * kinds.v[k].every)), shaded, apart);
-        }
-        colour = mix(colour * (1.0 - 0.55 * shaded), look * (grows ? mix(vec3(1.0), grown, kinds.v[k].uneven) : vec3(1.0)), covered);
-        paintedGrowth = mix(paintedGrowth, grows ? 1.0 : 0.0, covered);
     }
-    return colour * clamp(1.0 + 0.30 * relief * paintedGrowth, 0.55, 1.45);
+    if (walked == 0u) {
+        return colour;
+    }
+    float high = 0.0;
+    vec2 at = p;
+    if (best.along >= 0.0) {
+        uint shape = kinds.v[bestKind].firstMesh + shapeOf(kinds, bestKind, best.key) * kinds.v[bestKind].levels;
+        vec3 look = vec3(StandMeshes(land.shapes).v[shape].look[0], StandMeshes(land.shapes).v[shape].look[1], StandMeshes(land.shapes).v[shape].look[2]);
+        bool grows = kinds.v[bestKind].uneven > 0.0;
+        colour = look * (grows ? mix(vec3(1.0), grown, kinds.v[bestKind].uneven) * mix(pow(1.0 - min(kinds.v[bestKind].dense, 0.98), 0.5), 1.12, best.high) : vec3(1.0));
+        colour *= (0.88 + 0.24 * chance(best.key, 12u)) * (grows ? 0.8 + 0.4 * best.leaf : 1.0);
+        paintedGrowth = grows ? 1.0 : 0.0;
+        stoodNormal = grows ? normalize(ground + 0.4 * best.normal) : best.normal;
+        stoodBack = best.along / level;
+        high = best.along * fall;
+        at = p - onward * best.along;
+    }
+    // What the eye sees of a plant with the sun behind it, the sun sees too.
+    float leaves = 0.0, together = 0.55 - 0.35 * exp(-acos(clamp(dot(-direction, sun), -1.0, 1.0)) / 0.6);
+    for (uint k = 0u; k < land.kindCount && k < 24u; ++k) {
+        if ((walked & (1u << k)) == 0u) {
+            continue;
+        }
+        StandMesh first_ = StandMeshes(land.shapes).v[kinds.v[k].firstMesh];
+        float over = (first_.high - first_.low) * (1.0 - kinds.v[k].sunk) * kinds.v[k].high - high;
+        if (over > 0.0) {
+            const int kSteps = 3;
+            leaves += leavesOn(kinds, k, at, high, sunward, sunClimb, min(over / sunClimb, float(kSteps) * kinds.v[k].every), kSteps, shares[k], kinds.v[k].seen * land.seen) *
+                      (kinds.v[k].uneven > 0.0 ? together : 1.0);
+        }
+    }
+    stoodSun = exp(-leaves);
+    return colour;
 }
 #endif
 
@@ -299,6 +434,8 @@ Surface hitSurface(RayHit hit, vec3 direction) {
     bool madeFar = hit.terrain && pc.scene.terrain.enabled == kMadeTerrain;
 #ifdef SURFACE_FRAGMENT
     vec3 made = hit.tint;
+    stoodBack = 0.0;
+    stoodSun = 1.0;
     if (madeFar || hit.ground) { // plants end before the tiles of the land do
         // Where the ground is seen flat, a pixel covers more of it.
         float wide = pathCone.width + pathCone.spread * hit.t;
@@ -308,8 +445,12 @@ Surface hitSurface(RayHit hit, vec3 direction) {
             made = landColour(hit.position, wide, normal);
             madeNormal = normal;
         }
-        made = paintStands(hit.position, direction, steep, wide / sqrt(steep), made);
+        made = paintStands(hit.position, direction, hit.terrain ? normal : hit.normal, steep, seenBit == 0u ? wide / sqrt(steep) : wide, made);
         surfaceIn.tint = made;
+        if (stoodBack > 0.0) {
+            madeNormal = stoodNormal;
+            hit.normal = stoodNormal;
+        }
     }
 #endif
     if (hit.terrain) {
@@ -357,7 +498,7 @@ struct Lobes {
     vec3 transmitted;  // f x transmission colour x (1 - metallic), Lambert on the back
     vec3 f0;
     float solid; // RayHit's: times all of the specular lobe
-    float growth; // how much of it is painted plants (growthShine)
+    float growth; // how much of it is painted plants (growthShine); less than 0: plants the ray has met one by one
     float a;           // GGX alpha
     bool specular;
 };
@@ -394,6 +535,9 @@ Lobes hitLobes(RayHit hit, Surface s) {
     l.transmitted = transmissionColor * (f * (1.0 - s.metallic));
     l.f0 = mix(vec3(0.04), s.baseColor, s.metallic);
     l.growth = hit.terrain || hit.ground ? paintedGrowth : 0.0;
+#ifdef SURFACE_FRAGMENT
+    l.growth = stoodBack > 0.0 ? -l.growth : l.growth;
+#endif
     l.solid = hit.terrain && pc.scene.terrain.enabled == kMadeTerrain ? landSolid(landBare) : hit.solid;
     float roughness = clamp(s.perceptualRoughness, kMinPerceptualRoughness, 1.0);
     l.a = roughness * roughness;
@@ -461,8 +605,8 @@ float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
     if (rayQueryGetIntersectionTypeEXT(query, true) != gl_RayQueryCommittedIntersectionNoneEXT) {
         return 0.0;
     }
-    if (ground >= 0.0) {
-        return ground;
+    if (ground >= 0.0 || landWhole()) {
+        return abs(ground);
     }
     return terrainOccludes(pc.scene, origin, direction, kShadowRayLength) ? 0.0 : 1.0;
 }
@@ -537,7 +681,7 @@ vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out
     bool thin = any(greaterThan(l.transmitted, vec3(0.0)));
     vec3 f = vec3(0.0);
     if (NgoL > 0.0 && NoL > 0.0) {
-        f = l.diffuse / kPi * (l.growth > 0.0 ? mix(1.0, growthShine(p.V, L), l.growth) : 1.0) + (l.specular ? specularBrdf(l, p.N, p.V, L, p.energyCompensation) : vec3(0.0));
+        f = l.diffuse / kPi * (l.growth > 0.0 ? mix(1.0, growthShine(p.V, L), l.growth) : mix(1.0, stoodShine(p.V, L), -l.growth)) + (l.specular ? specularBrdf(l, p.N, p.V, L, p.energyCompensation) : vec3(0.0));
     } else if (NgoL > 0.0 && thin) {
         f = l.diffuse / kPi;
     } else if (NgoL < 0.0) {
@@ -674,6 +818,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         uint mask = kSeenMask;
 #ifdef SURFACE_FRAGMENT
         // Four rays beside each other are of the four kinds, and take turns.
+        pathPixel = pixel;
         seenBit = bounce > 0u ? 0u : 0x10u << (((pixel.x & 1u) + 2u * (pixel.y & 1u) + PATH_FRAME) & 3u);
         mask = bounce > 0u ? kWholeMask : mask | seenBit;
 #endif
@@ -699,6 +844,15 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         }
 #endif
         PathSurface surface = pathSurface(hit, direction);
+#ifdef SURFACE_FRAGMENT
+        float openSun = bounce == 0u ? stoodSun : 1.0;
+        if (bounce == 0u && stoodBack > 0.0) { // a plant on this ground, before it
+            hit.position -= direction * stoodBack;
+            hit.t -= stoodBack;
+        }
+#else
+        const float openSun = 1.0;
+#endif
         Lobes l = surface.lobes;
         vec3 N = surface.N;
         vec2 dfg = surface.dfg;
@@ -726,7 +880,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             coarse = bounce > 0u || pathCone.width + pathCone.spread * hit.t > kTerrainShadowDetail;
 #endif
             vec3 sun;
-            vec3 contribution = throughput * sunReflected(hit, surface, random2(pixel, r), coarse, mask, sun);
+            vec3 contribution = openSun <= 0.0 ? vec3(0.0) : throughput * openSun * sunReflected(hit, surface, random2(pixel, r), coarse, mask, sun);
             if (PATH_MODE == kReferenceSun && any(greaterThan(contribution, vec3(0.0)))) {
                 // The estimate over the closed form E cos / pi (no
                 // visibility), for the disk sampling's normalization.

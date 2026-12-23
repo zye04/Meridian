@@ -35,14 +35,16 @@ namespace {
 using Clock = std::chrono::steady_clock;
 double since(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
 
-constexpr float kFinest = 0.002f;       // the smallest cell, m
-constexpr float kGroundRange = 90.0f;   // how far the ground has relief of its own, m
+constexpr float kFinest = 0.004f;       // the smallest cell, m
+constexpr float kGroundRange = 1e9f;    // the ground is made of tiles as far as there is land
 constexpr float kRockRange = 380.0f;    // and rock
 constexpr float kLookAgain = 12.0f;     // walls are looked for again after so much of a way, m
-constexpr uint32_t kMostSlots = 192;    // squares on their way at once
+constexpr VkDeviceSize kBlockBytes = 24; // 4 x 4 texels: land_tile.comp
+constexpr float kStandsIn = 6.0f;      // a square stands in for finer ones up to so many times too coarse
+constexpr uint32_t kMostSlots = 128;    // squares on their way at once
 constexpr uint32_t kBuildsAtOnce = 64;  // structures in one frame
 constexpr uint32_t kLooks = 5;          // along a square's side, to know how far it is
-constexpr VkDeviceSize kScratchBytes = VkDeviceSize{kTileWide} * kTileWide * 8;
+constexpr VkDeviceSize kScratchBytes = VkDeviceSize{kTileTexels + 2} * (kTileTexels + 2) * 8; // the texels and one around them
 // Rounded up: what two threads read never shares a piece of cache the device may handle whole.
 constexpr VkDeviceSize kCornerBytes = ((VkDeviceSize{kNetCorners} * kNetCorners + 1) * sizeof(float) + 255) / 256 * 256;
 constexpr VkDeviceSize kStagingEach = VkDeviceSize{1} << 20; // for a square on its way; most take less
@@ -199,6 +201,7 @@ struct LandStream {
   // Fixed while the land is.
   std::vector<Buffer> owned;
   float sway = 1.0f;
+  uint32_t whole = 0; // GpuLandLook
   float seen = 1.0f; // what the far view knows of LandSettings::standsSeen
   Buffer make, look, wear, table, scratch, corners, jobs, buildScratch, sheets, staging;
   std::array<Buffer, kFramesInFlight> records;
@@ -326,14 +329,14 @@ void LandStream::prepare(std::filesystem::path path) {
   cap = r.landSettings.memoryMb > 0 ? VkDeviceSize{r.landSettings.memoryMb} << 20 : std::min(size / 7 * 2, open / 2);
   cap = std::max(cap, kLeast);
   finest = cap < (VkDeviceSize{2200} << 20) ? 1 : 0;
-  slotCount = std::clamp(static_cast<uint32_t>(cap >> 24), 48u, kMostSlots);
+  slotCount = std::clamp(static_cast<uint32_t>(cap >> 25), 32u, kMostSlots);
   sheetCount = std::clamp(static_cast<uint32_t>(cap >> 21), 320u, 1536u);
   std::printf("Land: %.0f of the GPU's %.0f MiB\n", static_cast<double>(cap) / (1 << 20), static_cast<double>(size) / (1 << 20));
   preparing = std::async(std::launch::async, [this, path = std::move(path)] {
     const Clock::time_point start = Clock::now();
     const Heightfield &land = r.heightfield;
-    rock = landRock(land, path.parent_path() / loadGroundRecipe(path).rock);
-    cover = std::make_unique<GroundCover>(land, path, rock);
+    cover = std::make_unique<GroundCover>(land, path);
+    rock = cover->rockFace();
     farColours = cover->farColours();
     causes = cover->causeTexels();
     halves.push_back(surfaceHalves(rock->worn(), finest));
@@ -504,8 +507,8 @@ void LandStream::makeGpuData() {
     to.make(own(r.createBuffer(bytes, usage | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, 0, 256)), bytes);
   };
   pool(texels, 0.42, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
-  pool(geometry, 0.23, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
-  pool(structures, 0.35, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
+  pool(geometry, 0.21, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR);
+  pool(structures, 0.37, VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR);
   std::printf("Land: %.0f MiB for what doesn't change, %.0f for tiles\n", static_cast<double>(fixed) / (1 << 20), static_cast<double>(room) / (1 << 20));
 
   const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GpuLandPush)};
@@ -671,15 +674,12 @@ bool LandStream::visit(int32_t index) {
   if (nearest > surface.range) {
     return true;
   }
-  // Behind the back half as fine will do, and a floor is seen ever flatter with distance.
+  // Behind the back half as fine will do.
   const float middle = node->depths[kLooks * kLooks / 2];
   const Vec3 to = surface.middle + surface.along * (node->x + 0.5f * size) + surface.up * (node->y + 0.5f * size) + surface.out * middle - eye;
   const float away = length(to), ahead = dot(to, forward);
   const bool behind = ahead < -0.7f * size && ahead < -0.25f * away;
-  float seen = behind ? 1.8f : 1.0f;
-  if (surface.floor) {
-    seen *= 1.3f * std::clamp(std::sqrt(nearest / (3.0f * std::max(ez - middle, 0.5f))), 1.0f, 2.0f);
-  }
+  const float seen = behind ? 1.8f : 1.0f;
   const float ratio = node->cell / (1.4f * angle * coarser * seen * nearest);
   node->ratio = ratio;
   node->behind = behind;
@@ -711,6 +711,9 @@ bool LandStream::visit(int32_t index) {
       return true; // it may go, when room is short
     }
     node = &nodes[static_cast<size_t>(index)];
+    if (ratio > kStandsIn && node->children[0] >= 0) {
+      return true; // far too coarse to stand in for them: what is there stays, the rest is bare for now
+    }
     node->seen = tick;
     if (node->state == State::Missing && size < 2.5f * surface.range) { // it stands in for them until they are there
       requests.push_back({urgency * 2.0f, index});
@@ -1138,7 +1141,7 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
       part = got.value_or(Pool::Part{});
       return got.has_value();
     };
-    if (!placed(texels, tile.texels, VkDeviceSize{columns} * rows * sizeof(RockTexel), 16) || !placed(geometry, tile.geometry, slot.staging.size, 16) ||
+    if (!placed(texels, tile.texels, VkDeviceSize{(columns + 3) / 4} * ((rows + 3) / 4) * kBlockBytes, 16) || !placed(geometry, tile.geometry, slot.staging.size, 16) ||
         !placed(structures, tile.structure, size.accelerationStructureSize, 256)) {
       texels.give(tile.texels);
       geometry.give(tile.geometry);
@@ -1391,19 +1394,12 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
     return;
   }
   LandStream &l = *land;
-  const float seen = landSettings.stands ? standsSeen() : 1e9f; // none: none painted either
-  if (l.seen != seen || l.sway != plantsSway()) { // the far view paints what isn't there any more
-    l.seen = seen;
-    l.sway = plantsSway();
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, seen), sizeof(float), &l.seen);
-    vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, sway), sizeof(float), &l.sway);
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
-  }
   l.eye = camera.position;
   l.forward = camera.forward();
-  // Texels are about a pixel of the finished picture, triangles four.
-  l.angle = static_cast<float>(kTexelsPerCell) * 2.0f * std::tan(0.5f * camera.fovY) / static_cast<float>(swapchain.extent.height);
+  // Texels are about a pixel of the finished picture, triangles eight. Beside the middle a
+  // pixel covers less of an angle, at the edge of a wide view much less: between the two.
+  const float tall = std::tan(0.5f * camera.fovY), wide = tall * static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height);
+  l.angle = 0.64f * static_cast<float>(kTexelsPerCell) * 2.0f * tall / static_cast<float>(swapchain.extent.height) / std::sqrt(1.0f + wide * wide);
   if (landSettings.wait) { // for pictures: everything at once, however long it takes
     check(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle");
     const Clock::time_point start = Clock::now();
@@ -1429,6 +1425,18 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
   const Clock::time_point start = Clock::now();
   l.step(cmd, l.tick > kFramesInFlight ? l.tick - kFramesInFlight : 0, frameSlot);
   l.stats.cpuMs = static_cast<float>(since(start));
+  const float seen = landSettings.stands ? standsSeen() : 1e9f; // none: none painted either
+  const uint32_t whole = l.open.empty() && l.recordCount > 0 ? 1 : 0;
+  if (l.seen != seen || l.sway != plantsSway() || l.whole != whole) { // the far view paints what isn't there any more
+    l.whole = whole;
+    l.seen = seen;
+    l.sway = plantsSway();
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, seen), sizeof(float), &l.seen);
+    vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, sway), sizeof(float), &l.sway);
+    vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, whole), sizeof(uint32_t), &whole);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
+  }
 }
 
 uint32_t Renderer::Impl::copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind) {

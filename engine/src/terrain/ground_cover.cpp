@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <future>
 #include <map>
 #include <numeric>
 
@@ -20,7 +21,7 @@ float within(const CauseRange &range, float value) { return smooth(range[0], ran
 
 GroundRecipe loadGroundRecipe(const std::filesystem::path &path) { return readJson<GroundRecipe>(path); }
 
-GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &path, std::shared_ptr<const RockFace> rock) : recipe_(loadGroundRecipe(path)), rock_(std::move(rock)) {
+GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &path) : recipe_(loadGroundRecipe(path)) {
   if (recipe_.layers.empty() || recipe_.layers.size() > kMost) {
     throw std::runtime_error(path.string() + ": needs 1 to 8 layers");
   }
@@ -40,6 +41,17 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
       heights[static_cast<size_t>(j) * width_ + i] = sum / static_cast<float>(step * step);
     }
   });
+  steepness_.resize(heights.size());
+  inParallel(static_cast<int>(height_), [&](int j) {
+    const auto at = [&](int a, int b) { return heights[static_cast<size_t>(std::clamp(b, 0, static_cast<int>(height_) - 1)) * width_ + std::clamp(a, 0, static_cast<int>(width_) - 1)]; };
+    for (int i = 0; i < static_cast<int>(width_); ++i) {
+      const float dx = (at(i + 1, j) - at(i - 1, j)) / (2 * spacing_), dz = (at(i, j + 1) - at(i, j - 1)) / (2 * spacing_);
+      steepness_[static_cast<size_t>(j) * width_ + i] = std::atan(std::hypot(dx, dz)) * 57.29578f;
+    }
+  });
+  // Where rubble and water run is one long walk over the land: beside it, the rock and the scans.
+  std::future<void> flowing = std::async(std::launch::async, [&] { flow(heights); });
+  rock_ = landRock(land, path.parent_path() / recipe_.rock);
   for (const GroundLayer &layer : recipe_.layers) {
     SurfaceScan scan = loadSurfaceScan((path.parent_path() / recipe_.rock).parent_path() / layer.surface);
     takePlantsOut(scan, layer.plants);
@@ -59,16 +71,7 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
     made.scan = SurfaceLevels(std::move(scan.texels), scan.size, scan.metres);
     layers_.push_back(std::move(made));
   }
-
-  steepness_.resize(heights.size());
-  inParallel(static_cast<int>(height_), [&](int j) {
-    const auto at = [&](int a, int b) { return heights[static_cast<size_t>(std::clamp(b, 0, static_cast<int>(height_) - 1)) * width_ + std::clamp(a, 0, static_cast<int>(width_) - 1)]; };
-    for (int i = 0; i < static_cast<int>(width_); ++i) {
-      const float dx = (at(i + 1, j) - at(i - 1, j)) / (2 * spacing_), dz = (at(i, j + 1) - at(i, j - 1)) / (2 * spacing_);
-      steepness_[static_cast<size_t>(j) * width_ + i] = std::atan(std::hypot(dx, dz)) * 57.29578f;
-    }
-  });
-  flow(heights);
+  flowing.get();
   altitude_ = std::move(heights);
 }
 
@@ -132,8 +135,8 @@ void GroundCover::flow(const std::vector<float> &heights) {
     debris_[place] = kept;
     const float slope = std::max(std::tan(steep / 57.29578f), 0.02f);
     water_[place] = std::log(water[place] * spacing_ / slope); // the topographic wetness index
-    std::array<float, 8> share{};
-    float sum = 0.0f, steepest = 0.0f;
+    std::array<float, 8> share{}, slides{}; // of its water; of its rubble, which keeps to the steepest ways
+    float sum = 0.0f, sliding = 0.0f, steepest = 0.0f;
     uint32_t way = leaves[place];
     for (size_t n = 0; n < kAround.size(); ++n) {
       const uint32_t to = beside(place, n);
@@ -148,6 +151,8 @@ void GroundCover::flow(const std::vector<float> &heights) {
       if (fall > 0.0f) {
         share[n] = std::pow(fall, 1.3f);
         sum += share[n];
+        slides[n] = fall * fall * fall * fall * fall;
+        sliding += slides[n];
       }
     }
     if (way == kNone) {
@@ -163,7 +168,7 @@ void GroundCover::flow(const std::vector<float> &heights) {
       if (share[n] > 0.0f) {
         const uint32_t to = beside(place, n);
         water[to] += water[place] * share[n] / sum;
-        rubble[to] += (moving - kept) * share[n] / sum;
+        rubble[to] += (moving - kept) * slides[n] / sliding;
       }
     }
   }
@@ -187,7 +192,7 @@ void GroundCover::flow(const std::vector<float> &heights) {
     }
   }
   // As shares, smoothed over a few cells: nothing ends at a cell's edge.
-  const auto settle = [&](std::vector<float> &map, auto &&share) {
+  const auto settle = [&](std::vector<float> &map, float sharp, auto &&share) {
     std::vector<float> out(map.size());
     inParallel(static_cast<int>(height_), [&](int j) {
       for (int i = 0; i < static_cast<int>(width_); ++i) {
@@ -195,7 +200,7 @@ void GroundCover::flow(const std::vector<float> &heights) {
         for (int b = -2; b <= 2; ++b) {
           for (int a = -2; a <= 2; ++a) {
             const int x = std::clamp(i + a, 0, static_cast<int>(width_) - 1), y = std::clamp(j + b, 0, static_cast<int>(height_) - 1);
-            const float w = std::exp(-0.4f * static_cast<float>(a * a + b * b));
+            const float w = std::exp(-sharp * static_cast<float>(a * a + b * b));
             sum += w * share(map[static_cast<size_t>(y) * width_ + x]);
             weights += w;
           }
@@ -205,9 +210,9 @@ void GroundCover::flow(const std::vector<float> &heights) {
     });
     map = std::move(out);
   };
-  settle(debris_, [](float kept) { return 1.0f - std::exp(-kept / 0.35f); });
-  settle(water_, [](float index) { return smooth(5.0f, 11.0f, index); });
-  settle(stream_, [](float near) { return near; });
+  settle(debris_, 1.1f, [](float kept) { return 1.0f - std::exp(-kept / 0.35f); });
+  settle(water_, 0.4f, [](float index) { return smooth(5.0f, 11.0f, index); });
+  settle(stream_, 0.4f, [](float near) { return near; });
   // The GPU has them in 256 steps: the same here.
   for (std::vector<float> *map : {&debris_, &water_, &stream_}) {
     inParallel(static_cast<int>(height_), [&](int j) {

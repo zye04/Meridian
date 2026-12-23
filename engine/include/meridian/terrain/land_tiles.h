@@ -4,7 +4,7 @@
 // A tile is a depth over a plane, but its triangles are laid like a net over the solid
 // behind that (surface nets, Gibson 1998): the sides of blocks and the undersides of ledges
 // get as many as their own size asks for. Fronts take colour and relief from the tile's
-// texels, four times as fine as its triangles; sides wear a scan as seen from the side.
+// texels, eight times as fine as its triangles; sides wear a scan as seen from the side.
 // The GPU makes the points (land_tile.comp); the CPU can too, to check it.
 
 #include <meridian/terrain/ground_cover.h>
@@ -20,7 +20,7 @@ namespace meridian {
 
 // All of these must match land_tile.comp.
 constexpr int kTileCells = 64; // along a tile's side
-constexpr int kTexelsPerCell = 4;
+constexpr int kTexelsPerCell = 8;
 constexpr int kTileTexels = kTexelsPerCell * kTileCells + 1;
 // Cells beyond a tile that its net looks at. A point settles kNetPasses times, each time from
 // its neighbours; its direction asks for theirs; and the net itself goes two cells further

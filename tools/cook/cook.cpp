@@ -6,6 +6,7 @@
 // BC7 at load time. Color textures are encoded and mip-filtered as sRGB;
 // normal maps keep unit-length normals in every mip.
 
+#include "carve.h"
 #include "coverage.h"
 #include "geo.h"
 #include "ktx2.h"
@@ -716,6 +717,15 @@ int main(int argc, char **argv) {
   if (argc == 9 && std::strcmp(argv[1], "--stones") == 0) { // recipe, output, seed, count, texels, cells, levels
     try {
       meridian::cook::cookStones(argv[2], argv[3], static_cast<uint32_t>(std::stoul(argv[4])), std::stoi(argv[5]), static_cast<uint32_t>(std::stoul(argv[6])), std::stoi(argv[7]), std::stoi(argv[8]));
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "error: %s\n", error.what());
+      return 1;
+    }
+    return 0;
+  }
+  if (argc == 7 && std::strcmp(argv[1], "--carve") == 0) { // height map, rock recipe, output, runs of water, ledges
+    try {
+      meridian::saveHeightfield(meridian::cook::carveLand(meridian::loadHeightfield(argv[2]), argv[3], std::stoi(argv[5]), std::stof(argv[6])), argv[4]);
     } catch (const std::exception &error) {
       std::fprintf(stderr, "error: %s\n", error.what());
       return 1;

@@ -201,7 +201,7 @@ TEST_CASE("land: a stream finds its way out of a pit") {
     }
   }
   const Heightfield land = quantizeHeightfield(heights, kSize, kSize, 4.0f);
-  const GroundCover cover(land, dir / "land.ground.json", landRock(land, dir / "rock.json"));
+  const GroundCover cover(land, dir / "land.ground.json");
   for (float z = -100.0f; z < 480.0f; z += 4.0f) { // through the hole, over the bar, and on
     float best = 0.0f;
     for (float x = -40.0f; x <= 40.0f; x += 2.0f) {

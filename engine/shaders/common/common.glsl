@@ -816,13 +816,18 @@ struct RockTexel { // must match RockTexel in rock.h
 layout(buffer_reference, std430) readonly buffer RockTexels {
     RockTexel texels[];
 };
+// Blocks of 4 x 4 texels, six numbers each (land_tile.comp): two colours as above, where between
+// them each texel is (2 bits), least and most slant (snorm8), and where between those, along and up.
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer TileTexels {
+    uint v[];
+};
 struct LandTile {    // must match GpuLandTile
     float corner[3]; // on its plane's axes: along, up, out
     float step;      // between texels, m
     vec2 along;      // that axis in the world, x and z; 2, 0: a floor, along x and against z
     float wearMetres;
     uint wearSize;
-    RockTexels texels;
+    TileTexels texels;
     RockTexels wear;
     LandVertices vertices;
     LandIndices indices;
@@ -862,7 +867,7 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     float seen; // how far things are, times each kind's own
     uvec2 shapes; // StandMeshes
     float sway; // the wind's strength, for plants
-    float spare;
+    uint whole; // tiles cover all the land there is
 };
 struct RadianceCache {
     RadianceKeys keys;

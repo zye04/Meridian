@@ -58,6 +58,35 @@ void rockTexel(uvec2 list, uint first, uvec2 size, vec2 at, bool wraps, out vec4
     }
 }
 
+// The same in a tile's own texels, kept in blocks (land_tile.comp); `slant`: the surface's
+// direction along the tile's plane and up it.
+void tileTexel(uvec2 list, uvec2 size, vec2 at, out vec4 colour, out vec2 slant) {
+    ivec2 corner = ivec2(floor(at));
+    vec2 f = at - vec2(corner);
+    colour = vec4(0.0);
+    slant = vec2(0.0);
+    uint read = ~0u, shares[3];
+    vec4 from, to, slants;
+    for (int k = 0; k < 4; ++k) {
+        uvec2 place = uvec2(clamp(corner + ivec2(k & 1, k >> 1), ivec2(0), ivec2(size) - 1));
+        uint block = ((place.y >> 2u) * ((size.x + 3u) >> 2u) + (place.x >> 2u)) * 6u;
+        if (block != read) {
+            read = block;
+            TileTexels texels = TileTexels(list);
+            from = unpackUnorm4x8(texels.v[block]);
+            to = unpackUnorm4x8(texels.v[block + 1u]);
+            slants = unpackSnorm4x8(texels.v[block + 3u]);
+            shares = uint[3](texels.v[block + 2u], texels.v[block + 4u], texels.v[block + 5u]);
+        }
+        uint bit = 2u * ((place.y & 3u) * 4u + (place.x & 3u));
+        vec3 share = vec3((shares[0] >> bit) & 3u, (shares[1] >> bit) & 3u, (shares[2] >> bit) & 3u) / 3.0;
+        float weight = ((k & 1) == 0 ? 1.0 - f.x : f.x) * ((k >> 1) == 0 ? 1.0 - f.y : f.y);
+        vec4 c = mix(from, to, share.x);
+        colour += weight * vec4(c.rgb * c.rgb, 2.0 * c.a);
+        slant += weight * mix(slants.xy, slants.zw, share.yz);
+    }
+}
+
 // Rock at `local`, from its tile's place; `normal`: the triangles' own, then the surface's.
 // Fronts take the tile's texels, sides the scan as seen from the side.
 void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour, out float solid) {
@@ -68,9 +97,9 @@ void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour, out 
     vec3 at = vec3(dot(local, along), dot(local, above), dot(local, forward));
     vec3 n = vec3(dot(normal, along), dot(normal, above), dot(normal, forward));
     vec4 front;
-    vec3 frontNormal;
-    rockTexel(uvec2(tile.texels), 0u, uvec2(tile.size & 0xffffu, tile.size >> 16u),
-              at.xy / tile.step - vec2(tile.first & 0xffffu, tile.first >> 16u), false, front, frontNormal);
+    vec2 slant;
+    tileTexel(uvec2(tile.texels), uvec2(tile.size & 0xffffu, tile.size >> 16u), at.xy / tile.step - vec2(tile.first & 0xffffu, tile.first >> 16u), front, slant);
+    vec3 frontNormal = along * slant.x + above * slant.y + forward * sqrt(max(1.0 - dot(slant, slant), 1e-4));
     colour = front.rgb;
     solid = landSolid(level ? 0.0 : 1.0);
     // sideShare() and sideWear() in land_tiles.cpp
@@ -179,6 +208,8 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     }
 }
 
+bool landWhole() { return pc.scene.terrain.enabled == 3u && pc.scene.radiance.land.whole != 0u; } // kMadeTerrain
+
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     RayHit hit;
     hit.hit = false;
@@ -201,7 +232,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     bool object = rayQueryGetIntersectionTypeEXT(query, true) !=
                   gl_RayQueryCommittedIntersectionNoneEXT;
     float objectT = object ? rayQueryGetIntersectionTEXT(query, true) : tMax;
-    float terrainT = terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
+    // Where tiles cover the land, nothing else of it lies before them.
+    float terrainT = object && landWhole() ? -1.0 : terrainRayFinest(pc.scene, origin, direction, groundFinest, objectT);
     if (terrainT >= 0.0 && terrainT < objectT) {
         hit.hit = true;
         hit.terrain = true;

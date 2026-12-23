@@ -354,6 +354,28 @@ vec3 bandTint(float height, float half_) {
     return colour / vec3(make.mean[0], make.mean[1], make.mean[2]);
 }
 
+// Walls of rock (land_tile.comp's sheets) stand before the land only so far. In texels from this
+// width up it carries the same rock at the same places itself, a little behind them.
+const float kFarRock = 0.02;
+const float kWays = 8.0; // RockWall::kWays
+
+// Colour, and how high the rock's face makes the land.
+vec4 rockFromAfar(vec2 p, float land, float cell) {
+    const float kReach = 4.0; // as GroundCover::wallsAround
+    vec2 rise = vec2(landAt(p + vec2(kReach, 0.0)) - landAt(p - vec2(kReach, 0.0)), landAt(p + vec2(0.0, kReach)) - landAt(p - vec2(0.0, kReach))) / (2.0 * kReach);
+    float steep = max(length(rise), 0.05), turn = atan(-rise.y, -rise.x) / 6.2831853 * kWays, way = floor(turn + 0.5), beside = turn - way;
+    vec2 dip = vec2(make.dip[0], make.dip[1]);
+    vec4 sum = vec4(0.0);
+    float share = smoothstep(0.3, 0.5, abs(beside)) * 0.5; // between two ways a wall may look, some of each
+    for (int k = 0; k < (share > 0.0 ? 2 : 1); ++k) {
+        float angle = (way + (k == 0 ? 0.0 : sign(beside))) / kWays * 6.2831853;
+        vec2 out_ = vec2(cos(angle), sin(angle)), along = vec2(out_.y, -out_.x);
+        RockPoint rock = rockAt(dot(p, along), land + 1.1 * min(steep, 3.0), vec2(dot(dip, along), dot(dip, out_) * dot(p, out_)), cell);
+        sum += (k == 0 ? 1.0 - share : share) * vec4(rock.colour, rock.depth);
+    }
+    return vec4(sum.rgb, (1.1 + clamp(sum.w, -1.0, 1.5)) * min(steep, 3.0));
+}
+
 struct GroundPoint {
     float height;
     vec3 colour;
@@ -377,8 +399,8 @@ GroundPoint groundAt(vec2 p, float land, float cell) {
     float broad = 1.0 + 0.12 * layers(p.x * 0.45, p.y * 0.45, 305u, 3);
     // The highest grain so far, and what stands within reach of it.
     const float kReach = 0.6;
-    vec4 found[13]; // colour, height
-    vec2 rank[13];  // score, shade
+    vec4 found[14]; // colour, height
+    vec2 rank[14];  // score, shade
     int count = 0;
     float best = -1e9;
     // The four that have most of the place: more never matter, and memory is short here.
@@ -426,7 +448,15 @@ GroundPoint groundAt(vec2 p, float land, float cell) {
             ++count;
         }
     }
-    if (bare >= 0.02) {
+    float far = bare >= 0.02 ? ramp(kFarRock, 2.0 * kFarRock, cell) : 0.0;
+    if (far > 0.0) {
+        vec4 rock = rockFromAfar(p, land, cell);
+        found[count] = vec4(rock.rgb, max(rock.w, 0.0));
+        rank[count] = vec2(2.0 + 5.0 * log(bare) + 6.0 * log(max(far, 0.01)), 0.0);
+        best = max(best, rank[count].x);
+        ++count;
+    }
+    if (bare >= 0.02 && far < 1.0) {
         vec4 t = surfaceAt(make.worn, p, cell);
         vec3 tint = bandTint(land - make.dip[0] * p.x - make.dip[1] * p.y, 0.1 + cell);
         found[count] = vec4(t.rgb * tint * broad, max(t.w + 0.02, 0.0));

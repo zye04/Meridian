@@ -11,7 +11,7 @@ namespace {
 // The first two must match land_tile.comp.
 constexpr float kForward = 1.5f; // rock stands this far before the smooth land, m
 constexpr float kSunk = 2.5f;    // and where the land isn't steep, this far behind it
-constexpr float kDeepest = 3.0f; // a step deeper than this is the land's own edge, left open, m
+constexpr float kDeepest = 3.0f; // before a wall, a step deeper than this is the land's own edge, left open, m
 
 // How a side wears the scan: a place on it. Must match the sides in rockHit() (ray_hit.glsl).
 struct SideWear {
@@ -129,6 +129,7 @@ std::unique_ptr<TileSource::Reader> GroundSource::reader() const {
 bool TileNet::make(std::span<const float> corners, const TileSource &source, float x0, float y0, float base, float cell, bool worn) {
   const auto depth = [&](int i, int j) { return corners[static_cast<size_t>(j) * kNetCorners + i]; };
   const auto has = [&](int i, int j) { return depth(i, j) > 0.5f * kNothing; };
+  const float deepest = source.floor ? std::max(kDeepest, 40.0f * cell) : kDeepest; // from afar the land itself goes on over any step
   columns_.resize(static_cast<size_t>(kCells) * kCells);
   points_.clear();
   vertices.clear();
@@ -142,7 +143,7 @@ bool TileNet::make(std::span<const float> corners, const TileSource &source, flo
       const auto [low, high] = std::ranges::minmax(d);
       const bool whole = has(i, j) && has(i + 1, j) && has(i, j + 1) && has(i + 1, j + 1);
       column = {0, 0, static_cast<uint32_t>(points_.size())};
-      if (!whole || !(high - low <= kDeepest)) {
+      if (!whole || !(high - low <= deepest)) {
         continue;
       }
       column.lowest = static_cast<int>(std::floor(low / cell));
@@ -201,7 +202,7 @@ bool TileNet::make(std::span<const float> corners, const TileSource &source, flo
       face4(point(i - 1, j - 1, k), point(i, j - 1, k), point(i, j, k), point(i - 1, j, k), false);
       // The edge to the right, at every level between the two depths; then the one above.
       const auto between = [&](float there, auto &&make) {
-        if (there > 0.5f * kNothing && std::abs(here - there) <= kDeepest) {
+        if (there > 0.5f * kNothing && std::abs(here - there) <= deepest) {
           const int last = static_cast<int>(std::floor(std::max(here, there) / cell));
           for (int level = static_cast<int>(std::floor(std::min(here, there) / cell)) + 1; level <= last; ++level) {
             make(level);

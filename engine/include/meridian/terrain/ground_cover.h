@@ -89,8 +89,8 @@ struct GroundPoint {
 
 class GroundCover {
 public:
-  // `path`: the recipe. `rock`: landRock() of the one it names.
-  GroundCover(const Heightfield &land, const std::filesystem::path &path, std::shared_ptr<const RockFace> rock);
+  // `path`: the recipe. Takes some seconds, on all threads.
+  GroundCover(const Heightfield &land, const std::filesystem::path &path);
 
   struct Causes {
     float steepness, debris, water, stream, altitude;
@@ -102,6 +102,7 @@ public:
   std::vector<RockWall> wallsAround(float x, float z, float reach) const;
   std::array<float, 2> rockSteepness() const { return recipe_.rockSteepness; }
 
+  const std::shared_ptr<const RockFace> &rockFace() const { return rock_; }
   const RockFace &rock() const { return *rock_; }
   // The land from afar: square roots of the colour of all that isn't rock (unorm8), and
   // the share of bare rock last. Row by row from the north-west, texels `farSpacing()` apart.

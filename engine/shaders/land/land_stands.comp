@@ -92,7 +92,7 @@ void main() {
         return;
     }
     float scale = size * (s.uneven > 0.0 ? 1.0 + 0.3 * stones.y : 1.0); // what grows in a stone's shelter grows higher
-    float ground = land + (far < 110.0 ? groundAt(p, land, clamp(0.25 * size, 0.02, 0.5)).height : 0.05);
+    float ground = land + (far < 110.0 ? groundAt(p, land, clamp(0.25 * size, 0.02, 0.05)).height : 0.05);
 
     float reach = max(0.5 * size, 0.5 * make.heightsSpacing);
     vec3 normal = normalize(vec3(landAt(p - vec2(reach, 0.0)) - landAt(p + vec2(reach, 0.0)), 2.0 * reach,
