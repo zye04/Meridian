@@ -468,6 +468,8 @@ public:
   // The file that says what lies on the terrain (terrain/ground_cover.h). Read when it is
   // first shown.
   void setGroundCover(const std::filesystem::path &path);
+  // And what stands on it, from the same file; right after it.
+  void setStands(const std::filesystem::path &path);
   LandStats landStats() const;
   void setTerrainMaterial(const TerrainMaterial &material);
 
@@ -863,7 +865,8 @@ private:
                           const std::filesystem::path &cacheDir);
   // The core's TAA backend creates its images through Impl.
   friend class TaaUpscaler;
-  friend struct LandStream; // renderer_land.cpp
+  friend struct LandStream;
+  friend struct LandStands; // renderer_land.cpp
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
@@ -875,12 +878,14 @@ struct LandSettings {
   bool wait = false; // each frame waits until all of it is there: for pictures
   bool check = false; // compares what the GPU makes with the CPU's, and says so at the end
   float budgetMs = 1.5f; // of the GPU, a frame
+  bool stands = true; // the stones and plants on it
   uint32_t memoryMb = 0; // of the GPU; 0: a fifth of what it has, if so much is free
   bool operator==(const LandSettings &) const = default;
 };
 struct LandStats {
   uint32_t tiles = 0, waiting = 0; // drawn; still missing
   uint64_t triangles = 0, made = 0;
+  uint32_t stands = 0;  // stones and plants around the eye
   float worst = 0.0f;   // how many times too coarse the worst of what is in view is
   uint32_t bare = 0;    // squares in view that nothing covers yet
   std::array<float, 3> filled{}; // the memory for texels, triangles and structures

@@ -135,7 +135,7 @@ foreach(source
     clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag
-    radiance_cache_resolve.comp land_tile.comp
+    radiance_cache_resolve.comp land_tile.comp land_stands.comp
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()
@@ -228,6 +228,7 @@ add_library(meridian STATIC
     src/renderer/renderer_clouds.cpp
     src/renderer/renderer_cloud_volume.cpp
     src/renderer/renderer_reference.cpp src/renderer/renderer_path_tracing.cpp
+    src/renderer/renderer_stands.cpp
     src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
     src/renderer/renderer_global_illumination.cpp
     src/renderer/renderer_visibility.cpp
@@ -249,6 +250,7 @@ add_library(meridian STATIC
     src/terrain/rock.cpp
     src/terrain/land_tiles.cpp
     src/terrain/surface_scan.cpp
+    src/terrain/stone.cpp
     src/terrain/terrain.cpp
     src/terrain/terrain_channels.cpp
     src/geometry/texture.cpp

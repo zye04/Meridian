@@ -838,6 +838,8 @@ layout(buffer_reference, std430) readonly buffer LandColours {
 layout(buffer_reference, std430) readonly buffer LandBands {
     vec4 bands[];
 };
+// Two a kind of what stands on the land: tint, how much its brightness varies; grain, 0, 0, 0.
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandTints { vec4 tints[]; };
 layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLandLook
     LandColours colours;
     LandBands bands;
@@ -848,6 +850,10 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     float bandStep;
     uint bandCount;
     vec2 dip;
+    StandTints stands;
+    uvec2 wear; // RockTexels: the rock's scan, every level after the other
+    uint wearSize;
+    float wearMetres;
 };
 struct RadianceCache {
     RadianceKeys keys;
@@ -1208,6 +1214,9 @@ uint instanceMesh(SceneBuffer scene, uint id, uint geometry) {
 const uint kMovingBase = 1u << 23;
 // From here on, tiles of the land. Must match kLandBase in C++.
 const uint kLandBase = kMovingBase + (1u << 22);
+// And from here on what stands on it: a kind times kStandMeshes, and its mesh. Must match C++.
+const uint kStandBase = kLandBase + (1u << 14);
+const uint kStandMeshes = 1u << 14;
 
 // What a ray hit: the instance, its mesh, and the triangle's vertices (with
 // the mesh's vertexOffset). `part` is 0 for a whole object.
@@ -1220,7 +1229,14 @@ struct HitTriangle {
 
 HitTriangle hitTriangle(SceneBuffer scene, uint customIndex, uint geometry, uint primitive) {
     HitTriangle hit;
-    if (customIndex >= kMovingBase) {
+    if (customIndex >= kStandBase) {
+        hit.instance = kPatchInstance;
+        hit.part = 0u;
+        hit.mesh = (customIndex - kStandBase) % kStandMeshes;
+        uint first = scene.meshes.meshes[hit.mesh].firstIndex + primitive * 3u;
+        hit.vertices = uvec3(scene.indices.indices[first], scene.indices.indices[first + 1u],
+                             scene.indices.indices[first + 2u]);
+    } else if (customIndex >= kMovingBase) {
         MovingBuffer moving = scene.moving;
         uvec2 record = moving.records.records[customIndex - kMovingBase];
         hit.instance = kPlacedBase + record.x;

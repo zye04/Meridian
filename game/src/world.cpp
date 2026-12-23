@@ -745,6 +745,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   // What lies on it, beside its heights.
   if (const auto ground = std::filesystem::path(heightPath).replace_extension(".ground.json"); std::filesystem::exists(ground)) {
     renderer.setGroundCover(ground);
+    renderer.setStands(ground);
   }
   // Its geo channels (meridian-cook --geo), which the causal placement
   // layers read.

@@ -1632,6 +1632,7 @@ Renderer::~Renderer() {
   VkDevice dev = impl_->device.device;
   vkDeviceWaitIdle(dev);
   impl_->destroyFilm();
+  impl_->stands.reset();
 
   // Saved whole, through a temporary file, so a crash mid-write never leaves
   // a torn cache.

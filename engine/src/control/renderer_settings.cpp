@@ -99,6 +99,7 @@ void registerRendererSettings(Registry &r) {
        .doc = "Where the terrain has a .ground.json: rock and ground as real relief near the eye and in "
               "their own colours far away, while path tracing."},
       &S::land, &LandSettings::on);
+  add(r, {.key = "land.stands", .doc = "The stones and plants that stand on the land."}, &S::land, &LandSettings::stands);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
   add(r,
       {.key = "land.wait",

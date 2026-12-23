@@ -87,6 +87,40 @@ void rockHit(LandTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
 }
 
 // A tile of the land: its material is plain, `tint` its colour.
+// What is finer in the rock's scan than `coarse`, at its true size: how much it changes the
+// colour there, and which way the surface turns (`turn`: from the stone to the world).
+void stoneGrain(vec3 place, vec3 looks, mat3 turn, float fine, float coarse, inout vec3 tint, inout vec3 normal) {
+    LandLook land = pc.scene.radiance.land;
+    float texel = land.wearMetres / float(land.wearSize);
+    float from = log2(max(fine / texel, 1.0)), to = log2(max(coarse / texel, 1.0));
+    if (to - from < 0.3) {
+        return;
+    }
+    vec3 weights = pow(abs(looks), vec3(6.0));
+    weights /= weights.x + weights.y + weights.z;
+    vec3 colour = vec3(0.0), change = vec3(0.0);
+    for (int axis = 0; axis < 3; ++axis) {
+        if (weights[axis] < 0.08) {
+            continue;
+        }
+        vec2 uv = axis == 0 ? vec2(place.z, -place.y) : axis == 1 ? place.xz : vec2(place.x, -place.y);
+        vec4 c[2];
+        vec3 n[2];
+        for (int k = 0; k < 2; ++k) {
+            uint row = max(land.wearSize >> uint((k == 0 ? from : to) + 0.5), 4u);
+            rockTexel(land.wear, (land.wearSize * land.wearSize - row * row) / 3u * 4u, uvec2(row),
+                      (uv / land.wearMetres + 0.37 * float(axis)) * float(row) - 0.5, true, c[k], n[k]);
+        }
+        colour += weights[axis] * clamp(c[0].rgb / max(c[1].rgb, vec3(0.004)), vec3(0.35), vec3(2.5));
+        vec2 d = weights[axis] * (n[0].xy - n[1].xy);
+        change += axis == 0 ? vec3(0.0, -d.y, d.x) : axis == 1 ? vec3(d.x, 0.0, d.y) : vec3(d.x, -d.y, 0.0);
+    }
+    float share = smoothstep(0.3, 1.0, to - from);
+    float known = weights.x * float(weights.x >= 0.08) + weights.y * float(weights.y >= 0.08) + weights.z * float(weights.z >= 0.08);
+    tint *= mix(vec3(1.0), colour / known, share);
+    normal = normalize(normal + share * (turn * change));
+}
+
 void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     LandTile tile = pc.scene.radiance.ground.tiles[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase];
     uint first = 3u * rayQueryGetIntersectionPrimitiveIndexEXT(query, true);
@@ -164,7 +198,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     if (!object) {
         return hit;
     }
-    if (rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) >= kLandBase) {
+    uint named = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true);
+    if (named >= kLandBase && named < kStandBase) {
         hit.hit = true;
         hit.t = objectT;
         landHit(query, origin, direction, hit);
@@ -217,6 +252,19 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         LoadedInstance instance = loadInstance(pc.scene, id);
         hit.tint = unpackPrototypeTint(
             pc.scene.prototypes.prototypes[instance.meshOrPrototype].tint);
+    }
+    if (named >= kStandBase) {
+        uint kind = (named - kStandBase) / kStandMeshes;
+        vec4 tint = pc.scene.radiance.land.stands.tints[2u * kind];
+        float grain = pc.scene.radiance.land.stands.tints[2u * kind + 1u].x;
+        uvec3 place = floatBitsToUint(toWorld[3]);
+        uint key = (place.x ^ (place.z * 0x9E3779B1u)) * 0x85EBCA77u;
+        hit.tint = tint.rgb * (1.0 + tint.a * (float((key ^ (key >> 15u)) & 0xFFFFu) / 32768.0 - 1.0));
+        if (grain > 0.0 && groundFinest > 0.0) { // only what the camera sees is looked at so closely
+            float size = length(linear[0]);
+            stoneGrain(objectPosition * size, normalize(w.x * v0.normal + w.y * v1.normal + w.z * v2.normal), linear / size,
+                       4.0 * groundFinest * objectT, grain * size, hit.tint, hit.normal);
+        }
     }
     float top = mesh.boundsCenter.y + mesh.boundsRadius;
     hit.height = clamp(objectPosition.y / max(top, 1e-4), 0.0, 1.0);

@@ -115,6 +115,7 @@ void PerfOverlay::addFrame(float frameMs, const Renderer &renderer) {
       columns.push_back({"land tiles", static_cast<float>(land.tiles)});
       columns.push_back({"land triangles (M)", static_cast<float>(land.triangles) * 1e-6f});
       columns.push_back({"land made", static_cast<float>(land.made)});
+      columns.push_back({"land stands", static_cast<float>(land.stands)});
       columns.push_back({"land MiB", land.usedMb});
       columns.push_back({"land coarser", land.coarser});
       columns.push_back({"land cpu ms", land.cpuMs});

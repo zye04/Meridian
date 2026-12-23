@@ -39,11 +39,31 @@ struct GroundLayer {
   CauseRange altitude = kAnyCause;  // m
 };
 
+// Something that stands on the ground: stones, plants. One at most in every square of a grid;
+// the causes say how many squares have one. Each of the model's meshes is a shape of it.
+struct GroundStand {
+  std::string models;       // a glTF, beside this file
+  std::vector<int> only;    // which of its meshes; none: all
+  float every = 1.0f;       // the squares' width, m
+  float often = 1.0f;       // the share of them that has one, where everything suits it
+  std::array<float, 2> size{1.0f, 1.0f}; // times the model's own; most are small
+  float seen = 150.0f;      // from so many times its size away, m
+  float sunk = 0.0f;        // the share of its height that is in the ground
+  float upright = 0.0f;     // 0: as the ground slopes, 1: straight up
+  float tilt = 0.0f;        // leans up to so much more, degrees
+  std::array<float, 2> clump{10.0f, 0.0f}; // groups so wide, m; 1: only in groups
+  std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
+  float vary = 0.0f;        // from one to the next, times its brightness
+  float grain = 0.0f;       // it is of the rock: what is finer than this, m at size 1, comes from the rock's scan
+  CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, altitude = kAnyCause;
+};
+
 struct GroundRecipe {
   std::string rock;                          // the bare rock's recipe
   std::array<float, 2> rockSteepness{45.0f, 57.0f}; // where it comes through, degrees
   std::array<float, 2> rest{24.0f, 38.0f};   // rubble rests under the first, slides on over the second
   std::vector<GroundLayer> layers;           // each lies on those before it; the first is everywhere
+  std::vector<GroundStand> stands;
 };
 GroundRecipe loadGroundRecipe(const std::filesystem::path &path);
 

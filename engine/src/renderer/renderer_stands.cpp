@@ -1,0 +1,199 @@
+// What stands on the land near the eye: stones, plants (GroundStand, ground_cover.h). Every
+// frame land_stands.comp goes through the squares around the eye and writes a record for the
+// traced scene for each thing it finds there. Large things are seen from afar and small ones
+// from near, so that there are about as many everywhere.
+#include "pipeline_registry.h"
+#include "renderer_impl.h"
+#include "vulkan_util.h"
+
+#include <meridian/geometry/model.h>
+#include <meridian/terrain/ground_cover.h>
+
+#include <cmath>
+#include <cstring>
+#include <map>
+#include <string>
+
+namespace meridian {
+
+struct LandStands {
+  explicit LandStands(Renderer::Impl &renderer) : r(renderer) {}
+  ~LandStands();
+
+  Renderer::Impl &r;
+  std::vector<GroundStand> kinds;
+  Buffer stands, meshes, tints, counter;
+  std::array<Buffer, kFramesInFlight> counted;
+  std::array<bool, kFramesInFlight> used{};
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  VkPipeline place = VK_NULL_HANDLE;
+};
+
+LandStands::~LandStands() {
+  for (Buffer *buffer : {&stands, &meshes, &tints, &counter, &counted[0], &counted[1]}) {
+    r.destroyBuffer(*buffer);
+  }
+  if (layout != VK_NULL_HANDLE) {
+    destroyPipeline(r.device.device, place);
+    vkDestroyPipelineLayout(r.device.device, layout, nullptr);
+  }
+}
+
+void Renderer::setStands(const std::filesystem::path &path) {
+  Impl &r = *impl_;
+  r.stands.reset();
+  const std::vector<GroundStand> kinds = loadGroundRecipe(path).stands;
+  if (kinds.empty() || !r.rayTracing) {
+    return;
+  }
+  auto made = std::make_shared<LandStands>(r);
+  std::vector<GpuStand> stands;
+  std::vector<GpuStandMesh> meshes;
+  std::vector<std::array<float, 4>> tints;
+  std::map<std::string, Model> models;
+  for (const GroundStand &kind : kinds) {
+    const std::filesystem::path file = path.parent_path() / kind.models;
+    if (!std::filesystem::exists(file)) {
+      std::printf("Missing %s: it stands nowhere\n", file.c_str());
+      continue;
+    }
+    if (!models.contains(kind.models)) {
+      models.emplace(kind.models, loadGltf(*this, file));
+    }
+    const Model &model = models.at(kind.models);
+    GpuStand to;
+    to.every = kind.every;
+    to.often = kind.often;
+    to.low = kind.size[0];
+    to.high = std::max(kind.size[1], kind.size[0] * 1.001f);
+    to.seen = kind.seen;
+    to.sunk = kind.sunk;
+    to.upright = kind.upright;
+    to.tilt = kind.tilt / 57.29578f;
+    to.clump = kind.clump[0];
+    to.clumped = kind.clump[1];
+    to.firstMesh = static_cast<uint32_t>(meshes.size());
+    std::ranges::copy(kind.steepness, to.steepness);
+    std::ranges::copy(kind.debris, to.debris);
+    std::ranges::copy(kind.water, to.water);
+    std::ranges::copy(kind.altitude, to.altitude);
+    for (size_t i = 0; i < model.drawItems.size(); ++i) {
+      if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
+        continue;
+      }
+      const DrawItem &item = model.drawItems[i];
+      GpuMesh &mesh = r.meshes.at(item.mesh.index);
+      if (mesh.blas.handle == VK_NULL_HANDLE) {
+        mesh.blas = r.buildBlas(std::span(&item.mesh.index, 1));
+      }
+      GpuStandMesh &one = meshes.emplace_back();
+      const Mat4 &m = item.transform;
+      for (size_t row = 0; row < 3; ++row) {
+        for (size_t column = 0; column < 4; ++column) {
+          one.rows[row][column] = m.m[column][row];
+        }
+      }
+      const float middle = one.rows[1][0] * mesh.boundsCenter.x + one.rows[1][1] * mesh.boundsCenter.y + one.rows[1][2] * mesh.boundsCenter.z + one.rows[1][3];
+      const float half = std::abs(one.rows[1][0]) * mesh.halfExtent.x + std::abs(one.rows[1][1]) * mesh.halfExtent.y + std::abs(one.rows[1][2]) * mesh.halfExtent.z;
+      one.low = middle - half;
+      one.high = middle + half;
+      one.structure = mesh.blas.address;
+      const uint32_t mask = mesh.alphaMode == AlphaMode::Blend ? kNonCasterMask : kShadowCasterMask | kWholeMask;
+      if (item.mesh.index >= kStandMeshes) {
+        throw std::runtime_error("too many meshes for what stands on the land");
+      }
+      one.customIndex = (kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index) | mask << 24;
+      ++to.meshCount;
+    }
+    if (to.meshCount > 0) {
+      stands.push_back(to);
+      tints.push_back({kind.tint[0], kind.tint[1], kind.tint[2], kind.vary});
+      tints.push_back({kind.grain, 0.0f, 0.0f, 0.0f});
+      made->kinds.push_back(kind);
+    }
+  }
+  if (stands.empty()) {
+    return;
+  }
+  constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+  const auto give = [&](const auto &list) { // small, and read once a frame
+    const VkDeviceSize bytes = list.size() * sizeof(list[0]);
+    Buffer buffer = r.createBuffer(bytes, kStorage, VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT, 16);
+    std::memcpy(buffer.mapped, list.data(), bytes);
+    check(vmaFlushAllocation(r.allocator, buffer.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
+    return buffer;
+  };
+  made->stands = give(stands);
+  made->meshes = give(meshes);
+  made->tints = give(tints);
+  made->counter = r.createBuffer(16, kStorage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
+  for (Buffer &buffer : made->counted) {
+    buffer = r.createBuffer(16, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
+  }
+  const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GpuStandPush)};
+  VkPipelineLayoutCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  info.setLayoutCount = 1;
+  info.pSetLayouts = &r.materialSetLayout;
+  info.pushConstantRangeCount = 1;
+  info.pPushConstantRanges = &push;
+  check(vkCreatePipelineLayout(r.device.device, &info, nullptr, &made->layout), "vkCreatePipelineLayout");
+  made->place = createComputePipeline(r.device.device, "land_stands.comp", made->layout);
+  std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", stands.size(), meshes.size());
+  r.stands = std::move(made);
+}
+
+VkDeviceAddress Renderer::Impl::standTints() const { return stands ? stands->tints.address : 0; }
+
+// Into the traced scene's records from `behind` on; how many of them to read.
+uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye) {
+  standCount = 0;
+  if (!stands || !landOn || !landSettings.stands) {
+    return 0;
+  }
+  LandStands &s = *stands;
+  // About as many as in this slot's last frame; the rest of the room stays empty.
+  uint32_t most = kMaxStands;
+  if (s.used[frameSlot]) {
+    check(vmaInvalidateAllocation(allocator, s.counted[frameSlot].allocation, 0, VK_WHOLE_SIZE), "vmaInvalidateAllocation");
+    const uint32_t last = *static_cast<const uint32_t *>(s.counted[frameSlot].mapped);
+    standCount = std::min(last, kMaxStands);
+    most = std::min(kMaxStands, last + last / 4 + 4096);
+  }
+  s.used[frameSlot] = true;
+  constexpr VkDeviceSize kRecord = sizeof(VkAccelerationStructureInstanceKHR);
+  vkCmdFillBuffer(cmd, tlasRecords.buffer, behind * kRecord, most * kRecord, 0);
+  vkCmdFillBuffer(cmd, s.counter.buffer, 0, VK_WHOLE_SIZE, 0);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.place);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1, &materialSet, 0, nullptr);
+  for (size_t i = 0; i < s.kinds.size(); ++i) {
+    const GroundStand &kind = s.kinds[i];
+    const float reach = kind.seen * kind.size[1];
+    GpuStandPush push;
+    push.make = landMake();
+    push.stands = s.stands.address;
+    push.meshes = s.meshes.address;
+    push.records = tlasRecords.address + behind * kRecord;
+    push.counter = s.counter.address;
+    push.eye[0] = eye.x;
+    push.eye[1] = eye.y;
+    push.eye[2] = eye.z;
+    push.stand = static_cast<uint32_t>(i);
+    push.from[0] = static_cast<int32_t>(std::floor((eye.x - reach) / kind.every));
+    push.from[1] = static_cast<int32_t>(std::floor((eye.z - reach) / kind.every));
+    push.wide = std::min(static_cast<uint32_t>(2.0f * reach / kind.every) + 2, 4096u);
+    push.most = most;
+    vkCmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    vkCmdDispatch(cmd, (push.wide + 7) / 8, (push.wide + 7) / 8, 1);
+  }
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
+                VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
+  const VkBufferCopy copy{0, 0, 16};
+  vkCmdCopyBuffer(cmd, s.counter.buffer, s.counted[frameSlot].buffer, 1, &copy);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
+  return most;
+}
+
+} // namespace meridian

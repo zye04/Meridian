@@ -9,6 +9,7 @@
 #include "coverage.h"
 #include "geo.h"
 #include "ktx2.h"
+#include "stones.h"
 #include "tree.h"
 
 #include <basisu_comp.h>
@@ -711,6 +712,15 @@ int main(int argc, char **argv) {
       }
     }
     return failed == 0 ? 0 : 1;
+  }
+  if (argc == 7 && std::strcmp(argv[1], "--stones") == 0) {
+    try {
+      meridian::cook::cookStones(argv[2], argv[3], static_cast<uint32_t>(std::stoul(argv[4])), std::stoi(argv[5]), static_cast<uint32_t>(std::stoul(argv[6])));
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "error: %s\n", error.what());
+      return 1;
+    }
+    return 0;
   }
   if (argc == 7 && std::strcmp(argv[1], "--heightfield") == 0) {
     try {

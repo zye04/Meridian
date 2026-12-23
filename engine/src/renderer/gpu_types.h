@@ -1227,6 +1227,12 @@ constexpr uint32_t kMovingBase = 1u << 23;
 // kLandBase in common.glsl.
 constexpr uint32_t kLandBase = kMovingBase + (1u << 22);
 constexpr uint32_t kMaxLandTiles = 1u << 14;
+// What stands on the land (renderer_stands.cpp): from here on a custom index is a kind times
+// kStandMeshes, and its mesh. Must match common.glsl.
+constexpr uint32_t kStandBase = kLandBase + kMaxLandTiles;
+constexpr uint32_t kStandMeshes = 1u << 14;
+constexpr uint32_t kMaxStands = 1u << 16;
+static_assert(kStandBase + kStandMeshes * 255 <= (1u << 24));
 // Must match LandTile in common.glsl.
 struct GpuLandTile {
   float corner[3] = {}; // on its plane's axes: along, up, out
@@ -1252,8 +1258,35 @@ struct GpuLandLook {
   float bandBottom = 0.0f, bandStep = 0.1f;
   uint32_t bandCount = 0; // of the finest level, a power of two
   float dip[2] = {};
+  VkDeviceAddress stands = 0; // eight floats a kind of what stands on it: tint, how much it varies; grain, 0, 0, 0
+  VkDeviceAddress wear = 0;   // surfaceTexels() of the rock's scan
+  uint32_t wearSize = 0;
+  float wearMetres = 1.0f;
 };
-static_assert(sizeof(GpuLandLook) == 48);
+static_assert(sizeof(GpuLandLook) == 72);
+// Must match land_stands.comp.
+struct GpuStand {
+  float every = 1, often = 1, low = 1, high = 1, seen = 1, sunk = 0, upright = 0, tilt = 0, clump = 1, clumped = 0;
+  uint32_t firstMesh = 0, meshCount = 0;
+  float steepness[4] = {}, debris[4] = {}, water[4] = {}, altitude[4] = {};
+};
+static_assert(sizeof(GpuStand) == 112);
+struct GpuStandMesh {
+  std::array<std::array<float, 4>, 3> rows{};
+  VkDeviceAddress structure = 0;
+  float low = 0, high = 0;
+  uint32_t customIndex = 0, spare[3] = {};
+};
+static_assert(sizeof(GpuStandMesh) == 80);
+struct GpuStandPush {
+  VkDeviceAddress make = 0, stands = 0, meshes = 0, records = 0, counter = 0;
+  uint32_t spare[2] = {};
+  float eye[3] = {};
+  uint32_t stand = 0;
+  int32_t from[2] = {};
+  uint32_t wide = 0, most = 0;
+};
+static_assert(offsetof(GpuStandPush, eye) == 48 && sizeof(GpuStandPush) == 80);
 // What land_tile.comp makes the land from: must match land_make.glsl.
 struct GpuMadeSurface {
   VkDeviceAddress texels = 0; // surfaceHalves()

@@ -1,5 +1,6 @@
 #include <doctest/doctest.h>
 #include <meridian/terrain/land_tiles.h>
+#include <meridian/terrain/stone.h>
 
 #include <algorithm>
 #include <cmath>
@@ -169,6 +170,40 @@ TEST_CASE("land: rock is the same whenever it is asked for") {
     CHECK(a.depth < 4.0f);
     CHECK(a.colour.x >= 0.0f);
     CHECK(a.colour.x < 1.0f);
+  }
+}
+
+TEST_CASE("land: stones are closed bodies that look outward") {
+  SurfaceScan scan;
+  scan.size = 64;
+  scan.metres = 1.0f;
+  scan.texels.assign(size_t{64} * 64, {0.2f, 0.1f, 0.05f, 0.0f});
+  const RockFace rock(RockRecipe{}, scan, 0.0f, 5.0f);
+  const StoneSet set = makeStones(rock, 3, 40, 768, 20);
+  REQUIRE(set.stones.size() == 40);
+  for (const StoneMesh &stone : set.stones) {
+    CHECK(stone.indices.size() > 400);
+    // Six times its volume, from its faces, and their sum, which is nothing if none is missing.
+    float volume = 0.0f;
+    Vec3 sum{};
+    size_t outward = 0;
+    for (size_t i = 0; i < stone.indices.size(); i += 3) {
+      const StoneVertex &a = stone.vertices[stone.indices[i]], &b = stone.vertices[stone.indices[i + 1]], &c = stone.vertices[stone.indices[i + 2]];
+      const Vec3 face = cross(b.position - a.position, c.position - a.position);
+      volume += dot(a.position, cross(b.position, c.position));
+      sum = sum + face;
+      outward += dot(face, a.normal + b.normal + c.normal) > 0.0f;
+    }
+    CHECK(volume / 6.0f > 0.03f);
+    CHECK(volume / 6.0f < 0.9f);
+    CHECK(length(sum) < 1e-3f);
+    CHECK(outward > stone.indices.size() / 3 * 95 / 100);
+    for (const StoneVertex &v : stone.vertices) {
+      CHECK(v.u >= 0.0f);
+      CHECK(v.u <= 1.0f);
+      CHECK(v.v >= 0.0f);
+      CHECK(v.v <= 1.0f);
+    }
   }
 }
 

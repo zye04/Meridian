@@ -1079,10 +1079,17 @@ struct Renderer::Impl {
   std::shared_ptr<LandStream> land;
   LandSettings landSettings;
   bool landOn = false;   // this frame
+  Vec3 landEye;
   bool landLeft = false; // it was still in the last one's TLAS
   bool beginLand(GpuRadianceCache &scene, uint32_t rockMaterial);
   void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera);
   uint32_t copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind);
+  VkDeviceAddress landMake() const;
+  // What stands on it (renderer_stands.cpp).
+  std::shared_ptr<struct LandStands> stands;
+  uint32_t standCount = 0; // two frames ago
+  VkDeviceAddress standTints() const;
+  uint32_t recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye);
   VkDeviceAddress structureAddress(VkAccelerationStructureKHR handle) const;
   uint32_t rockMaterial = 0; // plain; the land's tiles colour it; 0: not made yet
   std::vector<VkAccelerationStructureKHR> partBlas;

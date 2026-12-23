@@ -556,6 +556,7 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
   range.primitiveCount = placedCount + static_cast<uint32_t>(instances.size()) +
                          (plantsMoving ? kMaxPartRecords : 0u);
   range.primitiveCount += copyLandRecords(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount);
+  range.primitiveCount += recordStands(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount, landEye);
   const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
   {
     DriverLeakScope driverLeak;
@@ -1417,7 +1418,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->uploadInstances(cmd, frame);
     if (impl_->rayTracing) {
       if (impl_->tlas.handle == VK_NULL_HANDLE) {
-        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles);
+        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + kMaxStands);
       }
       if (!impl_->landOn) { // else it is built below, once the land is there
         impl_->buildTlas(cmd, frame);

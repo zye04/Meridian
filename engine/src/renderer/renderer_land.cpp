@@ -396,6 +396,11 @@ void LandStream::makeGpuData() {
     }
   }
   lookData.colours = giveAll(farColours).address;
+  lookData.stands = r.standTints();
+  wear = giveAll(wearTexels);
+  lookData.wear = wear.address;
+  lookData.wearSize = rock->worn().size() >> finest;
+  lookData.wearMetres = rock->worn().metres();
   lookData.bands = giveAll(bands).address;
   look = give(&lookData, sizeof(lookData));
 
@@ -458,7 +463,6 @@ void LandStream::makeGpuData() {
     std::ranges::copy(layer.recipe.altitude, to.altitude);
   }
   make = give(&data, sizeof(data));
-  wear = giveAll(wearTexels);
   farColours = {};
   causes = {};
   halves = {};
@@ -1346,7 +1350,13 @@ void Renderer::setGroundCover(const std::filesystem::path &path) {
   impl_->land->prepare(path);
 }
 
-LandStats Renderer::landStats() const { return impl_->land ? impl_->land->stats : LandStats{}; }
+LandStats Renderer::landStats() const {
+  LandStats stats = impl_->land ? impl_->land->stats : LandStats{};
+  stats.stands = impl_->standCount;
+  return stats;
+}
+
+VkDeviceAddress Renderer::Impl::landMake() const { return land->make.address; }
 
 VkDeviceAddress Renderer::Impl::structureAddress(VkAccelerationStructureKHR handle) const {
   VkAccelerationStructureDeviceAddressInfoKHR info{};
@@ -1369,6 +1379,7 @@ bool Renderer::Impl::beginLand(GpuRadianceCache &scene, uint32_t rockMaterial) {
 }
 
 void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera) {
+  landEye = camera.position;
   if (!landOn) {
     return;
   }
