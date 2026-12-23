@@ -823,7 +823,7 @@ layout(buffer_reference, std430) readonly buffer RockTexels {
 };
 layout(buffer_reference, std430) readonly buffer RockTile { // must match GpuRockTile
     vec4 corner; // on the stand's axes: along, up, out; w: between texels, m
-    vec2 along;  // that axis in the world, x and z
+    vec2 along;  // that axis in the world, x and z; 2, 0: a floor, along x and against z
     float wearMetres;
     uint wearSize;
     RockTexels texels;
@@ -831,6 +831,23 @@ layout(buffer_reference, std430) readonly buffer RockTile { // must match GpuRoc
 };
 layout(buffer_reference, std430) readonly buffer GroundPieces {
     GroundPiece pieces[];
+};
+layout(buffer_reference, std430) readonly buffer LandColours {
+    uint colours[];
+};
+layout(buffer_reference, std430) readonly buffer LandBands {
+    vec4 bands[];
+};
+layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLandLook
+    LandColours colours;
+    LandBands bands;
+    uint width;
+    uint height;
+    float spacing;
+    float bandBottom;
+    float bandStep;
+    uint bandCount;
+    vec2 dip;
 };
 struct RadianceCache {
     RadianceKeys keys;
@@ -840,6 +857,8 @@ struct RadianceCache {
     uint on;     // bit 0; bit 1: the ground is triangles
     PathRayBuffer rays;
     GroundPieces ground; // the ground speed test's; 0: off
+    LandLook land;       // 0: none
+    uvec2 spare;
 };
 
 layout(buffer_reference, std430) readonly buffer SceneBuffer {

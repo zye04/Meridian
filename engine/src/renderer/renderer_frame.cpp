@@ -1321,7 +1321,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     if (pathTracing && (ground.parts & Impl::GroundTest::kGrey) != 0) {
       scene.terrain.enabled = 2; // must match kGreyTerrain in path_tracing.glsl
     }
-    const uint32_t asked = ground.parts & ~Impl::GroundTest::kGrey & (impl_->rockStands.empty() ? ~uint32_t{Impl::GroundTest::kRock} : ~0u);
+    const uint32_t asked = ground.parts & ~Impl::GroundTest::kGrey & (impl_->groundCover.empty() ? ~uint32_t{Impl::GroundTest::kRock | Impl::GroundTest::kLand} : ~0u);
+    if (pathTracing && (asked & Impl::GroundTest::kLand) != 0) {
+      scene.terrain.enabled = 3; // must match kMadeTerrain in path_tracing.glsl
+    }
     ground.on = pathTracing && asked != 0 && !impl_->heightfield.samples.empty();
     const bool missing = (asked & ~ground.made) != 0;
     if (ground.on && (missing || impl_->rockWantsRemaking(camera.position, deltaSeconds))) {
@@ -1367,6 +1370,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.weather = impl_->weather;
   if (pathTracing) {
     scene.radiance = impl_->radianceCacheNow();
+    scene.radiance.land = impl_->landLook.address;
     scene.radiance.ground = impl_->groundTest.on ? impl_->groundTest.pieces.address : 0;
     if (impl_->groundTest.shows(Impl::GroundTest::Coarse) || impl_->groundTest.shows(Impl::GroundTest::Fine)) {
       scene.radiance.on |= 2u;

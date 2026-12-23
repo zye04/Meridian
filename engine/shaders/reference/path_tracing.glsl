@@ -24,6 +24,70 @@ const float kRayLength = 1.0e6;
 // The ground in plain grey, to judge its shape (RendererSettings::groundTestParts).
 const uint kGreyTerrain = 2u;
 const vec3 kGreyGround = vec3(0.3);
+// Terrain in what its own causes laid on it (ground_cover.h).
+const uint kMadeTerrain = 3u;
+
+float landNoise(vec2 p) {
+    vec2 cell = floor(p), f = p - cell;
+    f = f * f * (3.0 - 2.0 * f);
+    vec4 h = fract(sin(vec4(dot(cell, vec2(127.1, 311.7)), dot(cell + vec2(1.0, 0.0), vec2(127.1, 311.7)),
+                            dot(cell + vec2(0.0, 1.0), vec2(127.1, 311.7)), dot(cell + 1.0, vec2(127.1, 311.7)))) * 43758.5453);
+    return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y) * 2.0 - 1.0;
+}
+
+// The rock's beds around a height across them, averaged over `wide` metres.
+vec4 landBand(LandLook land, float height, float wide) {
+    float level = clamp(log2(max(wide / land.bandStep, 1.0)), 0.0, 12.0);
+    vec4 result = vec4(0.0);
+    for (uint k = 0u; k < 2u; ++k) {
+        uint l = uint(level) + k, count = land.bandCount >> l, first = 2u * land.bandCount - ((2u * land.bandCount) >> l);
+        float at = clamp((height - land.bandBottom) / (land.bandStep * float(1u << l)) - 0.5, 0.0, float(count) - 1.001);
+        vec4 band = mix(land.bands.bands[first + uint(at)], land.bands.bands[first + uint(at) + 1u], fract(at));
+        result += band * (k == 0u ? 1.0 - fract(level) : fract(level));
+    }
+    return result;
+}
+
+// Colour of the land at `position`, seen `wide` metres to a pixel; `normal` takes the beds' ledges.
+vec3 landColour(vec3 position, float wide, inout vec3 normal) {
+    LandLook land = pc.scene.radiance.land;
+    vec2 at = clamp(position.xz / land.spacing + 0.5 * vec2(land.width, land.height) - 0.5, vec2(0.0),
+                    vec2(land.width, land.height) - 1.001);
+    uvec2 corner = uvec2(at);
+    vec2 f = at - vec2(corner);
+    vec4 cover = vec4(0.0);
+    for (uint k = 0u; k < 4u; ++k) {
+        uvec2 place = corner + uvec2(k & 1u, k >> 1u);
+        vec4 texel = unpackUnorm4x8(land.colours.colours[place.y * land.width + place.x]);
+        cover += vec4(texel.rgb * texel.rgb, texel.a) * ((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y);
+    }
+    // What lies between the map's texels and a pixel.
+    float fine = landNoise(position.xz * 0.9) * smoothstep(1.0, 0.3, wide) + landNoise(position.xz * 2.7) * smoothstep(0.35, 0.1, wide) +
+                 landNoise(position.xz * 8.0) * smoothstep(0.12, 0.03, wide);
+    vec3 colour = cover.rgb * (1.0 + 0.13 * fine);
+    float bare = smoothstep(0.25, 0.75, cover.a + 0.12 * fine);
+    if (bare > 0.0) {
+        float upright = sqrt(max(1.0 - normal.y * normal.y, 0.0));
+        float height = position.y - dot(land.dip, position.xz) + 0.3 * landNoise(position.xz * 0.11);
+        float covered = max(wide * max(upright, 0.2), land.bandStep);
+        vec4 band = landBand(land, height, covered);
+        float ledge = (landBand(land, height + covered, covered).w - landBand(land, height - covered, covered).w) / (2.0 * covered);
+        normal = normalize(normal - vec3(0.0, clamp(ledge, -1.2, 1.2) * bare * upright, 0.0));
+        // Blocks of it, each turned a little its own way, as long as they can be told apart.
+        float apart = smoothstep(1.6, 0.4, covered);
+        if (apart > 0.0) {
+            float run = abs(normal.x) > abs(normal.z) ? position.z : position.x, tall = 0.9;
+            float row = floor(height / tall), column = floor(run / 1.5 + 0.5 * landNoise(vec2(row * 7.3, run * 0.21)) + fract(row * 0.618));
+            vec3 turn = fract(sin(vec3(row * 12.99 + column * 78.23, row * 39.35 + column * 11.14, row * 73.16 + column * 52.24)) * 43758.5453) - 0.5;
+            normal = normalize(normal + 0.55 * apart * bare * turn);
+            band.rgb *= 1.0 + 0.25 * apart * turn.y;
+        }
+        float weather = landNoise(position.xz * 0.06 + position.y * 0.013) + 0.6 * landNoise(vec2(position.x + position.z, position.y * 0.15) * 0.31) * smoothstep(6.0, 1.5, wide);
+        colour = mix(colour, band.rgb * (1.0 + 0.16 * weather + 0.13 * fine), bare);
+    }
+    return colour;
+}
+
 
 // Uniform in [0, 1) from the pixel, the frame and a per-use index.
 vec2 random2(uvec2 pixel, uint index) {
@@ -96,6 +160,14 @@ Surface hitSurface(RayHit hit, vec3 direction) {
             ground = proceduralTerrain(normal);
             ground.baseColor = kGreyGround;
             ground.perceptualRoughness = 1.0;
+        } else if (pc.scene.terrain.enabled == kMadeTerrain) {
+            ground = proceduralTerrain(normal);
+            float wide = 0.05;
+#ifdef SURFACE_FRAGMENT
+            wide = pathCone.width + pathCone.spread * hit.t;
+#endif
+            ground.baseColor = landColour(hit.position, wide, ground.normal);
+            ground.perceptualRoughness = 0.95;
         } else {
             ground = pc.scene.terrain.enabled != 0u ? terrainSurface(normal) : proceduralTerrain(normal);
         }

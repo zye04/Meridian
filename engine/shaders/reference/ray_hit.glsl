@@ -58,15 +58,18 @@ void rockTexel(uvec2 list, uint first, uint row, vec2 at, bool wraps, out vec4 c
 // Fronts take the tile's texels, sides the scan as seen from the side.
 void rockHit(RockTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
     const uint kTexels = 257u; // must match kRockTileTexels
-    vec3 along = vec3(tile.along.x, 0.0, tile.along.y), forward = vec3(-along.z, 0.0, along.x);
-    vec3 at = vec3(dot(local, along), local.y, dot(local, forward));
-    vec3 n = vec3(dot(normal, along), normal.y, dot(normal, forward));
+    bool level = tile.along.x > 1.5;
+    vec3 along = level ? vec3(1.0, 0.0, 0.0) : vec3(tile.along.x, 0.0, tile.along.y);
+    vec3 above = level ? vec3(0.0, 0.0, -1.0) : vec3(0.0, 1.0, 0.0);
+    vec3 forward = level ? vec3(0.0, 1.0, 0.0) : vec3(-along.z, 0.0, along.x);
+    vec3 at = vec3(dot(local, along), dot(local, above), dot(local, forward));
+    vec3 n = vec3(dot(normal, along), dot(normal, above), dot(normal, forward));
     vec4 front;
     vec3 frontNormal;
     rockTexel(uvec2(tile.texels), 0u, kTexels, at.xy / tile.corner.w, false, front, frontNormal);
     colour = front.rgb;
     // sideShare() and sideWear() in rock_tiles.cpp
-    float side = smoothstep(0.35, 0.65, n.z);
+    float side = front.a < 0.02 ? 1.0 : smoothstep(0.35, 0.65, n.z);
     if (side == 1.0) {
         normal = normalize(frontNormal);
         return;
@@ -74,12 +77,15 @@ void rockHit(RockTile tile, vec3 local, inout vec3 normal, out vec3 colour) {
     vec3 place = tile.corner.xyz + at;
     bool across = abs(n.x) > abs(n.y);
     vec2 uv = across ? vec2(place.z + 0.7 * place.x, -place.y) : vec2(place.x, place.z + 0.7 * place.y);
-    uint level = uint(log2(max(tile.corner.w * float(tile.wearSize) / tile.wearMetres, 1.0)) + 0.5);
-    uint row = max(tile.wearSize >> level, 4u);
+    if (level) {
+        uv = across ? vec2(place.y + 0.7 * place.x, -place.z) : vec2(place.x + 0.7 * place.y, -place.z);
+    }
+    uint halved = uint(log2(max(tile.corner.w * float(tile.wearSize) / tile.wearMetres, 1.0)) + 0.5);
+    uint row = max(tile.wearSize >> halved, 4u);
     vec4 worn;
     vec3 grain;
     rockTexel(uvec2(tile.wear), (tile.wearSize * tile.wearSize - row * row) / 3u * 4u, row, uv / tile.wearMetres * float(row) - 0.5, true, worn, grain);
-    vec3 u = across ? forward : along, v = across ? vec3(0.0, -1.0, 0.0) : forward;
+    vec3 u = across ? (level ? above : forward) : along, v = level ? -forward : across ? -above : forward;
     u -= normal * dot(normal, u);
     v -= normal * dot(normal, v);
     vec3 sideNormal = normalize(normal * max(grain.z, 0.1) + u * grain.x + v * grain.y);

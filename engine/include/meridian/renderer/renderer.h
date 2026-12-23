@@ -463,9 +463,9 @@ public:
   // the GPU each frame. Replaces any previous terrain. Shaded with the
   // TerrainMaterial, or procedural colors until one is set.
   void setTerrain(const Heightfield &field);
-  // The file that says where bare rock stands on the terrain (terrain/rock.h). Read when
-  // it is first shown.
-  void setRockStands(const std::filesystem::path &path);
+  // The file that says what lies on the terrain (terrain/ground_cover.h). Read when it is
+  // first shown.
+  void setGroundCover(const std::filesystem::path &path);
   void setTerrainMaterial(const TerrainMaterial &material);
 
   // Places the layers' prototypes over the terrain (call after setTerrain)

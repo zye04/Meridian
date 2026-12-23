@@ -40,7 +40,7 @@ FetchContent_Declare(imgui
     SYSTEM)
 # glaze: JSON for the settings registry (presets, --list-settings --json).
 # Header-only, C++23; included only by src/control/json_io.cpp,
-# src/terrain/rock.cpp and the settings test, so it never reaches a public header.
+# src/terrain/land_json.h and the settings test, so it never reaches a public header.
 FetchContent_Declare(glaze
     GIT_REPOSITORY https://github.com/stephenberry/glaze.git
     GIT_TAG v9.1.0
@@ -244,8 +244,10 @@ add_library(meridian STATIC
     src/renderer/taa_upscaler.cpp
     src/renderer/vulkan_util.cpp
     src/lighting/global_illumination.cpp
+    src/terrain/ground_cover.cpp
     src/terrain/rock.cpp
     src/terrain/rock_tiles.cpp
+    src/terrain/surface_scan.cpp
     src/terrain/terrain.cpp
     src/terrain/terrain_channels.cpp
     src/geometry/texture.cpp

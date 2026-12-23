@@ -1670,6 +1670,7 @@ Renderer::~Renderer() {
   }
   impl_->destroyMovingPlants();
   impl_->destroyGroundTest();
+  impl_->destroyLand();
   impl_->destroyFarField();
   for (Buffer *buffer :
        {&impl_->vertexPool, &impl_->indexPool, &impl_->meshTable,

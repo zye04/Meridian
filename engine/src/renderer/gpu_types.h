@@ -647,8 +647,10 @@ struct GpuRadianceCache {
   uint32_t on = 0; // bit 0; bit 1: the ground is triangles
   VkDeviceAddress rays = 0; // PathRay, one a pixel
   VkDeviceAddress ground = 0; // GpuGroundPiece of the ground test, 0: off
+  VkDeviceAddress land = 0;   // GpuLandLook, 0: none
+  VkDeviceAddress spare = 0;
 };
-static_assert(sizeof(GpuRadianceCache) == 48);
+static_assert(sizeof(GpuRadianceCache) == 64);
 constexpr VkDeviceSize kPathRayBytes = 32;
 
 // Must match SceneBuffer in the shaders (std430: each vec3 takes 16 bytes).
@@ -892,7 +894,7 @@ static_assert(offsetof(SceneData, groundCanopy) == 3028);
 static_assert(offsetof(SceneData, moving) == 3032);
 static_assert(offsetof(SceneData, night) == 3040);
 static_assert(offsetof(SceneData, radiance) == 3152);
-static_assert(sizeof(SceneData) == 3200);
+static_assert(sizeof(SceneData) == 3216);
 
 // Must match MeshInfo in common.glsl.
 struct MeshInfo {
@@ -1233,11 +1235,22 @@ struct GpuGroundPiece {
   uint32_t kind = 0; // 0: the ground itself, 1: something on it, 2: rock, `before` its GpuRockTile
 };
 static_assert(sizeof(GpuGroundPiece) == 32);
+// The land from afar (terrain/ground_cover.h). Must match LandLook in common.glsl.
+struct GpuLandLook {
+  VkDeviceAddress colours = 0; // GroundCover::farColours()
+  VkDeviceAddress bands = 0;   // the rock's beds: colour, how far out; every level after the other
+  uint32_t width = 0, height = 0;
+  float spacing = 1.0f;
+  float bandBottom = 0.0f, bandStep = 0.1f;
+  uint32_t bandCount = 0; // of the finest level, a power of two
+  float dip[2] = {};
+};
+static_assert(sizeof(GpuLandLook) == 48);
 // Must match RockTile in common.glsl.
 struct GpuRockTile {
   float corner[3]; // on the stand's axes: along, up, out
   float step;      // between texels, m
-  float along[2];  // that axis in the world, x and z
+  float along[2];  // that axis in the world, x and z; 2, 0: a floor, along x and against z
   float wearMetres = 1.0f;
   uint32_t wearSize = 0;
   VkDeviceAddress texels = 0; // kRockTileTexels squared RockTexels

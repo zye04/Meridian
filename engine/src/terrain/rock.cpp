@@ -1,85 +1,16 @@
 #include <meridian/terrain/rock.h>
 
-#include <glaze/glaze.hpp>
+#include "land_json.h"
+#include "placed_noise.h"
 
 #include <algorithm>
-#include <atomic>
 #include <cmath>
-#include <cstring>
-#include <fstream>
-#include <sstream>
-#include <stdexcept>
-#include <thread>
 
 namespace meridian {
+
+using namespace placed;
+
 namespace {
-
-template <typename Work> void inParallel(int count, Work &&work) {
-  std::atomic<int> next = 0;
-  std::vector<std::jthread> threads;
-  for (unsigned i = 0; i < std::max(2u, std::thread::hardware_concurrency()) - 1; ++i) {
-    threads.emplace_back([&] {
-      for (int k = next++; k < count; k = next++) {
-        work(k);
-      }
-    });
-  }
-}
-
-float clamp01(float x) { return std::clamp(x, 0.0f, 1.0f); }
-float smooth(float a, float b, float x) {
-  x = clamp01((x - a) / (b - a));
-  return x * x * (3.0f - 2.0f * x);
-}
-Vec3 times(Vec3 a, Vec3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
-Vec3 blend(Vec3 a, Vec3 b, float t) { return a * (1.0f - t) + b * t; }
-Vec3 vec(const std::array<float, 3> &a) { return {a[0], a[1], a[2]}; }
-
-// Chance that depends on nothing but its keys. Negative places wrap, as they should.
-uint32_t mixKeys(uint32_t a, uint32_t b = 0, uint32_t c = 0) {
-  uint32_t h = a * 0x9E3779B1u ^ (b + 0x7F4A7C15u) * 0x85EBCA77u ^ (c + 0x165667B1u) * 0xC2B2AE3Du;
-  h ^= h >> 15;
-  h *= 0x2C1B3C6Du;
-  h ^= h >> 12;
-  h *= 0x297A2D39u;
-  return h ^ h >> 15;
-}
-float chance(uint32_t a, uint32_t b = 0, uint32_t c = 0) {
-  return static_cast<float>(mixKeys(a, b, c) >> 8) * 0x1p-24f;
-}
-float bell(uint32_t a, uint32_t b, uint32_t c) {
-  return std::sqrt(-2.0f * std::log(chance(a, b, c * 2 + 101) + 1e-6f)) *
-         std::cos(6.2831853f * chance(a, b, c * 2 + 102));
-}
-
-// Gradient noise, about -1 to 1.
-float noise(float x, float y, uint32_t seed) {
-  static const std::array<std::array<float, 2>, 256> directions = [] {
-    std::array<std::array<float, 2>, 256> table;
-    for (size_t i = 0; i < table.size(); ++i) {
-      const float angle = 6.2831853f * static_cast<float>(i) / 256.0f;
-      table[i] = {std::cos(angle), std::sin(angle)};
-    }
-    return table;
-  }();
-  const float fx = std::floor(x), fy = std::floor(y);
-  const int i = static_cast<int>(fx), j = static_cast<int>(fy);
-  x -= fx;
-  y -= fy;
-  const auto corner = [&](int a, int b) {
-    const auto &d = directions[mixKeys(static_cast<uint32_t>(i + a), static_cast<uint32_t>(j + b), seed) & 255u];
-    return d[0] * (x - static_cast<float>(a)) + d[1] * (y - static_cast<float>(b));
-  };
-  const float u = x * x * x * (x * (x * 6 - 15) + 10), v = y * y * y * (y * (y * 6 - 15) + 10);
-  return 1.5f * std::lerp(std::lerp(corner(0, 0), corner(1, 0), u), std::lerp(corner(0, 1), corner(1, 1), u), v);
-}
-float layers(float x, float y, uint32_t seed, int octaves, float gain = 0.5f) {
-  float height = 1.0f, sum = 0.0f;
-  for (int i = 0; i < octaves; ++i, height *= gain, x *= 2.03f, y *= 2.03f) {
-    sum += height * noise(x, y, seed + static_cast<uint32_t>(i) * 17);
-  }
-  return sum;
-}
 
 // Flat faces about `width` by `height`, each turned its own way, that meet at angles.
 float flatFaces(float x, float y, float width, float height, float slope, uint32_t seed) {
@@ -99,106 +30,23 @@ float flatFaces(float x, float y, float width, float height, float slope, uint32
   return highest;
 }
 
-// Three box blurs along both sides of a square that wraps around.
-void blur(std::vector<float> &values, int size, int reach) {
-  std::vector<float> out(values.size());
-  for (int pass = 0; pass < 6; ++pass) {
-    const bool down = (pass & 1) != 0;
-    inParallel(size, [&](int line) {
-      const auto place = [&](int i) {
-        i = ((i % size) + size) % size;
-        return down ? static_cast<size_t>(i) * size + line : static_cast<size_t>(line) * size + i;
-      };
-      double sum = 0.0;
-      for (int i = -reach; i <= reach; ++i) {
-        sum += values[place(i)];
-      }
-      for (int i = 0; i < size; ++i) {
-        out[place(i)] = static_cast<float>(sum / (2 * reach + 1));
-        sum += values[place(i + reach + 1)] - values[place(i - reach)];
-      }
-    });
-    std::swap(values, out);
-  }
-}
-
-template <typename T> T readJson(const std::filesystem::path &path) {
-  std::ifstream stream(path);
-  if (!stream) {
-    throw std::runtime_error("cannot open " + path.string());
-  }
-  std::stringstream text;
-  text << stream.rdbuf();
-  T value{};
-  const std::string content = text.str();
-  if (const auto error = glz::read_json(value, content)) {
-    throw std::runtime_error(path.string() + ": " + glz::format_error(error, content));
-  }
-  return value;
-}
-
 } // namespace
 
 RockRecipe loadRockRecipe(const std::filesystem::path &path) { return readJson<RockRecipe>(path); }
-std::vector<RockStand> loadRockStands(const std::filesystem::path &path) { return readJson<std::vector<RockStand>>(path); }
-
-SurfaceScan loadSurfaceScan(const std::filesystem::path &path) {
-  std::ifstream stream(path, std::ios::binary);
-  char magic[4] = {};
-  SurfaceScan scan;
-  stream.read(magic, 4);
-  stream.read(reinterpret_cast<char *>(&scan.size), 4);
-  stream.read(reinterpret_cast<char *>(&scan.metres), 4);
-  if (!stream || std::memcmp(magic, "MSF1", 4) != 0 || scan.size == 0 || scan.size > 16384 || (scan.size & (scan.size - 1)) != 0 ||
-      !(scan.metres > 0.0f) ||
-      std::filesystem::file_size(path) != 12 + uint64_t{scan.size} * scan.size * sizeof(SurfaceTexel)) {
-    throw std::runtime_error("not a surface scan: " + path.string());
-  }
-  scan.texels.resize(size_t{scan.size} * scan.size);
-  stream.read(reinterpret_cast<char *>(scan.texels.data()), static_cast<std::streamsize>(scan.texels.size() * sizeof(SurfaceTexel)));
-  if (!stream) {
-    throw std::runtime_error("truncated surface scan: " + path.string());
-  }
-  return scan;
-}
-
-uint32_t packRockNormal(Vec3 n) {
-  const float sum = std::abs(n.x) + std::abs(n.y) + std::abs(n.z);
-  float x = n.x / sum, y = n.y / sum;
-  if (n.z < 0.0f) {
-    const float ox = x;
-    x = (1.0f - std::abs(y)) * (ox >= 0.0f ? 1.0f : -1.0f);
-    y = (1.0f - std::abs(ox)) * (y >= 0.0f ? 1.0f : -1.0f);
-  }
-  const auto pack = [](float v) { return static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(std::lround(std::clamp(v, -1.0f, 1.0f) * 32767.0f)))); };
-  return pack(x) | pack(y) << 16;
-}
-
-uint32_t packRockColour(Vec3 c, float shade) {
-  const auto pack = [](float v) { return static_cast<uint32_t>(std::lround(clamp01(v) * 255.0f)); };
-  return pack(std::sqrt(std::max(c.x, 0.0f))) | pack(std::sqrt(std::max(c.y, 0.0f))) << 8 | pack(std::sqrt(std::max(c.z, 0.0f))) << 16 | pack(0.5f * shade) << 24;
-}
 
 RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, float top)
     : recipe_(std::move(recipe)), size_(scan.size), metres_(scan.metres) {
   const RockRecipe &r = recipe_;
   const int size = static_cast<int>(size_);
   const auto texelsIn = [&](float metres) { return std::max(1, static_cast<int>(metres / metres_ * static_cast<float>(size))); };
-  std::vector<SurfaceTexel> texels = scan.texels;
-  const size_t count = texels.size();
-  std::array<double, 3> sum{};
-  for (SurfaceTexel &t : texels) {
-    if (r.plants > 0.0f) {
-      const float green = r.plants * smooth(1.0f, 1.12f, t.g / std::max(t.r, 1e-3f)), grey = 0.9f * std::min(t.r, t.b) + 0.1f * t.g;
-      t.r = std::lerp(t.r, 1.04f * grey, green);
-      t.g = std::lerp(t.g, grey, green);
-      t.b = std::lerp(t.b, 0.98f * grey, green);
-    }
-    sum[0] += t.r;
-    sum[1] += t.g;
-    sum[2] += t.b;
+  SurfaceScan bare = scan;
+  takePlantsOut(bare, r.plants);
+  if (r.colour[1] > 0.0f) {
+    takeColour(bare, vec(r.colour));
   }
-  mean_ = {static_cast<float>(sum[0] / count), static_cast<float>(sum[1] / count), static_cast<float>(sum[2] / count)};
+  std::vector<SurfaceTexel> texels = std::move(bare.texels);
+  const size_t count = texels.size();
+  mean_ = meridian::meanColour(texels);
   const std::array<float, 3> mean{mean_.x, mean_.y, mean_.z};
 
   // The scan's broad forms, their edges kept sharp; what is left over is its fine surface.
@@ -226,7 +74,7 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
       }
     });
     broad = std::move(out);
-    blur(broad, size, 2);
+    blurWrapped(broad, size, 2);
   }
 
   // Its colour with the broad patches evened out: broad colour is the beds' and the weather's.
@@ -236,7 +84,7 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
     for (size_t i = 0; i < count; ++i) {
       patches[c][i] = (&texels[i].r)[c];
     }
-    blur(patches[c], size, texelsIn(0.1f));
+    blurWrapped(patches[c], size, texelsIn(0.1f));
   }
   // What catches the eye (ledges, stains, flecks) is worn seldom.
   std::vector<float> odd(count);
@@ -269,24 +117,7 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
       eyeCatching_[(y + 1) * side + x + 1] = eyeCatching_[y * side + x + 1] + row;
     }
   }
-  levels_.push_back(std::move(texels));
-  for (uint32_t n = size_ / 2; n >= 4; n /= 2) {
-    const std::vector<SurfaceTexel> &from = levels_.back();
-    std::vector<SurfaceTexel> to(size_t{n} * n);
-    for (uint32_t y = 0; y < n; ++y) {
-      for (uint32_t x = 0; x < n; ++x) {
-        SurfaceTexel &t = to[size_t{y} * n + x];
-        for (uint32_t k = 0; k < 4; ++k) {
-          const SurfaceTexel &s = from[size_t{2 * y + k / 2} * 2 * n + 2 * x + k % 2];
-          t.r += 0.25f * s.r;
-          t.g += 0.25f * s.g;
-          t.b += 0.25f * s.b;
-          t.height += 0.25f * s.height;
-        }
-      }
-    }
-    levels_.push_back(std::move(to));
-  }
+  worn_ = SurfaceLevels(std::move(texels), size_, metres_);
 
   // The beds, in groups that are massive or thin, set forward or back together.
   float y = bottom, group = 0.0f, groupTop = y;
@@ -317,6 +148,35 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
   for (size_t i = 1; i < beds_.size(); ++i) {
     beds_[i].tint = blend(beds_[i].tint, beds_[i - 1].tint, 0.5f);
   }
+  bandSums_.push_back({});
+  for (const Bed &bed : beds_) {
+    const std::array<double, 4> &sum = bandSums_.back();
+    bandSums_.push_back({sum[0] + bed.thickness * bed.tint.x, sum[1] + bed.thickness * bed.tint.y, sum[2] + bed.thickness * bed.tint.z, sum[3] + bed.thickness * bed.back});
+  }
+}
+
+std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &path) {
+  RockRecipe recipe = loadRockRecipe(path);
+  const SurfaceScan scan = loadSurfaceScan(path.parent_path() / recipe.scan);
+  const float tilted = 0.5f * land.spacing * (static_cast<float>(land.width) * std::abs(recipe.dip[0]) + static_cast<float>(land.height) * std::abs(recipe.dip[1]));
+  return std::make_unique<RockFace>(std::move(recipe), scan, land.minHeight - tilted - 5.0f, land.minHeight + 65535.0f * land.heightScale + tilted + 5.0f);
+}
+
+RockFace::Band RockFace::band(float bedHeight, float half) const {
+  const float from = std::clamp(bedHeight - half, bottom(), top() - 0.02f), to = std::clamp(bedHeight + half, from + 0.01f, top());
+  const auto upTo = [&](float s) {
+    const size_t k = static_cast<size_t>(std::max<ptrdiff_t>(std::upper_bound(beds_.begin(), beds_.end(), s, [](float v, const Bed &b) { return v < b.bottom; }) - beds_.begin(), 1)) - 1;
+    const double in = s - beds_[k].bottom;
+    std::array<double, 4> sum = bandSums_[k];
+    sum[0] += in * beds_[k].tint.x;
+    sum[1] += in * beds_[k].tint.y;
+    sum[2] += in * beds_[k].tint.z;
+    sum[3] += in * beds_[k].back;
+    return sum;
+  };
+  const std::array<double, 4> a = upTo(from), b = upTo(to);
+  const double by = 1.0 / (to - from);
+  return {{static_cast<float>((b[0] - a[0]) * by), static_cast<float>((b[1] - a[1]) * by), static_cast<float>((b[2] - a[2]) * by)}, static_cast<float>((b[3] - a[3]) * by)};
 }
 
 float RockFace::bedEdge(int bed, float x) const {
@@ -333,33 +193,11 @@ float RockFace::conspicuous(float u, float v, float width, float height) const {
   return static_cast<float>(sum / (static_cast<double>(w) * static_cast<double>(h)));
 }
 
-SurfaceTexel RockFace::wear(float u, float v, float cell) const {
-  const float texels = std::max(cell * static_cast<float>(size_) / metres_, 1.0f);
-  const size_t level = std::min(static_cast<size_t>(std::log2(texels) + 0.5f), levels_.size() - 1);
-  const int n = static_cast<int>(size_ >> level);
-  float x = u / metres_ * static_cast<float>(n) - 0.5f, y = v / metres_ * static_cast<float>(n) - 0.5f;
-  const float fx = std::floor(x), fy = std::floor(y);
-  const int i = static_cast<int>(fx) & (n - 1), j = static_cast<int>(fy) & (n - 1), i1 = (i + 1) & (n - 1), j1 = (j + 1) & (n - 1);
-  x -= fx;
-  y -= fy;
-  const std::vector<SurfaceTexel> &t = levels_[level];
-  const std::array<const SurfaceTexel *, 4> at{&t[static_cast<size_t>(j) * n + i], &t[static_cast<size_t>(j) * n + i1], &t[static_cast<size_t>(j1) * n + i], &t[static_cast<size_t>(j1) * n + i1]};
-  const std::array<float, 4> weight{(1 - x) * (1 - y), x * (1 - y), (1 - x) * y, x * y};
-  SurfaceTexel out;
-  for (int k = 0; k < 4; ++k) {
-    out.r += weight[k] * at[k]->r;
-    out.g += weight[k] * at[k]->g;
-    out.b += weight[k] * at[k]->b;
-    out.height += weight[k] * at[k]->height;
-  }
-  return out;
-}
-
-RockPoint RockFace::at(float x, float y, float cell, Memory &memory) const {
+RockPoint RockFace::at(float x, float y, Tilt tilt, float cell, Memory &memory) const {
   const RockRecipe &r = recipe_;
   const auto key = [](int i) { return static_cast<uint32_t>(i); };
   // Which bed: `s` runs across them.
-  const float s = y + r.dip * x - 0.22f * noise(x * 0.09f, 0.5f, 31) - 0.05f * noise(x * 0.41f, 0.5f, 32);
+  const float s = y - tilt.there - tilt.along * x - 0.22f * noise(x * 0.09f, 0.5f, 31) - 0.05f * noise(x * 0.41f, 0.5f, 32);
   int k = static_cast<int>(std::upper_bound(beds_.begin(), beds_.end(), s, [](float v, const Bed &b) { return v < b.bottom; }) - beds_.begin()) - 1;
   k = std::clamp(k, 1, static_cast<int>(beds_.size()) - 3);
   if (s < bedEdge(k, x)) {
@@ -435,7 +273,7 @@ RockPoint RockFace::at(float x, float y, float cell, Memory &memory) const {
   // The large forms step a little at the cracks: rock breaks, it doesn't bend.
   const float width = toLeft + toRight, middle = x - toLeft + 0.5f * width, bedMiddle = bed.bottom + 0.5f * bed.thickness;
   const float qx = x - middle, qy = s - bedMiddle;
-  const float blockX = (static_cast<float>(block) + 0.5f) * apart, blockY = bedMiddle - r.dip * blockX;
+  const float blockX = (static_cast<float>(block) + 0.5f) * apart, blockY = bedMiddle + tilt.there + tilt.along * blockX;
   const float wx = x + 0.22f * (blockX + r.lean * qy - x) + 0.35f * layers(y * 0.5f, x * 0.1f, 108, 3);
   const float wy = y + 0.22f * (blockY - y) + 0.30f * layers(x * 0.4f, y * 0.1f, 109, 3);
   float z = bed.back - gully;
@@ -527,94 +365,79 @@ RockPoint RockFace::at(float x, float y, float cell, Memory &memory) const {
   }
   const float across = x - blockX, u = chance(id, 20) < 0.5f ? -across : across + 0.2f, v = bed.bottom + bed.thickness + 0.05f - s;
   const float turn = 0.05f * (chance(id, 24) - 0.5f);
-  const SurfaceTexel t = wear(memory.u + u + turn * v, memory.v + v - turn * u, cell);
+  const SurfaceTexel t = worn_.at(memory.u + u + turn * v, memory.v + v - turn * u, cell);
   return {z + t.height, times({t.r, t.g, t.b}, tint), dot(tint, {0.2126f, 0.7152f, 0.0722f})};
 }
 
-std::vector<RockTexel> RockFace::wearTexels() const {
-  std::vector<RockTexel> out;
-  for (size_t level = 0; level < levels_.size(); ++level) {
-    const int n = static_cast<int>(size_ >> level);
-    const float twice = 2.0f * metres_ / static_cast<float>(n);
-    const std::vector<SurfaceTexel> &t = levels_[level];
-    const auto height = [&](int x, int y) { return t[static_cast<size_t>(y & (n - 1)) * n + (x & (n - 1))].height; };
-    for (int y = 0; y < n; ++y) {
-      for (int x = 0; x < n; ++x) {
-        const SurfaceTexel &s = t[static_cast<size_t>(y) * n + x];
-        const Vec3 normal = normalize(Vec3{(height(x - 1, y) - height(x + 1, y)) / twice, (height(x, y - 1) - height(x, y + 1)) / twice, 1.0f});
-        out.push_back({packRockColour({s.r, s.g, s.b}, 1.0f), packRockNormal(normal)});
-      }
-    }
-  }
-  return out;
-}
-
-RockSheet::RockSheet(const Heightfield &land, const RockStand &stand)
-    : middle(vec(stand.middle)), width(stand.width), height(stand.height), columns_(static_cast<int>(stand.width / kSpacing) + 5),
-      rows_(static_cast<int>(stand.height / kSpacing) + 5), points_(static_cast<size_t>(columns_) * rows_) {
-  out = normalize(Vec3{stand.facing[0], 0.0f, stand.facing[1]});
+RockSheet::RockSheet(const Heightfield &land, const RockWall &wall, std::array<float, 2> steepness) : points_(static_cast<size_t>(kSamples) * kSamples) {
+  const float angle = 6.2831853f * static_cast<float>(wall.way) / RockWall::kWays;
+  out = {std::cos(angle), 0.0f, std::sin(angle)};
   along = {out.z, 0.0f, -out.x};
-  constexpr float kReach = 90.0f, kStep = 0.5f;
+  const auto place = [](int block) { return (static_cast<float>(block) + 0.5f) * RockWall::kSize; };
+  middle = along * place(wall.along) + out * place(wall.out) + Vec3{0.0f, place(wall.up), 0.0f};
+  constexpr float kReach = 0.5f * RockWall::kSize + 12.0f, kStep = 0.5f;
+  constexpr int kSteps = static_cast<int>(2 * kReach / kStep);
+  const auto from = [](int i) { return static_cast<float>(i - kAround) * kSpacing - 0.5f * RockWall::kSize; };
   std::vector<float> depth(points_.size());
-  inParallel(columns_, [&](int i) {
-    const float x = (static_cast<float>(i) - 2.0f) * kSpacing - 0.5f * width;
-    const int steps = static_cast<int>(2 * kReach / kStep);
-    std::vector<float> profile(static_cast<size_t>(steps) + 1);
-    for (int d = 0; d <= steps; ++d) {
-      const Vec3 p = middle + along * x + out * (static_cast<float>(d) * kStep - kReach);
-      profile[d] = land.heightAt(p.x, p.z);
+  for (int i = 0; i < kSamples; ++i) {
+    std::array<float, kSteps + 1> profile;
+    for (int d = 0; d <= kSteps; ++d) {
+      const Vec3 p = middle + along * from(i) + out * (static_cast<float>(d) * kStep - kReach);
+      profile[static_cast<size_t>(d)] = land.heightAt(p.x, p.z);
     }
-    for (int j = 0; j < rows_; ++j) { // the outermost place as high as this
-      const float y = middle.y + (static_cast<float>(j) - 2.0f) * kSpacing - 0.5f * height;
-      int d = steps;
-      while (d > 0 && profile[d] < y) {
+    for (int j = 0; j < kSamples; ++j) { // the outermost place as high as this
+      const float y = middle.y + from(j);
+      int d = kSteps;
+      while (d > 0 && profile[static_cast<size_t>(d)] < y) {
         --d;
       }
-      const float next = d < steps ? profile[d + 1] : profile[d];
-      const float share = d < steps && profile[d] > next ? clamp01((profile[d] - y) / (profile[d] - next)) : 0.0f;
-      depth[static_cast<size_t>(j) * columns_ + i] = (static_cast<float>(d) + share) * kStep - kReach;
+      const float here = profile[static_cast<size_t>(d)], next = d < kSteps ? profile[static_cast<size_t>(d) + 1] : here;
+      const float share = here > next ? clamp01((here - y) / (here - next)) : 0.0f;
+      depth[static_cast<size_t>(j) * kSamples + i] = (static_cast<float>(d) + share) * kStep - kReach;
     }
-  });
+  }
   const auto softened = [&](const std::vector<float> &from, float sigma) {
     std::vector<float> a = from, b(from.size());
     const int reach = static_cast<int>(std::ceil(2.5f * sigma / kSpacing));
     for (const bool up : {false, true}) {
-      inParallel(rows_, [&](int j) {
-        for (int i = 0; i < columns_; ++i) {
+      for (int j = 0; j < kSamples; ++j) {
+        for (int i = 0; i < kSamples; ++i) {
           float sum = 0.0f, weights = 0.0f;
           for (int o = -reach; o <= reach; ++o) {
-            const int si = std::clamp(up ? i : i + o, 0, columns_ - 1), sj = std::clamp(up ? j + o : j, 0, rows_ - 1);
+            const int si = std::clamp(up ? i : i + o, 0, kSamples - 1), sj = std::clamp(up ? j + o : j, 0, kSamples - 1);
             const float e = static_cast<float>(o) * kSpacing / sigma, w = std::exp(-0.5f * e * e);
-            sum += w * a[static_cast<size_t>(sj) * columns_ + si];
+            sum += w * a[static_cast<size_t>(sj) * kSamples + si];
             weights += w;
           }
-          b[static_cast<size_t>(j) * columns_ + i] = sum / weights;
+          b[static_cast<size_t>(j) * kSamples + i] = sum / weights;
         }
-      });
+      }
       std::swap(a, b);
     }
     return a;
   };
-  const std::vector<float> shape = softened(depth, 0.9f), broad = softened(depth, 2.5f);
+  const std::vector<float> shape = softened(depth, 0.9f), broad = softened(depth, 1.8f);
   std::vector<float> bare(depth.size());
-  for (int j = 0; j < rows_; ++j) {
-    for (int i = 0; i < columns_; ++i) {
-      const auto at = [&](int a, int b) { return broad[static_cast<size_t>(std::clamp(b, 0, rows_ - 1)) * columns_ + std::clamp(a, 0, columns_ - 1)]; };
-      const float run = std::abs(at(i, j + 2) - at(i, j - 2)) / (4 * kSpacing); // metres out per metre up
-      const float x = std::abs((static_cast<float>(i) - 2.0f) * kSpacing - 0.5f * width), y = std::abs((static_cast<float>(j) - 2.0f) * kSpacing - 0.5f * height);
-      const float rim = smooth(0.0f, 6.0f, std::min(0.5f * width - x, 0.5f * height - y));
-      bare[static_cast<size_t>(j) * columns_ + i] = rim * smooth(1.05f, 0.65f, run); // from 44 to 57 degrees
+  const float gentle = 1.0f / std::tan(steepness[0] / 57.29578f), steep = 1.0f / std::tan(steepness[1] / 57.29578f);
+  for (int j = 0; j < kSamples; ++j) {
+    for (int i = 0; i < kSamples; ++i) {
+      const auto at = [&](int a, int b) { return broad[static_cast<size_t>(std::clamp(b, 0, kSamples - 1)) * kSamples + std::clamp(a, 0, kSamples - 1)]; };
+      const float run = std::abs(at(i, j + 2) - at(i, j - 2)) / (4 * kSpacing);   // metres out per metre up
+      const float turned = std::abs(at(i + 2, j) - at(i - 2, j)) / (4 * kSpacing); // and per metre along
+      // Another wall has what looks further aside than this one, another block what lies beyond it.
+      const float d = std::abs(at(i, j)) - 0.5f * RockWall::kSize;
+      bare[static_cast<size_t>(j) * kSamples + i] = smooth(gentle, steep, run) * smooth(1.5f, 0.95f, turned) * smooth(4.0f, 1.0f, d);
     }
   }
-  bare = softened(bare, 1.0f);
+  bare = softened(bare, 0.8f);
   for (size_t i = 0; i < points_.size(); ++i) {
     points_[i] = {shape[i], bare[i]};
   }
 }
 
 RockSheet::Point RockSheet::at(float x, float y) const {
-  const float u = std::clamp((x + 0.5f * width) / kSpacing + 2.0f, 1.0f, static_cast<float>(columns_) - 2.001f);
-  const float v = std::clamp((y + 0.5f * height) / kSpacing + 2.0f, 1.0f, static_cast<float>(rows_) - 2.001f);
+  const auto sample = [](float v) { return std::clamp((v + 0.5f * RockWall::kSize) / kSpacing + static_cast<float>(kAround), 1.0f, static_cast<float>(kSamples) - 2.001f); };
+  const float u = sample(x), v = sample(y);
   const int i = static_cast<int>(u), j = static_cast<int>(v);
   // Cubic B-splines: neither creases nor steps between the samples.
   const auto weights = [](float t) {
@@ -625,7 +448,7 @@ RockSheet::Point RockSheet::at(float x, float y) const {
   Point sum{0.0f, 0.0f};
   for (int b = 0; b < 4; ++b) {
     for (int a = 0; a < 4; ++a) {
-      const Point &p = points_[static_cast<size_t>(j + b - 1) * columns_ + i + a - 1];
+      const Point &p = points_[static_cast<size_t>(j + b - 1) * kSamples + i + a - 1];
       sum.depth += wx[a] * wy[b] * p.depth;
       sum.bare += wx[a] * wy[b] * p.bare;
     }

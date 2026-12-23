@@ -204,8 +204,8 @@ with the land in grey). Look at it with
       --camera -1388.3 1804.6 -25.5 -1.366 0.543
 
 - **No asset or place in the engine** (owner, 2026-12-23): it knows recipes, scans and stands
-  (`terrain/rock.h`). The data: `assets/rock/*.json`, `*.surface`, and `<terrain>.rock.json` for where rock
-  stands. Checked with a second rock by changing that file only.
+  (`terrain/rock.h`). The data: `assets/rock/*.json` and `*.surface`. Checked with a second rock by changing
+  data only. (The list of stands is gone since: see the next section.)
 - Rock shows where the land is steeper than some 45 to 57 degrees, and sinks under it elsewhere.
 - **Sides are surface, not stretch.** A face pushed outwards stretched its texture over the sides of blocks
   (the owner saw it at once). Now the triangles are a net over the solid behind the face, and sides wear
@@ -223,6 +223,38 @@ Not good yet: making it takes 5 to 23 s on the processor, all at once, when the 
 and the picture stops meanwhile. **Next: made on the graphics card, nearest first, kept and
 streamed.** Then: whole mountains instead of one stand, colour against measured rock, the rim where
 rock meets land, finer cracks as beads up close, 2 GB at arm's length. Benchmarks in motion wait for streaming.
+
+## The valley in its materials, first version (2026-12-23)
+`ground-test.parts` 384 (128 rock, 256 ground). Look at it with
+
+    ./play.sh --terrain assets/terrain/maroon-bells-1.height --placement off --path-tracing on \
+      --dlss-mode quality --weather fair --sun 0.87 0.47 -0.12 --set ground-test.parts=384 \
+      --camera -1378.5 1796.9 -12.7 -1.115 0.342
+
+- **Causes** (`terrain/ground_cover.h`), from the land alone, for 8 x 8 km: how steep it is, where
+  rubble falls and rests, where water gathers.
+- **What answers to them** is data: `<terrain>.ground.json`. Here red ground everywhere, earth where it is gentle
+  (darker where water gathers), scree under the cliffs in the colour of their rock, bare rock where it is steep.
+- **Rock stands by itself** on all steep land within 380 m, in walls that look eight ways, cut into blocks
+  fixed in the world; one set of beds runs through the whole land. Pushing rock upwards from the ground was tried
+  and melts it.
+- **Loose ground** within 90 m has the scans' relief, in pieces turned freely; where two meet the higher
+  grain wins.
+- **From afar** the land is the average of the same materials, and rock shows its beds.
+- **Colour:** the scans may be given another average. The red scan is far redder (red to green 2.4) than
+  the valley in its aerial photo (1.3, haze and all); set to 1.65 by judgement between the two.
+
+Mean ms of the GPU, Quality, 6 s standing still:
+
+| where | grey land | filled | triangles | memory |
+|---|---|---|---|---|
+| from the air | 10.12 | 10.08 | 0.7 M | 0.15 GB |
+| foot of the cliff | 7.51 | 8.80 | 27 M | 2.7 GB |
+
+Not good yet: some 30 s to make it at the foot of a cliff, the picture stopped meanwhile (next: on the graphics card,
+streamed); no plants, so gentle land looks like desert; no loose stones and boulders as pieces of their own; scree is
+flat in the middle distance; beyond 380 m rock is only shaded, and the change may show in motion;
+colour only judged by eye.
 
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.

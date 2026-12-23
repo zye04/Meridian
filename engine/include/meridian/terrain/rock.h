@@ -7,11 +7,13 @@
 // can be made at any time and at any fineness, and comes out the same.
 
 #include <meridian/math/vec3.h>
+#include <meridian/terrain/surface_scan.h>
 #include <meridian/terrain/terrain.h>
 
 #include <array>
 #include <cstdint>
 #include <filesystem>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -20,7 +22,7 @@ namespace meridian {
 // How a kind of layered rock is built. Lengths in metres, angles as slopes.
 struct RockRecipe {
   std::string scan; // the surface it wears, a file beside the recipe
-  float dip = 0.05f;                 // of the beds, along the face
+  std::array<float, 2> dip{0.05f, 0.0f}; // how the beds rise to the east and to the south
   float bed = 0.36f, thinBed = 0.11f; // median thicknesses
   std::array<float, 2> massiveBed{1.15f, 1.9f};
   float massiveShare = 0.4f, thinShare = 0.4f;
@@ -37,31 +39,10 @@ struct RockRecipe {
   std::array<float, 2> relief{-0.03f, 0.02f};
   float evenColour = 0.7f;           // how much of the scan's broad patches of colour goes
   float plants = 0.0f;               // 1: green in the scan becomes bare rock
-};
-
-// Where rock shows: the steep land around a point, on a face that looks one way.
-struct RockStand {
-  std::string recipe; // a file beside the list
-  std::array<float, 3> middle{};
-  std::array<float, 2> facing{0.0f, 1.0f}; // x, z
-  float width = 100.0f, height = 100.0f;
+  std::array<float, 3> colour{};     // linear, on average; none: the scan's own
 };
 
 RockRecipe loadRockRecipe(const std::filesystem::path &path);
-std::vector<RockStand> loadRockStands(const std::filesystem::path &path);
-
-// A square of scanned surface that repeats without a seam: linear colour, and height
-// in metres. File: "MSF1", texels along a side (uint32), metres along a side (float),
-// then four floats a texel, from the top left.
-struct SurfaceTexel {
-  float r = 0, g = 0, b = 0, height = 0;
-};
-struct SurfaceScan {
-  uint32_t size = 0;
-  float metres = 0.0f;
-  std::vector<SurfaceTexel> texels;
-};
-SurfaceScan loadSurfaceScan(const std::filesystem::path &path);
 
 struct RockPoint {
   float depth = 0.0f; // out of the face, m
@@ -69,18 +50,10 @@ struct RockPoint {
   float shade = 1.0f; // of that the rock's own part, without the scan's: its brightness
 };
 
-// Colour and direction for the GPU: must match RockTexel in common.glsl.
-struct RockTexel {
-  uint32_t colour = 0; // square roots of the linear reflectance, unorm8; last half of `shade`
-  uint32_t normal = 0; // octahedral, two snorm16
-};
-uint32_t packRockNormal(Vec3 normal);
-uint32_t packRockColour(Vec3 colour, float shade);
-
 // A face of rock as deep as its place says: x along it, y up, both in metres.
 class RockFace {
 public:
-  // Beds are made from `bottom` to `top`.
+  // Beds are made from `bottom` to `top`: altitudes, before they are tilted.
   RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, float top);
 
   // The last block's piece of the scan, kept between neighbouring points. One a thread.
@@ -88,16 +61,26 @@ public:
     uint32_t block = 0;
     float u = 0, v = 0, width = -1;
   };
-  // `cell`: the distance between points; nothing finer is put in.
-  RockPoint at(float x, float y, float cell, Memory &memory) const;
+  // How the beds lie on one plane: how they rise along it, and how much where x is 0.
+  struct Tilt {
+    float along = 0, there = 0;
+  };
+  // `y`: the altitude. `cell`: the distance between points; nothing finer is put in.
+  RockPoint at(float x, float y, Tilt tilt, float cell, Memory &memory) const;
+  // Across the beds: what altitude a place would have if they lay level.
+  float bedHeight(float x, float y, float z) const { return y - recipe_.dip[0] * x - recipe_.dip[1] * z; }
+  // Their average over `half` to both sides: colour over the mean, and how far out they stand.
+  struct Band {
+    Vec3 tint;
+    float back;
+  };
+  Band band(float bedHeight, float half) const;
+  std::array<float, 2> dip() const { return recipe_.dip; }
+  float bottom() const { return beds_.front().bottom; }
+  float top() const { return beds_.back().bottom + beds_.back().thickness; }
   Vec3 meanColour() const { return mean_; }
-  // The scan's fine surface by itself, as the sides of blocks wear it: u and v in metres.
-  SurfaceTexel wear(float u, float v, float cell) const;
-  // The same for the GPU, every level after the other from the finest. Normals: x and y
-  // along u and v, z out of the surface.
-  std::vector<RockTexel> wearTexels() const;
-  uint32_t wearSize() const { return size_; }
-  float wearMetres() const { return metres_; }
+  // The scan's fine surface by itself, as the sides of blocks wear it.
+  const SurfaceLevels &worn() const { return worn_; }
 
 private:
   struct Bed {
@@ -112,27 +95,41 @@ private:
   uint32_t size_ = 0;
   float metres_ = 1.0f;
   Vec3 mean_;
-  std::vector<std::vector<SurfaceTexel>> levels_; // halved again and again
+  SurfaceLevels worn_;
   std::vector<double> eyeCatching_;               // summed over a table of 2 x 2 squares
   std::vector<Bed> beds_;
+  std::vector<std::array<double, 4>> bandSums_; // up to each bed's bottom: thickness times tint, times back
 };
 
-// The land's own shape behind a stand, as depth over a plane that looks the same way,
-// and how much of it is steep enough to be bare rock (0 to 1).
+// A recipe's rock with beds through the whole land: the same wherever it is asked for.
+std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &recipe);
+
+// One square of the walls that steep land stands behind: planes that look one of eight ways,
+// cut into blocks fixed in the world, so that neighbours go on in each other.
+struct RockWall {
+  static constexpr float kSize = 65.536f; // along, up and out, m: finest cells times 64 times a power of two
+  static constexpr int kWays = 8;
+  int way = 0; // looks to angle way / 8 of a turn, from x to z
+  int along = 0, up = 0, out = 0;
+  auto operator<=>(const RockWall &) const = default;
+};
+
+// The land's own shape there as depth over the wall's plane, and how much of it is bare
+// rock that looks this way (0 to 1).
 class RockSheet {
 public:
-  RockSheet(const Heightfield &land, const RockStand &stand);
+  RockSheet(const Heightfield &land, const RockWall &wall, std::array<float, 2> steepness);
   struct Point {
     float depth, bare;
   };
-  Point at(float x, float y) const; // from the stand's middle
+  Point at(float x, float y) const; // from the wall's middle
 
   Vec3 middle, along, out; // `along` x up = `out`
-  float width, height;
 
 private:
-  static constexpr float kSpacing = 0.5f;
-  int columns_, rows_;
+  static constexpr float kSpacing = 0.512f;
+  static constexpr int kAround = 14; // samples beyond its edges: neighbours smooth alike
+  static constexpr int kSamples = static_cast<int>(RockWall::kSize / kSpacing) + 2 * kAround + 1;
   std::vector<Point> points_;
 };
 
