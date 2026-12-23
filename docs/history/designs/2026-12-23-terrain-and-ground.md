@@ -315,13 +315,38 @@ Open: the smallest cards; AMD and Intel untested.
 - **Plants have no detail levels.** Their simpler shapes are large cards with much empty space, and rays pay for
   every one they pass: the finest alone are faster (12.2 against 13.7 ms) and don't pop. Stones have three.
 
-Measured (RTX 4080, 1440p, DLSS Quality): cliff 10.3 ms, meadow 12.2 to 12.6, slowest 1 % under 15.
-With 4 threads, 1 GB for the land and things seen 0.6 as far, before the last two savings: 12.8 to 13.9 ms.
+## Vegetation, blending, every machine (2026-12-23, 05:20 to 07:00)
+- **Nothing was gathered over time on plants**: three lines left of the first speed test reported a plant's own
+  place as its motion, so the denoiser threw its history away. Flicker with a still camera: 10.6 of 255 before,
+  0.6 after. How to find such a thing: film a camera that doesn't move (`--film`), and `--capture-guides`.
+- **Light through leaves**: 0.45 to 0.6 of what they reflect (measured blades; the packs hold an artist's weight, 0.05).
+- **From real to painted, unseen.** At the end of a thing's range each of four kinds of rays (mask bits 0x10 to
+  0x80) sees it or its painted likeness, never both, never neither (`seenBy`). The painted one has its shape's own
+  colour, stands up (hides what is behind it), casts a shadow away from the sun, and answers the sun as the real
+  ones do (`growthShine`, with the hot spot opposite the sun). The same meadow real and painted, in five
+  directions to the sun: within 10 % in every colour. With real plants twice as far there are as many jumps from picture to picture.
+- **Wind** leans whole tufts about their foot (`stand_wind.glsl`); last frame's lean is the same function of last
+  frame's wind, for true motion vectors. Up to 90 m.
+- **One edge for ground and growth** (`raggedCauses`). Large stones clear what is under them, and gather small
+  ones and higher grass beside them (`by`, `beside`). Soil creeps up stones, dust and moss lie on them (`soilOn`).
+- **Fitted to the machine**: `land.fps` (72) lets things reach 0.4 to 1.5 times as far as measured GPU time allows;
+  room for 128, 256 or 512 thousand by the GPU's memory, and when it gets short all reach less far instead of some
+  being missing; two sevenths of the GPU's memory for tiles; all threads but two, at lower priority.
+- **Opacity micromaps** (`renderer_micromap.cpp`): the GPU knows which parts of a triangle are leaf. Every ray hits
+  the same as without (compared pixel by pixel), 0.9 ms less in the meadow. Inline rays use them only if the shader
+  says so (`gl_EnableOpacityMicromapEXT`, VK_KHR_opacity_micromap): hence the `_maps` shaders. Off with
+  `MERIDIAN_NO_MICROMAPS=1`; without the extension every leaf is tested as before.
+- Tried and dropped: leaves tested at the texture level of the ray's width. It calmed nothing (7.4 against 7.5) and
+  cost 0.5 ms: meshes that follow the outline of blades lose them in coarser levels.
 
-Open: no water in the stream; plants don't move in the wind; grass shimmers in the middle distance; no trees;
-small notches along sharp edges of large stones; 10 s to work out what lies where at every start, which
-could be kept on disk; alpha tests of leaves could go to opacity micromaps where a GPU has them; dots in clouds
-that come into view in a fast turn (older than this).
+Measured (RTX 4080, 1440p, DLSS Quality): meadow 13.4 ms walking, 13.8 turning; river 14.9; cliff 11.7. The
+cliff was 10.4 before soil, dust, gravel and the unseen change.
+
+Open: no water; no trees; far sunlit slopes turn yellow when the eye is used to shade (tone mapping); 12 s to work
+out what lies where at every start, which could be kept on disk; small notches along sharp edges of large stones;
+slopes don't yet know sun side from shade side, nor hollows from crests; dots in clouds that come into view in a
+fast turn; AMD and Intel untested. Research: `meridian-research/neon/next/` (light in vegetation, unseen changes,
+meadows at a distance); placement, scaling and a review by Neon or Astra wait for their quotas.
 
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.

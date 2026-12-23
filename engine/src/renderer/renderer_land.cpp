@@ -1391,8 +1391,9 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
     return;
   }
   LandStream &l = *land;
-  if (l.seen != standsSeen() || l.sway != plantsSway()) { // the far view paints what isn't there any more
-    l.seen = standsSeen();
+  const float seen = landSettings.stands ? standsSeen() : 1e9f; // none: none painted either
+  if (l.seen != seen || l.sway != plantsSway()) { // the far view paints what isn't there any more
+    l.seen = seen;
     l.sway = plantsSway();
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
     vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, seen), sizeof(float), &l.seen);
