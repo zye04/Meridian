@@ -110,6 +110,11 @@ place teach and check; they are never laid on the land.
    in nature, by grains, tufts and patches.
 5. **One look at every distance,** as for the shape.
 
+6. **Every asset earns its place.** What the project holds so far, trees included, are placeholders
+   (owner, 2026-12-23): none is kept for being there. Few and excellent, each measured first (light left in
+   the colour, true scale, finely stepped heights, nothing that repeats visibly), then judged by eye in the
+   valley beside the others.
+
 Judged from the air, across the valley, at 5 m and at the feet, in high and low sun, beside real photos.
 
 ## Step 1, the speed test: passed (2026-12-23)
