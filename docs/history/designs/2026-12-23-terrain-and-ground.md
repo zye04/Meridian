@@ -527,6 +527,29 @@ Open: two ledges within one block are still rough (fine combs on thin beds); tee
 - **Costs** 0.2 to 0.35 ms of path tracing (RTX 4080, 1440p, DLSS Quality, 110 degrees). Walking up to a stone, the sudden changes left are grass heads passing close by, none on the stones.
 - **Not good yet:** outlines are the mesh's (1 cm times the stone's size); river cobbles have only their own picture.
 
+## Speed pass (2026-12-23, late night)
+RTX 4080, 1440p, DLSS Quality, 110 degrees, both routes at the game's own speed, ms a frame (walk, run, turn, river):
+
+| | before (6cc1b879) | after (300caf88) |
+|---|---|---|
+| meadow | 18.4, 18.2, 19.0, 20.0 | 14.6, 15.2, 15.7, 16.5 |
+| cliff | 17.7, 16.3, 15.8, 16.5 | 14.4, 13.9, 14.2, 14.4 |
+
+What took the time wasn't what I thought; each was found by turning single parts of a shader off in one run.
+- **Which plants stand where was asked anew for every pixel**, of 14 kinds, with some 40 noises: 1.4 ms in the meadow. Now worked out with the tile (`land_growth.comp`, 22 KB a tile, for every 16th texel). Pictures alike.
+- **Painted plants**: one way to the sun a pixel, to the soil or to the leaves by what each sends back: 0.55 ms.
+- **Leaves' opacity maps are taken as they are** where a cell of them is finer than a pixel (an instance flag): 0.6 to 0.7 ms. By a plant's largest leaf, not its mean one: that gave green sheets. A cell of more than 24 texels had been called leaf unseen, which bounced
+  light had met all along.
+- **A tile's highest place was looked for by one thread** over 66,000 texels while the GPU waited; now each group brings its own by an atomic maximum: a tile takes 0.41 ms, not 0.57. A pass that writes into the buffer it reads from is several times slower: clear it in the pass before.
+- **The clouds' light goes round once a second**, their distance maps too (was twice): 0.6 ms, no difference after 40 s of moving clouds.
+- In motion no less calm: 147 sudden changes a second on the meadow run, 172 before.
+
+Tried and dropped: making new land on the compute queue (no gain: the GPU is busy, the work only gets in the way of the rest); the smooth land under a tile looked up for every 64 texels (no gain); finer opacity maps (0.1 ms); no empty records in the
+traced scene (0.1 ms, and plants would be missing for a frame).
+
+**Where the meadow's 15.5 ms go now:** tracing 6.4 (first ray 1.5, relief and stones 0.8, painted plants 2.5, sun 1.4), clouds and bounced light 3.3, DLSS 2.4, new land 1.3, traced scene 0.8, the rest 1.3. No part of it waits for nothing any more.
+90 fps (11.1 ms) takes something larger: the sun's and the first bounces' rays in a pass of their own that sorts them, or less exact far plants.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.
