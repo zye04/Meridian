@@ -57,6 +57,7 @@ struct GroundStand {
   std::array<float, 2> clump{10.0f, 0.0f}; // groups so wide, m; 1: only in groups
   std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
   float vary = 0.0f;        // from one to the next, times its brightness
+  float sway = 0.0f;        // how easily the wind bends it: grass 1, a bush 0.2
   float uneven = 0.0f;      // it grows in darker and lighter, greener and drier drifts
   std::array<float, 3> look{}; // its colour from afar, where it is painted on the land
   std::vector<std::array<float, 3>> looks; // each shape's own; none: all as `look`

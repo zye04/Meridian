@@ -1088,6 +1088,7 @@ struct Renderer::Impl {
   // What stands on it (renderer_stands.cpp).
   std::shared_ptr<struct LandStands> stands;
   uint32_t standCount = 0; // two frames ago
+  float plantsSway() const { return plantsMove ? plantWind : 0.0f; }
   VkDeviceAddress standTints() const;
   VkDeviceAddress standShapes() const;
   std::pair<VkDeviceAddress, uint32_t> standKinds() const;

@@ -27,6 +27,8 @@ struct Stand { // must match GpuStand
     float altitude[4];
     float look[3];   // its colour from afar
     float wide;      // half of what it covers at size 1, m; 0: not painted
+    float sway;      // how easily the wind bends it
+    float spare[3];
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 

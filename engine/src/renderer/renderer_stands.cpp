@@ -76,6 +76,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     to.levels = static_cast<uint32_t>(std::max(kind.levels, 1));
     to.fine = kind.fine;
     to.uneven = kind.uneven;
+    to.sway = kind.sway;
     std::ranges::copy(kind.steepness, to.steepness);
     std::ranges::copy(kind.debris, to.debris);
     std::ranges::copy(kind.look, to.look);
@@ -121,7 +122,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     if (to.meshCount > 0) {
       stands.push_back(to);
       tints.push_back({kind.tint[0], kind.tint[1], kind.tint[2], kind.vary});
-      tints.push_back({kind.grain, kind.uneven, 0.0f, 0.0f});
+      tints.push_back({kind.grain, kind.uneven, kind.sunk, kind.sway});
       made->kinds.push_back(kind);
     }
   }
@@ -195,6 +196,8 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
     push.records = tlasRecords.address + behind * kRecord;
     push.counter = s.counter.address;
     push.seen = landSettings.standsSeen;
+    push.sway = plantsSway();
+    push.wind = wind;
     push.eye[0] = eye.x;
     push.eye[1] = eye.y;
     push.eye[2] = eye.z;

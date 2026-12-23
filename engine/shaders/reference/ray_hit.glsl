@@ -22,6 +22,7 @@ struct RayHit {
     uint instance;    // 24-bit id
     uint part;        // of a moving plant, or 0
     vec3 objectPosition;
+    vec3 stalk;  // what stands on the land: its axis, one metre of its own long; its foot is in objectPosition (x, height over it, z)
     bool ground; // a tile of the land's soil
     float solid; // 1: a closed surface; less: soil and growth, whose hollows swallow its shine
 };
@@ -266,11 +267,15 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     if (named >= kStandBase) {
         uint kind = (named - kStandBase) / kStandMeshes;
         vec4 tint = pc.scene.radiance.land.stands.tints[2u * kind];
-        vec2 more = pc.scene.radiance.land.stands.tints[2u * kind + 1u].xy;
+        vec4 more = pc.scene.radiance.land.stands.tints[2u * kind + 1u];
         float grain = more.x;
         uvec3 place = floatBitsToUint(toWorld[3]);
         uint key = (place.x ^ (place.z * 0x9E3779B1u)) * 0x85EBCA77u;
         hit.tint = tint.rgb * (1.0 + tint.a * (float((key ^ (key >> 15u)) & 0xFFFFu) / 32768.0 - 1.0));
+        float foot = mesh.boundsCenter.y - mesh.halfExtentY * (1.0 - 2.0 * more.z);
+        hit.stalk = toWorld[1];
+        hit.objectPosition = vec3(toWorld[3].x + toWorld[1].x * foot, objectPosition.y - foot, toWorld[3].z + toWorld[1].z * foot);
+        hit.part = (kind + 1u) | packHalf2x16(vec2(0.0, 2.0 * mesh.halfExtentY * length(toWorld[1]))); // and its height
         if (more.y > 0.0) {
             hit.tint *= grownTint(toWorld[3].xz, 0.0, more.y);
         }

@@ -27,6 +27,7 @@ uint pathSample = 0u;
 #define PATH_FRAME (pc.scene.frameIndex * 8u + pathSample)
 #include "path_tracing.glsl"
 #include "moving.glsl"
+#include "stand_wind.glsl"
 #define DEBUG_ID
 #define DEBUG_ID_CONSTANTS_ONLY
 #include "debug_id.glsl"
@@ -53,6 +54,22 @@ vec3 skyBehind(vec3 direction) {
 
 // How far the wind moved the surface since last frame (world space).
 vec3 windMotion(PathStart start) {
+    if (!start.terrain && start.instance == kPatchInstance) {
+        LandLook land = pc.scene.radiance.land;
+        if (start.part == 0u || start.objectPosition.y <= 0.0) {
+            return vec3(0.0);
+        }
+        float sway = land.stands.tints[2u * ((start.part & 0xFFFFu) - 1u) + 1u].w * land.sway;
+        if (sway <= 0.0) {
+            return vec3(0.0);
+        }
+        // As land_stands.comp leans it, now and a frame ago.
+        vec2 foot = start.objectPosition.xz;
+        float size = length(start.stalk), far = length(start.relative), height = unpackHalf2x16(start.part).y;
+        vec2 change = standLean(pc.scene.wind, foot, height, sway, far) - standLean(pc.scene.previousWind, foot, height, sway, far);
+        vec3 axis = start.stalk / size, by = vec3(change.x, 0.0, change.y);
+        return (by - axis * dot(axis, by)) * size * start.objectPosition.y;
+    }
     if (start.terrain || start.instance < kPlacedBase || uvec2(pc.scene.moving) == uvec2(0u)) {
         return vec3(0.0);
     }

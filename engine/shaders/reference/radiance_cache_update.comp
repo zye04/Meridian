@@ -89,7 +89,7 @@ void main() {
             break;
         }
         origin = offsetAlong(hit, direction);
-        if (hit.part != 0u) {
+        if (hit.part != 0u && hit.instance >= kPlacedBase) {
             origin += toWholePlant(hit);
         }
         pathCone.width += pathCone.spread * hit.t;

@@ -7,8 +7,11 @@
 // most in every square of a kind's grid, and the place alone says whether something is there,
 // which, how large and which way: nothing is kept or loaded, and it is always the same.
 layout(set = 0, binding = 1) uniform sampler2D textures[];
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
 #include "land_make.glsl"
 #include "stand_place.glsl"
+#include "stand_wind.glsl"
 
 layout(local_size_x = 8, local_size_y = 8) in;
 
@@ -28,12 +31,13 @@ layout(push_constant) uniform Push { // must match GpuStandPush
     Records records;
     Counter counter;
     float seen; // times each kind's own
-    uint spare;
+    float sway; // the wind's strength, for plants
     vec3 eye;
     uint stand;
     ivec2 from;
     uint wide;
     uint most;
+    Wind wind;
 } push;
 
 mat3 turned(vec3 axis, float angle) {
@@ -86,13 +90,17 @@ void main() {
     float way = 6.2831853 * chance(key, 5u);
     up = normalize(turned(vec3(cos(way), 0.0, sin(way)), s.tilt * chance(key, 6u) * chance(key, 7u)) * up);
     float yaw = 6.2831853 * chance(key, 8u);
-    vec3 right = normalize(cross(up, vec3(sin(yaw), 0.0, cos(yaw))));
-    mat3 turn = scale * mat3(right, up, cross(right, up));
-
     uint shape = shapeOf(s, key);
     // Where one turns simpler differs a little from the next: no line runs through a meadow.
     float simpler = log2(max(far / (s.fine * size), 1e-3)) + 1.0 + 0.4 * (chance(key, 10u) - 0.5);
     StandMesh mesh = push.meshes.v[s.firstMesh + shape * s.levels + uint(clamp(simpler, 0.0, float(s.levels) - 1.0))];
+    if (s.sway > 0.0) {
+        vec2 lean = standLean(push.wind, p, (mesh.high - mesh.low) * scale, s.sway * push.sway, far);
+        up = normalize(up + vec3(lean.x, 0.0, lean.y));
+    }
+    vec3 right = normalize(cross(up, vec3(sin(yaw), 0.0, cos(yaw))));
+    mat3 turn = scale * mat3(right, up, cross(right, up));
+
     vec3 origin = vec3(p.x, ground, p.y) - up * scale * (mesh.low + s.sunk * (mesh.high - mesh.low));
 
     uint at = atomicAdd(push.counter.count, 1u);
