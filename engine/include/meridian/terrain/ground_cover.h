@@ -60,7 +60,7 @@ struct GroundStand {
   std::string name;
   float sway = 0.0f;        // how easily the wind bends it: grass 1, a bush 0.2
   float uneven = 0.0f;      // it grows in darker and lighter, greener and drier drifts
-  float grain = 0.0f;       // it is of the rock: what is finer than this, m at size 1, comes from the rock's scan
+  bool ofRock = false;      // it is of the land's rock: what is finer than its own picture shows comes from the rock's scan
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
 };
 

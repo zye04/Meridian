@@ -426,6 +426,8 @@ void LandStream::makeGpuData() {
     lookData.crumbMean[1] = first.mean.y;
     lookData.crumbMean[2] = first.mean.z;
   }
+  data.worn = surface(rock->worn(), halves[0]);
+  lookData.wearHeights = data.worn.texels;
   look = give(&lookData, sizeof(lookData));
 
   const RockRecipe &recipe = rock->recipe();
@@ -437,7 +439,6 @@ void LandStream::makeGpuData() {
   data.rockMean = rock->meanDepth();
   data.upright = recipe.upright;
   data.bands = lookData.bands;
-  data.worn = surface(rock->worn(), halves[0]);
   data.bedCount = static_cast<uint32_t>(beds.size());
   data.loudSize = RockFace::loudSize();
   data.massiveBed = recipe.massiveBed[0];

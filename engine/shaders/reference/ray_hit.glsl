@@ -156,38 +156,118 @@ void landTexel(LandTile tile, vec3 local, vec2 at, vec2 higher, vec2 along, floa
 }
 
 // A tile of the land: its material is plain, `tint` its colour.
-// What is finer in the rock's scan than `coarse`, at its true size: how much it changes the
-// colour there, and which way the surface turns (`turn`: from the stone to the world).
-void stoneGrain(vec3 place, vec3 looks, mat3 turn, float fine, float coarse, inout vec3 tint, inout vec3 normal) {
+// The skin of a stone the camera sees: the rock's scan at its true size, for all that is finer than
+// the stone's own picture shows. It has the scan's relief: it moves as one goes by, and light has to
+// pass over it, by the same rule for the sun and for all other light (leaves(), path_tracing.glsl).
+bool skinOn = false; // the last hit has one
+vec3 skinPlace, skinLooks, skinWeights, skinBroad; // on the stone, m; `skinBroad`: how the scan's larger forms fall there, which the stone has not
+mat3 skinInto; // from the world to the stone
+float skinLevel, skinCoarse, skinShare, skinHere;
+
+vec2 skinUv(int axis, vec3 place) {
+    return (axis == 0 ? vec2(place.z, -place.y) : axis == 1 ? place.xz : vec2(place.x, -place.y)) / pc.scene.radiance.land.wearMetres + 0.37 * float(axis);
+}
+
+// The scan's height on the stone, m, as its nearest sides have it.
+float skinHeight(vec3 place, float level) {
+    LandLook land = pc.scene.radiance.land;
+    uint row = max(land.wearSize >> uint(level + 0.5), 4u), first = (land.wearSize * land.wearSize - row * row) / 3u * 4u;
+    GroundTexels heights = GroundTexels(land.wearHeights);
+    float sum = 0.0;
+    [[dont_unroll]] for (int axis = 0; axis < 3; ++axis) {
+        if (skinWeights[axis] == 0.0) {
+            continue;
+        }
+        vec2 at = skinUv(axis, place) * float(row) - 0.5, f = fract(at);
+        uvec2 c = uvec2(ivec2(floor(at))) & (row - 1u), d = (c + 1u) & (row - 1u);
+        vec4 h = vec4(unpackHalf2x16(heights.texels[first + c.y * row + c.x].y).y, unpackHalf2x16(heights.texels[first + c.y * row + d.x].y).y,
+                      unpackHalf2x16(heights.texels[first + d.y * row + c.x].y).y, unpackHalf2x16(heights.texels[first + d.y * row + d.x].y).y);
+        sum += skinWeights[axis] * mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+    }
+    return sum;
+}
+
+// What it changes: the colour, and which way the surface looks. `turn`: from the stone to the world.
+// `fine`, `coarse`: the finest that shows, and what the stone's own picture shows, m.
+void stoneSkin(vec3 place, vec3 looks, mat3 turn, vec3 direction, float fine, float coarse, inout vec3 tint, inout vec3 normal) {
     LandLook land = pc.scene.radiance.land;
     float texel = land.wearMetres / float(land.wearSize);
-    float from = log2(max(fine / texel, 1.0)), to = log2(max(coarse / texel, 1.0));
-    if (to - from < 0.3) {
+    float from = log2(max(fine / texel, 1.0)), to = log2(max(coarse / texel, 1.0)), share = smoothstep(0.0, 1.0, to - from);
+    if (share == 0.0) {
         return;
     }
     vec3 weights = pow(abs(looks), vec3(6.0));
-    weights /= weights.x + weights.y + weights.z;
-    vec3 colour = vec3(0.0), change = vec3(0.0);
-    for (int axis = 0; axis < 3; ++axis) {
-        if (weights[axis] < 0.08) {
+    weights = max(weights / (weights.x + weights.y + weights.z) - 0.06, 0.0);
+    skinWeights = weights / (weights.x + weights.y + weights.z);
+    skinInto = transpose(turn);
+    skinLooks = looks;
+    // What it is like without what is finer than `coarse`.
+    vec3 broad[3], fall = vec3(0.0);
+    uint row = max(land.wearSize >> uint(to + 0.5), 4u);
+    [[dont_unroll]] for (int axis = 0; axis < 3; ++axis) {
+        broad[axis] = vec3(1.0);
+        if (skinWeights[axis] > 0.0) {
+            vec4 c;
+            vec3 n;
+            rockTexel(land.wear, (land.wearSize * land.wearSize - row * row) / 3u * 4u, uvec2(row), skinUv(axis, place) * float(row) - 0.5, true, c, n);
+            broad[axis] = max(c.rgb, vec3(0.004));
+            vec2 d = skinWeights[axis] * n.xy;
+            fall += axis == 0 ? vec3(0.0, -d.y, d.x) : axis == 1 ? vec3(d.x, 0.0, d.y) : vec3(d.x, -d.y, 0.0);
+        }
+    }
+    if (reliefSeen && land.relief != 0u) { // where the ray meets it: it goes on a little beside, and at a slant further
+        vec3 way = skinInto * direction;
+        float down = max(-dot(way, looks), 0.2), base = skinHeight(place, to);
+        vec3 beside = (way + looks * max(-dot(way, looks), 0.0)) / down, at = place;
+        [[dont_unroll]] for (int k = 0; k < 3; ++k) {
+            at = mix(at, place - beside * share * (skinHeight(at, from) - base), k == 0 ? 1.0 : 0.6);
+        }
+        place = at;
+        skinOn = true;
+        skinPlace = place;
+        skinBroad = fall;
+        skinLevel = from;
+        skinCoarse = coarse;
+        skinShare = share;
+        skinHere = skinHeight(place, from);
+    }
+    vec3 colour = vec3(0.0), change = -fall;
+    [[dont_unroll]] for (int k = 0; k < 6; ++k) { // between two levels, so that none takes another's place
+        int axis = k >> 1;
+        float part = (k & 1) == 0 ? 1.0 - fract(from) : fract(from);
+        if (skinWeights[axis] * part == 0.0) {
             continue;
         }
-        vec2 uv = axis == 0 ? vec2(place.z, -place.y) : axis == 1 ? place.xz : vec2(place.x, -place.y);
-        vec4 c[2];
-        vec3 n[2];
-        for (int k = 0; k < 2; ++k) {
-            uint row = max(land.wearSize >> uint((k == 0 ? from : to) + 0.5), 4u);
-            rockTexel(land.wear, (land.wearSize * land.wearSize - row * row) / 3u * 4u, uvec2(row),
-                      (uv / land.wearMetres + 0.37 * float(axis)) * float(row) - 0.5, true, c[k], n[k]);
-        }
-        colour += weights[axis] * clamp(c[0].rgb / max(c[1].rgb, vec3(0.004)), vec3(0.35), vec3(2.5));
-        vec2 d = weights[axis] * (n[0].xy - n[1].xy);
+        row = max(land.wearSize >> (uint(from) + uint(k & 1)), 4u);
+        vec4 c;
+        vec3 n;
+        rockTexel(land.wear, (land.wearSize * land.wearSize - row * row) / 3u * 4u, uvec2(row), skinUv(axis, place) * float(row) - 0.5, true, c, n);
+        colour += skinWeights[axis] * part * clamp(c.rgb / broad[axis], vec3(0.35), vec3(2.5));
+        vec2 d = skinWeights[axis] * part * n.xy;
         change += axis == 0 ? vec3(0.0, -d.y, d.x) : axis == 1 ? vec3(d.x, 0.0, d.y) : vec3(d.x, -d.y, 0.0);
     }
-    float share = smoothstep(0.3, 1.0, to - from);
-    float known = weights.x * float(weights.x >= 0.08) + weights.y * float(weights.y >= 0.08) + weights.z * float(weights.z >= 0.08);
-    tint *= mix(vec3(1.0), colour / known, share);
+    tint *= mix(vec3(1.0), colour, share);
     normal = normalize(normal + share * (turn * change));
+}
+
+// Whether light gets out over the skin that way.
+bool skinOpen(vec3 direction, int steps) {
+    vec3 way = skinInto * direction;
+    float rise = dot(way, skinLooks);
+    if (rise <= 0.0) {
+        return true; // the stone itself knows
+    }
+    LandLook land = pc.scene.radiance.land;
+    float texel = land.wearMetres / float(land.wearSize), first = 1.5 * texel * exp2(skinLevel), last = max(min(1.5 * skinCoarse, 0.4 * skinCoarse / rise), 1.5 * first);
+    vec3 beside = way - skinLooks * rise;
+    [[dont_unroll]] for (int k = 0; k < steps; ++k) { // ever longer steps over ever broader ground
+        float s = first * pow(last / first, float(k) / float(steps - 1));
+        float over = skinHeight(skinPlace + beside * s, max(skinLevel, log2(0.35 * s / texel))) - skinHere + dot(skinBroad, beside) * s;
+        if (skinShare * over > s * rise + 0.1 * first) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // Soil and dust on a stone: it creeps up from the ground, as high as grains are thrown, and stays
@@ -343,6 +423,7 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
 bool landWhole() { return pc.scene.terrain.enabled == 3u && pc.scene.radiance.land.whole != 0u; } // kMadeTerrain
 
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
+    skinOn = false;
     RayHit hit;
     hit.hit = false;
     hit.terrain = false;
@@ -468,8 +549,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         }
         if (grain > 0.0 && groundFinest > 0.0) { // only what the camera sees is looked at so closely
             float size = length(linear[0]);
-            stoneGrain(objectPosition * size, normalize(w.x * v0.normal + w.y * v1.normal + w.z * v2.normal), linear / size,
-                       4.0 * groundFinest * objectT, grain * size, hit.tint, hit.normal);
+            stoneSkin(objectPosition * size, normalize(w.x * v0.normal + w.y * v1.normal + w.z * v2.normal), linear / size, direction,
+                      4.0 * groundFinest * objectT, grain * size, hit.tint, hit.normal);
         }
     }
     float top = mesh.boundsCenter.y + mesh.boundsRadius;

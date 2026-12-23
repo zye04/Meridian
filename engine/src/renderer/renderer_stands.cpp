@@ -62,6 +62,18 @@ GpuFarShape packed(const FarShape &s) {
   return to;
 }
 
+// How wide a texel of a mesh's picture is, m: `places` are its corners as they stand.
+float texelOf(const MeshData &data, std::span<const Vec3> places, uint32_t width) {
+  double surface = 0.0, picture = 0.0;
+  for (size_t i = 0; i + 2 < data.indices.size(); i += 3) {
+    const uint32_t a = data.indices[i], b = data.indices[i + 1], c = data.indices[i + 2];
+    const Vertex &u = data.vertices[a], &v = data.vertices[b], &w = data.vertices[c];
+    surface += length(cross(places[b] - places[a], places[c] - places[a]));
+    picture += std::abs((v.uvX - u.uvX) * (w.uvY - u.uvY) - (v.uvY - u.uvY) * (w.uvX - u.uvX));
+  }
+  return static_cast<float>(std::sqrt(surface / std::max(picture, 1e-12)) / std::max(width, 1u));
+}
+
 // What a kind's shapes are on average, for where they can't be told apart.
 FarShape meanOf(std::span<const FarShape> shapes) {
   FarShape mean;
@@ -136,7 +148,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     std::ranges::copy(kind.altitude, to.altitude);
     std::vector<Vec3> finest;
     std::vector<FarShape> shapes;
-    float extent = 0.0f;
+    float extent = 0.0f, texel = 0.0f;
     for (size_t i = 0; i < model.drawItems.size(); ++i) {
       if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
         continue;
@@ -188,6 +200,9 @@ void Renderer::setStands(const std::filesystem::path &path) {
         for (Vec3 &v : over) {
           v.y -= least.y + kind.sunk * (most.y - least.y);
         }
+        if (const std::optional<TextureId> &picture = r.materials.at(mesh.materialIndex).baseColorTexture) {
+          texel = std::max(texel, texelOf(data, finest, r.textureWidths.at(picture->index)));
+        }
         shapes.push_back(farShape(data, over, model.looks.at(item.mesh.index - model.firstMesh)));
         fars.push_back(packed(shapes.back()));
         extent += std::max({most.x - least.x, (most.y - least.y) * (1.0f - kind.sunk), most.z - least.z});
@@ -228,7 +243,8 @@ void Renderer::setStands(const std::filesystem::path &path) {
                   mean.tall, mean.above, mean.beside, mean.upward, mean.through, to.look[0], to.look[1], to.look[2]);
       stands.push_back(to);
       tints.push_back({kind.tint[0], kind.tint[1], kind.tint[2], kind.vary});
-      tints.push_back({kind.grain, kind.uneven, kind.sunk, kind.sway});
+      constexpr float kSharp = 4.0f; // texels: made, filtered and scaled, a picture is soft below that
+      tints.push_back({kind.ofRock ? kSharp * texel : 0.0f, kind.uneven, kind.sunk, kind.sway});
       made->kinds.push_back(kind);
     }
   }

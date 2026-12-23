@@ -248,6 +248,7 @@ void layMesh(const Shape &shape, int cells, StoneMesh &mesh, std::vector<uint8_t
     }
   }
   std::vector<Vec3> normals(positions.size()), smoothed(positions.size());
+  std::vector<uint8_t> seen(positions.size()); // a bit for every side that sees it: a ledge may hide it from the one it looks to most
   inParallel(static_cast<int>(positions.size() / 64 + 1), [&](int part) {
     for (size_t i = static_cast<size_t>(part) * 64; i < std::min(positions.size(), static_cast<size_t>(part + 1) * 64); ++i) {
       const Vec3 from = positions[i];
@@ -258,6 +259,16 @@ void layMesh(const Shape &shape, int cells, StoneMesh &mesh, std::vector<uint8_t
       }
       normals[i] = shape.direction(positions[i], 0.6f * cell, 0.5f * cell);
       shape.block(positions[i], &smoothed[i]);
+      for (size_t side = 0; side < kSides.size(); ++side) {
+        const Vec3 out = kSides[side].out;
+        bool free = dot(normals[i], out) > 0.1f;
+        for (float t = 0.25f * cell; free && t < 1.3f;) {
+          const float d = shape.outside(positions[i] + normals[i] * (0.5f * cell) + out * t, 0.5f * cell);
+          free = d > 0.0f;
+          t += std::max(0.65f * d, 0.25f * cell);
+        }
+        seen[i] |= static_cast<uint8_t>(free ? 1u << side : 0u);
+      }
     }
   });
   // Each side has its own copy of the points along its border.
@@ -274,7 +285,20 @@ void layMesh(const Shape &shape, int cells, StoneMesh &mesh, std::vector<uint8_t
     return static_cast<uint32_t>(copy);
   };
   const auto triangle = [&](int32_t a, int32_t b, int32_t c) {
-    const size_t side = sideOf(smoothed[static_cast<size_t>(a)] + smoothed[static_cast<size_t>(b)] + smoothed[static_cast<size_t>(c)]);
+    const auto pa = static_cast<size_t>(a), pb = static_cast<size_t>(b), pc = static_cast<size_t>(c);
+    const uint32_t free = seen[pa] & seen[pb] & seen[pc], some = seen[pa] | seen[pb] | seen[pc];
+    const Vec3 broad = unit(smoothed[pa] + smoothed[pb] + smoothed[pc]), own = unit(normals[pa] + normals[pb] + normals[pc]);
+    size_t side = sideOf(broad);
+    if (!(free >> side & 1u) || dot(own, kSides[side].out) < 0.3f) { // the one that sees it best
+      float best = -1e9f;
+      for (size_t k = 0; k < kSides.size(); ++k) {
+        const float well = dot(own, kSides[k].out) + 0.2f * dot(broad, kSides[k].out) - (free >> k & 1u ? 0.0f : some >> k & 1u ? 0.5f : 2.0f);
+        if (well > best) {
+          best = well;
+          side = k;
+        }
+      }
+    }
     for (const int32_t p : {a, b, c}) {
       mesh.indices.push_back(corner(p, side));
     }

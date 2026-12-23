@@ -786,7 +786,7 @@ vec3 offsetAlong(RayHit hit, vec3 direction) {
 bool leaves(RayHit hit, vec3 direction, bool sun, out vec3 from) {
     if (hit.tile == 0u) {
         from = offsetAlong(hit, direction);
-        return true;
+        return !skinOn || skinOpen(direction, sun ? 8 : 4);
     }
     return reliefOpen(pc.scene.radiance.ground.tiles[hit.tile - 1u], hit.relief, hit.position, direction, sun ? kReliefSunSteps : kReliefBounceSteps, from);
 }

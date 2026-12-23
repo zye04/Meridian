@@ -1263,7 +1263,7 @@ struct GpuLandLook {
   float bandBottom = 0.0f, bandStep = 0.1f;
   uint32_t bandCount = 0; // of the finest level, a power of two
   float dip[2] = {};
-  VkDeviceAddress stands = 0; // eight floats a kind of what stands on it: tint, how much it varies; grain, uneven, 0, 0
+  VkDeviceAddress stands = 0; // eight floats a kind of what stands on it: tint, how much it varies; how coarse a stone's own picture is, uneven, sunk, sway
   VkDeviceAddress wear = 0;   // surfaceTexels() of the rock's scan
   uint32_t wearSize = 0;
   float wearMetres = 1.0f;
@@ -1283,8 +1283,9 @@ struct GpuLandLook {
   float crumbLow = 0.0f, crumbSpread = 1.0f; // its hollows, and how much its grains stand over them, m
   float crumbMean[3] = {1.0f, 1.0f, 1.0f};
   uint32_t spare2 = 0;
+  VkDeviceAddress wearHeights = 0; // surfaceHalves() of the rock's scan
 };
-static_assert(sizeof(GpuLandLook) == 168);
+static_assert(sizeof(GpuLandLook) == 176);
 // FarShape (far_shape.h) in 44 numbers. Must match farOf() in path_tracing.glsl.
 struct GpuFarShape {
   std::array<uint32_t, 4> head{};    // two halves each: radius, tall; upward, through; above, beside; thinned for either

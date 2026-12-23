@@ -518,6 +518,15 @@ Open: two ledges within one block are still rough (fine combs on thin beds); tee
 - **Measured:** detail levels keep their shape as before (99.9 % within 1.4 pixels at the cliff, 2.0 near, the same as without all this); flying over the ledges, 6 sudden changes in 7 s away from the border (19 before).
 - **Not good yet:** thin combs where beds are thinner than a texel; the cliff's top edge changes from brown soil to red rock at a line.
 
+## Loose stones, relief of their own (2026-12-23, night)
+- **From close they looked like wax** beside sharp ground: the land's file said their own pictures were sharp down to 2 to 3.5 mm, and the rock's scan only took over below that; they are soft up to four texels, 1 to 2 cm.
+- **Now measured on loading** (`texelOf()`, renderer_stands.cpp) from the picture's size and the mesh; the file only says what a stone is made of (`"ofRock": true`, was `"grain": 0.0018`).
+- **Below that the stone has the rock's skin** (`stoneSkin()`, ray_hit.glsl), the scan at its true size whatever the stone's: its colour, its direction and its heights. The place seen moves with the relief, and light has to pass over it
+  (`skinOpen()`, asked by `leaves()`), the sun's in 8 steps and all other light in 4, by the same rule as on the ground. It fades in with the distance and between two levels of the scan.
+- **Faces take their picture from a side that sees them** (stone.cpp): ledges had the picture of what hid them, and looked torn.
+- **Costs** 0.2 to 0.35 ms of path tracing (RTX 4080, 1440p, DLSS Quality, 110 degrees). Walking up to a stone, the sudden changes left are grass heads passing close by, none on the stones.
+- **Not good yet:** outlines are the mesh's (1 cm times the stone's size); river cobbles have only their own picture.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.
