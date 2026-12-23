@@ -69,17 +69,20 @@ uint stateOf(vec2 a, vec2 b, vec2 c, float least, float most) {
     ivec2 size = textureSize(micromapTextures[push.map], 0);
     // Every texel a bilinear read inside may touch.
     ivec2 low = ivec2(floor(min(a, min(b, c)) * vec2(size) - 0.5)) - 0, high = ivec2(floor(max(a, max(b, c)) * vec2(size) - 0.5)) + 1;
-    if (any(greaterThan(high - low, ivec2(24)))) {
-        return kMostlyLeaf;
-    }
-    float lowest = 1.0, highest = 0.0, sum = 0.0;
-    for (int y = low.y; y <= high.y; ++y) {
-        for (int x = low.x; x <= high.x; ++x) {
+    ivec2 apart = (high - low) / 24 + 1; // of a part that covers a great many, some
+    float lowest = 1.0, highest = 0.0, sum = 0.0, read = 0.0;
+    for (int y = low.y; y <= high.y; y += apart.y) {
+        for (int x = low.x; x <= high.x; x += apart.x) {
             float alpha = texelFetch(micromapTextures[push.map], ((ivec2(x, y) % size) + size) % size, 0).a;
             lowest = min(lowest, alpha);
             highest = max(highest, alpha);
             sum += alpha;
+            read += 1.0;
         }
+    }
+    uint mostly = sum * least > push.cutoff * read ? kMostlyLeaf : kMostlyOpen;
+    if (apart != ivec2(1)) {
+        return mostly;
     }
     // A little to spare: the ray's own read is rounded.
     if (lowest * least > push.cutoff + 0.004) {
@@ -88,7 +91,7 @@ uint stateOf(vec2 a, vec2 b, vec2 c, float least, float most) {
     if (highest * most < push.cutoff - 0.004) {
         return kOpen;
     }
-    return sum * least > push.cutoff * float((high.x - low.x + 1) * (high.y - low.y + 1)) ? kMostlyLeaf : kMostlyOpen;
+    return mostly;
 }
 
 void main() {

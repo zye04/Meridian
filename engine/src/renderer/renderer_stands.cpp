@@ -188,6 +188,15 @@ void Renderer::setStands(const std::filesystem::path &path) {
         return places;
       };
       const MeshData &data = model.meshes.at(item.mesh.index - model.firstMesh);
+      if (mesh.micromap != VK_NULL_HANDLE) {
+        const std::vector<Vec3> places = standing(data);
+        float widest = 0.0f; // its largest leaf has the coarsest cells
+        for (size_t t = 0; t + 2 < data.indices.size(); t += 3) {
+          const Vec3 a = places[data.indices[t]], b = places[data.indices[t + 1]], c = places[data.indices[t + 2]];
+          widest = std::max({widest, length(b - a), length(c - b), length(a - c)});
+        }
+        one.leaf = widest / static_cast<float>(1u << mesh.micromapUsage.subdivisionLevel);
+      }
       if (to.meshCount % to.levels == 0) {
         finest = standing(data);
         Vec3 least = finest.empty() ? Vec3{} : finest[0], most = least;

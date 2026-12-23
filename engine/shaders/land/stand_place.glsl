@@ -52,7 +52,8 @@ struct StandMesh { // must match GpuStandMesh
     float look[3];   // this shape's colour from afar
     float stray;     // from the finest one of its shape, m at size 1
     uint far;        // FarShapes: what is left of its shape from afar
-    float spare[2];
+    float leaf;      // how wide a cell of its leaves' opacity map is, m at size 1; 0: it has none
+    float spare;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer StandMeshes { StandMesh v[]; };
 

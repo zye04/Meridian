@@ -176,7 +176,10 @@ void main() {
         record.customIndexMask = (mesh.customIndex & 0xFFFFFFu) | (mask << 24);
         // Its own number for as long as it stands (ray_hit.glsl: its shade). Where it is wouldn't do:
         // wind and levels move that. Ray queries leave the offset alone. And faces are not culled.
-        record.sbtOffsetFlags = 0x01000000u | uint(chance(key, 12u) * 16777215.0);
+        // Where its leaves' opacity map is finer than a pixel, the GPU takes it as it is and asks no
+        // shader about what lies on an edge (VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT).
+        bool fine = mesh.leaf > 0.0 && mesh.leaf * scale < push.pixel * far;
+        record.sbtOffsetFlags = (fine ? 0x11000000u : 0x01000000u) | uint(chance(key, 12u) * 16777215.0);
         record.blasAddress = mesh.structure;
         push.records.v[at] = record;
     }

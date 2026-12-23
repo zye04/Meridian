@@ -1315,7 +1315,8 @@ struct GpuStandMesh {
   float look[3] = {};
   float stray = 0; // from the finest one of its shape, m at size 1 (stray.h)
   uint32_t far = 0; // of its shape, what is left of it from afar
-  float spare[2] = {};
+  float leaf = 0;   // how wide a cell of its leaves' opacity map is, m at size 1; 0: it has none
+  float spare = 0;
 };
 static_assert(sizeof(GpuStandMesh) == 96);
 struct GpuStandPush {
