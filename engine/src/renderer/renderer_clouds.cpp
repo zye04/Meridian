@@ -373,13 +373,22 @@ void Renderer::Impl::drawCloudShadow(VkCommandBuffer cmd, const FrameData &frame
 // frame, swapchain rebuild) or the weather cell changed. Any march set serves: they share the capture
 // binding.
 void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame) {
+  // By the second, and half of it at a time: how long a pass takes is up to its longest ray, not to
+  // how many there are, so few large ones cost less than many small ones.
+  constexpr float kPasses = 24.0f; // a second
+  skyCaptureDue += kPasses * cloudFrameSeconds;
+  if (historyValid && !cloudFieldChanged && !sunJumped && skyCaptureDue < 1.0f) {
+    return;
+  }
+  skyCaptureDue = std::fmod(skyCaptureDue, 1.0f);
+  skyCaptureHalf ^= 1u;
   const VkDescriptorSet sets[] = {atmosphereSet, materialSet, cloudMarchSets[0]};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cloudMarchLayout, 0, 3, sets, 0,
                           nullptr);
   CloudConstants push;
   push.sceneBuffer = frame.sceneBuffer.address;
   const bool partial = historyValid && !cloudFieldChanged && !sunJumped;
-  push.historyValid = partial ? 1 : 0;
+  push.historyValid = partial ? 1 + skyCaptureHalf : 0;
   push.baseLight = effects.cloudBaseLight;
   push.flatBase = effects.cloudFlatBase;
   push.sunMarch = effects.cloudSunMarch ? 1u : 0u;
@@ -389,7 +398,7 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                clouds.grownLayers > 0 ? skyCaptureGrownPipeline : skyCapturePipeline);
   constexpr uint32_t kGroups = kSkyCaptureResolution / 8;
-  vkCmdDispatch(cmd, partial ? kGroups / 2 : kGroups, partial ? kGroups / 4 : kGroups, 1);
+  vkCmdDispatch(cmd, partial ? kGroups / 2 : kGroups, kGroups, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);

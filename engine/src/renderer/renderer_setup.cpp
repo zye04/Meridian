@@ -514,7 +514,7 @@ void Renderer::Impl::createTlas(uint32_t capacity) {
   tlasBuild.sType =
       VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_BUILD_GEOMETRY_INFO_KHR;
   tlasBuild.type = VK_ACCELERATION_STRUCTURE_TYPE_TOP_LEVEL_KHR;
-  tlasBuild.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_TRACE_BIT_KHR;
+  tlasBuild.flags = VK_BUILD_ACCELERATION_STRUCTURE_PREFER_FAST_BUILD_BIT_KHR; // as buildTlas()
   tlasBuild.geometryCount = 1;
   tlasBuild.pGeometries = &tlasGeometry;
 

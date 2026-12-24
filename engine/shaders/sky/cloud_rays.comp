@@ -66,6 +66,12 @@ void main() {
         end = min(end, mix(cloudAt, end, sqrt(sqrt(behind))));
     }
 
+    // Over so short a way there is no haze to take light from: under a thousandth of white.
+    vec4 thickest = sampleMedium(camera).extinction;
+    if (max(max(thickest.x, thickest.y), max(thickest.z, thickest.w)) * end * (depth > 0.0 ? atmosphere.aerialDistanceScale : 1.0) < 0.001) {
+        return;
+    }
+
     float cosTheta = dot(sun, direction);
     float mie = henyeyGreensteinPhase(atmosphere.miePhaseG, -cosTheta);
     float rayleigh = rayleighPhase(cosTheta);

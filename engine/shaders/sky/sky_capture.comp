@@ -13,7 +13,7 @@
 // the haze in front of them (rgb, sun illuminance 1) and their
 // transmittance (a). The sky behind them stays the sky-view LUT, combined
 // where the capture is read (skyCaptureAt), so a clear sky reads exactly
-// the LUT. Time-sliced: each frame updates one texel of every 2x4 block,
+// the LUT. Time-sliced: each pass updates one of every two texels,
 // all of them when historyValid is 0 (first frame, swapchain rebuild).
 
 layout(local_size_x = 8, local_size_y = 8) in;
@@ -36,8 +36,7 @@ void main() {
     ivec2 id = ivec2(gl_GlobalInvocationID.xy);
     ivec2 texel = id;
     if (pc.historyValid != 0u) {
-        uint slice = pc.scene.frameIndex % 8u;
-        texel = id * ivec2(2, 4) + ivec2(slice & 1u, slice >> 1u);
+        texel = ivec2(id.x * 2 + int((uint(id.y) + pc.historyValid) & 1u), id.y);
     }
     ivec2 size = imageSize(skyCapture);
     if (any(greaterThanEqual(texel, size))) {

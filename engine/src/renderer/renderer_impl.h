@@ -782,6 +782,8 @@ struct Renderer::Impl {
   std::array<uint32_t, kMaxCloudLayers> grownLayerFamily{};
   uint32_t lightTurn = 0;
   float cloudFrameSeconds = 1.0f / 60.0f; // smoothed
+  float skyCaptureDue = 0.0f;             // passes of the sky's picture
+  uint32_t skyCaptureHalf = 0;            // of it, whose turn it was
   double cloudSeconds = 0.0; // game time
   double cloudSecondsBefore = 0.0; // the last frame's
   Vec3 cloudLightSun{};
