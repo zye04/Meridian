@@ -2,7 +2,7 @@
 
 // The engine's half of the command line: the camera, the renderer, scripted
 // runs, captures and the settings. The game parses its own flags
-// (Game::parseOption). docs/reference/cli.md documents them all.
+// (Game::parseOption). docs/cli.md documents them all.
 
 #include <meridian/app/arguments.h>
 #include <meridian/app/game.h>

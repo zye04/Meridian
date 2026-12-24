@@ -10,7 +10,7 @@ namespace {
 
 // Summer aerosol over the Swiss Plateau and the Napf, from the boundary
 // layer's optical depth at 550 nm and its scale height in km (derivation and
-// sources in docs/history/decisions.md, "Summer haze").
+// sources in docs/decisions.md, "Summer haze").
 meridian::Atmosphere summerHaze(float opticalDepth, float scaleHeight) {
   meridian::Atmosphere atmosphere;
   // Extinction on the Plateau floor (0.5 km); the density reference is sea

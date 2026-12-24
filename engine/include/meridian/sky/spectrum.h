@@ -13,7 +13,7 @@ namespace meridian {
 // into linear Rec.709, relative to the sun above the air. Wavelengths and
 // matrix fitted to 48 wavelengths (360-830 nm) over sky and sunlight, sun
 // from 90 to -8 degrees: 0.6 % rms of the luminance
-// (docs/history/designs/2026-12-22-sky-from-physics.md).
+// (docs/designs/sky-from-physics.md).
 constexpr std::array<float, 4> kSpectrumWavelengths = {440.0f, 510.0f, 570.0f, 630.0f}; // nm
 // The wavelengths an Atmosphere's red, green and blue coefficients stand for.
 constexpr Vec3 kRgbWavelengths = {680.0f, 550.0f, 440.0f};

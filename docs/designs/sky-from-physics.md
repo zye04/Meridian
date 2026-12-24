@@ -1,9 +1,8 @@
 # Sky and clouds from physics (2026-12-22)
 
-Replaces the noise clouds (2026-11-19-clouds-weather-design.md) and the
-three-wavelength atmosphere. Status: the atmosphere is built. Grown clouds are
-in the engine behind `--cloud-volume`, one kind of sky, moving; the noise
-clouds are still the default. What is open is listed at the end.
+Replaced the noise clouds and the three-wavelength atmosphere. Status: **built**:
+the atmosphere, and clouds grown ahead of time, whole families of them chosen by
+the weather (`content/skies.json`). What is open is listed at the end.
 
 ## Why
 The noise clouds read as smooth lumps: one size, no common base, no crisp

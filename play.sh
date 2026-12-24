@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The game, as it is played: the valley, path traced. F walks or flies, E pushes, F2 opens the settings, Esc leaves.
 # More flags are passed on: ./play.sh --dlss-mode balanced --hour 19. With --editor, the editor around the same game.
-# docs/reference/cli.md says what each flag does.
+# docs/cli.md says what each flag does.
 set -euo pipefail
 cd "$(dirname "$0")"
 

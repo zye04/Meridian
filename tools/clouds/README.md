@@ -1,6 +1,6 @@
 # Clouds grown from physics
 
-Offline tools (CUDA). `docs/history/designs/2026-12-22-sky-from-physics.md` has
+Offline tools (CUDA). `docs/designs/sky-from-physics.md` has
 the why and the measurements.
 
     nvcc -O3 -std=c++20 -use_fast_math -Xcompiler "-O3 -fopenmp" simulate.cu -lcufft -lgomp -o simulate

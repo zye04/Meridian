@@ -1,7 +1,7 @@
 # Terrain and ground as one (2026-12-23)
 
-Status: **second draft for discussion, nothing built.** The first was written before reading two
-independent research reports by Astra; what they changed is listed at the end. Numbers marked
+Status: **built in a first version, 22 to 24 December**; what was built, measured and dropped is noted under each part, and
+the plan reads as it was written before. The owner has not accepted the look yet. Numbers marked
 *guess* have not been measured by anyone we know of.
 
 ## What we want

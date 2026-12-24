@@ -22,7 +22,7 @@ shipping a game comes later.
 - **Nothing is protected.** Existing techniques, the owner's own suggestions and
   earlier decisions all go when something measurably better exists.
 - **Not a target:** matching another engine. Real photos and video are the
-  reference. (Older documents aim for parity with the Chlorophyll Engine.)
+  reference.
 
 ## How we judge "good"
 
@@ -31,45 +31,26 @@ shipping a game comes later.
 2. **Moving**, at walking speed, not only standing still.
 3. **By the owner's eye.** Numbers catch regressions; they don't decide what
    looks real.
-4. **Fast on an RTX 4080 at 2560x1440.** No fixed frame rate: every change
-   states its cost, and a cost has to buy something visible.
+4. **90 to 120 fps on an RTX 4080 at 2560x1440**, as it is played. Every change states
+   its cost, and a cost has to buy something visible.
 
-## Where we are (measured 2026-12-21, play.sh view)
+## Where we are (24 December 2026)
 
-| Finding | Evidence |
-|---|---|
-| The ground is the biggest gap, and it is content | In the base-colour view the meadow is one flat green. Ground cover is switched off. The path tracer, given the same ground, looks just as flat. |
-| The terrain data can't give near detail | 0.5 m between height samples over 4 km. What you see at your feet needs centimetres. |
-| Light is the second gap, mostly under trees | Path traced, the forest interior has depth and dark shade; the raster version is hazy and washed out. |
-| Path tracing is within reach | The reference tracer, not optimised for real time, takes 17 ms (meadow) and 22 ms (forest) for one sample per pixel at 2560x1440. The raster frame takes 11 to 17 ms. |
-| The trees are a good base | The trunks, branches and crowns hold up. Close leaves are still too plain. |
-
-Not in those path-tracing times: grass and other ground cover, wind, and the
-denoiser.
-
-## Direction
-
-- **Path tracing becomes the main renderer, if a prototype proves it**: noise
-  removed by DLSS Ray Reconstruction, which the engine already supports. The
-  raster path stays until then. No more work on raster lighting approximations.
-- **Small and finished before large.** One place at final quality, then grow it.
-- **The Napf goes.** It stays only as a test scene until the new place exists.
+- **The place is a valley**, the Maroon Bells in Colorado: 8 by 8 km of real heights, rock, scree, stones and meadow made from
+  their causes. The first test world is gone.
+- **The picture is path traced**, and nothing else. The first renderer is gone too.
+- **One can walk in it,** push stones, and see plants give way.
+- **It does not hold up next to photographs yet.** The owner on 24 December: "the photorealistic, correctness and so on still
+  need lots of work until im satisfied."
 
 ## The goal
 
-**One forest clearing, about 50 x 50 m, that holds up next to real footage while
-you walk through it.** Real ground (soil, litter, twigs, stones, grass, moss as
-geometry), trees that move in the wind, and path-traced light.
+**The valley holds up next to real photographs and footage while you walk and fly through it**, at any hour, at the speed it is
+played. Then trees, water and weather in it, at the same quality; then other places.
 
-1. **Path-tracing prototype** on today's scene: a live, denoised, moving view
-   beside the raster one. Decides the renderer.
-2. **Ground**: one patch of a few metres at final quality, looking straight down.
-3. **The clearing** built from that ground, with the trees and wind.
-4. **Grow** it outwards, keeping the quality.
-
-A clearing because the tree models are already good, not because forests matter
-more. The editor grows with this: live shader reload and debug views first,
-because steps 1 and 2 use them every day. Its new look is postponed.
+- **Small and finished before large.**
+- **One ranked list of what still looks unreal** (`open.md`), from the same views and flights every time, next to photographs.
+  Worked from the top, one thing at a time, until the owner accepts it.
 
 ## Who does what
 

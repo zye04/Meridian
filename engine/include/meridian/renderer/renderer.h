@@ -524,7 +524,7 @@ struct LandStats {
 // registered setting (control/renderer_settings.cpp), and the drift test
 // (tests/settings_test.cpp) fails when a field has no registry entry. The
 // migration moves the remaining setters' values in here one by one
-// (docs/history/designs/2026-12-21-settings-and-commands-design.md).
+// (docs/designs/settings-and-commands.md).
 struct RendererSettings {
   // Registered field by field; the fields not registered yet still come
   // from --effects, the grade file and the G panel.

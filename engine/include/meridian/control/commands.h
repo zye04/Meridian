@@ -2,7 +2,7 @@
 
 // The command layer: every action as a named command with text arguments
 // and a text result, so the editor console, scripts and agents run the
-// same things (docs/history/designs/2026-12-21-settings-and-commands-design.md,
+// same things (docs/designs/settings-and-commands.md,
 // step 1). Commands run on the main thread, between frames.
 
 #include <meridian/control/settings.h>

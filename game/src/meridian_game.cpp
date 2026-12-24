@@ -19,7 +19,7 @@ namespace {
 // The game's look: a camera's curve, so clouds keep their shading (AgX brought
 // them all close to one white), the blacks pulled down to where AgX had them in
 // the forest, and the sky's blue turned back from violet, which the curve leaves
-// it at. docs/history/designs/2026-12-22-sky-from-physics.md has the numbers;
+// it at. docs/designs/sky-from-physics.md has the numbers;
 // tools/grades/camera-2026-12-22.json is the same as a file.
 const meridian::Grade kStartingGrade{
     .slope = {1.008f, 1.008f, 1.008f},

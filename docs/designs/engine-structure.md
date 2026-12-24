@@ -68,7 +68,7 @@ Each ends in something to look at. A step that only moves code must leave the tr
 | 2c | Physics, a walker | stones stop you, ledges carry you |
 | 2d | *If it looks better:* stones settled by physics when cooked | scree that lies as it fell |
 | 3 | The ECS in full, moving instances with their last pose, events, saves, a small editor | stones roll and stay where they come to rest |
-| 4 | Trees as records, four levels of detail, shared twigs; the raster renderer goes, if the owner agrees | forest |
+| 4 | Trees as records, four levels of detail, shared twigs (the first renderer is gone since 24 December) | forest |
 | 5a | Particles: a buffer on the GPU, drawn over the traced picture into the denoiser's own layer | rain, dust, spray |
 | 5b | Ground that remembers the weather | wet, puddled, drying ground |
 | 6 | Merged patches of meadow with the tuft's mean light | taller, denser, calmer grass |
@@ -132,8 +132,7 @@ Kept up to date with every step.
 
 | The renderer's two numbers, which may only fall | before | now |
 |---|---|---|
-| Struct `Renderer::Impl`, lines | 1,139 | 1,123 |
-| `Renderer::draw`, lines | 1,518 | 1,515 |
+| Struct `Renderer::Impl`, lines | 1,139 | 655 |
+| `Renderer::draw`, lines | 1,518 | 1,033 |
 
-Owners that have left the struct: what stands on the land and what has left it (`land_stands.h`), the memory book, the scene dump, the raster path's lists (`raster_lists.h`: what is only the
-raster path's gathers there), the land's data.
+Owners that have left the struct: what stands on the land and what has left it (`land_stands.h`), the memory book, the scene dump, the land's data.

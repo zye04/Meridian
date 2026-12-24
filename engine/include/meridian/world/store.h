@@ -2,7 +2,7 @@
 
 // Things and their components: the ECS. Our own, chosen by trial: among a hundred thousand things of
 // which few are awake it took two thirds of the time of the best known library, and a tenth of its
-// time to compile (docs/history/designs/2026-12-24-engine-structure.md).
+// time to compile (docs/designs/engine-structure.md).
 //
 // Each component type has its values packed in one list, with the owner of each. The types are named
 // where the store is declared: `Store<Pose, Body, Awake>`. Nothing is registered, nothing is hidden.

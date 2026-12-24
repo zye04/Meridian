@@ -3,7 +3,7 @@
 #include <meridian/renderer/renderer.h>
 #include <meridian/terrain/terrain.h>
 
-// The air over the Napf (--haze; docs/history/decisions.md "Summer haze").
+// The air over the Napf (--haze; docs/decisions.md "Summer haze").
 enum class Haze { Clean, Summer, SummerHazy, Clear, Fair };
 
 meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm);

@@ -3,7 +3,7 @@
 // The settings registry: every tunable value declared once, with its type,
 // range, phase and doc, so the command line, preset files, the inspector
 // panel and agents all reach the same values through one table
-// (docs/history/designs/2026-12-21-settings-and-commands-design.md).
+// (docs/designs/settings-and-commands.md).
 //
 // A setting is a field of a plain struct (an "owner", e.g. RendererSettings).
 // The registry stores type-erased get/set functions into that field; the app

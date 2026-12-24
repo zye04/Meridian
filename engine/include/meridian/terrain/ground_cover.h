@@ -1,7 +1,7 @@
 #pragma once
 
 // What lies where on the land, and how it looks from any distance
-// (docs/history/designs/2026-12-23-terrain-and-ground.md, "Materials"). The land's own shape
+// (docs/designs/terrain-and-ground.md, "Materials"). The land's own shape
 // gives the causes: how steep it is, where broken rock falls and comes to rest, where
 // water gathers. A recipe says which scanned surface answers to which causes; nothing
 // here knows any of them. Near, a surface is laid in pieces of its scan, each turned its

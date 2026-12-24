@@ -1,6 +1,6 @@
 #pragma once
 
-// Bare rock as real relief (docs/history/designs/2026-12-23-terrain-and-ground.md, "No scan
+// Bare rock as real relief (docs/designs/terrain-and-ground.md, "No scan
 // is ever big enough"): beds, cracks and blocks made by a recipe, each block wearing
 // its own piece of a scanned surface. What rock, which scan and where it stands are
 // data; nothing here knows any of them. Everything depends on place alone: any part

@@ -2,7 +2,7 @@
 
 // What is solid and what moves by its weight. The library that does it (Jolt) is known to
 // physics.cpp alone: it was chosen by trial, narrowly, and may be another one day
-// (docs/history/designs/2026-12-24-engine-structure.md).
+// (docs/designs/engine-structure.md).
 //
 // Physics knows no things of the world, only the names they give it: a stone at rest has its
 // permanent key, a moving body any number its owner likes.
