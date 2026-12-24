@@ -1091,3 +1091,13 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   one-sided, all else is met from both sides. No cost: 10.09 ms on the meadow route against 10.01 and 10.11.
 - **Tried:** light that starts twice as far out: no change. Bounced light in the eye's own choice of tiles: cures it, but such
   rays also meet the plants of that choice, which were left out of bounced light to save time.
+
+## Patches of meadow that glow for a moment: a cap on what the light memory takes in (2026-12-24)
+
+- **Seen by the owner** in fast flight: soft yellow patches that come and go in different places.
+- **Cause:** a cell of the light memory counts from 4 samples on, and a sample could be 12 times as bright as a white surface
+  in the sun. One glint in a new cell lit all around it. Not there with the memory off.
+- **Choice:** no sample above what a white surface sends (`mostRadiance()`), more at a low sun, as the light is counted on level
+  ground. The picture's mean moves by 0.1 of 255.
+- **Also:** the memory's first ray fell through tiles that only some kinds of rays see. It meets the same land as the rest now.
+- **Wrong first guess:** gaps in the clouds' shade. Pictures after a jump in time mislead: the memory starts empty there.

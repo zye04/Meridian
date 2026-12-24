@@ -37,7 +37,11 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 const int kRadianceBlock = 4; // must match gpu_types.h
 const uint kSurfaces = 4u;
-const float kMostRadiance = 4.0; // a white surface square to the sun sends 0.32
+// A white surface square to the sun sends 0.32 of its light. What is over that is a glint, seen
+// from one side only; a cell new to the camera has few samples, and one such made it glow.
+const float kMostRadiance = 0.35;
+// The light in the open is counted on level ground: a low sun gives a wall so much more.
+float mostRadiance() { return kMostRadiance / clamp(abs(pc.scene.sunDirection.y), 0.09, 1.0); }
 
 void main() {
     alphaCone = vec2(0.01, 0.1); // bounced light: leaves need no finer edge
@@ -66,7 +70,8 @@ void main() {
     for (uint bounce = 0u; bounce < kSurfaces; ++bounce) {
         // A cell of the cache is far wider than this.
         groundFinest = bounce > 0u ? 0.1 * kDiffuseSpread : 0.002;
-        RayHit hit = traceClosest(origin, direction, kRayLength, bounce > 0u ? kWholeMask : kSeenMask);
+        RayHit hit = traceClosest(origin, direction, kRayLength, kWholeMask); // from the eye on: kSeenMask alone falls through tiles that only some kinds of rays see
+        bouncedRays = true;
         vec3 light = vec3(0.0);
         bool last = !hit.hit;
         if (last) {
@@ -110,7 +115,7 @@ void main() {
         if (slots[i] < 0 || any(isnan(found[i])) || any(isinf(found[i]))) {
             continue;
         }
-        uvec3 sum = uvec3(clamp(found[i] / pc.scene.skyIrradiance.openLight.w, vec3(0.0), vec3(kMostRadiance)) *
+        uvec3 sum = uvec3(clamp(found[i] / pc.scene.skyIrradiance.openLight.w, vec3(0.0), vec3(mostRadiance())) *
                               kRadianceScale + chance.x);
         atomicAdd(pc.scene.radiance.sums.sums[slots[i]].x, sum.x);
         atomicAdd(pc.scene.radiance.sums.sums[slots[i]].y, sum.y);
