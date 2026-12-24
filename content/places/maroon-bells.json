@@ -27,5 +27,11 @@
     {"layer": 11, "kind": "plant.wild-grass.tuft", "every": 1.1, "often": 0.55, "clump": [7, 0.8], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.3, 1.0], "water": [-2, -1, 9, 10], "stream": [-2, -1, 0.4, 0.6], "altitude": [-2, -1, 1650, 2080]},
     {"layer": 12, "kind": "plant.bilberry", "every": 0.8, "often": 0.7, "clump": [16, 0.96], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [0.15, 0.4, 9, 10], "stream": [-2, -1, 0.1, 0.3], "altitude": [-2, -1, 1520, 2020]},
     {"layer": 13, "kind": "plant.dead-shrub", "every": 3.6, "often": 0.35, "clump": [25, 0.6], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 32, 40], "debris": [-2, -1, 0.6, 0.9], "stream": [-2, -1, 0.5, 0.7], "altitude": [-2, -1, 1750, 1900]}
-  ]
+  ],
+  "trees": {
+    "survey": "surveys/maroon-bells.trees",
+    "species": [
+      {"layer": 100, "tree": "tree.engelmann-spruce", "surveyed": "needles"}
+    ]
+  }
 }

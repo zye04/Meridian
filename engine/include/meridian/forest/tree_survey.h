@@ -1,0 +1,37 @@
+#pragma once
+
+// The real trees of a piece of land, one by one, as tools/tree-survey/tree-survey.py found them in
+// airborne laser points. The file's layout is described there.
+
+#include <cstdint>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+namespace meridian {
+
+struct SurveyedTree {
+  float x = 0, z = 0;       // of its top, m of the place
+  uint16_t height = 0;      // cm
+  uint16_t width = 0;       // of its crown, cm
+  uint16_t kind = 0;        // in TreeSurvey::kinds
+  uint16_t spare = 0;
+};
+static_assert(sizeof(SurveyedTree) == 16);
+
+struct TreeSurvey {
+  struct Square {
+    float west, north, east, south;
+    bool has(float x, float z) const { return x >= west && x < east && z >= north && z < south; }
+  };
+  std::vector<Square> squares;     // what was surveyed: where no tree is in them, none stands
+  std::vector<std::string> kinds;  // what the survey can tell apart, such as "needles"
+  std::string source;              // whose it is, and what may be done with it
+  std::vector<SurveyedTree> trees; // by row and column of a 1 m grid, no two in one square of it
+};
+
+// Throws std::runtime_error with the file and what is wrong with it.
+TreeSurvey readTreeSurvey(const std::filesystem::path &path);
+void writeTreeSurvey(const TreeSurvey &survey, const std::filesystem::path &path);
+
+} // namespace meridian

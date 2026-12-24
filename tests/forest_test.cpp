@@ -1,0 +1,188 @@
+#include "meadow.h"
+
+#include <meridian/forest/forest.h>
+#include <meridian/world/key.h>
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstring>
+#include <future>
+#include <map>
+#include <random>
+#include <set>
+#include <string>
+#include <vector>
+
+using namespace meridian;
+
+namespace {
+
+TreeSpecies species(const std::string &id) {
+  TreeSpecies one;
+  one.id = id;
+  one.shapes = {{"young.gltf", {0, 8}}, {"old.gltf", {8, 40}}, {"old-too.gltf", {8, 40}}};
+  return one;
+}
+
+// The meadow's land with trees all over it, thinned to one a square metre.
+struct Wood : test::Meadow {
+  TreeSurvey survey;
+  explicit Wood(uint32_t seed = 1) {
+    std::string text = R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}],
+      "stands": [{"layer": 3, "kind": "stone", "every": 5, "often": 0.5}],
+      "trees": {"survey": "here.trees", "species": [{"layer": 100, "tree": "tree.fir", "surveyed": "needles"}, {"layer": 101, "tree": "tree.birch", "surveyed": "leaves"}]}})";
+    write("content/places/wood.json", text);
+    land = Land::open(root / "content/places/wood.json", root / "assets");
+    survey.squares = {{-100, -100, 100, 100}};
+    survey.kinds = {"needles", "leaves", "dead"};
+    survey.source = "a test";
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<float> place(-100, 100), tall(2, 30);
+    std::set<std::pair<int, int>> taken;
+    for (int k = 0; k < 4000; ++k) {
+      SurveyedTree tree;
+      tree.x = place(random);
+      tree.z = place(random);
+      tree.height = static_cast<uint16_t>(100 * tall(random));
+      tree.width = 300;
+      tree.kind = static_cast<uint16_t>(random() % 3);
+      if (taken.emplace(static_cast<int>(std::floor(tree.x)), static_cast<int>(std::floor(tree.z))).second) {
+        survey.trees.push_back(tree);
+      }
+    }
+  }
+  Forest forest() const { return {land, {species("tree.fir"), species("tree.birch")}, survey}; }
+};
+
+} // namespace
+
+TEST_CASE("forest: every surveyed tree of a species that grows here stands once, where it was found") {
+  const Wood wood;
+  const Forest forest = wood.forest();
+  std::map<uint64_t, TreeRecord> standing;
+  for (const Forest::Cell cell : forest.cells()) {
+    for (const TreeRecord &tree : forest.cell(cell)) {
+      CHECK(standing.emplace(tree.key, tree).second);
+    }
+  }
+  size_t expected = 0;
+  for (const SurveyedTree &from : wood.survey.trees) {
+    if (from.kind == 2) {
+      continue; // nothing here is called "dead"
+    }
+    ++expected;
+    const auto found = standing.find(keyOf(LandSquare{100 + from.kind, static_cast<int32_t>(std::floor(from.x)), static_cast<int32_t>(std::floor(from.z))}).value);
+    REQUIRE(found != standing.end());
+    const TreeRecord &tree = found->second;
+    CHECK(std::hypot(tree.x - from.x, tree.z - from.z) < 0.01f);
+    CHECK(tree.height == from.height);
+    CHECK(tree.width == from.width);
+    CHECK(tree.species == from.kind);
+    CHECK((tree.shape == 0) == (from.height < 800));
+  }
+  CHECK(standing.size() == expected);
+}
+
+TEST_CASE("forest: a tree stands on the ground that carries a walker") {
+  const Wood wood;
+  const Forest forest = wood.forest();
+  KindShape stone;
+  stone.radius = 0.6f;
+  const SolidGround ground(wood.land, {stone});
+  int stood = 0;
+  for (const TreeRecord &tree : forest.cell({0, 0})) {
+    if (tree.x < 40.0f && tree.z < 40.0f) {
+      const GroundPiece piece = ground.piece(static_cast<int32_t>(tree.x / SolidGround::kWide), static_cast<int32_t>(tree.z / SolidGround::kWide));
+      CHECK(std::abs(test::standOn(piece, tree.x, tree.z) - tree.y) < 0.05f);
+      ++stood;
+    }
+  }
+  CHECK(stood > 50);
+}
+
+TEST_CASE("forest: a cell is the same to the byte whoever asks, and in whatever order") {
+  const Wood wood;
+  const Forest one = wood.forest();
+  Wood shuffled;
+  std::ranges::shuffle(shuffled.survey.trees, std::mt19937(5));
+  const Forest other(wood.land, {species("tree.fir"), species("tree.birch")}, shuffled.survey);
+  const std::vector<Forest::Cell> cells = one.cells();
+  REQUIRE(cells.size() == 4);
+  std::vector<std::future<std::vector<TreeRecord>>> asked;
+  for (size_t k = cells.size(); k-- > 0;) {
+    asked.push_back(std::async(std::launch::async, [&, k] { return other.cell(cells[k]); }));
+  }
+  for (size_t k = 0; k < cells.size(); ++k) {
+    const std::vector<TreeRecord> trees = one.cell(cells[k]);
+    CHECK_FALSE(trees.empty());
+    CHECK(trees == asked[cells.size() - 1 - k].get());
+  }
+  CHECK(one.cell({50, 50}).empty());
+}
+
+TEST_CASE("forest: old trees of one size don't all look alike") {
+  const Wood wood;
+  const Forest forest = wood.forest();
+  std::array<int, 3> shapes{};
+  for (const TreeRecord &tree : forest.cell({0, 0})) {
+    ++shapes.at(tree.shape);
+  }
+  CHECK(shapes[1] > 50);
+  CHECK(std::abs(shapes[1] - shapes[2]) < shapes[1] / 2);
+}
+
+TEST_CASE("forest: two trees with one name, or one nobody knows, are errors") {
+  Wood wood;
+  wood.survey.trees.push_back(wood.survey.trees.front());
+  wood.survey.trees.back().kind = wood.survey.trees.front().kind = 0;
+  CHECK_THROWS_WITH(wood.forest(), doctest::Contains("share a name"));
+  Wood unknown;
+  unknown.survey.kinds = {"needles", "palms"};
+  std::erase_if(unknown.survey.trees, [](const SurveyedTree &tree) { return tree.kind > 1; });
+  CHECK_THROWS_WITH(unknown.forest(), doctest::Contains("leaves"));
+}
+
+TEST_CASE("forest: a survey is read as it was written, and a broken file is an error that names it") {
+  const Wood wood;
+  const std::filesystem::path file = wood.root / "assets/here.trees";
+  writeTreeSurvey(wood.survey, file);
+  const TreeSurvey read = readTreeSurvey(file);
+  CHECK(read.kinds == wood.survey.kinds);
+  CHECK(read.source == wood.survey.source);
+  REQUIRE(read.trees.size() == wood.survey.trees.size());
+  CHECK(std::memcmp(read.trees.data(), wood.survey.trees.data(), read.trees.size() * sizeof(SurveyedTree)) == 0);
+  CHECK(read.squares.at(0).has(0, 0));
+  CHECK_FALSE(read.squares.at(0).has(0, 100));
+  std::filesystem::resize_file(file, std::filesystem::file_size(file) - 1);
+  CHECK_THROWS_WITH(readTreeSurvey(file), doctest::Contains("here.trees"));
+  wood.write("assets/here.trees", "MTRS");
+  CHECK_THROWS_WITH(readTreeSurvey(file), doctest::Contains("not a tree survey"));
+  CHECK_THROWS(readTreeSurvey(wood.root / "assets/none.trees"));
+}
+
+TEST_CASE("forest: opened from a place with its species' files; mistakes name the file") {
+  const Wood wood;
+  const std::filesystem::path place = wood.root / "content/places/wood.json";
+  std::filesystem::create_directories(wood.root / "content/trees");
+  const auto tree = [&](const std::string &id, const std::string &more) {
+    wood.write("content/trees/" + id + ".json", R"({"id": ")" + id + R"(", "shapes": [{"model": "a.gltf"}], )" + more + R"("origin": {"from": "own", "licence": "own"}})");
+  };
+  tree("tree.fir", "");
+  CHECK_THROWS_WITH(Forest::open(wood.land, place), doctest::Contains("tree.birch"));
+  tree("tree.silver-birch", R"("was": ["tree.birch"], )");
+  writeTreeSurvey(wood.survey, wood.root / "assets/here.trees");
+  const auto forest = Forest::open(wood.land, place);
+  REQUIRE(forest);
+  CHECK(forest->species().at(1).id == "tree.silver-birch");
+  tree("tree.fir", R"("levels": 0, )");
+  CHECK_THROWS_WITH(Forest::open(wood.land, place), doctest::Contains("tree.fir.json"));
+  // A tree's number is one of the place's: a stone can't have it too.
+  std::string clash = R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}],
+    "stands": [{"layer": 100, "kind": "stone"}], "trees": {"survey": "here.trees", "species": [{"layer": 100, "tree": "tree.fir", "surveyed": "needles"}]}})";
+  wood.write("content/places/clash.json", clash);
+  CHECK_THROWS_WITH(Land::open(wood.root / "content/places/clash.json", wood.root / "assets"), doctest::Contains("layer 100"));
+  CHECK(Forest::open(test::Meadow().land, place) == nullptr); // a place without trees
+}

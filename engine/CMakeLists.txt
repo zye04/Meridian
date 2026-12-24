@@ -206,6 +206,13 @@ add_library(meridian_land STATIC
     src/terrain/terrain.cpp)
 target_link_libraries(meridian_land PUBLIC meridian_core PRIVATE glaze::glaze)
 
+# The trees of a place, as records. No renderer here either.
+add_library(meridian_forest STATIC
+    src/forest/forest.cpp
+    src/forest/species.cpp
+    src/forest/tree_survey.cpp)
+target_link_libraries(meridian_forest PUBLIC meridian_land PRIVATE glaze::glaze)
+
 # What is solid and what moves by its weight. No renderer here either.
 add_library(meridian_physics STATIC
     src/physics/physics.cpp
@@ -270,7 +277,7 @@ target_compile_definitions(meridian PRIVATE
     MERIDIAN_SHADER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     MERIDIAN_BUILD_DIR="${CMAKE_BINARY_DIR}"
     MERIDIAN_CMAKE="${CMAKE_COMMAND}")
-target_link_libraries(meridian PUBLIC meridian_core meridian_land meridian_physics meridian_world imgui)
+target_link_libraries(meridian PUBLIC meridian_core meridian_land meridian_forest meridian_physics meridian_world imgui)
 target_link_libraries(meridian PRIVATE
     glfw
     Vulkan::Vulkan

@@ -1,0 +1,13 @@
+{
+  "id": "tree.engelmann-spruce",
+  "shapes": [{"model": "trees/engelmann-spruce/open-12m.gltf"}],
+  "levels": 4,
+  "sunk": 0.12,
+  "vary": 0.18,
+  "origin": {
+    "from": "own",
+    "name": "grown branch by branch with real needles; made by the trial of 24 December (meridian-research/trials/spruce)",
+    "licence": "ship-only",
+    "note": "wears Megascans spruce bark and colours measured from Megascans twigs (Fab Standard License); one tree for all ages until the forest's stage 3"
+  }
+}

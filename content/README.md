@@ -7,6 +7,7 @@ Text, in the repository: this is the part that outlives every renderer. Heavy fi
 |---|---|
 | `kinds/` | what one kind of stone or plant is, wherever it stands: its model, size, how it leans, whether it stops who walks into it, and where it came from with its licence |
 | `rocks/` | how a kind of rock is built: its beds, cracks and colours (`terrain/rock.h`) |
+| `trees/` | what one kind of tree is: its shapes for every height, how far they may be stretched, and where it came from (`forest/species.h`) |
 | `places/` | a piece of land: its heights, what lies on it, and which kinds stand where and why |
 
     ./build-release/game/game --place maroon-bells

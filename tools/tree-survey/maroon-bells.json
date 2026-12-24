@@ -1,0 +1,16 @@
+{
+  "east": 329397,
+  "north": 4328117,
+  "zone": 13,
+  "photo_year": 2019,
+  "source": "USGS 3DEP lidar CO_SanLuisJuanMiguel_2020_D20 and USDA NAIP 2019, both public domain",
+  "kinds": ["needles", "leaves"],
+  "taught": {
+    "needles": [[1889, 2031, -2826, -2711], [2560, 2760, -2330, -2230]],
+    "leaves": [[2700, 2990, -2135, -2045], [1890, 1960, -2110, -2060]]
+  },
+  "tested": {
+    "needles": [[1730, 1790, -2560, -2500], [2960, 3060, -2560, -2430]],
+    "leaves": [[3060, 3240, -2130, -2020], [3250, 3330, -2030, -1950]]
+  }
+}

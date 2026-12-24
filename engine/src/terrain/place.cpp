@@ -27,21 +27,25 @@ std::map<std::string, Kind> readKinds(const std::filesystem::path &folder) {
     }
   }
   std::ranges::sort(files);
-  static const std::set<std::string> kLicences{"cc0", "credit", "ship-only", "own", "check"};
   for (const std::filesystem::path &file : files) {
     Kind kind = readJson<Kind>(file);
     if (kind.id.empty() || kind.model.empty()) {
       throw std::runtime_error(file.string() + ": a kind needs an \"id\" and a \"model\"");
     }
-    if (kind.origin.from.empty() || !kLicences.contains(kind.origin.licence)) {
-      throw std::runtime_error(file.string() + ": needs an \"origin\": where it is \"from\", and its \"licence\", one of cc0, credit, ship-only, own, check");
-    }
+    checkOrigin(kind.origin, file.string());
     const std::string id = kind.id;
     if (!kinds.emplace(id, std::move(kind)).second) {
       throw std::runtime_error(file.string() + ": there is another kind called " + id);
     }
   }
   return kinds;
+}
+
+void checkOrigin(const Origin &origin, const std::string &where) {
+  static const std::set<std::string> kLicences{"cc0", "credit", "ship-only", "own", "check"};
+  if (origin.from.empty() || !kLicences.contains(origin.licence)) {
+    throw std::runtime_error(where + ": needs an \"origin\": where it is \"from\", and its \"licence\", one of cc0, credit, ship-only, own, check");
+  }
 }
 
 GroundRecipe groundOf(const Place &place, const std::map<std::string, Kind> &kinds) {
@@ -93,19 +97,27 @@ GroundRecipe groundOf(const Place &place, const std::map<std::string, Kind> &kin
     stand.stream = where.stream;
     stand.altitude = where.altitude;
   }
-  checkLayers(recipe.stands, place.name);
+  checkLayers(recipe.stands, place.name, place.trees);
   return recipe;
 }
 
-void checkLayers(const std::vector<GroundStand> &stands, const std::string &where) {
+void checkLayers(const std::vector<GroundStand> &stands, const std::string &where, const std::optional<PlaceTrees> &trees) {
   constexpr int kMost = 32767; // 15 bits of a key
   std::set<int> layers;
-  for (const GroundStand &stand : stands) {
-    if (stand.layer < 0) {
-      throw std::runtime_error(where + ": " + stand.models + " needs a \"layer\", a number of its own for ever");
+  const auto take = [&](int layer, const std::string &name) {
+    if (layer < 0) {
+      throw std::runtime_error(where + ": " + name + " needs a \"layer\", a number of its own for ever");
     }
-    if (stand.layer > kMost || !layers.insert(stand.layer).second) {
-      throw std::runtime_error(where + ": " + stand.models + " has the layer " + std::to_string(stand.layer) + ", which is another's or over " + std::to_string(kMost));
+    if (layer > kMost || !layers.insert(layer).second) {
+      throw std::runtime_error(where + ": " + name + " has the layer " + std::to_string(layer) + ", which is another's or over " + std::to_string(kMost));
+    }
+  };
+  for (const GroundStand &stand : stands) {
+    take(stand.layer, stand.models);
+  }
+  if (trees) {
+    for (const PlaceTree &tree : trees->species) {
+      take(tree.layer, tree.tree);
     }
   }
 }

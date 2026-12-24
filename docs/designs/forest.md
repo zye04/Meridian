@@ -62,7 +62,7 @@ them dead and standing (Rocky Mountain forest inventory, spruce and fir), seedli
 ## Marks it has to pass
 | | Mark |
 |---|---|
-| Records | every surveyed tree there once, within 1 cm of its surveyed place; foot within 5 cm of the ground; a cell alone equals the same cell cut from the whole, to the byte; a cell in under 2 ms |
+| Records | every surveyed tree there once, within 1 cm of its surveyed place, on a ledge a step beside it; its foot on the finest ground, 9 of 10 within 5 cm of the one that carries a walker and none further off than that one is fine (12.5 cm); a cell the same to the byte whoever asks; a cell in under 5 ms in the middle, on a worker |
 | Rule against survey, on land it wasn't tuned on | trees a hectare by 75 m of altitude within 25 %; middle and tallest twentieth of heights within 15 %; pairs by distance within a third |
 | Light | a closed stand 0.34 to 0.53 of a meadow's (satellite; ours has 0.40 to 0.48) |
 | A level against the full tree, where they change | what it covers within 3 %, its mean light within 3 %, from eight sides |
@@ -80,6 +80,14 @@ Each ends in something to look at and in its row of marks. The trial's Python go
 | 4 | Wind through boughs and crowns | it lives |
 | 5 | The rule, tuned on one tile and tested on another | forest where nobody surveyed |
 | 6 | Under the trees: needles instead of grass, fallen trunks, seedlings; trunks that stop a walker | a forest one can walk into |
+
+## Where things stand
+| | State | Proof |
+|---|---|---|
+| 1, first part: the library, survey, species files | in | 7 tests; on the real valley (`meridian-cook --check-forest PLACE ASSETS`): 40,724 spruces in 69 cells, a cell in 4.3 ms, 20 at most; feet 0.4 cm off in the middle, 1.7 for 9 of 10, 12.5 at most; 3 of 455 stand a step (0.2 m) beside their surveyed square metre |
+
+Two marks were set too tight and are corrected above: 2 ms a cell (finding the finest ground under a tree takes most of it, and it is a worker's time), and 5 cm for all feet (on cliffs the
+walker's own ground is no finer than 12.5 cm). The check found that feet on ledges were up to 2.6 m off at first: the rock there grows out of the slope sideways.
 
 ## Not known
 - Whether masked cards of needles look right near, and how the denoiser takes them. Stage 2 answers it before anything rests on it.

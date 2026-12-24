@@ -3,6 +3,7 @@
 // The world as it is written down (content/): places, kinds and rocks, as text in the repository.
 //   content/kinds/*.json   what a kind of stone or plant is, wherever it stands
 //   content/rocks/*.json   how a kind of rock is built (terrain/rock.h)
+//   content/trees/*.json   what a kind of tree is (forest/species.h)
 //   content/places/*.json  a piece of land: its heights, what lies on it, and which kinds stand where
 // Heavy files (heights, models, scans) are in the assets, and named from there. A field nobody
 // knows is an error, not ignored: a typing mistake would only look like a weak effect.
@@ -56,6 +57,17 @@ struct PlaceStand {
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
 };
 
+// Which trees a place has (forest/forest.h). Their layers are numbers of the place's like all others.
+struct PlaceTree {
+  int layer = -1;
+  std::string tree;     // content/trees
+  std::string surveyed; // what the survey calls it: "needles"
+};
+struct PlaceTrees {
+  std::string survey; // surveys/X.trees in the assets
+  std::vector<PlaceTree> species;
+};
+
 struct Place {
   std::string name;
   std::string heights;                        // X.height
@@ -65,6 +77,7 @@ struct Place {
   float streamFrom = 0.4f, streamWidth = 2.4f;
   std::vector<GroundLayer> layers;
   std::vector<PlaceStand> stands;
+  std::optional<PlaceTrees> trees;
 };
 
 // Throw std::runtime_error with the file and what is wrong with it.
@@ -73,6 +86,8 @@ std::map<std::string, Kind> readKinds(const std::filesystem::path &folder); // b
 // The two together, as the land is made from it.
 GroundRecipe groundOf(const Place &place, const std::map<std::string, Kind> &kinds);
 // Every number a place gives its layers is there once and fits a key; else throws, naming `where`.
-void checkLayers(const std::vector<GroundStand> &stands, const std::string &where);
+void checkLayers(const std::vector<GroundStand> &stands, const std::string &where, const std::optional<PlaceTrees> &trees = {});
+// It says where the thing came from and its licence is one we know; else throws, naming `where`.
+void checkOrigin(const Origin &origin, const std::string &where);
 
 } // namespace meridian

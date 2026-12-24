@@ -11,6 +11,7 @@
 
 using namespace meridian;
 using test::Meadow;
+using test::standOn;
 using test::solidGround;
 
 namespace {
@@ -77,23 +78,6 @@ TEST_CASE("stands: nothing grows under a large stone, and nothing stands off the
 }
 
 namespace {
-
-// The highest of the ground at a place; -1e9 where there is none.
-float standOn(const GroundPiece &piece, float x, float z) {
-  float best = -1e9f;
-  for (size_t t = 0; t < piece.indices.size(); t += 3) {
-    const Vec3 a = piece.from + piece.places[piece.indices[t]], b = piece.from + piece.places[piece.indices[t + 1]], c = piece.from + piece.places[piece.indices[t + 2]];
-    const float whole = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
-    if (std::abs(whole) < 1e-9f) {
-      continue;
-    }
-    const float v = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / whole, w = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / whole;
-    if (v >= -1e-4f && w >= -1e-4f && v + w <= 1.0001f) {
-      best = std::max(best, a.y + v * (b.y - a.y) + w * (c.y - a.y));
-    }
-  }
-  return best;
-}
 
 } // namespace
 
