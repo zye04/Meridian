@@ -568,7 +568,9 @@ The owner: 64 fps is really bad, it must be 90 to 120. RTX 4080, 1440p, DLSS Qua
 | | after the calm plants | now (51dc2419) |
 |---|---|---|
 | meadow | 64 fps | 10.2, 10.7, 11.2, 11.7: 92 fps, slowest 1 % 74 |
-| cliff | 71 fps | 10.5, 10.5, 11.3, 11.2: 93 fps, slowest 1 % 77 |
+| cliff (this route has no river: first 6 s, next 5, next 4, the rest) | 71 fps | 10.5, 10.5, 11.3, 11.2: 93 fps, slowest 1 % 77 |
+
+The averages are over runs of 32 s, of which the last 10 (meadow) and 14 (cliff) stand still. Moving only: 91 and 93 fps, slowest 1 % 73 and 77. One run each.
 
 - **The eye's rays are a ray program** (`path_trace.rgen`), gathered by what they have met before it is lit (`reorderThreadNV`). Without the extensions, or with `MERIDIAN_NO_RAY_PROGRAMS` set, the pixel shader `path_trace.frag` does the same work (4.1 against 2.9 ms in one view).
 - **A loop that runs once cost up to half of the tracing**: that over samples a pixel. Several samples are a shader of their own now (`MANY_SAMPLES`). The same with a rare case: land whose tile isn't made yet had its plants worked out one by one, and every pixel paid 0.1 to 0.3 ms for code it
