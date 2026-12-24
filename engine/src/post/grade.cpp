@@ -1,4 +1,5 @@
 #include "meridian/post/grade.h"
+#include "meridian/post/eye.h"
 
 #include <algorithm>
 #include <charconv>
@@ -327,6 +328,9 @@ float shaperDecode(float t) {
 
 Vec3 gradeDisplay(const Grade &grade, Vec3 rec709) {
   Vec3 graded = gradeColor(grade, apply(kRec709ToRec2020, rec709));
+  if (grade.peak > 0.0f) {
+    return apply(kRec2020ToRec709, toScreen(graded, grade.peak));
+  }
   const Vec3 light = apply(kRec2020ToRec709, graded);
   Vec3 display = grade.straight > 0.0f ? cameraDisplay(light, grade.straight, grade.hueHold) : agxDisplay(light);
   return restoreHighlightChroma(display, graded, grade.highlightChroma);
@@ -533,6 +537,8 @@ std::string gradeToJson(const Grade &g) {
   appendNumber(out, g.depth);
   out += ",\n  \"hueHold\": ";
   appendNumber(out, g.hueHold);
+  out += ",\n  \"peak\": ";
+  appendNumber(out, g.peak);
   out += "\n";
   out += "}\n";
   return out;
@@ -555,6 +561,7 @@ Grade gradeFromJson(std::string_view json, const Grade &base) {
   readNumber(json, "straight", g.straight);
   readNumber(json, "depth", g.depth);
   readNumber(json, "hueHold", g.hueHold);
+  readNumber(json, "peak", g.peak);
   return g;
 }
 

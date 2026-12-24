@@ -12,7 +12,7 @@ layout(set = 0, binding = 3) uniform sampler3D localLight;
 
 // How the picture moved, in shares of it (render pixels).
 layout(set = 0, binding = 6) uniform sampler2D sceneMotion;
-// What the things in it are coloured themselves, and how near (render pixels): bound where Post::whiteCool or whiteWarm isn't 0.
+// What the things in it are coloured themselves, and how near (render pixels): bound where eye.lightKnown isn't 0.
 layout(set = 0, binding = 7) uniform sampler2D sceneAlbedo;
 layout(set = 0, binding = 8) uniform sampler2D sceneDepth;
 
@@ -33,9 +33,27 @@ layout(buffer_reference, std430) buffer HistogramBuffer {
     int whiteRed;
     int whiteBlue;
     uint whiteWeight;
-    uint spare;
+    // And how bright it is: sums of what white has there, exposed, times kLightScale, and of its weights.
+    uint light;
+    uint lightWeight;
 };
-const float kWhiteScale = 64.0;
+const float kWhiteScale = 64.0, kLightScale = 256.0;
+
+// Must match GpuEye in C++.
+layout(buffer_reference, std430) readonly buffer EyeBuffer {
+    uint on;
+    uint lightKnown;
+    float lighter;
+    float open;
+    float highlights;
+    float colour;
+    float whiteCool;
+    float whiteWarm;
+    float whiteOpen;
+    float whitePace;
+    float screenWhite;
+    float brightFrom;
+};
 
 // Must match PostConstants in C++.
 layout(push_constant) uniform PostConstants {
@@ -67,6 +85,5 @@ layout(push_constant) uniform PostConstants {
     float nightSight;
     float motionSharpness;
     float restSharpness;
-    float whiteCool;
-    float whiteWarm;
+    EyeBuffer eye;
 } post;

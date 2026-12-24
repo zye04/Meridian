@@ -18,6 +18,10 @@ layout(buffer_reference, std430) buffer ExposureBuffer {
     float whiteRed;
     float whiteBlue;
     float whiteGain[3];
+    // What a white card has in the light near the camera (cd/m^2), and how much stronger than
+    // they are colours are shown for it (eye.h, hunt()).
+    float card;
+    float chroma;
 };
 
 // Sky irradiance on an upward-facing surface (sun illuminance 1), integrated

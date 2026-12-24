@@ -218,6 +218,7 @@ target_link_libraries(meridian_world PUBLIC meridian_physics)
 
 add_library(meridian STATIC
     src/core/frame_stats.cpp
+    src/post/eye.cpp
     src/post/grade.cpp
     src/geometry/model.cpp src/geometry/stray.cpp src/geometry/far_shape.cpp src/geometry/kind_shape.cpp src/geometry/leaf_width.cpp
     src/renderer/pipeline_registry.cpp

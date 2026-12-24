@@ -796,10 +796,10 @@ void Renderer::printAmbient() {
   std::memcpy(&state, static_cast<const char *>(readback.mapped) + sizeof(sky), sizeof(state));
   impl_->destroyBuffer(readback);
   std::printf("Exposure EV100 %.2f; sky irradiance (%.4f, %.4f, %.4f), clear sky (%.4f, %.4f, "
-              "%.4f) x sun; open ground %.0f lux; light near by, red and blue against green: %.3f %.3f\n",
+              "%.4f) x sun; open ground %.0f lux; light near by, red and blue against green: %.3f %.3f; a white card there %.0f cd/m2, colours times %.2f\n",
               state.ev100, sky.irradiance[0], sky.irradiance[1], sky.irradiance[2],
               sky.clearIrradiance[0], sky.clearIrradiance[1], sky.clearIrradiance[2],
-              sky.openIlluminance, std::exp2(state.whiteRed), std::exp2(state.whiteBlue));
+              sky.openIlluminance, std::exp2(state.whiteRed), std::exp2(state.whiteBlue), state.card, state.chroma);
 }
 
 } // namespace meridian

@@ -845,8 +845,22 @@ struct ExposureState {
   float previousExposure = 0.0f;
   float whiteRed = 0.0f, whiteBlue = 0.0f; // log2 against green, of the light near the camera
   float whiteGain[3] = {1.0f, 1.0f, 1.0f};
+  float card = 0.0f;   // cd/m^2 of a white card in the light near the camera
+  float chroma = 1.0f; // times as strong as they are, what colours are shown with
 };
-static_assert(sizeof(ExposureState) == 32);
+static_assert(sizeof(ExposureState) == 40);
+
+// Eye and Screen (post/eye.h). Must match EyeBuffer in post.glsl.
+struct GpuEye {
+  uint32_t on = 0;
+  uint32_t lightKnown = 0; // light and the surfaces' own colour are known apart
+  float lighter = 0, open = 0, highlights = 0, colour = 0;
+  float whiteCool = 0, whiteWarm = 0, whiteOpen = 0, whitePace = 0;
+  float screenWhite = 200;
+  float brightFrom = 0;
+  bool operator==(const GpuEye &) const = default;
+};
+static_assert(sizeof(GpuEye) == 48);
 
 constexpr uint32_t kHistogramBins = 256;
 
@@ -889,7 +903,7 @@ struct PostConstants {
   float nightSight = 0;
   float motionSharpness = 0; // tonemap.frag
   float restSharpness = 0;
-  float whiteCool = 0, whiteWarm = 0; // exposure.comp, adaptWhite
+  VkDeviceAddress eye = 0; // GpuEye
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);
@@ -917,7 +931,7 @@ struct GpuGrade {
   float straight = 0.0f; // Grade::straight
   float hueHold = 0.0f;
   float depth = 0.0f;
-  float pad = 0.0f;
+  float peak = 0.0f; // Grade::peak
 };
 static_assert(sizeof(GpuGrade) == 176);
 

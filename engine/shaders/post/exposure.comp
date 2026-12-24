@@ -50,16 +50,20 @@ const vec2 kDayWhite = vec2(1.01, 1.07); // on the ground at midday, fair weathe
 const mat3 kToCones = mat3(0.302793, 0.153808, 0.027981, 0.602330, 0.777315, 0.147870, 0.070430, 0.085346, 0.908918); // linear sRGB to CAT16
 
 // An eye gets used to the colour of the light around it, but only so far: snow in shade stays a
-// little blue and an evening golden (von Kries, in CAT16's cones; the degree is Exposure::whiteCool, whiteWarm).
+// little blue and an evening golden (von Kries, in CAT16's cones; the degree is Eye::whiteCool, whiteWarm).
 void adaptWhite(float luminanceLog) {
     vec2 used = vec2(post.exposure.whiteRed, post.exposure.whiteBlue), target = used;
     float weight = float(post.histogram.whiteWeight);
+    // Sky and sun in the open have a share: turning round changes little (after Gran Turismo 7).
+    vec3 openLight = max(post.skyIrradiance.openLight.rgb, vec3(1e-9));
+    vec2 open = log2(openLight.rb / openLight.g);
     if (weight > 40.0 * kWhiteScale) {
-        target = vec2(post.histogram.whiteRed, post.histogram.whiteBlue) / weight;
+        target = mix(vec2(post.histogram.whiteRed, post.histogram.whiteBlue) / weight, open, post.eye.whiteOpen);
     }
+    target = clamp(target, vec2(-0.7, -1.3), vec2(1.0, 1.0)); // no light by day is stranger
     post.histogram.whiteRed = post.histogram.whiteBlue = 0;
     post.histogram.whiteWeight = 0u;
-    used += (target - used) * (1.0 - exp(-post.deltaSeconds * 0.5 * post.adaptation));
+    used += (target - used) * (1.0 - exp(-post.deltaSeconds * post.eye.whitePace));
     post.exposure.whiteRed = used.x;
     post.exposure.whiteBlue = used.y;
     vec3 light = vec3(exp2(used.x), 1.0, exp2(used.y)), day = vec3(kDayWhite.x, 1.0, kDayWhite.y);
@@ -68,12 +72,27 @@ void adaptWhite(float luminanceLog) {
     day /= dot(day, kBright);
     float bluer = log2((light.b / light.r) / (day.b / day.r));
     // By night the eye sees by its rods: there is no white to get used to (nightSight).
-    float much = mix(post.whiteWarm, post.whiteCool, smoothstep(-0.4, 0.4, bluer)) * smoothstep(-3.0, 3.0, luminanceLog);
+    float much = mix(post.eye.whiteWarm, post.eye.whiteCool, smoothstep(-0.4, 0.4, bluer)) * smoothstep(-3.0, 3.0, luminanceLog);
     vec3 cones = kToCones * light, gain = mix(vec3(1.0), (kToCones * day) / cones, much);
     gain /= dot(inverse(kToCones) * (gain * cones), kBright); // as bright as before
     post.exposure.whiteGain[0] = gain.x;
     post.exposure.whiteGain[1] = gain.y;
     post.exposure.whiteGain[2] = gain.z;
+}
+
+// hunt() in eye.cpp: one white's part of it.
+float huntOf(float white) {
+    float l = max(white, 1e-6), k = 1.0 / (l + 1.0), k4 = k * k * k * k;
+    return pow(0.2 * k4 * l + 0.1 * (1.0 - k4) * (1.0 - k4) * pow(l, 1.0 / 3.0), 0.25);
+}
+
+// What a white card has in the light near the camera, whatever colour things have there: an
+// eye goes by that, not by the picture, which dark trees would make too light. The open has a share.
+float cardLuminance() {
+    float open = max(post.skyIrradiance.openIlluminance / 3.14159265, 1e-5), weight = float(post.histogram.lightWeight);
+    float near = weight > 40.0 * kLightScale ? max(float(post.histogram.light) / weight / post.exposure.exposure, 1e-5) : 0.0;
+    post.histogram.light = post.histogram.lightWeight = 0u;
+    return near > 0.0 ? exp2(mix(log2(near), log2(open), post.eye.open)) : post.exposure.card > 0.0 ? post.exposure.card : open;
 }
 
 void main() {
@@ -107,6 +126,7 @@ void main() {
 
     post.exposure.previousExposure = post.exposure.exposure;
     float current = post.exposure.ev100;
+    float card = cardLuminance();
     float target = current;
     if (weightSum > 0.0) {
         // EV100 = log2(L * S / K) with ISO S = 100 and calibration K = 12.5.
@@ -115,20 +135,28 @@ void main() {
         // exposure = 1 / (1.2 * 2^EV100), so L * exposure <= max.
         float openLuminance = kOpenReflectance / 3.14159265 * post.skyIrradiance.openIlluminance;
         float openEv = log2(max(openLuminance, 1e-6) * 100.0 / 12.5) - post.bias;
-        target = max(target, highlightLog - log2(1.2 * post.highlights));
+        bool eye = post.eye.on != 0u;
+        float highlights = eye ? post.eye.highlights : post.highlights;
+        if (eye) {
+            target = log2(card / 1.2) - post.eye.lighter;
+        }
+        target = max(target, highlightLog - log2(1.2 * highlights));
         float daylight = max(post.skyIrradiance.daylight, 1e-6);
-        if (post.daylightMeter != 0u) {
+        if (!eye && post.daylightMeter != 0u) {
             float cardEv = log2(kGreyCard / 3.14159265 * daylight * 100.0 / 12.5) - post.bias;
             target = min(target, cardEv - post.daylightBias);
         }
         target += clamp(post.duskFade * log2(post.duskFrom / daylight), 0.0, post.duskMost);
         float dimmer = max(kCloudLog - highlightLog, 0.0); // stops under a daylit cloud
-        target = max(target, highlightLog - log2(1.2 * post.glare) + post.glareFade * dimmer);
+        target = max(target, highlightLog - log2(1.2 * (eye ? highlights : post.glare)) + post.glareFade * dimmer);
         target = max(target, openEv - post.shadeLift - post.exposureShade + post.gradeExposureEv) - post.exposureCompensation;
         target = clamp(target, post.lowestEv, post.highestEv);
     }
 
     adaptWhite(weightSum > 0.0 ? logSum / weightSum : 0.0);
+    float pace = 1.0 - exp(-post.deltaSeconds * post.adaptation);
+    post.exposure.card = post.exposure.card > 0.0 ? exp2(mix(log2(post.exposure.card), log2(card), pace)) : card;
+    post.exposure.chroma = post.eye.on != 0u ? clamp(1.0 + post.eye.colour * (huntOf(post.exposure.card) / huntOf(post.eye.screenWhite) - 1.0), 0.7, 1.7) : 1.0;
     float ev100 = current + (target - current) *
                   (1.0 - exp(-post.deltaSeconds * post.adaptation));
     post.exposure.ev100 = ev100;

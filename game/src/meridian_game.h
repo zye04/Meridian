@@ -84,4 +84,5 @@ private:
   meridian::Weather weather_{1, meridian::weatherPreset("fair")};
   std::vector<meridian::WindSource> windSources_;
   GradePanel gradePanel_{{}, {}, {}};
+  bool seenByEye_ = true, f8WasDown_ = false;
 };

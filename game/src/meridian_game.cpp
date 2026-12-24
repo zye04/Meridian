@@ -16,13 +16,17 @@ namespace ctl = meridian::control;
 
 namespace {
 
-// The game's look: a camera's curve, so clouds keep their shading (AgX brought
+// The game's look: none. The land as an eye there would see it (docs/designs/eye.md).
+const meridian::Grade kStartingGrade{.peak = 1.0f};
+
+// The look before that, with eye.on off (F8), until the owner has judged at their own
+// screen: a camera's curve, so clouds keep their shading (AgX brought
 // them all close to one white), the blacks pulled down to where AgX had them in
 // the forest, and the sky's blue turned back from violet, which the curve leaves
 // it at. docs/designs/sky-from-physics.md has the numbers. The depth is what a
 // camera adds to the light: without it land was duller than any photograph
 // (docs/decisions.md, "A camera adds depth").
-const meridian::Grade kStartingGrade{
+const meridian::Grade kCameraGrade{
     .exposureEv = 0.15f,
     .slope = {1.008f, 1.008f, 1.008f},
     .offset = {-0.008f, -0.008f, -0.008f},
@@ -114,6 +118,9 @@ void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
   // settings' user layer: under presets and the command line, and unused
   // when --effects is given, as the file's effects were.
   app.settings.clear(ctl::Layer::User);
+  if (loaded && look.grade.peak <= 0.0f) { // made for the camera
+    app.settings.put(ctl::Layer::User, "eye.on", false, path.string());
+  }
   if (loaded && !options.effects) {
     std::ifstream file(path);
     std::stringstream text;
@@ -127,9 +134,15 @@ void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
     }
   }
   gradePanel_ = GradePanel(builtIn, look, path);
+  seenByEye_ = true; // the renderer has its grade; update() sees to the other
 }
 
 void MeridianGame::update(app::App &app) {
+  if (const bool eye = app.renderer.settings().eye.on; eye != seenByEye_) {
+    seenByEye_ = eye;
+    const meridian::Grade &own = gradePanel_.grade();
+    app.renderer.setGrade(eye || own.peak <= 0.0f ? own : kCameraGrade);
+  }
   day_.advance(app.clock.seconds - daySeconds_);
   daySeconds_ = app.clock.seconds;
   placeHeavens();
@@ -230,7 +243,18 @@ void MeridianGame::placeMoon() {
       moon_.value_or(meridian::normalize({-sun.x + 0.1f, -sun.y + 0.1f, -sun.z}));
 }
 
-void MeridianGame::handleKeys(app::App &app) { gradePanel_.handleToggle(app.window); }
+void MeridianGame::handleKeys(app::App &app) {
+  gradePanel_.handleToggle(app.window);
+  const bool f8 = app.window.isKeyDown(meridian::Key::F8);
+  if (f8 && !f8WasDown_) {
+    const bool eye = !app.renderer.settings().eye.on;
+    app.settings.put(ctl::Layer::Live, "eye.on", eye, "F8");
+    app.settings.resolve();
+    app.settingsChanged();
+    std::printf("Seen by %s\n", eye ? "an eye" : "the camera before it");
+  }
+  f8WasDown_ = f8;
+}
 
 void MeridianGame::drawPanels(app::App &app) {
   const GradePanel::Changes changes = gradePanel_.draw(day_);

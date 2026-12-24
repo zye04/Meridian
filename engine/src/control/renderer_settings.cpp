@@ -163,9 +163,6 @@ void registerRendererSettings(Registry &r) {
            "How far the picture loses colours and favours blue in the dark, as eyes do. 0: a "
            "camera's.",
            {0.0f, 1.0f}, &Exposure::nightSight);
-  exposure("exposure.white-cool", "How far the eye gets used to light bluer than day's, as in shade. 0: not at all.", {0.0f, 1.0f},
-           &Exposure::whiteCool);
-  exposure("exposure.white-warm", "The same for warmer light, as of a low sun.", {0.0f, 1.0f}, &Exposure::whiteWarm);
   exposure("exposure.dusk-from", "Daylight (lux) under which the picture darkens toward night.",
            {1.0f, 120000.0f}, &Exposure::duskFrom);
   exposure("exposure.dusk-fade", "EV darker for each halving of the light under exposure.dusk-from.",
@@ -180,6 +177,23 @@ void registerRendererSettings(Registry &r) {
            {0.0f, 1.0f}, &Exposure::localHighlights);
   exposure("exposure.local-shadows", "The same for a dark one: less lifts shade.", {0.0f, 1.0f},
            &Exposure::localShadows);
+
+  add(r, {.key = "eye.on", .doc = "Seen as by an eye standing there (post/eye.h). Off: a camera that meters the picture."}, &S::eye, &Eye::on);
+  const auto eye = [&r](const char *key, const char *doc, Range range, float Eye::*field) {
+    add(r, {.key = key, .doc = doc, .range = range}, &S::eye, field);
+  };
+  eye("eye.lighter", "Stops over the screen's white that a white card in the light near by would have.", {-4.0f, 4.0f}, &Eye::lighter);
+  eye("eye.open", "The share that the light in the open has in how bright it seems: shade stays shade.", {0.0f, 1.0f}, &Eye::open);
+  eye("eye.highlights", "Times white that the brightest twentieth of the picture stays under.", {0.1f, 100.0f}, &Eye::highlights);
+  eye("eye.bright-from", "Stops over grey from which a bright region gives way, to fit on the screen. White is 2.5.", {0.0f, 10.0f}, &Eye::brightFrom);
+  eye("eye.bright-kept", "What it keeps of what is over that. 1: all of it.", {0.0f, 1.0f}, &Eye::brightKept);
+  eye("eye.dark-kept", "The same for a dark one: less lifts shade.", {0.0f, 1.0f}, &Eye::darkKept);
+  eye("eye.colour", "How much of the strength colours have in more light than a screen's is given back.", {0.0f, 1.0f}, &Eye::colour);
+  eye("eye.white-cool", "How far the eye gets used to light bluer than day's, as in shade. 0: not at all.", {0.0f, 1.0f}, &Eye::whiteCool);
+  eye("eye.white-warm", "The same for warmer light, as of a low sun.", {0.0f, 1.0f}, &Eye::whiteWarm);
+  eye("eye.white-open", "The share that sky and sun in the open have in what is taken for white.", {0.0f, 1.0f}, &Eye::whiteOpen);
+  eye("eye.white-pace", "How fast the eye gets used to a colour of light (1/s).", {0.001f, 10.0f}, &Eye::whitePace);
+  add(r, {.key = "screen.white", .doc = "cd/m^2 that white has on this screen.", .range = Range{10.0f, 1000.0f}}, &S::screen, &Screen::white);
 
   add(r,
       {.key = "sky.cloud-skylight",

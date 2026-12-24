@@ -35,17 +35,23 @@ operator (MIT; its notice goes with it) does that, in Rec. 2020, hue mostly kept
 - The operator gives the published code's numbers within 0.1 %; GPU and CPU agree; greys stay grey and never fall.
 - Pure blue sky turns by less than 3 degrees up to white (today 12). In the picture: hue 270 to 288, strength 25 to 45 (photographs: median 275 and 36).
 - Lightness within 6 of photographs: pale rock 66, red rock 42, meadow 46. Not for spruces before their own fault is mended (docs/open.md).
-- Clouds keep a contrast of 0.06 in the view `clouds`.
+- Clouds keep a contrast of 0.06 in the view `clouds`. *Reached: 0.048 (0.057 before). More of it burns out the sky seen from the shade.*
 - Filmed from shade into sun, a full turn, a stop, a day in a minute: no pumping, no colour that jumps.
 - No measurable cost.
 
 First try outside the engine (`~/Projects/dev/meridian-research/trials/eye/first.py`), today and the eye: pale rock 80 and 60, meadow 53 and 41, dull meadow 32 and 45,
 sky hue 266 and 278, its strength 21 and 34, clouds 0.081 and 0.063.
 
-## Order
+## Where it stands (2026-12-24)
 
-1. Brightness from the light. 2. Screen: the operator; `straight`, `depth`, `hueHold` and the turn of blues go. 3. Strength of colour by the light.
-4. White made steady, with its slow part. 5. Glare. Each with its test, its pictures and its own commit.
+In: brightness from the light, the screen's operator, strength of colour, white made steady (`post/eye.h`, `Eye` and `Screen`; settings `eye.*`,
+`screen.white`). The camera before it is there with `eye.on` off, F8 in the game, until the owner has judged at their own monitor; then it goes, with
+`Exposure`'s parts for it, `straight`, `depth`, `hueHold` and AgX.
+
+To come: glare by the CIE's equation; the slow part of getting used to the dark; dusk, where land now seems too light; HDR.
+
+Measured in the engine: pale rock 64, meadow 45, dull meadow 44, blue sky 59 with strength 35 and hue 279, spruce 10. A full turn at 17:24 and a stop: the picture
+still changes by 0.17 stops afterwards (0.45 with the camera). GPU time as before, within 0.3 ms.
 
 ## Judgement, not science
 

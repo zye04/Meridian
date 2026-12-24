@@ -90,6 +90,7 @@ GpuGrade toGpu(const Grade &grade) {
   gpu.straight = grade.straight;
   gpu.hueHold = grade.hueHold;
   gpu.depth = grade.depth;
+  gpu.peak = grade.peak;
   const std::pair<const HueBand *, float> bands[] = {
       {&grade.greens, kGreensHue},
       {&grade.blues, kBluesHue},
@@ -351,6 +352,8 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->plantWind = next.plantWind;
   impl_->landSettings = next.land;
   impl_->exposure = next.exposure;
+  impl_->eye = next.eye;
+  impl_->screen = next.screen;
   impl_->cloudSettings = next.cloudSettings;
 }
 
@@ -363,6 +366,8 @@ RendererSettings Renderer::settings() const {
   s.pathMotionSharpness = impl_->pathMotionSharpness;
   s.pathSharpness = impl_->pathSharpness;
   s.pathMemory = impl_->pathMemory;
+  s.eye = impl_->eye;
+  s.screen = impl_->screen;
   s.plantsMove = impl_->plantsMove;
   s.plantWind = impl_->plantWind;
   s.land = impl_->landSettings;
@@ -1152,10 +1157,29 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.duskMost = meter.duskMost;
   postConstants.glareFade = meter.glareFade;
   postConstants.nightSight = meter.nightSight;
-  if (impl_->diffuseAlbedo.image != VK_NULL_HANDLE) { // else light and colour aren't known apart
-    postConstants.whiteCool = meter.whiteCool;
-    postConstants.whiteWarm = meter.whiteWarm;
+  const Eye &eye = impl_->eye;
+  GpuEye gpuEye;
+  gpuEye.lightKnown = impl_->diffuseAlbedo.image != VK_NULL_HANDLE ? 1 : 0;
+  gpuEye.on = eye.on && gpuEye.lightKnown != 0 ? 1 : 0;
+  gpuEye.lighter = eye.lighter;
+  gpuEye.open = eye.open;
+  gpuEye.highlights = eye.highlights;
+  gpuEye.colour = eye.colour;
+  gpuEye.whiteCool = eye.whiteCool;
+  gpuEye.whiteWarm = eye.whiteWarm;
+  gpuEye.whiteOpen = eye.whiteOpen;
+  gpuEye.whitePace = eye.whitePace;
+  gpuEye.screenWhite = impl_->screen.white;
+  gpuEye.brightFrom = eye.brightFrom;
+  if (impl_->frameNumber == 0 || gpuEye != impl_->eyeGiven) {
+    impl_->eyeGiven = gpuEye;
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
+                  VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
+    vkCmdUpdateBuffer(cmd, impl_->eyeBuffer.buffer, 0, sizeof(gpuEye), &gpuEye);
+    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
   }
+  postConstants.eye = impl_->eyeBuffer.address;
   if (impl_->aaSettings.rayReconstruction && !impl_->referencing) { // the less is made up, the less is missing
     const float madeUp = std::clamp(3.0f * (1.0f - static_cast<float>(impl_->renderExtent.height) / static_cast<float>(impl_->swapchain.extent.height)), 0.35f, 1.3f);
     postConstants.motionSharpness = impl_->pathMotionSharpness * madeUp;
@@ -1163,8 +1187,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
   postConstants.glare = meter.glare;
   postConstants.localFrom = meter.localFrom;
-  postConstants.localHighlights = meter.localHighlights;
-  postConstants.localShadows = meter.localShadows;
+  postConstants.localHighlights = gpuEye.on != 0 ? eye.brightKept : meter.localHighlights;
+  postConstants.localShadows = gpuEye.on != 0 ? eye.darkKept : meter.localShadows;
   postConstants.skyIrradiance = impl_->skyIrradianceBuffer.address;
 
   // --- Auto-exposure: histogram of the resolved frame, then adaptation.
@@ -1188,7 +1212,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     vkCmdDispatch(cmd, 1, 1, 1);
     vkCmdPipelineBarrier2(cmd, &postDependency);
   }
-  if (meter.localHighlights < 1.0f || meter.localShadows < 1.0f) {
+  if (postConstants.localHighlights < 1.0f || postConstants.localShadows < 1.0f) {
     // Shared by the frames in flight: the last one's tonemap has read them (postBarrier's
     // first use waits for it).
     bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->localLightPipeline);

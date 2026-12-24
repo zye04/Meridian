@@ -55,6 +55,9 @@ struct Grade {
   // on its own, which turns a bright orange (a sunset) yellow; 1: all of it.
   // Light far over white still bleaches.
   float hueHold = 0.0f;
+  // Over 0: brought to a screen that goes up to so many times its white (toScreen(), eye.h);
+  // the curves above and highlightChroma then count for nothing. SDR: 1.
+  float peak = 0.0f;
 };
 
 // Where Grade::depth begins (stops over grey, easing in downwards) and where it

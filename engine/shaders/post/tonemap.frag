@@ -40,7 +40,7 @@ float localExposure(vec3 color, vec2 uv) {
     }
     const float kGrey = log2(0.18);
     float stops = around.x / around.y * kLocalLightRange + kLocalLightLow - kGrey;
-    float over = abs(stops) - post.localFrom;
+    float over = abs(stops) - (post.eye.on != 0u && stops > 0.0 ? post.eye.brightFrom : post.localFrom);
     // Eases in over a stop.
     float beyond = over <= -0.5 ? 0.0 : over >= 0.5 ? over : 0.5 * (over + 0.5) * (over + 0.5);
     return -sign(stops) * beyond * (1.0 - (stops > 0.0 ? post.localHighlights : post.localShadows));
@@ -107,10 +107,27 @@ vec3 usedTo(vec3 color) {
     return max(kFromCones * (vec3(post.exposure.whiteGain[0], post.exposure.whiteGain[1], post.exposure.whiteGain[2]) * (kToCones * color)), 0.0);
 }
 
+// Colours as strong as they look where there is more light than on a screen (eye.h, hunt()): times
+// post.exposure.chroma at the same lightness and hue, in OKLab; what is strong already gains less.
+vec3 asOutThere(vec3 color) {
+    const mat3 kToLms = mat3(0.4122214708, 0.2119034982, 0.0883024619, 0.5363325363, 0.6806995451, 0.2817188376, 0.0514459929, 0.1073969566, 0.6299787005);
+    const mat3 kToLab = mat3(0.2104542553, 1.9779984951, 0.0259040371, 0.7936177850, -2.4285922050, 0.7827717662, -0.0040720468, 0.4505937099, -0.8086757660);
+    const mat3 kFromLab = mat3(1.0, 1.0, 1.0, 0.3963377774, -0.1055613458, -0.0894841775, 0.2158037573, -0.0638541728, -1.2914855480);
+    const mat3 kFromLms = mat3(4.0767416621, -1.2684380046, -0.0041960863, -3.3077115913, 2.6097574011, -0.7034186147, 0.2309699292, -0.3413193965, 1.7076147010);
+    vec3 lab = kToLab * pow(max(kToLms * color, 0.0), vec3(1.0 / 3.0));
+    float strong = length(lab.yz) / max(lab.x, 1e-4) / 0.35;
+    lab.yz *= 1.0 + (post.exposure.chroma - 1.0) / (1.0 + strong * strong);
+    vec3 lms = kFromLab * lab;
+    return max(kFromLms * (lms * lms * lms), 0.0);
+}
+
 void main() {
     vec3 color = nightSight(sharpened(ivec2(gl_FragCoord.xy)));
-    if (max(post.whiteCool, post.whiteWarm) > 0.0) {
+    if (post.eye.lightKnown != 0u) {
         color = usedTo(color);
+    }
+    if (post.eye.on != 0u) {
+        color = asOutThere(color);
     }
     if (post.localHighlights < 1.0 || post.localShadows < 1.0) {
         color *= exp2(localExposure(color, gl_FragCoord.xy / vec2(textureSize(resolved, 0))));

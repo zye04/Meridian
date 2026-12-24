@@ -309,6 +309,10 @@ struct Renderer::Impl {
   bool gradeDirty = true;
   Bloom bloom;
   Exposure exposure;
+  Eye eye;
+  Screen screen;
+  GpuEye eyeGiven; // what eyeBuffer holds
+  Buffer eyeBuffer;
   CloudSettings cloudSettings;
   Effects effects;
   VkDescriptorSetLayout bloomSetLayout = VK_NULL_HANDLE;

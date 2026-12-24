@@ -586,6 +586,7 @@ void Renderer::Impl::createGrade() {
     grid = createImage(VK_FORMAT_R16G16_SFLOAT, kLocalLightSize,
                        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_COLOR_BIT);
   }
+  eyeBuffer = createBuffer(sizeof(GpuEye), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, 0);
   gradeBuffer = createBuffer(sizeof(GpuGrade),
                              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                  VK_BUFFER_USAGE_TRANSFER_DST_BIT |
@@ -638,7 +639,7 @@ void Renderer::Impl::createExposureBuffers() {
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
       VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
   histogramBuffer =
-      createBuffer((kHistogramBins + 4) * sizeof(uint32_t), kUsage, 0); // and the sums of the light's colour
+      createBuffer((kHistogramBins + 5) * sizeof(uint32_t), kUsage, 0); // and the sums of the light's colour
   exposureBuffer = createBuffer(sizeof(ExposureState), kUsage, 0);
   resetExposure();
 }
@@ -1274,6 +1275,7 @@ Renderer::~Renderer() {
   for (Image &grid : impl_->localLight) {
     impl_->destroyImage(grid);
   }
+  impl_->destroyBuffer(impl_->eyeBuffer);
   impl_->destroyBuffer(impl_->gradeBuffer);
   impl_->destroyBuffer(impl_->exposureBuffer);
   impl_->destroyBuffer(impl_->histogramBuffer);

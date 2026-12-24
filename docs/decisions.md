@@ -1143,3 +1143,15 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Measured** at spot A: 1.00 and 1.12 at 8:00, 1.01 and 1.09 at 10:00, 1.02 and 1.06 at 12:00, 0.78 and 1.65 at 18:18, 0.83 and 1.47 at 19:18.
 - Without Ray Reconstruction there is no such guide, and white stays fixed.
 - `exposure.white-cool`, `exposure.white-warm`; what it finds is printed at the end of a capture.
+
+## An eye instead of a camera (2026-12-24)
+
+- **The owner:** real life is the model, not other games; the engine first, the game second; "lets go with the new approach", judged on a phone, so
+  not for good yet.
+- **Why the picture was dull:** colours look about 1.5 times as strong in noon light as on a screen of 200 cd/m2 (Hunt effect, by CAM16). A picture with every
+  colour right must look dull there. And the exposure averaged the picture, so what things are coloured moved it.
+- **Built:** `docs/designs/eye.md`. `Eye` knows the scene and no screen, `Screen` the other way round; Meridian's look is empty.
+- **Undone by it:** `Grade::depth` (by day a screen needs the scene's own contrast, no more) and the turn of blues by -10 degrees (a fault: the sky was
+  turquoise). Both were this renderer's own and approved by eye.
+- **Tried:** bright regions kept in full: clouds at their best, but the sky burnt out from the shade. Kept to a third from 1.6 stops on, as with the camera: clouds flat. Now a fifth
+  from 2.6 stops on: only what doesn't fit on the screen gives way.
