@@ -42,14 +42,15 @@ bool matters(vec3 off, float extent) {
 }
 
 // `seen`: by which rays (seenBy()). `scale`: the largest in `turn`, which takes its model into the
-// world about `foot`, where the model has its zero.
-void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, vec3 foot, mat3 turn) {
+// world about `foot`, where the model has its zero. `apart`: how far apart its kinds of rays turn to the
+// next level: 1 as a rule; 0, all at once, saves the second record and is for what is small in the picture.
+void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, vec3 foot, mat3 turn, float apart) {
     // Each kind of rays sees the simplest level that strays by less than a fourth of a pixel: one
     // can't be told from the other there. The kinds turn to the next one a fourth of a doubling apart, so
     // that both are in the picture on the way, and none ever comes at once (as the land's tiles do).
     uint first_ = s.firstMesh + shape * s.levels, level[4], last = 0u;
     for (uint k = 0u; k < 4u; ++k) {
-        float may = 0.25 * scene_.pixel * far / scale * exp2(0.25 * (float(k) - 1.5) + 0.4 * (chance(key, 10u) - 0.5));
+        float may = 0.25 * scene_.pixel * far / scale * exp2(0.25 * apart * (float(k) - 1.5) + 0.4 * (chance(key, 10u) - 0.5));
         level[k] = 0u;
         while (level[k] + 1u < s.levels && scene_.meshes.v[first_ + level[k] + 1u].stray < may) {
             ++level[k];

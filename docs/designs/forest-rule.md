@@ -43,6 +43,16 @@ The rule grows 725,000 trees on the 64 km2, half of them spruces; before there w
 (127,000 things: 0.3 ms). What costs is each far tree's own weight: 17,787 triangles for one that is three pixels tall, which bounced light has to cross (2.9 to 4.8 ms where one looks out over the
 valley). So lighter versions for far away come first, and groups only if those don't do.
 
+`tools/trees/far-levels.py` makes them for any tree: needles or leaves are gathered into clumps, one triangle each, that cover as much, face the light as they did and have a material of their own for
+the small shadows they lost. Against the finest spruce, from twelve sides and with the sun at three places:
+
+| | Triangles | Covers | Light |
+|---|---|---|---|
+| used until now, third and fourth | 137,732 and 17,787 | **1.15 and 1.51** | 0.86 and 0.82 |
+| now, third to seventh | 80,000, 12,000, 1,800, 260, 40 | 1.00 to 1.02 | 1.00 |
+
+So distant spruces were half as fat again as they should be. A tree of under 16 pixels turns to its next level in one frame: a quarter fewer things.
+
 ## Marks it has to pass, and where they stand
 Taught on both squares, four forests of the same rule each (other chances), 24 December, `tools/tree-survey/compare.py`. The rule has **no avalanches** in it.
 | | Mark | Square 3130 | 3230 |
@@ -57,8 +67,8 @@ Taught on both squares, four forests of the same rule each (other chances), 24 D
 | Other mountains | a second land, only the place's numbers changed: treeless over its treeline, beside its aerial photo | not tried | |
 | Same for all | a cell the same to the byte, in any order, from any thread | met (test) | |
 | Time | maps under 5 s once, all trees after that | 3 s, then 0.5 s for 725,000 trees | |
-| Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than before | 1.0 ms; **slowest 1 % at 64 fps, 80 without trees** | |
-| In motion | nothing found that pops, walking, turning, flying and in the second after a stop | not looked at yet | |
+| Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than before | 0.75 ms (92 fps; 99 without trees); **slowest 1 % at 71 fps, 80 without trees** | |
+| In motion | nothing found that pops, walking, turning, flying and in the second after a stop | walking and turning: no tree pops. Flying and stopping not looked at yet | |
 | The owner's eye | real beside ours: spot A, the distance, the air | waits | |
 
 Taught on one square and tried on the other, numbers, patches and tallest trees hold within the marks or just beside them; what one square can't teach is land lower or higher than its own.

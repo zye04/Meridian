@@ -1,7 +1,7 @@
 {
   "id": "tree.engelmann-spruce",
   "shapes": [{"model": "trees/engelmann-spruce/open-12m.gltf"}],
-  "levels": 4,
+  "levels": 7,
   "sunk": 0.12,
   "vary": 0.18,
   "life": {

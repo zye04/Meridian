@@ -1218,3 +1218,11 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Tried:** single crowns' grain taken out of the patches (woods too open); how firmly stands close, from 2.5 to 9 (no matter: the lesson adapts).
 - **Trap:** a survey's tallest "trees" are the edges of cliffs. Taken as they were, they grew trees of 60 m.
 - **Not the list of things but their weight costs:** see "The far forest" there.
+
+## Far trees had become fat (2026-12-24)
+
+- **Found by measuring a level against the finest tree** from twelve sides: the far ones covered 1.15 and 1.51 times as much and sent back a fifth less light. Leaving needles out and making the rest wider
+  keeps their area, not what they cover: in a crown needles hide one another.
+- **Now** `tools/trees/far-levels.py`, for any tree: clumps that cover as much as the tree, each level with its own material for its light. Seven levels, down to 40 triangles.
+- **Small trees change level in one step** (`putThing(apart)`): 177,000 things in the wide turn became 134,000.
+- **Measured** on the forest route: 90 fps and 64 (slowest 1 %) before, 92 and 71 now, 99 and 80 without trees.

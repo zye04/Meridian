@@ -54,5 +54,9 @@ void main() {
     }
     float yaw = 6.2831853 * float(tree.kindTurn >> 16u) / 65536.0;
     mat3 turn = mat3(scale.x * vec3(cos(yaw), 0.0, -sin(yaw)), vec3(0.0, scale.y, 0.0), scale.x * vec3(sin(yaw), 0.0, cos(yaw)));
-    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn);
+    // A tree of some pixels turns to its next level in one frame: the levels cover as much and are as light
+    // as one another within some hundredths, and each tree turns at a distance of its own.
+    const float kSmall = 16.0; // pixels
+    float tall = extent / (far * push.pixel);
+    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0));
 }
