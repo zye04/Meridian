@@ -491,6 +491,15 @@ public:
     int32_t layer = 0, i = 0, j = 0;
   };
   void setLoose(std::span<const LooseThing> things, std::span<const StandSquare> left);
+  // What presses the plants around the eye this frame: they lean away from it and rise again. The
+  // nearest kMostPressers count. `seconds`: of the world's time since the last frame.
+  static constexpr uint32_t kMostPressers = 64;
+  struct Presser {
+    Vec3 at;          // its middle
+    float radius = 0; // m
+    Vec3 velocity;
+  };
+  void setPressers(std::span<const Presser> pressers, float seconds);
   LandStats landStats() const;
   void setTerrainMaterial(const TerrainMaterial &material);
 

@@ -78,8 +78,22 @@ public:
     std::vector<LandSquare> left;
   };
   Changes takeChanges();
+  // Every thing whose middle is within `reach` metres, as large as it is: f(middle, radius, velocity).
+  template <typename F>
+  void eachNear(Vec3 at, float reach, F &&f) {
+    things_.each<Pose, StoneOf>([&](Entity thing, const Pose &pose, const StoneOf &stone) {
+      const float radius = ground_.ground().shapes()[stone.shape.kind].shapes[stone.shape.shape].radius * stone.shape.scale;
+      const Vec3 middle = toVec3(pose.at) + rotate(pose.turn, middleOf(stone.shape));
+      if (length(middle - at) < reach + radius) {
+        const PoseBefore *before = things_.tryGet<PoseBefore>(thing);
+        f(middle, radius, before ? (pose.at - before->at) * (1.0f / Physics::kStep) : Vec3{});
+      }
+    });
+  }
 
 private:
+  Vec3 middleOf(const Physics::Shape &shape) const; // from its own zero, as large as it is
+
   void frame(float seconds, float realSeconds, const std::optional<Walking> &walking, bool wait);
   void step();
   void begins(Entity thing); // it is awake

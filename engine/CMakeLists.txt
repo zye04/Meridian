@@ -151,7 +151,7 @@ foreach(source
     clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
     cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
     path_trace.vert path_trace.frag path_depth.frag
-    radiance_cache_resolve.comp land_tile.comp land_stands.comp land_gusts.comp micromap.comp
+    radiance_cache_resolve.comp land_tile.comp land_stands.comp land_gusts.comp land_press.comp micromap.comp
     debug_view.frag grass_patches.comp grass.mesh)
   add_shader(${source} ${source})
 endforeach()

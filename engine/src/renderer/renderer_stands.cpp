@@ -26,13 +26,14 @@ LandStands::~LandStands() {
     r.destroyBuffer(*buffer);
   }
   for (LooseFrame &frame : looseFrames) {
-    for (Buffer *buffer : {&frame.things, &frame.records, &frame.left}) {
+    for (Buffer *buffer : {&frame.things, &frame.records, &frame.left, &frame.pressers}) {
       r.destroyBuffer(*buffer);
     }
   }
   if (layout != VK_NULL_HANDLE) {
     destroyPipeline(r.device.device, place);
     destroyPipeline(r.device.device, blow);
+    destroyPipeline(r.device.device, press);
     vkDestroyPipelineLayout(r.device.device, layout, nullptr);
   }
 }
@@ -266,7 +267,7 @@ void Renderer::makeStands(const Land &land) {
   made->meshes = give(meshes);
   made->tints = give(tints);
   made->fars = give(fars);
-  made->gusts = r.createBuffer(VkDeviceSize{2} * kGustCells * kGustCells * 8, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
+  made->gusts = r.createBuffer(kGustBytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
   r.submitNow([&](VkCommandBuffer cmd) { vkCmdFillBuffer(cmd, made->gusts.buffer, 0, VK_WHOLE_SIZE, 0); });
   made->counter = r.createBuffer(sizeof(GpuStandView), kStorage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
   for (Buffer &buffer : made->counted) {
@@ -282,6 +283,7 @@ void Renderer::makeStands(const Land &land) {
   check(vkCreatePipelineLayout(r.device.device, &info, nullptr, &made->layout), "vkCreatePipelineLayout");
   made->place = createComputePipeline(r.device.device, "land_stands.comp", made->layout);
   made->blow = createComputePipeline(r.device.device, "land_gusts.comp", made->layout);
+  made->press = createComputePipeline(r.device.device, "land_press.comp", made->layout);
   // More on a larger GPU; every record is some 200 bytes in the traced scene.
   VkPhysicalDeviceMemoryProperties memory{};
   vkGetPhysicalDeviceMemoryProperties(r.device.physical_device, &memory);
@@ -370,6 +372,7 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
   view.left = leftSquares(frameSlot);
   std::memcpy(view.sides, r.landView.sides.data(), sizeof(view.sides));
   vkCmdUpdateBuffer(cmd, counter.buffer, 0, sizeof(view), &view);
+  beginPress(cmd, eye);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
   const uint32_t turn = static_cast<uint32_t>((r.frameNumber - r.cutFrame) & 1); // as scene.frameIndex goes
@@ -383,9 +386,10 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
     bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, blow);
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, kGustCells / 8, kGustCells / 8, 1);
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
   }
+  recordPress(cmd, frameSlot, turn, eye);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, place);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &r.materialSet, 0, nullptr);
   for (size_t i = 0; i < kinds.size(); ++i) {

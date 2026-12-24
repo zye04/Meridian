@@ -34,7 +34,7 @@ struct LandStands {
   float fit = 1.0f;    // how far they are seen, times what is asked for, as room and time allow
   float ms = 0.0f;     // what the traced scene takes to put together, lately
   VkPipelineLayout layout = VK_NULL_HANDLE;
-  VkPipeline place = VK_NULL_HANDLE, blow = VK_NULL_HANDLE;
+  VkPipeline place = VK_NULL_HANDLE, blow = VK_NULL_HANDLE, press = VK_NULL_HANDLE;
 
   // ---- What has left it ----
   struct Loose {
@@ -52,7 +52,8 @@ struct LandStands {
   struct LooseFrame {
     Buffer things;  // GpuLooseHead, then GpuLooseThing by slot
     Buffer records; // for the traced scene
-    Buffer left;    // GpuLeftHead, then the squares: a table by their hash
+    Buffer left;    // GpuLeftSquare: a table by their hash
+    Buffer pressers; // GpuPresser
     uint32_t leftVersion = 0;
   };
   std::array<LooseFrame, kFramesInFlight> looseFrames;
@@ -61,6 +62,14 @@ struct LandStands {
   VkDeviceAddress looseThings(uint32_t frameSlot) const { return loose.empty() ? 0 : looseFrames[frameSlot].things.address; }
   VkDeviceAddress leftSquares(uint32_t frameSlot); // brings the frame's table up to date
   void makeLooseFrames();
+  // What presses the plants (land_press.comp). Two parts: the head has to be there before the pass.
+  std::vector<Renderer::Presser> pressers;
+  float pressSeconds = 0;   // of the world's time in this frame
+  float pressFor = 0;       // so long there is still something to see of what was pressed, s
+  std::array<int32_t, 2> pressCentre{};
+  bool pressing = false; // the last frame did
+  void beginPress(VkCommandBuffer cmd, Vec3 eye);
+  void recordPress(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t turn, Vec3 eye);
 
 private:
   void refit();

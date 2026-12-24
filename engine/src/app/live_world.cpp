@@ -30,6 +30,8 @@ void LiveWorld::update(Camera &camera, float seconds, float realSeconds, const s
     world_->attend(near ? std::optional(at) : std::nullopt);
     before_ = at;
     world_->update(seconds, realSeconds, walking);
+    seconds_ = seconds;
+    onFoot_ = walking.has_value();
   }
   if (!walking) {
     left_ = {1e9f, 0, 1e9f};
@@ -46,11 +48,27 @@ void LiveWorld::update(Camera &camera, float seconds, float realSeconds, const s
   left_ = camera.position;
 }
 
-void LiveWorld::show(Renderer &renderer) {
+void LiveWorld::show(Renderer &renderer, const Camera &camera) {
   static_assert(World::kMostThings <= Renderer::kMostLoose);
   if (!world_) {
     return;
   }
+  // Feet, and stones that lie or roll on what grows.
+  constexpr float kNear = 16.0f, kFeet = 0.33f; // m
+  std::vector<Renderer::Presser> pressers;
+  if (onFoot_ && world_->walk().ready()) {
+    const Vec3 feet = world_->walk().feet();
+    if (world_->walk().onGround()) {
+      pressers.push_back({feet, kFeet, length(feet - feet_) < 1.0f && seconds_ > 0.0f ? (feet - feet_) * (1.0f / seconds_) : Vec3{}});
+    }
+    feet_ = feet;
+  }
+  world_->eachNear(camera.position, kNear, [&](Vec3 middle, float radius, Vec3 velocity) {
+    if (middle.y - land_->heights().heightAt(middle.x, middle.z) < 1.2f * radius + 0.1f) {
+      pressers.push_back({middle, radius, velocity});
+    }
+  });
+  renderer.setPressers(pressers, seconds_);
   const World::Changes changes = world_->takeChanges();
   if (changes.shown.empty() && changes.left.empty()) {
     return;

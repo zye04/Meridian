@@ -3,6 +3,7 @@
 // without that the denoiser would smear it. It is made of the same mesh, with the same number of
 // its own, as what stood there: the moment it comes loose can't be seen.
 #include "land_stands.h"
+#include "pipeline_registry.h"
 #include "vulkan_util.h"
 
 #include "../terrain/placed_noise.h"
@@ -47,6 +48,7 @@ void LandStands::makeLooseFrames() {
     frame.things = r.createBuffer(sizeof(GpuLooseHead) + VkDeviceSize{Renderer::kMostLoose} * sizeof(GpuLooseThing), kStorage, kWrite, 16);
     frame.records = r.createBuffer(VkDeviceSize{Renderer::kMostLoose} * sizeof(VkAccelerationStructureInstanceKHR), VK_BUFFER_USAGE_TRANSFER_SRC_BIT, kWrite);
     frame.left = r.createBuffer(sizeof(GpuLeftSquare) * (VkDeviceSize{kLeftSlots} + 1), kStorage, kWrite, 16);
+    frame.pressers = r.createBuffer(VkDeviceSize{Renderer::kMostPressers} * sizeof(GpuPresser), kStorage, kWrite, 16);
     std::memset(frame.left.mapped, 0, sizeof(GpuLeftSquare));
     check(vmaFlushAllocation(r.allocator, frame.left.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
   }
@@ -165,6 +167,49 @@ uint32_t LandStands::recordLoose(VkCommandBuffer cmd, uint32_t frameSlot, uint32
   vkCmdCopyBuffer(cmd, frame.records.buffer, r.tlasRecords.buffer, 1, &copy);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR, VK_ACCESS_2_SHADER_READ_BIT);
   return slots;
+}
+
+void LandStands::beginPress(VkCommandBuffer cmd, Vec3 eye) {
+  constexpr float kSeen = 90.0f; // s after which nothing is left to see: land_press.comp
+  pressFor = pressers.empty() ? std::max(pressFor - pressSeconds, 0.0f) : kSeen;
+  const bool on = pressFor > 0.0f;
+  if (!on && !pressing) {
+    return;
+  }
+  const std::array<int32_t, 2> centre{static_cast<int32_t>(std::floor(eye.x / kPressCell)), static_cast<int32_t>(std::floor(eye.z / kPressCell))};
+  const std::array<int32_t, 4> head{on ? 1 : 0, 0, centre[0], centre[1]};
+  vkCmdUpdateBuffer(cmd, gusts.buffer, kPressHead, sizeof(head), head.data());
+}
+
+void LandStands::recordPress(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t turn, Vec3 eye) {
+  if (pressFor <= 0.0f) {
+    pressing = false;
+    return;
+  }
+  std::ranges::sort(pressers, {}, [&](const Renderer::Presser &p) { return length(p.at - eye); });
+  const uint32_t many = std::min(static_cast<uint32_t>(pressers.size()), Renderer::kMostPressers);
+  LooseFrame &frame = looseFrames[frameSlot];
+  auto *list = static_cast<GpuPresser *>(frame.pressers.mapped);
+  for (uint32_t i = 0; i < many; ++i) {
+    const Renderer::Presser &p = pressers[i];
+    list[i] = {{p.at.x, p.at.y, p.at.z, p.radius}, {p.velocity.x, p.velocity.y, p.velocity.z, 0.0f}};
+  }
+  check(vmaFlushAllocation(r.allocator, frame.pressers.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
+  const std::array<int32_t, 2> centre{static_cast<int32_t>(std::floor(eye.x / kPressCell)), static_cast<int32_t>(std::floor(eye.z / kPressCell))};
+  // After a pause nothing of before counts.
+  const std::array<int32_t, 2> before = std::exchange(pressing, true) ? pressCentre : std::array<int32_t, 2>{centre[0] + 4 * kPressCells, centre[1]};
+  pressCentre = centre;
+  const GpuPressPush push{gusts.address, frame.pressers.address, {centre[0], centre[1]}, {before[0], before[1]}, many, turn, pressSeconds, 0};
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, press);
+  vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+  vkCmdDispatch(cmd, kPressCells / 8, kPressCells / 8, 1);
+}
+
+void Renderer::setPressers(std::span<const Presser> pressers, float seconds) {
+  if (impl_->stands) {
+    impl_->stands->pressers.assign(pressers.begin(), pressers.end());
+    impl_->stands->pressSeconds = seconds;
+  }
 }
 
 void Renderer::setLoose(std::span<const LooseThing> things, std::span<const StandSquare> left) {

@@ -225,6 +225,11 @@ void World::frame(float seconds, float realSeconds, const std::optional<Walking>
 void World::update(float seconds, float realSeconds, const std::optional<Walking> &walking) { frame(seconds, realSeconds, walking, false); }
 void World::updateAndWait(float seconds, const std::optional<Walking> &walking) { frame(seconds, seconds, walking, true); }
 
+Vec3 World::middleOf(const Physics::Shape &shape) const {
+  const KindShape::Shape &its = ground_.ground().shapes()[shape.kind].shapes[shape.shape];
+  return {0.0f, 0.5f * (its.low + its.high) * shape.scale, 0.0f};
+}
+
 World::Changes World::takeChanges() {
   Changes out;
   out.left = std::exchange(left_, {});

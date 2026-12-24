@@ -1343,6 +1343,21 @@ struct GpuGustPush {
   float eye[2] = {};
   uint32_t turn = 0, pad = 0;
 };
+// Behind the winds: what presses the plants around the eye. Must match stand_wind.glsl and land_press.comp.
+constexpr int32_t kPressCells = 256;
+constexpr float kPressCell = 0.125f; // m
+constexpr VkDeviceSize kPressHead = (VkDeviceSize{2} * kGustCells * kGustCells + VkDeviceSize{1} * kPressCells * kPressCells) * 8, kGustBytes = kPressHead + 16;
+struct GpuPresser {
+  float at[4] = {}; // its middle, and how wide
+  float velocity[4] = {};
+};
+struct GpuPressPush {
+  VkDeviceAddress gusts = 0, pressers = 0;
+  int32_t centre[2] = {}, before[2] = {};
+  uint32_t count = 0, turn = 0;
+  float seconds = 0;
+  uint32_t pad = 0;
+};
 // What land_stands.comp counts, and what is in view. Must match its Counter.
 struct GpuStandView {
   uint32_t count = 0;

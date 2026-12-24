@@ -19,8 +19,8 @@ public:
   explicit LiveWorld(std::shared_ptr<const Land> land);
   // Once a frame. `walking`: the camera is on foot; whoever has moved it since is walked from there.
   void update(Camera &camera, float seconds, float realSeconds, const std::optional<World::Walking> &walking);
-  // Tells the renderer what has moved since the last frame.
-  void show(Renderer &renderer);
+  // Tells the renderer what has moved since the last frame, and what lies on the plants.
+  void show(Renderer &renderer, const Camera &camera);
   World *world() { return world_.get(); } // none until it is made, or where there is nothing to move
 
 private:
@@ -29,6 +29,9 @@ private:
   std::unique_ptr<World> world_;
   Vec3 left_{1e9f, 0, 1e9f}; // where the camera was put last
   Vec3 before_{1e9f, 0, 1e9f}; // where it was a frame ago
+  Vec3 feet_;                  // and the feet
+  bool onFoot_ = false;
+  float seconds_ = 0; // of the world's time in this frame
 };
 
 } // namespace meridian::app

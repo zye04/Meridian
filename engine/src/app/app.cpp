@@ -771,7 +771,7 @@ int Runner::run() {
     }
     if (live_) {
       live_->update(camera, clock.frozen ? 0.0f : frameSeconds * clock.scale, interactive || benchmark() ? deltaSeconds : frameSeconds, onFoot_);
-      live_->show(renderer);
+      live_->show(renderer, camera);
     }
     game.update(*this);
     int width = 0, height = 0;

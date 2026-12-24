@@ -36,15 +36,16 @@ vec3 ownMotion(PathStart start) {
         if (start.part == 0u || start.objectPosition.y <= 0.0) {
             return vec3(0.0);
         }
-        float sway = land.stands.tints[2u * ((start.part & 0xFFFFu) - 1u) + 1u].w * land.sway;
-        if (sway <= 0.0) {
+        float gives = land.stands.tints[2u * ((start.part & 0xFFFFu) - 1u) + 1u].w, sway = gives * land.sway;
+        if (gives <= 0.0) {
             return vec3(0.0);
         }
         // As land_stands.comp leans it, now and a frame ago.
         vec2 foot = start.objectPosition.xz;
         float size = length(start.stalk), far = length(start.relative), height = unpackHalf2x16(start.part).y;
-        vec2 change = standLean(Gusts(land.gusts), pc.scene.frameIndex & 1u, pc.scene.wind.time, foot, height, sway, far) -
-                      standLean(Gusts(land.gusts), ~pc.scene.frameIndex & 1u, pc.scene.previousWind.time, foot, height, sway, far);
+        uint turn = pc.scene.frameIndex & 1u;
+        vec2 change = standLean(Gusts(land.gusts), turn, pc.scene.wind.time, foot, height, sway, far) + standPress(Gusts(land.gusts), turn, foot, gives) -
+                      standLean(Gusts(land.gusts), turn ^ 1u, pc.scene.previousWind.time, foot, height, sway, far) - standPress(Gusts(land.gusts), turn ^ 1u, foot, gives);
         vec3 axis = start.stalk / size, by = vec3(change.x, 0.0, change.y);
         return (by - axis * dot(axis, by)) * size * start.objectPosition.y;
     }

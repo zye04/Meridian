@@ -162,7 +162,7 @@ void main() {
     StandMesh finest = push.meshes.v[first_];
     float high = finest.high - finest.low;
     if (s.sway > 0.0) {
-        vec2 lean = standLean(push.gusts, push.turn, push.time, p, high * scale, s.sway * push.sway, far);
+        vec2 lean = standLean(push.gusts, push.turn, push.time, p, high * scale, s.sway * push.sway, far) + standPress(push.gusts, push.turn, p, s.sway);
         up = normalize(up + vec3(lean.x, 0.0, lean.y));
     }
     vec3 right = normalize(cross(up, vec3(sin(yaw), 0.0, cos(yaw))));
