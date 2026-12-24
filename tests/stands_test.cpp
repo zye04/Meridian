@@ -1,3 +1,4 @@
+#include <meridian/terrain/ground_around.h>
 #include <meridian/terrain/solid_ground.h>
 #include <meridian/terrain/stands.h>
 
@@ -190,4 +191,39 @@ TEST_CASE("solid ground: every solid stone is in one piece, foot in the ground, 
   REQUIRE(a.places.size() == b.places.size());
   CHECK(a.places.back().y == b.places.back().y);
   CHECK(a.indices == b.indices);
+}
+
+TEST_CASE("ground around: whoever walks always has ground, and what is left behind goes once") {
+  const Meadow meadow;
+  GroundAround around(std::make_shared<const SolidGround>(solidGround(meadow)), 12.0f, 3);
+  Vec3 at{4, 0, 4};
+  CHECK_FALSE(around.ready(at, 4));
+  around.wait(at, 12);
+  std::set<GroundAround::Square> here;
+  const auto take = [&](const GroundAround::Change &change) {
+    for (const auto &square : change.gone) {
+      CHECK(here.erase(square) == 1);
+    }
+    for (const auto &piece : change.come) {
+      CHECK(here.insert({piece->i, piece->j}).second);
+    }
+  };
+  take(around.follow(at, at));
+  CHECK(around.ready(at, 12));
+  CHECK(here.size() >= 9);
+  for (int step = 0; step < 60; ++step) { // to and fro
+    at.x += step < 40 ? 1.0f : -1.0f;
+    around.wait(at, 3);
+    take(around.follow(at, at + Vec3{2, 0, 0}));
+    CHECK(around.ready(at, 3));
+    CHECK(here.size() < 60);
+  }
+  // A jump: nothing of before is left.
+  at = {-90, 0, -90};
+  around.wait(at, 12);
+  take(around.follow(at, at));
+  CHECK(around.ready(at, 12));
+  for (const auto &[i, j] : here) {
+    CHECK(std::hypot(static_cast<float>(i) * 8 + 4 - at.x, static_cast<float>(j) * 8 + 4 - at.z) < 30.0f);
+  }
 }

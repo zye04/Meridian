@@ -253,6 +253,7 @@ add_library(meridian_land STATIC
     src/terrain/land.cpp
     src/terrain/land_tiles.cpp
     src/terrain/place.cpp
+    src/terrain/ground_around.cpp
     src/terrain/rock.cpp
     src/terrain/solid_ground.cpp
     src/terrain/stands.cpp

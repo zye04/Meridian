@@ -102,6 +102,7 @@ struct RunOptions {
   // demanding configuration down, decisions.md).
   std::optional<DlssMode> dlssMode;
   char dlssPreset = 0; // 0: the DLSS module's per-mode default
+  char denoiserPreset = 0; // Ray Reconstruction's; 0: the DLSS module's own
   // Ray Reconstruction under DLSS, an A/B option; Super Resolution DLAA
   // is the default (decisions.md).
   bool rayReconstruction = false;

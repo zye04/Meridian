@@ -375,7 +375,7 @@ private:
                                                     VkCommandBuffer cmd) {
     // Letters map to NVSDK_NGX_RayReconstruction_Hint_Render_Preset (A = 1).
     NVSDK_NGX_Parameter_SetUI(parameters_, rayReconstructionPresetParameter(settings.mode),
-                              kRayReconstructionPreset - 'A' + 1);
+                              static_cast<unsigned>((settings.denoiserPreset != 0 ? settings.denoiserPreset : kRayReconstructionPreset) - 'A' + 1));
     NVSDK_NGX_DLSSD_Create_Params params{};
     params.InDenoiseMode = NVSDK_NGX_DLSS_Denoise_Mode_DLUnified;
     params.InRoughnessMode = NVSDK_NGX_DLSS_Roughness_Mode_Packed;

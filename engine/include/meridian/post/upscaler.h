@@ -20,6 +20,7 @@ struct AaSettings {
   AaMethod method = AaMethod::Taa;
   DlssMode mode = DlssMode::Dlaa;
   char preset = 0; // 0: the DLSS module's per-mode default
+  char denoiserPreset = 0; // Ray Reconstruction's, "D" to "F"; 0: the module's own
   bool rayReconstruction = false;
   float renderScale = 1.0f;
 };

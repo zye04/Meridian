@@ -949,6 +949,7 @@ int runOnce(std::span<const std::string> words, Game &game, const AppConfig &con
   const AaSettings aa{.method = options.run.aa,
                       .mode = options.run.dlssMode.value_or(DlssMode::Dlaa),
                       .preset = options.run.dlssPreset,
+                      .denoiserPreset = options.run.denoiserPreset,
                       .rayReconstruction =
                           options.run.aa == AaMethod::Dlss && options.run.rayReconstruction,
                       .renderScale = options.run.renderScale.value_or(1.0f)};

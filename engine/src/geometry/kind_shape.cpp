@@ -2,7 +2,16 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
+#include <fstream>
+#include <future>
+#include <optional>
 #include <ranges>
+#include <span>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <tuple>
 #include <utility>
 
 namespace meridian {
@@ -21,23 +30,19 @@ std::vector<Vec3> asItStands(const MeshData &mesh, const Mat4 &m) {
 KindShape measureKind(const GroundStand &kind, const Model &model) {
   KindShape out;
   const auto levels = static_cast<size_t>(std::max(kind.levels, 1));
-  size_t count = 0;
+  std::vector<size_t> items;
   for (size_t i = 0; i < model.drawItems.size(); ++i) {
-    if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
-      continue;
+    if (kind.only.empty() || std::ranges::find(kind.only, static_cast<int>(i)) != kind.only.end()) {
+      items.push_back(i);
     }
-    if (count++ % levels != 0) {
-      continue; // a simpler level of the shape before
-    }
-    const DrawItem &item = model.drawItems[i];
+  }
+  for (size_t first = 0; first + levels <= items.size(); first += levels) {
+    const DrawItem &item = model.drawItems[items[first]], &simplest = model.drawItems[items[first + levels - 1]];
     const size_t mesh = item.mesh.index - model.firstMesh;
-    const MeshData &data = model.meshes.at(mesh);
+    const MeshData &data = model.meshes.at(mesh), &simple = model.meshes.at(simplest.mesh.index - model.firstMesh);
     KindShape::Shape &shape = out.shapes.emplace_back();
-    shape.places = asItStands(data, item.transform);
-    shape.indices = data.indices;
-    if (shape.places.empty()) {
-      continue;
-    }
+    shape.places = asItStands(simple, simplest.transform);
+    shape.indices = simple.indices;
     // Its mesh's own box as it stands, as makeStands() has it: things are put down by this.
     const Mat4 &m = item.transform;
     shape.low = shape.high = m.m[3][1];
@@ -46,7 +51,7 @@ KindShape measureKind(const GroundStand &kind, const Model &model) {
       shape.low += std::min(up * least, up * most);
       shape.high += std::max(up * least, up * most);
     }
-    std::vector<Vec3> over = shape.places;
+    std::vector<Vec3> over = asItStands(data, item.transform);
     for (Vec3 &v : over) {
       v.y -= shape.low + kind.sunk * (shape.high - shape.low);
     }
@@ -54,6 +59,111 @@ KindShape measureKind(const GroundStand &kind, const Model &model) {
   }
   for (const KindShape::Shape &shape : out.shapes) {
     out.radius += shape.radius / static_cast<float>(out.shapes.size());
+  }
+  return out;
+}
+
+namespace {
+
+std::vector<std::byte> bytesOf(const std::filesystem::path &path) {
+  std::ifstream file(path, std::ios::binary | std::ios::ate);
+  if (!file) {
+    throw std::runtime_error("can't read " + path.string());
+  }
+  std::vector<std::byte> bytes(static_cast<size_t>(file.tellg()));
+  file.seekg(0);
+  file.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  return bytes;
+}
+
+// A model's file and all that it names: any change of them is another model.
+void addModel(CookKey &key, const std::filesystem::path &path) {
+  const std::vector<std::byte> bytes = bytesOf(path);
+  key.add(std::span<const std::byte>(bytes));
+  const std::string_view text(reinterpret_cast<const char *>(bytes.data()), bytes.size());
+  for (size_t at = text.find("\"uri\""); at != std::string_view::npos; at = text.find("\"uri\"", at + 1)) {
+    const size_t from = text.find('"', text.find(':', at)), to = from == std::string_view::npos ? from : text.find('"', from + 1);
+    if (to == std::string_view::npos) {
+      return;
+    }
+    const std::string_view name = text.substr(from + 1, to - from - 1);
+    if (name.starts_with("data:")) {
+      continue;
+    }
+    // Files may name pictures that nobody reads and that aren't there: that too is part of the key.
+    const std::filesystem::path file = path.parent_path() / name;
+    if (std::filesystem::exists(file)) {
+      const std::vector<std::byte> named = bytesOf(file);
+      key.add(std::span<const std::byte>(named));
+    } else {
+      key.add(name);
+    }
+  }
+}
+
+std::optional<KindShape> unpack(std::vector<std::byte> bytes) {
+  Packed packed(std::move(bytes));
+  KindShape out;
+  uint32_t shapes = 0;
+  bool whole = packed.take(std::span<float>(&out.radius, 1)) && packed.take(std::span<uint32_t>(&shapes, 1)) && shapes < 100000;
+  for (uint32_t i = 0; whole && i < shapes; ++i) {
+    KindShape::Shape &shape = out.shapes.emplace_back();
+    std::array<float, 3> numbers{};
+    std::array<uint32_t, 2> counts{};
+    whole = packed.take(std::span<float>(numbers)) && packed.take(std::span<uint32_t>(counts)) && counts[0] < 100000000 && counts[1] < 100000000;
+    if (whole) {
+      shape.places.resize(counts[0]);
+      shape.indices.resize(counts[1]);
+      std::tie(shape.low, shape.high, shape.radius) = std::tie(numbers[0], numbers[1], numbers[2]);
+      whole = packed.take(std::span<Vec3>(shape.places)) && packed.take(std::span<uint32_t>(shape.indices));
+    }
+  }
+  return whole && packed.allTaken() ? std::optional(std::move(out)) : std::nullopt;
+}
+
+} // namespace
+
+std::vector<KindShape> measureKinds(const GroundRecipe &recipe, const std::filesystem::path &assets, const CookStore *cooked) {
+  constexpr uint32_t kShapeVersion = 1;
+  std::vector<std::future<KindShape>> all;
+  for (const GroundStand &kind : recipe.stands) {
+    const bool kept = kind.solid || std::ranges::any_of(recipe.stands, [&](const GroundStand &other) { return other.by == kind.name; });
+    all.push_back(std::async(kept ? std::launch::async : std::launch::deferred, [&kind, &assets, cooked, kept] {
+      if (!kept) {
+        return KindShape{};
+      }
+      const std::filesystem::path path = assets / kind.models;
+      if (!cooked) {
+        return measureKind(kind, readGltf(path));
+      }
+      CookKey key("kind-shape", kShapeVersion);
+      addModel(key, path);
+      key.add(static_cast<uint32_t>(kind.levels)).add(kind.sunk);
+      for (const int one : kind.only) {
+        key.add(static_cast<uint32_t>(one));
+      }
+      if (auto found = cooked->read(key)) {
+        if (auto shape = unpack(std::move(*found))) {
+          return std::move(*shape);
+        }
+        throw std::runtime_error(key.name() + " in the cook store is not what this program writes; delete it");
+      }
+      KindShape shape = measureKind(kind, readGltf(path));
+      Packed packed;
+      const auto count = static_cast<uint32_t>(shape.shapes.size());
+      packed.put(std::span<const float>(&shape.radius, 1)).put(std::span<const uint32_t>(&count, 1));
+      for (const KindShape::Shape &s : shape.shapes) {
+        const std::array<float, 3> numbers{s.low, s.high, s.radius};
+        const std::array<uint32_t, 2> counts{static_cast<uint32_t>(s.places.size()), static_cast<uint32_t>(s.indices.size())};
+        packed.put(std::span<const float>(numbers)).put(std::span<const uint32_t>(counts)).put(std::span<const Vec3>(s.places)).put(std::span<const uint32_t>(s.indices));
+      }
+      cooked->write(key, packed.bytes());
+      return shape;
+    }));
+  }
+  std::vector<KindShape> out;
+  for (auto &one : all) {
+    out.push_back(one.get());
   }
   return out;
 }

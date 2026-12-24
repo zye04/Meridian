@@ -27,7 +27,7 @@ constexpr std::string_view kOptionHelp =
     "--voxel-fine m, --voxel-leaf-ambient cooked|crown, --overlay name, "
     "--benchmark seconds file.csv, --route file.route, --film from seconds file, --lod-error px, --render-scale s, "
     "--aa dlss|taa, --dlss-mode dlaa|quality|balanced|performance, "
-    "--dlss-preset E|F|J|K|L|M, --rr on|off, --windowed, "
+    "--dlss-preset E|F|J|K|L|M, --rr on|off, --rr-preset D|E|F, --windowed, "
     "--debug-view none|base-color|lod|stretch|sun|ambient|specular|luminance, "
     "--report-at frame, --game-time s, --freeze-time, "
     "--debug-filter solo-instance|solo-material|hide-instance|hide-material frame, "
@@ -183,6 +183,8 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
     // The presets NGX 310.9.16 names (nvsdk_ngx_defs.h); the other
     // letters are removed or reserved.
     options.dlssPreset = "EFJKLM"[args.choice({"E", "F", "J", "K", "L", "M"})];
+  } else if (arg == "--rr-preset") {
+    options.denoiserPreset = "DEF"[args.choice({"D", "E", "F"})];
   } else if (arg == "--rr") {
     options.rayReconstruction = args.onOff();
   } else if (arg == "--reference") {

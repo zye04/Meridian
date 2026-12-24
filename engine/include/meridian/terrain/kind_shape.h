@@ -11,9 +11,9 @@ namespace meridian {
 // for whoever has to know its size and form without drawing it.
 struct KindShape {
   struct Shape {
-    std::vector<Vec3> places; // its finest mesh's corners as it stands at size 1, m
+    std::vector<Vec3> places; // its simplest mesh's corners as it stands at size 1, m: some millimetres off the finest
     std::vector<uint32_t> indices;
-    float low = 0, high = 0; // of its mesh's box
+    float low = 0, high = 0; // of its finest mesh's box
     float radius = 0;        // of what it covers (FarShape::radius)
   };
   std::vector<Shape> shapes; // chance picks one of them

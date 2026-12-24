@@ -533,7 +533,7 @@ Resolution DLAA, ~2.3 ms at 1440p against RR's ~4.7, decisions.md) picks
 Ray Reconstruction under DLSS, an A/B
 (preset F, `kRayReconstructionPreset` in dlss.cpp; falls back to Super
 Resolution DLAA with `DLSS Ray Reconstruction unavailable; using Super
-Resolution`). `--dlss-mode dlaa|quality|balanced|performance` (default
+Resolution`); `--rr-preset D|E|F` picks another one. `--dlss-mode dlaa|quality|balanced|performance` (default
 dlaa) and `--dlss-preset E|F|J|K|L|M` (Super
 Resolution only; default: M for DLAA, Quality and Balanced, NGX's own
 for Performance, `defaultPreset` in dlss.cpp; A/B override) set DLSS. `--render-scale S` (0 < S <= 1, default 1) renders the scene
