@@ -67,6 +67,19 @@ vec4 sampleCatmullRom(vec2 uv, vec2 texSize) {
     return result;
 }
 
+// Distances are averaged as the haze before them grows, which is no longer by much far away:
+// a pixel half of a near cloud and half of a far one has the haze of the two halves, not that
+// of the distance halfway, and cloud_rays.comp must not take more from it than it has.
+const float kHazeReach = 20000.0;
+
+float hazeLeft(float d) {
+    return exp(-d / kHazeReach);
+}
+
+float hazeDistance(float left) {
+    return -kHazeReach * log(max(left, 1e-12));
+}
+
 // The cloud distance of a stored depth, cut by geometry or not.
 float cloudDistance(float stored) {
     return stored < 0.0 ? -1.0 - stored : stored;
@@ -183,6 +196,7 @@ void main() {
     vec4 tent = vec4(0.0);
     float tentWeight = 0.0;
     float nearbyDepth = 0.0;
+    float nearestDepth = 1e30;
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 p = clamp(low + ivec2(x, y), ivec2(0), lowSize - 1);
@@ -200,6 +214,7 @@ void main() {
                 tent += c * w;
                 tentWeight += w;
                 nearbyDepth = max(nearbyDepth, cloudDistance(d));
+                nearestDepth = cloudDistance(d) > 0.0 ? min(nearestDepth, cloudDistance(d)) : nearestDepth;
             }
         }
     }
@@ -213,7 +228,12 @@ void main() {
     bool valid = pc.historyValid != 0u && previousClip.w > 0.0 &&
                  all(greaterThanEqual(previousUv, vec2(0.0))) &&
                  all(lessThanEqual(previousUv, vec2(1.0)));
-    vec4 depths = textureGather(historyDepth, previousUv, 0);
+    // The four around it, asked for at the corner they share: in a view that stands still
+    // previousUv lies on a texel's center, where the sampler rounds to one side and fract()
+    // to the other, and every frame took the distance of the texel next to it.
+    vec2 previousTexel = previousUv * vec2(size) - 0.5;
+    vec2 corner = (floor(previousTexel) + 1.0) / vec2(size);
+    vec4 depths = textureGather(historyDepth, corner, 0);
     if (!valid || (!cut && any(lessThan(depths, vec4(0.0))))) {
         // No history: start from the neighborhood mean, which hides most of
         // a single frame's jitter noise (a new resolution, disocclusion).
@@ -248,14 +268,22 @@ void main() {
 
     // History depth: the gathered texels weighted bilinearly and by opacity
     // (gather order: (0,1), (1,1), (1,0), (0,0)).
-    vec2 f = fract(previousUv * vec2(size) - 0.5);
-    vec4 opacities = 1.0 - textureGather(historyColor, previousUv, 3);
+    vec2 f = previousTexel - floor(previousTexel);
+    vec4 opacities = 1.0 - textureGather(historyColor, corner, 3);
     depths = vec4(cloudDistance(depths.x), cloudDistance(depths.y), cloudDistance(depths.z),
                   cloudDistance(depths.w));
     vec4 weights = vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y)) *
                    opacities * vec4(greaterThan(depths, vec4(0.0)));
     float weightSum = dot(weights, vec4(1.0));
-    float historyDistance = weightSum > 0.0 ? dot(weights, depths) / weightSum : reprojectDepth;
+    float historyDistance = weightSum > 0.0 ? hazeDistance(dot(weights, exp(-depths / kHazeReach)) / weightSum) : reprojectDepth;
+    // Held to what the rays around it see, as the color is. Left to creep there, and even
+    // blocks rest, a cloud kept for seconds the distance of one behind it, and the shadows in
+    // the haze (cloud_rays.comp) took from it the light of far more air than lies before it:
+    // dark blue bars along the horizon.
+    if (nearbyDepth > 0.0) {
+        historyDistance = mix(historyDistance, clamp(historyDistance, nearestDepth, nearbyDepth),
+                              moves ? smoothstep(1.0, 3.0, count) : 1.0);
+    }
 
     vec2 currentWeight = pc.inLayer != 0u ? kCurrentWeightInLayer : kCurrentWeight;
     float motion = length((previousUv - uv) * vec2(size));
@@ -271,7 +299,7 @@ void main() {
     float historyOpacity = (1.0 - history.a) * (1.0 - w);
     float opacity = currentOpacity + historyOpacity;
     float resolvedDistance = opacity > 1e-6
-        ? (reprojectDepth * currentOpacity + historyDistance * historyOpacity) / opacity
+        ? hazeDistance((hazeLeft(reprojectDepth) * currentOpacity + hazeLeft(historyDistance) * historyOpacity) / opacity)
         : 0.0;
     imageStore(resolvedColor, id, resolved);
     imageStore(resolvedDepth, id, vec4(cut ? -1.0 - resolvedDistance : resolvedDistance));

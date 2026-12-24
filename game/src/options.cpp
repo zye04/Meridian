@@ -12,12 +12,29 @@ namespace ctl = meridian::control;
 
 namespace {
 
-// --effects name=value,...: the effects not in the registry yet. Keys that
+// What the owner has judged in motion and approved, sky and light. It lived in a start script once,
+// and another script that didn't repeat it brought back faults long mended (2026-12-24). So
+// it is here, and flags only change it.
+meridian::Effects approvedEffects() {
+  meridian::Effects e;
+  e.cloudShadowStrength = 0.6f;
+  e.cloudFootprint = true;
+  e.cloudCells = 2;
+  e.cloudCirrusBreakup = 1.0f;
+  e.cloudCirrusVeil = 1.0f;
+  e.cloudSunMarch = true; // no contour lines in clouds towards the sun
+  e.shadeLight = true;
+  e.farMatte = true;
+  e.groundCanopy = true;
+  e.exposureShade = 1.0f;
+  return e;
+}
+
+// --effects name=value,...: changes to `e` of the effects not in the registry yet. Keys that
 // are registered settings (e.g. cloud-base-light) go to `registered`
 // instead, in order, and reach the renderer through the settings stack.
 meridian::Effects parseEffects(const std::string &text, const ctl::Registry &registry,
-                               std::vector<app::CliSetting> &registered) {
-  meridian::Effects e;
+                               std::vector<app::CliSetting> &registered, meridian::Effects e) {
   size_t begin = 0;
   while (begin < text.size()) {
     size_t end = text.find(',', begin);
@@ -76,8 +93,7 @@ meridian::Effects parseEffects(const std::string &text, const ctl::Registry &reg
   return e;
 }
 
-// --effects and the named looks replace every effect, so the registered ones
-// an earlier flag gave go too.
+// --effects and the named looks replace the registered ones an earlier flag gave.
 void dropEffectSettings(app::RunOptions &run) {
   std::erase_if(run.settings, [](const app::CliSetting &entry) {
     return entry.origin.starts_with("--effects");
@@ -106,13 +122,10 @@ void applyNamedLook(bool shadePick, MeridianOptions &options, app::RunOptions &r
                         "grades" / "clearings-shade-c12-2026-12-02.json";
   }
   options.haze = Haze::Fair;
-  meridian::Effects effects;
+  meridian::Effects effects = approvedEffects();
   if (shadePick) {
     effects.aerialDistanceScale = 0.5f;
   }
-  effects.cloudShadowStrength = 0.6f;
-  effects.cloudFootprint = true;
-  effects.shadeLight = true;
   dropEffectSettings(run);
   options.effects = effects;
   options.world.swardTint = {2.4f, 1.9f, 0.8f};
@@ -184,7 +197,7 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
     options.bloom = meridian::Bloom{args.number(), args.number()};
   } else if (arg == "--effects") {
     dropEffectSettings(run);
-    options.effects = parseEffects(args.text(), registry, run.settings);
+    options.effects = parseEffects(args.text(), registry, run.settings, options.effects.value_or(meridian::Effects{}));
   } else if (arg == "--look") {
     applyNamedLook(args.choice({"clearings", "clearings-shade"}) == 1, options, run);
   } else if (arg == "--weather") {
@@ -209,7 +222,10 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
     if (!std::filesystem::exists(*world.placePath)) {
       throw std::runtime_error("--place: there is no " + world.placePath->string());
     }
-    run.settings.push_back({"renderer.path-tracing", "on", "--place"}); // a later flag wins
+    run.settings.push_back({"renderer.path-tracing", "on", "--place"}); // later flags win, here and below
+    options.effects = approvedEffects();
+    options.haze = Haze::Fair;
+    run.shadeLight = true;
   } else if (arg == "--lone-tree") {
     const std::string path = args.text();
     const float x = args.number();

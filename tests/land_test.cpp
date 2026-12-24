@@ -383,3 +383,35 @@ TEST_CASE("land: the shaders' numbers are the CPU's") {
   CHECK(number("kNetAround") == kNetAround);
   CHECK(number("kMeanReach") == kMeanReach);
 }
+
+TEST_CASE("land: a tile that reaches over the edge of the land ends there") {
+  constexpr float kCell = 2.0f;
+  for (const bool rough : {false, true}) { // a plain grid, and a net
+    std::vector<TileCorner> corners(static_cast<size_t>(kNetCorners) * kNetCorners);
+    for (int j = 0; j < kNetCorners; ++j) {
+      for (int i = 0; i < kNetCorners; ++i) {
+        corners[static_cast<size_t>(j) * kNetCorners + static_cast<size_t>(i)] = {rough ? 3.0f * std::sin(static_cast<float>(i * 7 + j * 3)) : 0.0f, 100.0f + static_cast<float>(i), packRockNormal({0, 1, 0})};
+      }
+    }
+    TileNet net;
+    REQUIRE(net.make(corners, 100.0f, kCell));
+    const size_t before = net.indices.size();
+    net.endAt(-1000.0f, 50.0f, 30.0f, 1000.0f, kCell); // its east and its south are cut
+    CHECK(net.indices.size() < before);
+    CHECK(net.indices.size() > before / 5);
+    float east = -1e9f, south = 1e9f, area = 0.0f;
+    for (size_t t = 0; t < net.indices.size(); t += 3) {
+      const auto at = [&](size_t k) { return Vec3{net.vertices[net.indices[t + k]].x, 0.0f, net.vertices[net.indices[t + k]].z}; };
+      for (size_t k = 0; k < 3; ++k) {
+        east = std::max(east, at(k).x);
+        south = std::min(south, -at(k).z);
+      }
+      area += rough ? 0.0f : 0.5f * length(cross(at(1) - at(0), at(2) - at(0)));
+    }
+    CHECK(east == doctest::Approx(50.0f));
+    CHECK(south == doctest::Approx(30.0f));
+    if (!rough) { // all of what is left of it is covered: 50 m and its rim by 98 m and its rim
+      CHECK(area == doctest::Approx((50.0f + 8.0f) * (98.0f + 8.0f)).epsilon(0.1));
+    }
+  }
+}

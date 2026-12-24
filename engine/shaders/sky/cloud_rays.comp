@@ -79,8 +79,11 @@ void main() {
     // As much haze as the scene's surfaces were given.
     float thickness = depth > 0.0 ? atmosphere.aerialDistanceScale : 1.0;
 
-    float jitter = fract(interleavedGradientNoise(vec2(pixel), 0u) +
-                         float(pc.scene.frameIndex % 1024u) * 0.6180339887);
+    // Without a pattern for Ray Reconstruction: in a view that turns it kept the slanted
+    // rows of the gradient noise, as fine ripples in the beams.
+    float place = pc.scene.whiteNoise != 0u ? float(pcg3d(uvec3(uvec2(pixel), 0u)).x >> 8u) * (1.0 / 16777216.0)
+                                            : interleavedGradientNoise(vec2(pixel), 0u);
+    float jitter = fract(place + float(pc.scene.frameIndex % 1024u) * 0.6180339887);
     float steps = float(pc.steps);
     vec4 through = vec4(1.0);
     vec4 lost = vec4(0.0);

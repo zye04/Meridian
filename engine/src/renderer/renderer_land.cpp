@@ -951,6 +951,11 @@ void LandStream::netWorker(const std::stop_token &stop) {
     measure(slot, grid);
     {
       slot.refused = !net.make(grid, slot.base, slot.job.cell);
+      if (!slot.refused) {
+        const Heightfield &land = r.heights();
+        const float halfX = 0.5f * land.spacing * static_cast<float>(land.width - 8), halfY = 0.5f * land.spacing * static_cast<float>(land.height - 8);
+        net.endAt(-halfX - slot.job.x, halfX - slot.job.x, -halfY - slot.job.y, halfY - slot.job.y, slot.job.cell);
+      }
       const VkDeviceSize vertexBytes = net.vertices.size() * sizeof(TileNet::Vertex), indexBytes = net.indices.size() * sizeof(uint32_t);
       slot.refused = slot.refused || vertexBytes + indexBytes > stagingPool.size / 8;
       if (r.landSettings.check) {

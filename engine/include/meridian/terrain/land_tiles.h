@@ -71,6 +71,9 @@ public:
   // Where nothing stands out, a plain grid of every second or fourth corner does: what is lost is
   // a quarter of a cell at most, two texels, and those have it (land_relief.glsl).
   bool make(std::span<const TileCorner> corners, float base, float cell);
+  // Ends it where the land ends: what lies beyond, m from the tile's place, is drawn in to there. A tile
+  // reaches as far as it is large, and beyond the last height there is only that same height again.
+  void endAt(float west, float east, float south, float north, float cell);
   std::vector<Vertex> vertices;
   std::vector<uint32_t> indices;
 

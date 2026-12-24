@@ -34,6 +34,34 @@ TileCorner LandShape::corner(float x, float z, float cell, RockFace::Memory &mem
   return corner;
 }
 
+void TileNet::endAt(float west, float east, float south, float north, float cell) {
+  const auto cellAt = [](uint32_t packed) { return static_cast<float>(packed) / 65535.0f * kCellSpan + kCellFrom; };
+  std::vector<bool> beyond(vertices.size(), false);
+  bool any = false;
+  for (size_t i = 0; i < vertices.size(); ++i) {
+    Vertex &v = vertices[i];
+    const float x = std::clamp(v.x, west, east), z = std::clamp(v.z, -north, -south); // (z runs south)
+    if (x != v.x || z != v.z) {
+      v.cell = packCell(cellAt(v.cell & 0xFFFFu) + (x - v.x) / cell) | packCell(cellAt(v.cell >> 16) - (z - v.z) / cell) << 16;
+      v.x = x;
+      v.z = z;
+      beyond[i] = any = true;
+    }
+  }
+  if (!any) {
+    return;
+  }
+  // What has no width left goes.
+  size_t kept = 0;
+  for (size_t t = 0; t < indices.size(); t += 3) {
+    if (!(beyond[indices[t]] && beyond[indices[t + 1]] && beyond[indices[t + 2]])) {
+      std::copy_n(indices.begin() + static_cast<ptrdiff_t>(t), 3, indices.begin() + static_cast<ptrdiff_t>(kept));
+      kept += 3;
+    }
+  }
+  indices.resize(kept);
+}
+
 bool TileNet::makePlain(std::span<const TileCorner> corners, float base, float cell) {
   const auto at = [&](int i, int j) -> const TileCorner & { return corners[static_cast<size_t>(j + kNetAround) * kNetCorners + static_cast<size_t>(i + kNetAround)]; };
   const auto does = [&](int step) {
