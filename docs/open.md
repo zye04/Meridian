@@ -12,8 +12,8 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - **At dusk land seems too light** beside the sky since the eye (view 1500 1190 -600, 19:36). Dullness itself: waiting for the owner's own monitor.
 - Beyond the 8 km of the map there is no land, only haze.
 - There are no trees. The real slope at spot A is about half green, most of it forest.
-- The trial spruces themselves send back about a third of what real spruce forest does (a closed stand against a meadow 0.12, by satellite 0.34 to 0.53;
-  few squares, so roughly): find the cause in the tree or in its light before they go in, not in the camera.
+- The trial spruces are as bright as they should be (measured again 24 December: a stand covering 80 % and more sends back 0.40 to 0.48 of a meadow's light, by satellite 0.34
+  to 0.53, and the exact tracer agrees with the played one within 3 %). The 0.12 noted before was a mistake: it had picked the shadows between the trees.
 - At `--fov 50` all grass was gone in one view (2636.5 1041.2 -1866.5, pitch 0.10).
 - No water: streams are dry beds.
 - No rain, snow or wet ground.
