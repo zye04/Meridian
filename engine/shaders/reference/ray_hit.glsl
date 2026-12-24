@@ -335,6 +335,9 @@ void dustOn(vec3 position, vec3 face, float cell, inout vec3 tint, inout vec3 no
 // Where on the land the last ray met it, for painting what stands there: the tile and 1, and the texel.
 uint paintTile = 0u;
 vec2 paintAt = vec2(0.0), paintSlope = vec2(0.0);
+// So far over the place the eye's ray has met, along reliefOut, is clear of the triangles, which may
+// lie texels off the relief: from there light has to start. As in reliefOpen(). m
+float paintClear = 0.0;
 
 void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     LandTile tile = pc.scene.radiance.ground.tiles[rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase];
@@ -375,6 +378,8 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     } else {
         hit.position = corner + reliefPlace(tile, at, g);
         hit.t = dot(hit.position - origin, direction);
+        float edge = min(min(at.x, at.y), min(512.0 - at.x, 512.0 - at.y));
+        paintClear = max(g.mean - at.z, 0.0) + mix(12.0, 3.0, smoothstep(6.0, 28.0, edge)) * tile.step;
     }
     paintTile = rayQueryGetIntersectionInstanceCustomIndexEXT(query, true) - kLandBase + 1u;
     paintAt = at.xy;
@@ -432,6 +437,7 @@ bool landWhole() { return pc.scene.terrain.enabled == 3u && pc.scene.radiance.la
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     skinOn = false;
     paintTile = 0u;
+    paintClear = 0.0;
     RayHit hit;
     hit.hit = false;
     hit.terrain = false;
