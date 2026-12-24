@@ -5,6 +5,7 @@
 #include <meridian/renderer/shader_reload.h>
 #include <meridian/post/grade.h>
 #include <meridian/math/mat4.h>
+#include <meridian/math/quat.h>
 #include <meridian/geometry/mesh.h>
 #include <meridian/sky/cloud_cover.h>
 #include <meridian/sky/cloud_volume.h>
@@ -473,6 +474,23 @@ public:
   // The older raster path draws the heights with continuous LOD (CDLOD), chosen on the GPU each
   // frame, shaded with the TerrainMaterial, or procedural colours until one is set.
   void setLand(std::shared_ptr<const Land> land);
+
+  // What has left the land's rule and moves by itself. `things`: all that are elsewhere than a frame
+  // ago; the rest stay where they are. `left`: squares of the land where nothing stands any more.
+  static constexpr uint32_t kMostLoose = 4096;
+  struct LooseThing {
+    uint32_t slot = 0; // under kMostLoose; its place in the traced scene
+    int32_t layer = 0; // GroundStand::layer: which kind it is
+    uint32_t shape = 0;
+    uint32_t key = 0;  // Standing::key: what it looks like hangs on it
+    float scale = 1;
+    Vec3 at; // of its shape's own zero (StandPose::foot)
+    Quat turn;
+  };
+  struct StandSquare {
+    int32_t layer = 0, i = 0, j = 0;
+  };
+  void setLoose(std::span<const LooseThing> things, std::span<const StandSquare> left);
   LandStats landStats() const;
   void setTerrainMaterial(const TerrainMaterial &material);
 

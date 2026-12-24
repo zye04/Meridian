@@ -4,6 +4,7 @@
 
 #include <chrono>
 #include <cmath>
+#include <vector>
 
 namespace meridian::app {
 
@@ -23,6 +24,11 @@ void LiveWorld::update(Camera &camera, float seconds, float realSeconds, const s
     if (walking && std::hypot(camera.position.x - left_.x, camera.position.z - left_.z) > 0.01f) {
       world_->walk().put(camera.position.x, camera.position.z);
     }
+    // Whoever flies slowly over the ground may want to push something.
+    const Vec3 at = camera.position;
+    const bool near = !walking && at.y - land_->heights().heightAt(at.x, at.z) < 20.0f && length(at - before_) < 8.0f * std::max(realSeconds, 1e-3f);
+    world_->attend(near ? std::optional(at) : std::nullopt);
+    before_ = at;
     world_->update(seconds, realSeconds, walking);
   }
   if (!walking) {
@@ -38,6 +44,27 @@ void LiveWorld::update(Camera &camera, float seconds, float realSeconds, const s
     camera.position.y = land_->heights().heightAt(camera.position.x, camera.position.z) + Walk::kEye;
   }
   left_ = camera.position;
+}
+
+void LiveWorld::show(Renderer &renderer) {
+  static_assert(World::kMostThings <= Renderer::kMostLoose);
+  if (!world_) {
+    return;
+  }
+  const World::Changes changes = world_->takeChanges();
+  if (changes.shown.empty() && changes.left.empty()) {
+    return;
+  }
+  const std::vector<GroundStand> &kinds = land_->recipe().stands;
+  std::vector<Renderer::LooseThing> things;
+  for (const World::Shown &one : changes.shown) {
+    things.push_back({one.slot, kinds[one.stone.shape.kind].layer, one.stone.shape.shape, one.stone.key, one.stone.shape.scale, toVec3(one.at), one.turn});
+  }
+  std::vector<Renderer::StandSquare> left;
+  for (const LandSquare &square : changes.left) {
+    left.push_back({square.layer, square.i, square.j});
+  }
+  renderer.setLoose(things, left);
 }
 
 } // namespace meridian::app

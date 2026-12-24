@@ -1,3 +1,4 @@
+#include "land_stands.h"
 #include "renderer_impl.h"
 #include "renderer_records.h"
 #include "pipeline_registry.h"
@@ -557,7 +558,10 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
   range.primitiveCount = placedCount + static_cast<uint32_t>(instances.size()) +
                          (plantsMoving ? kMaxPartRecords : 0u);
   range.primitiveCount += copyLandRecords(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount);
-  range.primitiveCount += recordStands(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount, landEye);
+  if (stands && landOn && landSettings.stands) {
+    range.primitiveCount += stands->recordLoose(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount, landEye);
+    range.primitiveCount += stands->record(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount, landEye);
+  }
   const VkAccelerationStructureBuildRangeInfoKHR *ranges = &range;
   {
     DriverLeakScope driverLeak;
@@ -1442,7 +1446,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->uploadInstances(cmd, frame);
     if (impl_->rayTracing) {
       if (impl_->tlas.handle == VK_NULL_HANDLE) {
-        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + impl_->mostStands);
+        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + (impl_->stands ? impl_->stands->room() : 0));
       }
       if (!impl_->landOn) { // else it is built below, once the land is there
         impl_->buildTlas(cmd, frame);

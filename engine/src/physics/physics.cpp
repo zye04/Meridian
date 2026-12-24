@@ -10,6 +10,7 @@
 #include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/BroadPhase/BroadPhaseLayer.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/RayCast.h>
 #include <Jolt/Physics/Collision/ContactListener.h>
@@ -19,6 +20,8 @@
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
+
+#include <meshoptimizer.h>
 
 #include <algorithm>
 #include <cmath>
@@ -37,22 +40,28 @@ namespace meridian {
 namespace {
 
 namespace layer {
-constexpr JPH::ObjectLayer kStill = 0, kMoving = 1;
+// The ground is there twice: as fine as it is seen for whoever walks, with few triangles for what
+// moves. A block a metre wide lies on over a hundred of the fine ones, and each costs.
+constexpr JPH::ObjectLayer kStone = 0, kFineGround = 1, kGround = 2, kMoving = 3, kWalker = 4;
+constexpr JPH::BroadPhaseLayer kStillThings(0), kMovingThings(1);
 }
 
 struct BroadLayers final : JPH::BroadPhaseLayerInterface {
   JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
-  JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer of) const override { return JPH::BroadPhaseLayer(static_cast<JPH::BroadPhaseLayer::Type>(of)); }
+  JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer of) const override { return of >= layer::kMoving ? layer::kMovingThings : layer::kStillThings; }
 #if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
   const char *GetBroadPhaseLayerName(JPH::BroadPhaseLayer) const override { return "layer"; }
 #endif
 };
 // Still things never meet each other.
 struct AgainstBroad final : JPH::ObjectVsBroadPhaseLayerFilter {
-  bool ShouldCollide(JPH::ObjectLayer a, JPH::BroadPhaseLayer b) const override { return a == layer::kMoving || b == JPH::BroadPhaseLayer(layer::kMoving); }
+  bool ShouldCollide(JPH::ObjectLayer a, JPH::BroadPhaseLayer b) const override { return a >= layer::kMoving || b == layer::kMovingThings; }
 };
 struct AgainstOther final : JPH::ObjectLayerPairFilter {
-  bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override { return a == layer::kMoving || b == layer::kMoving; }
+  bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override {
+    const JPH::ObjectLayer still = std::min(a, b), moves = std::max(a, b);
+    return moves == layer::kWalker ? still != layer::kGround : moves == layer::kMoving && still != layer::kFineGround;
+  }
 };
 
 // What the library has to say.
@@ -80,6 +89,8 @@ void startLibrary() {
     JPH::RegisterTypes();
   });
 }
+
+constexpr float kGroundOff = 0.02f; // m: how far the ground for what moves may be from the fine one
 
 JPH::Vec3 vec(Vec3 a) { return {a.x, a.y, a.z}; }
 JPH::RVec3 place(Vec3 a) { return {JPH::Real(a.x), JPH::Real(a.y), JPH::Real(a.z)}; }
@@ -117,7 +128,7 @@ JPH::ShapeRefC meshOf(const std::vector<Vec3> &places, const std::vector<uint32_
 struct Physics::Piece {
   int32_t i = 0, j = 0;
   Vec3 from;
-  JPH::ShapeRefC ground;
+  JPH::ShapeRefC fine, ground;
   struct Stone { // each a body of its own: one can go without the others
     ThingKey key;
     JPH::ShapeRefC shape;
@@ -141,7 +152,7 @@ struct Physics::Impl final : JPH::ContactListener, JPH::BodyActivationListener {
   JPH::TempAllocatorImplWithMallocFallback scratch{16u << 20};
   JPH::JobSystemThreadPool jobs{JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2 - 1, 1, 6)};
   struct Placed {
-    JPH::BodyID ground;
+    JPH::BodyID fine, ground;
     std::vector<ThingKey> stones;
   };
   std::map<std::pair<int32_t, int32_t>, Placed> pieces;
@@ -151,6 +162,12 @@ struct Physics::Impl final : JPH::ContactListener, JPH::BodyActivationListener {
   std::vector<Push> pushes;
   std::vector<uint64_t> woken;
 
+  struct AsMoving final : JPH::ObjectLayerFilter { // what is still, for what moves
+    bool ShouldCollide(JPH::ObjectLayer of) const override { return of == layer::kStone || of == layer::kGround; }
+  };
+  struct AsWalker final : JPH::ObjectLayerFilter {
+    bool ShouldCollide(JPH::ObjectLayer of) const override { return of != layer::kGround; }
+  };
   void order() {
     if (std::exchange(changed, false)) {
       system.OptimizeBroadPhase();
@@ -170,7 +187,56 @@ struct Physics::Impl final : JPH::ContactListener, JPH::BodyActivationListener {
     woken.push_back(name);
   }
   void OnBodyDeactivated(const JPH::BodyID &, uint64_t) override {}
+  // What has sunk into something at rest. A small slab under a heavy block is pressed into the ground
+  // a little at every step; with its middle under the surface nothing would hold it any more, and
+  // the shortest way out that a contact tells of is then through the bottom.
+  std::vector<JPH::BodyID> sunk;
+  static constexpr float kDeep = 0.02f; // m, what the solver itself allows
+  void sinks(const JPH::Body &a, const JPH::Body &b, const JPH::ContactManifold &where) {
+    if (where.mPenetrationDepth > kDeep && a.IsStatic() != b.IsStatic()) {
+      const std::lock_guard lock(mutex);
+      sunk.push_back(a.IsStatic() ? b.GetID() : a.GetID());
+    }
+  }
+  // The ground always wins: the middle of whatever sinks stays over the surface above or under it
+  // about as far as it is thick.
+  void liftSunk() {
+    std::sort(sunk.begin(), sunk.end());
+    sunk.erase(std::unique(sunk.begin(), sunk.end()), sunk.end());
+    JPH::BodyInterface &bodies = system.GetBodyInterface();
+    constexpr float kFromAbove = 1.0f, kBelow = 2.0f; // m
+    for (const JPH::BodyID body : sunk) {
+      const JPH::RefConst<JPH::Shape> shape = bodies.GetShape(body);
+      const JPH::RVec3 middle = bodies.GetCenterOfMassPosition(body);
+      const JPH::RRayCast ray(middle + JPH::Vec3(0.0f, kFromAbove, 0.0f), {0.0f, -kFromAbove - kBelow, 0.0f});
+      JPH::RayCastResult hit;
+      if (!system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, AsMoving())) {
+        continue;
+      }
+      const JPH::RVec3 at = ray.GetPointOnRay(hit.mFraction);
+      JPH::Vec3 out;
+      {
+        const JPH::BodyLockRead lock(system.GetBodyLockInterfaceNoLock(), hit.mBodyID);
+        out = lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, at);
+      }
+      const float thick = shape->GetInnerRadius(), over = JPH::Vec3(middle - at).Dot(out), lacks = 0.8f * thick - over;
+      if (out.GetY() <= 0.0f || lacks <= 0.0f) {
+        continue;
+      }
+      // A little at a time, but at once where it is about to be lost.
+      const float by = over < 0.3f * thick ? lacks : std::min(lacks, std::max(0.015f, 0.4f * lacks));
+      bodies.SetPosition(body, bodies.GetPosition(body) + out * by, JPH::EActivation::DontActivate);
+      const JPH::Vec3 velocity = bodies.GetLinearVelocity(body);
+      if (const float into = velocity.Dot(out); into < 0.0f) {
+        bodies.SetLinearVelocity(body, velocity - out * into);
+      }
+    }
+    sunk.clear();
+  }
+
+  void OnContactPersisted(const JPH::Body &a, const JPH::Body &b, const JPH::ContactManifold &where, JPH::ContactSettings &) override { sinks(a, b, where); }
   void OnContactAdded(const JPH::Body &a, const JPH::Body &b, const JPH::ContactManifold &where, JPH::ContactSettings &) override {
+    sinks(a, b, where);
     const bool first = a.IsStatic();
     const JPH::Body &rests = first ? a : b, &moves = first ? b : a;
     if (!rests.IsStatic() || !moves.IsDynamic() || !atRest(rests.GetUserData())) {
@@ -199,9 +265,16 @@ Physics::Physics(const std::vector<KindShape> &kinds) {
         corners.push_back(vec(p));
       }
       JPH::ConvexHullShapeSettings hull(corners, 0.0f);
-      hull.mHullTolerance = 0.01f * (shape.high - shape.low); // few faces: it is rock, not glass
-      hull.mDensity = 2600.0f;                                 // kg to the cubic metre: rock
-      stone.hull = made(hull, "a stone that moves");
+      hull.mDensity = 2600.0f; // kg to the cubic metre: rock
+      // As few corners as make a stone of it: each costs, for every pair that touches.
+      for (float off = 0.01f; off < 0.2f; off *= 1.4f) {
+        hull.mHullTolerance = off * (shape.high - shape.low);
+        hull.ClearCachedResult();
+        stone.hull = made(hull, "a stone that moves");
+        if (static_cast<const JPH::ConvexHullShape *>(stone.hull.GetPtr())->GetNumPoints() <= 32) {
+          break;
+        }
+      }
       stone.mass = stone.hull->GetMassProperties().mMass;
     }
   }
@@ -225,7 +298,11 @@ std::shared_ptr<const Physics::Piece> Physics::prepare(const GroundPiece &piece)
   out->i = piece.i;
   out->j = piece.j;
   out->from = piece.from;
-  out->ground = meshOf(piece.places, piece.indices, "a piece of the ground");
+  out->fine = meshOf(piece.places, piece.indices, "a piece of the ground");
+  // Its rim stays as it is: the next piece begins there.
+  std::vector<uint32_t> few(piece.indices.size());
+  few.resize(meshopt_simplify(few.data(), piece.indices.data(), piece.indices.size(), &piece.places[0].x, piece.places.size(), sizeof(Vec3), 0, kGroundOff, meshopt_SimplifyErrorAbsolute | meshopt_SimplifyLockBorder, nullptr));
+  out->ground = meshOf(piece.places, few, "a piece of the ground");
   for (const GroundPiece::Stone &stone : piece.stones) {
     Piece::Stone &its = out->stones.emplace_back();
     its.key = keyOf(stone.square);
@@ -239,8 +316,8 @@ std::shared_ptr<const Physics::Piece> Physics::prepare(const GroundPiece &piece)
 void Physics::add(const Piece &piece, const std::function<bool(ThingKey)> &there) {
   remove(piece.i, piece.j);
   JPH::BodyInterface &bodies = impl_->system.GetBodyInterface();
-  const auto still = [&](const JPH::Shape *shape, JPH::RVec3 at, JPH::Quat turned, uint64_t name) {
-    JPH::BodyCreationSettings settings(shape, at, turned, JPH::EMotionType::Static, layer::kStill);
+  const auto still = [&](const JPH::Shape *shape, JPH::RVec3 at, JPH::Quat turned, uint64_t name, JPH::ObjectLayer in) {
+    JPH::BodyCreationSettings settings(shape, at, turned, JPH::EMotionType::Static, in);
     settings.mFriction = 0.7f;
     settings.mUserData = name;
     const JPH::BodyID body = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
@@ -248,11 +325,12 @@ void Physics::add(const Piece &piece, const std::function<bool(ThingKey)> &there
     return body;
   };
   Impl::Placed &placed = impl_->pieces[{piece.i, piece.j}];
-  placed.ground = still(piece.ground, place(piece.from), JPH::Quat::sIdentity(), 0);
+  placed.fine = still(piece.fine, place(piece.from), JPH::Quat::sIdentity(), 0, layer::kFineGround);
+  placed.ground = still(piece.ground, place(piece.from), JPH::Quat::sIdentity(), 0, layer::kGround);
   for (const Piece::Stone &stone : piece.stones) {
     if (there(stone.key)) {
       placed.stones.push_back(stone.key);
-      impl_->still[stone.key.value] = still(stone.shape, place(stone.at), stone.turn, stone.key.value);
+      impl_->still[stone.key.value] = still(stone.shape, place(stone.at), stone.turn, stone.key.value, layer::kStone);
     }
   }
   impl_->changed = true;
@@ -266,6 +344,7 @@ void Physics::remove(int32_t i, int32_t j) {
   for (const ThingKey stone : found->second.stones) {
     removeStone(stone);
   }
+  impl_->dropBody(found->second.fine);
   impl_->dropBody(found->second.ground);
   impl_->pieces.erase(found);
   impl_->changed = true;
@@ -289,18 +368,21 @@ Physics::Body Physics::addBody(const Shape &shape, const Motion &motion, uint64_
   settings.mLinearVelocity = vec(motion.velocity);
   settings.mAngularVelocity = vec(motion.spin);
   settings.mUserData = name;
-  settings.mFriction = 0.7f;
+  settings.mFriction = 0.95f; // with the ground's: angular rock on rubble rests up to some 39 degrees, as scree does
   settings.mRestitution = 0.15f;
   settings.mAngularDamping = 0.15f; // rolls on soil, not on steel
   // The trial of 2026-12-24 lost 30 of 2,000 rolling stones through the ground without this, none with.
   settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
-  settings.mEnhancedInternalEdgeRemoval = true;
   const JPH::BodyID body = impl_->system.GetBodyInterface().CreateAndAddBody(settings, motion.awake ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
   MERIDIAN_ASSERT(!body.IsInvalid(), "no room for another body: %u are there", impl_->system.GetNumBodies());
+  impl_->sunk.push_back(body); // the land's stones lie partly in the ground
   return body.GetIndexAndSequenceNumber();
 }
 
-void Physics::removeBody(Body body) { impl_->dropBody(JPH::BodyID(body)); }
+void Physics::removeBody(Body body) {
+  std::erase(impl_->sunk, JPH::BodyID(body));
+  impl_->dropBody(JPH::BodyID(body));
+}
 
 Physics::Motion Physics::motion(Body body) const {
   const JPH::BodyID id(body);
@@ -317,6 +399,7 @@ void Physics::push(Body body, Vec3 impulse, Point at) { impl_->system.GetBodyInt
 
 void Physics::step() {
   impl_->order();
+  impl_->liftSunk(); // since the last step, and what has just come
   const JPH::EPhysicsUpdateError error = impl_->system.Update(kStep, 1, &impl_->scratch, &impl_->jobs);
   if (error != JPH::EPhysicsUpdateError::None) {
     log(LogLevel::Warning, "physics", "more meets at once than there is room for (%u): some of it passes through", static_cast<unsigned>(error));
@@ -341,7 +424,7 @@ std::optional<Physics::Hit> Physics::look(Point from, Vec3 along) const {
   impl_->order();
   const JPH::RRayCast ray(place(from), vec(along));
   JPH::RayCastResult hit;
-  if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, hit)) {
+  if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, hit, {}, Impl::AsWalker())) {
     return std::nullopt;
   }
   const JPH::RVec3 at = ray.GetPointOnRay(hit.mFraction);
@@ -363,7 +446,7 @@ std::optional<Physics::Hit> Physics::look(Point from, Vec3 along) const {
 std::optional<float> Physics::below(Vec3 from, float reach) const {
   impl_->order();
   JPH::RayCastResult hit;
-  if (!impl_->system.GetNarrowPhaseQuery().CastRay(JPH::RRayCast(place(from), {0.0f, -reach, 0.0f}), hit)) {
+  if (!impl_->system.GetNarrowPhaseQuery().CastRay(JPH::RRayCast(place(from), {0.0f, -reach, 0.0f}), hit, {}, Impl::AsWalker())) {
     return std::nullopt;
   }
   return hit.mFraction * reach;
@@ -419,7 +502,7 @@ void Walker::put(Vec3 feet) {
   impl_->world.order();
   impl_->character->SetPosition(place(feet));
   impl_->character->SetLinearVelocity(JPH::Vec3::sZero());
-  impl_->character->RefreshContacts(impl_->world.system.GetDefaultBroadPhaseLayerFilter(layer::kMoving), impl_->world.system.GetDefaultLayerFilter(layer::kMoving), {}, {}, impl_->world.scratch);
+  impl_->character->RefreshContacts(impl_->world.system.GetDefaultBroadPhaseLayerFilter(layer::kWalker), impl_->world.system.GetDefaultLayerFilter(layer::kWalker), {}, {}, impl_->world.scratch);
 }
 
 void Walker::move(Vec3 want, float jump, float seconds) {
@@ -448,7 +531,7 @@ void Walker::move(Vec3 want, float jump, float seconds) {
   if (jump > 0.0f) {
     how.mStickToFloorStepDown = JPH::Vec3::sZero();
   }
-  who.ExtendedUpdate(seconds, gravity, how, world.system.GetDefaultBroadPhaseLayerFilter(layer::kMoving), world.system.GetDefaultLayerFilter(layer::kMoving), {}, {}, world.scratch);
+  who.ExtendedUpdate(seconds, gravity, how, world.system.GetDefaultBroadPhaseLayerFilter(layer::kWalker), world.system.GetDefaultLayerFilter(layer::kWalker), {}, {}, world.scratch);
 }
 
 Vec3 Walker::feet() const {

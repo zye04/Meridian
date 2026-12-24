@@ -10,6 +10,7 @@ namespace meridian {
 namespace {
 
 constexpr float kStoneReach = 3.0f;    // of the ground around a moving stone, beyond its own size, m
+constexpr float kAttended = 30.0f;     // and where somebody looks on, m
 constexpr float kAhead = 0.6f;         // and as far as it gets in so many seconds
 constexpr float kWakes = 0.35f;        // a blow that would give a stone at rest so many m/s sets it loose
 constexpr float kPassedOn = 0.8f;      // so much of the blow goes on with it
@@ -42,8 +43,14 @@ Entity World::wake(ThingKey stone) {
   if (!of) {
     return {};
   }
+  if (slots_ >= kMostThings) {
+    if (!std::exchange(full_, true)) {
+      log(LogLevel::Warning, "world", "%u stones have been moved: no more can be", kMostThings);
+    }
+    return {};
+  }
   const Entity thing = things_.create(stone);
-  things_.add(thing, StoneOf{{static_cast<uint32_t>(kind->second), of->shape, of->pose.scale}, of->one.own()});
+  things_.add(thing, StoneOf{{static_cast<uint32_t>(kind->second), of->shape, of->pose.scale}, of->one.key});
   const Pose &pose = things_.add(thing, Pose{Point(of->pose.foot), of->pose.turn()});
   things_.add(thing, Drawn{slots_++});
   ground_.physics().removeStone(stone);
@@ -125,6 +132,9 @@ void World::step() {
     const bool moves = push.walked ? length(push.impulse) / Physics::kStep > kFriction * 9.81f * mass : length(push.impulse) > kWakes * mass;
     if (moves) {
       const Entity thing = wake(push.stone);
+      if (!things_.alive(thing)) {
+        break; // there are as many as there may be
+      }
       physics.push(things_.get<InPhysics>(thing).body, push.impulse * (push.walked ? 1.0f : kPassedOn), push.at);
       ++woken;
     }
@@ -167,6 +177,9 @@ void World::frame(float seconds, float realSeconds, const std::optional<Walking>
   std::vector<KeptGround::Centre> centres;
   if (walking) {
     centres.push_back(walk_.centre(walking->want));
+  }
+  if (attended_) {
+    centres.push_back({*attended_, kAttended, *attended_});
   }
   things_.each<Pose, PoseBefore, InPhysics, StoneOf>([&](Entity, const Pose &pose, PoseBefore &, const InPhysics &in, const StoneOf &stone) {
     const Vec3 at = toVec3(pose.at), way = physics.motion(in.body).velocity * kAhead;

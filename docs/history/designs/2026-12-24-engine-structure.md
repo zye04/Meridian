@@ -84,6 +84,10 @@ Each ends in something to look at. A step that only moves code must leave the tr
   out. Where it is plain its net is 648 triangles for 8 m.
 - **Jolt needs what its defaults lack**: moving stones and trunks swept, two sub-steps while a tree falls. To be set by the
   kind of thing when things begin to move (stage 3).
+- **Two grounds for physics**: as fine as it is seen for whoever walks, and with as few triangles as keep it true to 2 cm for
+  what moves. On the fine one a moving block cost 40 microseconds a step.
+- **The ground always wins**: a small slab under a heavy block is pressed through it, whatever the solver's settings; its
+  middle is kept over the surface (`liftSunk()`).
 - **Settling a cell's stones takes 7 to 17 s** and is the same alone and in a full cook only if strips along the borders are
   settled first. Stage 2d, cooked, never in the game.
 - **Settled stones and "a cell cooked alone is the same to the byte" contradict each other**: a stone rests on its neighbour,
@@ -111,15 +115,16 @@ Kept up to date with every step.
 | 2b, first part: places, kinds and rocks as text in the repository (`content/`, `terrain/place.h`), `--place`, permanent layer numbers | in | scene the same to the last bit; with the list shuffled and a new kind in its middle, all 270,000 things in four views stand as before |
 | 2b, second part: the processor knows what stands where and how (`terrain/stands.h`), without a renderer | in | thing by thing against the traced scene (`meridian-cook --check-stands`): all solid stones there, 0.0 to 0.13 mm off in the middle, 8.5 mm at most; of all else one river cobble in four views differs |
 | 2c, the part no library decides: the ground to stand on and its solid stones, in pieces of 8 m (`terrain/solid_ground.h`) | in | 7 to 15 ms a piece on one thread, 44 at most; within 2 cm of the finest ground in 99 of 100 places, 6 cm between broken rock (`ground_for_physics.md` in the research notes) |
+| 3, second part: what moves is drawn, with where it was a frame ago (`renderer_loose.cpp`); `E` or `push` in the game | in | with nothing moved the scene is the same to the last bit; the moment a stone comes loose can't be seen, no trail behind it (film `push-a`). 455 stones loose at once: 0.3 to 0.9 ms a frame on the main thread, 2.4 at most, and none falls through |
 | Libraries, by trial (`library_trials.md` in the research notes) | decided, the owner may object | **ECS: our own store**: 0.24 ms a frame against EnTT's 0.36, 0.3 s to compile a file against 3.2; EnTT stays as the partner it is tested against. **Physics: Jolt**, narrowly: Box3D is better at falling trunks, but has no finished walker and calls itself alpha |
-| 2c: physics (`physics/physics.h`, Jolt known to `physics.cpp` alone) and one who walks (`physics/walk.h`, `F` in the game) | in | 48 walkers, 1.65 km through meadow, cliff foot, ledges, river and scree: none fell through, none stuck; 5 to 24 microseconds a frame in the middle, 0.9 ms at most. In the game, two runs each by turns: walking costs nothing that shows, running 0.4 ms (10.56 instead of 10.15), in the making of new land; the cause is open |
-| 3, first part: the ECS (`world/store.h`), permanent keys (`world/key.h`), stones that wake, roll, strike others and rest (`world/world.h`) | in, not drawn yet | the store against a plain list through 200,000 random changes; 0.259 ms in the trial's frame with its checks always on (EnTT 0.36); a woken stone lies where the land had it, to 1 mm; the same pushes twice give the same world to the last bit |
+| 2c: physics (`physics/physics.h`, Jolt known to `physics.cpp` alone) and one who walks (`physics/walk.h`, `F` in the game) | in | 48 walkers, 1.65 km through meadow, cliff foot, ledges, river and scree: none fell through, none stuck; 5 to 24 microseconds a frame in the middle, 0.9 ms at most. In the game walking costs nothing that shows: runs differ by 0.3 ms among themselves, whether somebody walks or not |
+| 3, first part: the ECS (`world/store.h`), permanent keys (`world/key.h`), stones that wake, roll, strike others and rest (`world/world.h`) | in | the store against a plain list through 200,000 random changes; 0.259 ms in the trial's frame with its checks always on (EnTT 0.36); a woken stone lies where the land had it, to 1 mm; the same pushes twice give the same world to the last bit |
 | Denoiser's preset E, DLSS Balanced | measured, the owner's choice | E: grass standing in the wind flickers 0.20 instead of 0.44 (twice each), 0.17 ms dearer, not yet looked at for smearing. Balanced: 8.4 to 9.4 ms instead of 10.5 to 11.8 on the meadow route, one run |
 
 | The renderer's two numbers, which may only fall | before | now |
 |---|---|---|
-| Struct `Renderer::Impl`, lines | 1,139 | 1,134 |
+| Struct `Renderer::Impl`, lines | 1,139 | 1,123 |
 | `Renderer::draw`, lines | 1,518 | 1,515 |
 
-Owners that have left the struct: the memory book, the scene dump, the raster path's lists (`raster_lists.h`: what is only the
+Owners that have left the struct: what stands on the land and what has left it (`land_stands.h`), the memory book, the scene dump, the raster path's lists (`raster_lists.h`: what is only the
 raster path's gathers there), the land's data.

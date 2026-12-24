@@ -170,6 +170,7 @@ public:
 
   int run();
 
+  World *world() override { return live_ ? live_->world() : nullptr; }
   void requestRestart() override {
     restart_ = restartArguments(launch_.words, settings, camera);
     window.close(); // the loop ends, everything shuts down, runApp restarts
@@ -214,6 +215,7 @@ private:
   std::map<Key, bool> keyWasDown_;
   std::unique_ptr<LiveWorld> live_;               // none where there is no land
   std::optional<World::Walking> onFoot_; // this frame
+  size_t ranAt_ = 0;                     // of RunOptions::runAt
   // The latest frames' passes, for printStats: some take turns over the frames.
   std::deque<std::vector<PassTime>> latestPasses_;
 
@@ -507,6 +509,9 @@ void Runner::handleInput(float deltaSeconds) {
   if (pressed(Key::F) && flying) {
     walking = !walking;
   }
+  if (pressed(Key::E) && flying) {
+    commands.run("push");
+  }
   if (hotkey(Key::F5)) {
     const DebugView next =
         DebugView((uint32_t(renderer.debugView()) + 1) % uint32_t(DebugView::Count));
@@ -735,6 +740,11 @@ int Runner::run() {
       camera.yaw = pose.yaw;
       camera.pitch = pose.pitch;
     }
+    const float runSeconds = !benchmark() ? static_cast<float>(totalFrames_) * kScriptedStep : perf_.recording() ? std::chrono::duration<float>(now - benchmarkStart_).count() : -1.0f;
+    for (; ranAt_ < options.runAt.size() && runSeconds >= options.runAt[ranAt_].first; ++ranAt_) {
+      const auto result = commands.run(options.runAt[ranAt_].second);
+      std::printf("%.2f s: %s: %s\n", static_cast<double>(runSeconds), options.runAt[ranAt_].second.c_str(), result.message.c_str());
+    }
     ++totalFrames_;
     const int runFrame = totalFrames_ - viewStart_;
     scriptMotion(*run_,
@@ -761,6 +771,7 @@ int Runner::run() {
     }
     if (live_) {
       live_->update(camera, clock.frozen ? 0.0f : frameSeconds * clock.scale, interactive || benchmark() ? deltaSeconds : frameSeconds, onFoot_);
+      live_->show(renderer);
     }
     game.update(*this);
     int width = 0, height = 0;

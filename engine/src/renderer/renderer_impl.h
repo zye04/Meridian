@@ -1119,14 +1119,8 @@ struct Renderer::Impl {
   void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera, float sunHigh);
   uint32_t copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind);
   VkDeviceAddress landMake() const;
-  // What stands on it (renderer_stands.cpp).
+  // What stands on it, and what has left it (land_stands.h).
   std::shared_ptr<struct LandStands> stands;
-  uint32_t standCount = 0; // two frames ago
-  uint32_t mostStands = 0; // as many as the GPU's memory has room for
-  float standsFit = 1.0f;  // how far they are seen, times what is asked for, as room and time allow
-  float standsSeen() const; // so many times its extent away a thing is there
-  void fitStands();
-  float standsMs = 0.0f;   // what the traced scene takes to put together, lately
   // Opacity micromaps (renderer_micromap.cpp), where the GPU has them.
   bool micromaps = false;
   VkPipelineLayout micromapLayout = VK_NULL_HANDLE;
@@ -1134,12 +1128,6 @@ struct Renderer::Impl {
   bool attachMicromap(uint32_t meshIndex, VkAccelerationStructureTrianglesOpacityMicromapEXT &link);
   void destroyMicromaps();
   float plantsSway() const { return plantsMove ? plantWind : 0.0f; }
-  VkDeviceAddress standTints() const;
-  VkDeviceAddress standShapes() const;
-  VkDeviceAddress standFars() const;
-  VkDeviceAddress standGusts() const;
-  std::pair<VkDeviceAddress, uint32_t> standKinds() const;
-  uint32_t recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye);
   VkDeviceAddress structureAddress(VkAccelerationStructureKHR handle) const;
   uint32_t rockMaterial = 0; // plain; the land's tiles colour it; 0: not made yet
   std::vector<VkAccelerationStructureKHR> partBlas;

@@ -896,7 +896,7 @@ void findTuft(RayHit hit) {
     }
     Stands kinds = Stands(land.kinds);
     uint k = (hit.part & 0xFFFFu) - 1u;
-    if (kinds.v[k].blade <= 0.0) {
+    if (k == kLoosePart - 1u || kinds.v[k].blade <= 0.0) {
         return;
     }
     tuft.far = farOf(kinds.v[k].far);

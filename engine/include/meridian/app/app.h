@@ -10,6 +10,7 @@
 #include <meridian/control/settings.h>
 #include <meridian/core/window.h>
 #include <meridian/renderer/renderer.h>
+#include <meridian/world/world.h>
 
 #include <filesystem>
 #include <functional>
@@ -56,6 +57,8 @@ public:
   void requestReport() { reportRequested_ = true; }
   // Shuts down and starts again with every live edit and staged setting.
   virtual void requestRestart() = 0;
+  // What moves in the place; none where nothing can, or until it is made.
+  virtual World *world() = 0;
   // Compiles and swaps in every changed shader (interactive runs do it on
   // each save); the result goes to the log a moment later.
   virtual void reloadShaders() = 0;

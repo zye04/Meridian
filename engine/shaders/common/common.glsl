@@ -886,6 +886,19 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     uvec2 wearHeights; // GroundTexels: the rock's scan again, with its heights
     uvec2 gusts;       // Gusts (stand_wind.glsl)
 };
+// What has left the land and moves by itself, by its place in the traced scene (renderer_loose.cpp).
+struct LooseThing {
+    vec4 now[3], before[3]; // from its own space to the world's, seen from the eye; this frame and the one before
+    float soil;             // how much of what lay on it is left
+    float pad[3];
+};
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LooseThings {
+    uint first, count; // its records in the traced scene
+    uint pad[2];
+    LooseThing v[];
+};
+// RayHit.part of one: this in its lower half, its place in the upper.
+const uint kLoosePart = 0xFFFFu;
 struct RadianceCache {
     RadianceKeys keys;
     RadianceSums sums;
@@ -895,7 +908,7 @@ struct RadianceCache {
     PathRayBuffer rays;
     LandTiles ground;    // the land near the eye, tile by tile
     LandLook land;       // 0: none
-    uvec2 spare;
+    LooseThings loose;   // 0: nothing has left the land
 };
 
 layout(buffer_reference, std430) readonly buffer SceneBuffer {

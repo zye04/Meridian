@@ -58,8 +58,9 @@ public:
   // Throws what making something threw.
   Change follow(std::span<const Centre> centres) {
     Change change;
+    const std::vector<Square> wanted = around(centres, 0.0f), kept = around(centres, wide_);
     std::erase_if(held_, [&](Square s) {
-      const bool left = beyond(s, centres) > wide_;
+      const bool left = !std::ranges::binary_search(kept, s);
       if (left) {
         change.gone.push_back(s);
       }
@@ -69,7 +70,7 @@ public:
     if (failure_) {
       std::rethrow_exception(failure_);
     }
-    want(centres);
+    want(centres, wanted, kept);
     for (auto &[square, thing] : ready_) {
       held_.insert(square);
       change.come.emplace_back(square, std::move(thing));
@@ -79,18 +80,16 @@ public:
   }
   // Whether everything within `near` metres has been handed over.
   bool ready(Vec3 at, float near) const {
-    return std::ranges::all_of(within(at, near), [&](Square s) { return held_.contains(s); });
+    bool all = true;
+    within(at, near, [&](Square s) { all = all && held_.contains(s); });
+    return all;
   }
   // Waits until everything that is wanted is made: at the start, and after a jump. The next follow()
   // hands it over.
   void wait(std::span<const Centre> centres) {
+    const std::vector<Square> all = around(centres, 0.0f), kept = around(centres, wide_);
     std::unique_lock lock(mutex_);
-    want(centres);
-    std::vector<Square> all;
-    for (const Centre &c : centres) {
-      const std::vector<Square> its = within(c.at, c.reach);
-      all.insert(all.end(), its.begin(), its.end());
-    }
+    want(centres, all, kept);
     made_.wait(lock, [&] { return failure_ || std::ranges::all_of(all, [&](Square s) { return held_.contains(s) || ready_.contains(s); }); });
     if (failure_) {
       std::rethrow_exception(failure_);
@@ -102,36 +101,39 @@ private:
     const float west = static_cast<float>(square.first) * wide_, north = static_cast<float>(square.second) * wide_;
     return std::hypot(std::max({west - at.x, at.x - west - wide_, 0.0f}), std::max({north - at.z, at.z - north - wide_, 0.0f}));
   }
-  float beyond(Square square, std::span<const Centre> centres) const { // how far outside of what is wanted, m
-    float least = 1e30f;
-    for (const Centre &c : centres) {
-      least = std::min(least, away(square, c.at) - c.reach);
-    }
-    return least;
-  }
-  std::vector<Square> within(Vec3 at, float reach) const {
-    std::vector<Square> out;
+  template <typename F>
+  void within(Vec3 at, float reach, F &&f) const {
     const auto square = [&](float along) { return static_cast<int32_t>(std::floor(along / wide_)); };
-    for (int32_t j = square(at.z - reach); j <= square(at.z + reach); ++j) {
-      for (int32_t i = square(at.x - reach); i <= square(at.x + reach); ++i) {
+    for (int32_t i = square(at.x - reach); i <= square(at.x + reach); ++i) {
+      for (int32_t j = square(at.z - reach); j <= square(at.z + reach); ++j) {
         if (away({i, j}, at) <= reach) {
-          out.emplace_back(i, j);
+          f(Square{i, j});
         }
       }
     }
+  }
+  // All squares that any of them wants, `more` metres further out: in order, each once. (Hundreds of
+  // stones may move at a time, most of them over the same ground.)
+  std::vector<Square> around(std::span<const Centre> centres, float more) const {
+    std::vector<Square> out;
+    for (const Centre &c : centres) {
+      within(c.at, c.reach + more, [&](Square s) { out.push_back(s); });
+    }
+    std::ranges::sort(out);
+    out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;
   }
-  void want(std::span<const Centre> centres) { // mutex_ held
+  void want(std::span<const Centre> centres, const std::vector<Square> &wanted, const std::vector<Square> &kept) { // mutex_ held
     ahead_.clear();
-    std::erase_if(wanted_, [&](Square s) { return beyond(s, centres) > wide_; });
-    std::erase_if(ready_, [&](const auto &thing) { return beyond(thing.first, centres) > wide_; });
-    bool any = false;
     for (const Centre &c : centres) {
       ahead_.push_back(c.ahead);
-      for (const Square s : within(c.at, c.reach)) {
-        if (!held_.contains(s) && !begun_.contains(s) && !ready_.contains(s)) {
-          any = wanted_.insert(s).second || any;
-        }
+    }
+    std::erase_if(wanted_, [&](Square s) { return !std::ranges::binary_search(kept, s); });
+    std::erase_if(ready_, [&](const auto &thing) { return !std::ranges::binary_search(kept, thing.first); });
+    bool any = false;
+    for (const Square &s : wanted) {
+      if (!held_.contains(s) && !begun_.contains(s) && !ready_.contains(s)) {
+        any = wanted_.insert(s).second || any;
       }
     }
     if (any) {

@@ -2,8 +2,8 @@
 // frame land_stands.comp goes through the squares around the eye and writes a record for the
 // traced scene for each thing it finds there. Large things are seen from afar and small ones
 // from near, so that there are about as many everywhere.
+#include "land_stands.h"
 #include "pipeline_registry.h"
-#include "renderer_impl.h"
 #include "vulkan_util.h"
 
 #include <meridian/geometry/far_shape.h>
@@ -21,24 +21,14 @@
 
 namespace meridian {
 
-struct LandStands {
-  explicit LandStands(Renderer::Impl &renderer) : r(renderer) {}
-  ~LandStands();
-
-  Renderer::Impl &r;
-  std::vector<GroundStand> kinds;
-  std::vector<float> extents; // of each kind, m at size 1
-  Buffer stands, meshes, tints, fars, counter, gusts;
-  std::array<Buffer, kFramesInFlight> counted;
-  std::array<bool, kFramesInFlight> used{};
-  uint32_t lately = 0; // the most there were in the last second or so
-  VkPipelineLayout layout = VK_NULL_HANDLE;
-  VkPipeline place = VK_NULL_HANDLE, blow = VK_NULL_HANDLE;
-};
-
 LandStands::~LandStands() {
   for (Buffer *buffer : {&stands, &meshes, &tints, &fars, &counter, &gusts, &counted[0], &counted[1]}) {
     r.destroyBuffer(*buffer);
+  }
+  for (LooseFrame &frame : looseFrames) {
+    for (Buffer *buffer : {&frame.things, &frame.records, &frame.left}) {
+      r.destroyBuffer(*buffer);
+    }
   }
   if (layout != VK_NULL_HANDLE) {
     destroyPipeline(r.device.device, place);
@@ -299,43 +289,38 @@ void Renderer::makeStands(const Land &land) {
   for (uint32_t heap = 0; heap < memory.memoryHeapCount; ++heap) {
     size = (memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 ? std::max(size, memory.memoryHeaps[heap].size) : size;
   }
-  r.mostStands = size >= VkDeviceSize{11} << 30 ? 1u << 19 : size >= VkDeviceSize{5} << 30 ? 1u << 18 : 1u << 17;
-  std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", stands.size(), meshes.size());
+  made->most = size >= VkDeviceSize{11} << 30 ? 1u << 19 : size >= VkDeviceSize{5} << 30 ? 1u << 18 : 1u << 17;
+  made->table = std::move(stands);
+  made->shapes = std::move(meshes);
+  made->makeLooseFrames();
+  std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", made->table.size(), made->shapes.size());
   r.stands = std::move(made);
-}
-
-VkDeviceAddress Renderer::Impl::standTints() const { return stands ? stands->tints.address : 0; }
-VkDeviceAddress Renderer::Impl::standShapes() const { return stands ? stands->meshes.address : 0; }
-VkDeviceAddress Renderer::Impl::standFars() const { return stands ? stands->fars.address : 0; }
-VkDeviceAddress Renderer::Impl::standGusts() const { return stands ? stands->gusts.address : 0; }
-std::pair<VkDeviceAddress, uint32_t> Renderer::Impl::standKinds() const {
-  return stands ? std::pair{stands->stands.address, static_cast<uint32_t>(stands->kinds.size())} : std::pair{VkDeviceAddress{0}, 0u};
 }
 
 // Things are there until they are a few pixels large; beyond, they are painted on the land
 // (stand_place.glsl), which can't be told apart there. Only where there is no room for so many, or
 // the traced scene takes too long to put together, are they painted from nearer on. (Not to hold a
 // frame rate: painted ones cost as much time as real ones, and the place where they change shows.)
-void Renderer::Impl::fitStands() {
-  for (uint32_t i = 0; i < passTimeCount; ++i) {
-    if (std::strcmp(passTimes[i].name, "upload + tlas") == 0 && passTimes[i].ms > 0.0f) {
-      standsMs = standsMs > 0.0f ? std::lerp(standsMs, passTimes[i].ms, 0.05f) : passTimes[i].ms;
+void LandStands::refit() {
+  for (uint32_t i = 0; i < r.passTimeCount; ++i) {
+    if (std::strcmp(r.passTimes[i].name, "upload + tlas") == 0 && r.passTimes[i].ms > 0.0f) {
+      ms = ms > 0.0f ? std::lerp(ms, r.passTimes[i].ms, 0.05f) : r.passTimes[i].ms;
     }
   }
-  const float most = landSettings.standsMs;
-  if (standCount > mostStands / 100 * 94) {
-    standsFit *= std::max(std::sqrt(0.90f * static_cast<float>(mostStands) / static_cast<float>(standCount)), 0.7f);
-  } else if (most > 0.0f && standsMs > most) {
-    standsFit *= 0.997f;
-  } else if (standCount < mostStands / 100 * 80 && (most <= 0.0f || standsMs < 0.8f * most)) {
-    standsFit *= 1.003f;
+  const float mostMs = r.landSettings.standsMs;
+  if (count > most / 100 * 94) {
+    fit *= std::max(std::sqrt(0.90f * static_cast<float>(most) / static_cast<float>(count)), 0.7f);
+  } else if (mostMs > 0.0f && ms > mostMs) {
+    fit *= 0.997f;
+  } else if (count < most / 100 * 80 && (mostMs <= 0.0f || ms < 0.8f * mostMs)) {
+    fit *= 1.003f;
   }
-  standsFit = std::clamp(standsFit, 0.1f, 1.0f);
+  fit = std::clamp(fit, 0.1f, 1.0f);
 }
 
-float Renderer::Impl::standsSeen() const {
+float LandStands::seen() const {
   constexpr float kPixels = 5.0f; // of the finished picture, in its middle. Painted from there on, no patch of it changes by more than 1.5 of 255
-  return landSettings.standsSeen * standsFit / (kPixels * landView.pixel);
+  return r.landSettings.standsSeen * fit / (kPixels * r.landView.pixel);
 }
 
 // What the camera sees, for land_stands.comp.
@@ -363,70 +348,67 @@ void Renderer::Impl::LandView::look(const Camera &camera, float aspect, float he
 }
 
 // Into the traced scene's records from `behind` on; how many of them to read.
-uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye) {
-  standCount = 0;
-  if (!stands || !landOn || !landSettings.stands) {
-    return 0;
-  }
-  LandStands &s = *stands;
+uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind, Vec3 eye) {
+  count = 0;
   // About as many as in this slot's last frame; the rest of the room stays empty.
-  uint32_t most = mostStands;
-  if (s.used[frameSlot]) {
-    check(vmaInvalidateAllocation(allocator, s.counted[frameSlot].allocation, 0, VK_WHOLE_SIZE), "vmaInvalidateAllocation");
-    const uint32_t last = *static_cast<const uint32_t *>(s.counted[frameSlot].mapped);
-    standCount = std::min(last, mostStands);
+  uint32_t read = most;
+  if (used[frameSlot]) {
+    check(vmaInvalidateAllocation(r.allocator, counted[frameSlot].allocation, 0, VK_WHOLE_SIZE), "vmaInvalidateAllocation");
+    const uint32_t last = *static_cast<const uint32_t *>(counted[frameSlot].mapped);
+    count = std::min(last, most);
     // Turning brings many into view at once.
-    s.lately = std::max(last, s.lately - s.lately / 64);
-    most = std::min(mostStands, s.lately + s.lately / 4 + 32768);
+    lately = std::max(last, lately - lately / 64);
+    read = std::min(most, lately + lately / 4 + 32768);
   }
-  s.used[frameSlot] = true;
-  fitStands();
+  used[frameSlot] = true;
+  refit();
   constexpr float kPlantsNear = 14.0f; // kPlantsBounce, stand_place.glsl
   constexpr VkDeviceSize kRecord = sizeof(VkAccelerationStructureInstanceKHR);
-  vkCmdFillBuffer(cmd, tlasRecords.buffer, behind * kRecord, most * kRecord, 0);
+  vkCmdFillBuffer(cmd, r.tlasRecords.buffer, behind * kRecord, read * kRecord, 0);
   GpuStandView view;
-  view.shadow = landView.shadow;
-  std::memcpy(view.sides, landView.sides.data(), sizeof(view.sides));
-  vkCmdUpdateBuffer(cmd, s.counter.buffer, 0, sizeof(view), &view);
+  view.shadow = r.landView.shadow;
+  view.left = leftSquares(frameSlot);
+  std::memcpy(view.sides, r.landView.sides.data(), sizeof(view.sides));
+  vkCmdUpdateBuffer(cmd, counter.buffer, 0, sizeof(view), &view);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  const uint32_t turn = static_cast<uint32_t>((frameNumber - cutFrame) & 1); // as scene.frameIndex goes
-  if (plantsSway() > 0.0f) {
-    GpuGustPush blow;
-    blow.wind = wind;
-    blow.gusts = s.gusts.address;
-    blow.eye[0] = eye.x;
-    blow.eye[1] = eye.z;
-    blow.turn = turn;
-    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.blow);
-    vkCmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(blow), &blow);
+  const uint32_t turn = static_cast<uint32_t>((r.frameNumber - r.cutFrame) & 1); // as scene.frameIndex goes
+  if (r.plantsSway() > 0.0f) {
+    GpuGustPush push;
+    push.wind = r.wind;
+    push.gusts = gusts.address;
+    push.eye[0] = eye.x;
+    push.eye[1] = eye.z;
+    push.turn = turn;
+    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, blow);
+    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, kGustCells / 8, kGustCells / 8, 1);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
   }
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.place);
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, s.layout, 0, 1, &materialSet, 0, nullptr);
-  for (size_t i = 0; i < s.kinds.size(); ++i) {
-    const GroundStand &kind = s.kinds[i];
-    const float large = s.extents[i] * kind.size[1], reach = large * standsSeen();
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, place);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &r.materialSet, 0, nullptr);
+  for (size_t i = 0; i < kinds.size(); ++i) {
+    const GroundStand &kind = kinds[i];
+    const float large = extents[i] * kind.size[1], reach = large * seen();
     // The squares around the eye, and those in view as far as the thing is there.
-    const float near = std::min(kPlantsNear + 21.0f * large, reach), beside = large * (1.5f + landView.shadow);
+    const float near = std::min(kPlantsNear + 21.0f * large, reach), beside = large * (1.5f + r.landView.shadow);
     std::array<float, 4> box{eye.x - near, eye.z - near, eye.x + near, eye.z + near};
-    for (const auto &[x, z] : landView.around) {
+    for (const auto &[x, z] : r.landView.around) {
       box = {std::min(box[0], eye.x + x * reach * 1.02f - beside), std::min(box[1], eye.z + z * reach * 1.02f - beside),
              std::max(box[2], eye.x + x * reach * 1.02f + beside), std::max(box[3], eye.z + z * reach * 1.02f + beside)};
     }
     GpuStandPush push;
-    push.make = landMake();
-    push.stands = s.stands.address;
-    push.meshes = s.meshes.address;
-    push.records = tlasRecords.address + behind * kRecord;
-    push.counter = s.counter.address;
-    push.seen = standsSeen();
-    push.sway = plantsSway();
-    push.gusts = s.gusts.address;
+    push.make = r.landMake();
+    push.stands = stands.address;
+    push.meshes = meshes.address;
+    push.records = r.tlasRecords.address + behind * kRecord;
+    push.counter = counter.address;
+    push.seen = seen();
+    push.sway = r.plantsSway();
+    push.gusts = gusts.address;
     push.turn = turn;
-    push.time = wind.time;
+    push.time = r.wind.time;
     push.eye[0] = eye.x;
     push.eye[1] = eye.y;
     push.eye[2] = eye.z;
@@ -435,17 +417,17 @@ uint32_t Renderer::Impl::recordStands(VkCommandBuffer cmd, uint32_t frameSlot, u
     push.from[1] = static_cast<int32_t>(std::floor(box[1] / kind.every));
     const uint32_t across = std::min(static_cast<uint32_t>((box[2] - box[0]) / kind.every) + 2, 4096u), along = std::min(static_cast<uint32_t>((box[3] - box[1]) / kind.every) + 2, 4096u);
     push.stand |= across << 16;
-    push.pixel = landView.sidePixel;
-    push.most = most;
-    vkCmdPushConstants(cmd, s.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    push.pixel = r.landView.sidePixel;
+    push.most = read;
+    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, (across + 7) / 8, (along + 7) / 8, 1);
   }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
   const VkBufferCopy copy{0, 0, 16};
-  vkCmdCopyBuffer(cmd, s.counter.buffer, s.counted[frameSlot].buffer, 1, &copy);
+  vkCmdCopyBuffer(cmd, counter.buffer, counted[frameSlot].buffer, 1, &copy);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
-  return most;
+  return read;
 }
 
 } // namespace meridian

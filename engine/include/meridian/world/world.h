@@ -18,7 +18,7 @@ namespace meridian {
 // ---- Components ----
 struct StoneOf { // which stone of the land's this is
   Physics::Shape shape;
-  uint32_t own = 0; // Standing::own(): its shade hangs on it
+  uint32_t key = 0; // Standing::key: what it looks like hangs on it
 };
 struct Pose { // of its shape's own zero
   Point at;
@@ -40,6 +40,7 @@ struct Drawn {
 
 class World {
 public:
+  static constexpr uint32_t kMostThings = 4096; // at once: what has been moved, too
   using Things = Store<StoneOf, Pose, PoseBefore, InPhysics, WaitsForGround, Drawn>;
 
   World(std::shared_ptr<const Land> land, std::shared_ptr<const SolidGround> ground);
@@ -52,6 +53,8 @@ public:
   void update(float seconds, float realSeconds, const std::optional<Walking> &walking);
   // As update(), but waits for the ground: for tests and tools.
   void updateAndWait(float seconds, const std::optional<Walking> &walking);
+  // Keeps the ground solid around a place where somebody looks on: what is there can be pushed.
+  void attend(std::optional<Vec3> at) { attended_ = at; }
 
   Walk &walk() { return walk_; }
   // Pushes what is seen from `from`, as far as `along` is long; false if that is nothing that can move.
@@ -90,6 +93,8 @@ private:
   std::unordered_map<int32_t, size_t> kindOf_; // by layer
   std::vector<LandSquare> left_;               // since takeChanges()
   uint32_t slots_ = 0;
+  std::optional<Vec3> attended_;
+  bool full_ = false; // and has said so
   float owed_ = 0; // s of the world's time not stepped yet
 };
 

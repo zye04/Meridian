@@ -654,7 +654,7 @@ struct GpuRadianceCache {
   VkDeviceAddress rays = 0; // PathRay, one a pixel
   VkDeviceAddress ground = 0; // GpuLandTile, 0: none
   VkDeviceAddress land = 0;   // GpuLandLook, 0: none
-  VkDeviceAddress spare = 0;
+  VkDeviceAddress loose = 0;  // GpuLooseHead, 0: nothing has left the land
 };
 static_assert(sizeof(GpuRadianceCache) == 64);
 constexpr VkDeviceSize kPathRayBytes = 32;
@@ -1347,10 +1347,29 @@ struct GpuGustPush {
 struct GpuStandView {
   uint32_t count = 0;
   float shadow = 1; // a thing's shadow is up to so many times as long as the thing
-  float spare[2] = {};
+  VkDeviceAddress left = 0; // GpuLeftSquare: where nothing stands any more; 0: nowhere
   float sides[4][4] = {}; // the view's, from the eye, pointing inwards
 };
 static_assert(sizeof(GpuStandView) == 80);
+// A square whose stone has left it. The first of a table is its head: `layer`, what to mask the hash
+// of a square with. Must match LeftSquares in land_stands.comp.
+struct GpuLeftSquare {
+  int32_t i = 0, j = 0;
+  uint32_t layer = 0;
+  uint32_t there = 0;
+};
+// What has left the land and moves by itself, by its place in the traced scene (renderer_loose.cpp).
+// Must match LooseThings in common.glsl.
+struct GpuLooseHead {
+  uint32_t first = 0, count = 0; // its records in the traced scene
+  uint32_t pad[2] = {};
+};
+struct GpuLooseThing {
+  float now[3][4] = {}, before[3][4] = {}; // from its own space to the world's, seen from the eye; this frame and the one before
+  float soil = 1; // how much of what lay on it is left
+  float pad[3] = {};
+};
+static_assert(sizeof(GpuLooseHead) == 16 && sizeof(GpuLooseThing) == 112);
 static_assert(offsetof(GpuStandPush, eye) == 48 && sizeof(GpuStandPush) == 96);
 // What land_tile.comp makes the land from: must match land_make.glsl.
 struct GpuMadeSurface {

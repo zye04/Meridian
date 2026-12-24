@@ -1,6 +1,7 @@
 #pragma once
 
 #include <meridian/core/camera.h>
+#include <meridian/renderer/renderer.h>
 #include <meridian/terrain/land.h>
 #include <meridian/world/world.h>
 
@@ -18,6 +19,8 @@ public:
   explicit LiveWorld(std::shared_ptr<const Land> land);
   // Once a frame. `walking`: the camera is on foot; whoever has moved it since is walked from there.
   void update(Camera &camera, float seconds, float realSeconds, const std::optional<World::Walking> &walking);
+  // Tells the renderer what has moved since the last frame.
+  void show(Renderer &renderer);
   World *world() { return world_.get(); } // none until it is made, or where there is nothing to move
 
 private:
@@ -25,6 +28,7 @@ private:
   std::future<std::unique_ptr<World>> coming_;
   std::unique_ptr<World> world_;
   Vec3 left_{1e9f, 0, 1e9f}; // where the camera was put last
+  Vec3 before_{1e9f, 0, 1e9f}; // where it was a frame ago
 };
 
 } // namespace meridian::app

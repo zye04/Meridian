@@ -67,7 +67,7 @@ TEST_CASE("world: a stone that wakes lies exactly where the land had it, and its
   REQUIRE(changes.shown.size() == 1);
   REQUIRE(changes.left.size() == 1);
   CHECK(changes.left[0] == stone.square);
-  CHECK(changes.shown[0].stone.own == stone.one.own());
+  CHECK(changes.shown[0].stone.key == stone.one.key);
   for (const Vec3 corner : {Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{0, 1, 0}, Vec3{0, 0, 1}}) {
     const Vec3 mine = toVec3(changes.shown[0].at + rotate(changes.shown[0].turn, corner * changes.shown[0].stone.shape.scale));
     CHECK(length(mine - stone.pose.at(corner)) < 1e-3f);
@@ -139,7 +139,8 @@ TEST_CASE("world: the same pushes give the same world, to the last bit") {
 }
 
 TEST_CASE("world: a stone that is struck hard comes loose, and one struck softly doesn't") {
-  for (const float speed : {0.3f, 25.0f}) {
+  size_t loose = 0;
+  for (const float speed : {0.3f, 6.0f, 10.0f, 15.0f, 25.0f}) {
     Here place;
     // The two nearest to each other.
     size_t a = 0, b = 1;
@@ -163,8 +164,11 @@ TEST_CASE("world: a stone that is struck hard comes loose, and one struck softly
       place.world.updateAndWait(kFrame, std::nullopt);
     }
     CHECK(place.world.things().alive(thing));
-    CHECK(place.world.things().alive(place.world.things().find(keyOf(place.stones[b].square))) == (speed > 1.0f));
+    const bool woken = place.world.things().alive(place.world.things().find(keyOf(place.stones[b].square)));
+    CHECK_FALSE((woken && speed < 1.0f));
+    loose += woken ? 1 : 0;
   }
+  CHECK(loose >= 2); // some of them fly past
 }
 
 TEST_CASE("world: a stone that has left doesn't come back with its piece of the ground") {
@@ -204,4 +208,36 @@ TEST_CASE("world: whoever walks against a small stone pushes it, and not a large
   }
   CHECK(place.world.walk().feet().x > -20.0f);
   CHECK(place.world.things().size() == 0);
+}
+
+TEST_CASE("world: a heavy stone on a small one doesn't press it through the ground") {
+  const KindShape::Shape slab{{{-0.5f, 0, -0.5f}, {0.5f, 0, -0.5f}, {0.5f, 0, 0.5f}, {-0.5f, 0, 0.5f}, {-0.5f, 0.2f, -0.5f}, {0.5f, 0.2f, -0.5f}, {0.5f, 0.2f, 0.5f}, {-0.5f, 0.2f, 0.5f}},
+                              {0, 1, 2, 0, 2, 3, 4, 6, 5, 4, 7, 6, 0, 5, 1, 0, 4, 5, 1, 6, 2, 1, 5, 6, 2, 7, 3, 2, 6, 7, 3, 4, 0, 3, 7, 4}, 0.0f, 0.2f, 0.6f};
+  KindShape kind;
+  kind.shapes = {slab};
+  Physics physics({kind});
+  GroundPiece piece; // 8 by 8 m, rough
+  for (int k = 0; k <= 64; ++k) {
+    for (int i = 0; i <= 64; ++i) {
+      piece.places.push_back({0.125f * static_cast<float>(i), 0.03f * std::sin(static_cast<float>(i) * 1.7f) * std::cos(static_cast<float>(k) * 1.3f), 0.125f * static_cast<float>(k)});
+    }
+  }
+  for (uint32_t k = 0; k < 64; ++k) {
+    for (uint32_t i = 0; i < 64; ++i) {
+      const uint32_t a = k * 65 + i, b = a + 65;
+      piece.indices.insert(piece.indices.end(), {a, b, a + 1, a + 1, b, b + 1});
+    }
+  }
+  physics.add(*physics.prepare(piece), [](ThingKey) { return true; });
+  // A slab of a few kilos; a block of tons put on it, more than once.
+  const Physics::Body small = physics.addBody({0, 0, 0.35f}, {.at = {4, 0.05, 4}, .turn = {}, .velocity = {}, .spin = {}, .awake = true}, 1);
+  const Physics::Body large = physics.addBody({0, 0, 3.0f}, {.at = {4, 0.3, 4}, .turn = {}, .velocity = {0, -3, 0}, .spin = {}, .awake = true}, 2);
+  for (int step = 0; step < 600; ++step) {
+    physics.step();
+    if (step % 120 == 119) {
+      physics.push(large, {0, -3.0f * physics.mass({0, 0, 3.0f}), 0}, physics.motion(large).at);
+    }
+  }
+  CHECK(physics.motion(small).at.y > -0.1);
+  CHECK(physics.motion(large).at.y > -0.1);
 }

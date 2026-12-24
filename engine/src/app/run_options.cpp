@@ -15,7 +15,7 @@ constexpr std::string_view kOptionHelp =
     "--camera x y z yaw pitch, --camera-velocity x y z, "
     "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
     "--set key=value, --settings file.json, --list-settings [text|json|markdown], "
-    "--set-at frame key=value, --reference spp, "
+    "--set-at frame key=value, --run-at seconds command, --reference spp, "
     "--reference-mode radiance|albedo|white|leaf|sun, --no-occlusion, "
     "--far-shadows tlas|voxel, --forest-patches off|on, --gi off|probes|hybrid, "
     "--gi-fresh-budget n, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
@@ -75,6 +75,9 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
       constexpr const char *kFormats[] = {"text", "json", "markdown"};
       options.listSettings = kFormats[args.choice({"text", "json", "markdown"})];
     }
+  } else if (arg == "--run-at") {
+    const float seconds = args.number();
+    options.runAt.emplace_back(seconds, args.text());
   } else if (arg == "--set-at") {
     const int frame = args.integer();
     if (frame < 1) {

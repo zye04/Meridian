@@ -166,6 +166,15 @@ void addAppCommands(App &app) {
                 }});
   commands.add({"time", "[SECONDS | freeze | run]", "the game clock (wind, clouds, weather)",
                 [&app](Args args) { return timeCommand(app, args); }});
+  commands.add({"push", "[KG_M/S]", "pushes the stone in the middle of the picture, up to 30 m off (default 400, a strong shove); E", [&app](Args args) {
+                  World *world = app.world();
+                  if (!world) {
+                    return Result{false, "nothing can move here"};
+                  }
+                  const float impulse = args.empty() ? 400.0f : std::stof(args[0]);
+                  const bool pushed = world->push(Point(app.camera.position), app.camera.forward() * 30.0f, impulse);
+                  return Result{pushed, pushed ? std::to_string(world->moving()) + " stones move" : "no stone there"};
+                }});
   commands.add({"memory", "", "whose the GPU's memory is, in MiB", [&app](Args) {
                   std::string text;
                   double sum = 0;

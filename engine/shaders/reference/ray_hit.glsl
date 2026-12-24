@@ -562,6 +562,14 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
             hit.soil = soilOn(hit.position, hit.normal, vec3(hit.objectPosition.x, toWorld[3].y + toWorld[1].y * foot, hit.objectPosition.z), length(toWorld[1]) * 2.0 * mesh.halfExtentX);
         }
         hit.part = (kind + 1u) | packHalf2x16(vec2(0.0, 2.0 * mesh.halfExtentY * length(toWorld[1]))); // and its height
+        LooseThings loose = pc.scene.radiance.loose;
+        if (uvec2(loose) != uvec2(0u)) {
+            uint which = rayQueryGetIntersectionInstanceIdEXT(query, true) - loose.first;
+            if (which < loose.count) {
+                hit.part = kLoosePart | which << 16;
+                hit.soil.a *= loose.v[which].soil;
+            }
+        }
         if (more.y > 0.0) {
             hit.tint *= grownTint(toWorld[3].xz, 0.0, more.y);
         }

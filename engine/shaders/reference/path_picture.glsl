@@ -21,8 +21,16 @@ vec3 skyBehind(vec3 direction) {
     return luminance * pc.scene.sunIlluminance * pc.scene.exposure.exposure;
 }
 
-// How far the wind moved the surface since last frame (world space).
-vec3 windMotion(PathStart start) {
+// How far the surface has moved since last frame (world space): by the wind, or because it rolls.
+vec3 ownMotion(PathStart start) {
+    if (!start.terrain && start.instance == kPatchInstance && (start.part & 0xFFFFu) == kLoosePart) {
+        LooseThings loose = pc.scene.radiance.loose;
+        uint which = start.part >> 16;
+        vec4 now[3] = loose.v[which].now, before[3] = loose.v[which].before;
+        vec3 from = start.relative - vec3(now[0].w, now[1].w, now[2].w);
+        vec3 own = (now[0].xyz * from.x + now[1].xyz * from.y + now[2].xyz * from.z) / dot(now[0].xyz, now[0].xyz); // turned and scaled alike all round
+        return start.relative - vec3(dot(before[0], vec4(own, 1.0)), dot(before[1], vec4(own, 1.0)), dot(before[2], vec4(own, 1.0)));
+    }
     if (!start.terrain && start.instance == kPatchInstance) {
         LandLook land = pc.scene.radiance.land;
         if (start.part == 0u || start.objectPosition.y <= 0.0) {
@@ -110,7 +118,7 @@ Picture pictureAt(uvec2 pixel, vec3 direction) {
                        (start.terrain ? displayedPosition(pc.scene, start.relative)
                                       : vec4(start.relative, 1.0));
         vec3 before = start.relative + (pc.scene.cameraPosition - pc.scene.previousCameraPosition) -
-                      windMotion(start);
+                      ownMotion(start);
         vec4 previous = pc.scene.previousViewProjection *
                         (start.terrain ? displayedPosition(pc.scene, before) : vec4(before, 1.0));
         picture.motion = (previous.xy / previous.w - current.xy / current.w) * 0.5;

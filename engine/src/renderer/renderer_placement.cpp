@@ -7,6 +7,7 @@
 // inputs stay on the GPU and placement.comp's STREAM variant places the
 // cells around the camera into a ring after the static instances, per frame
 // (planStreamUpdates, recordStreamUpdate).
+#include "land_stands.h"
 #include "renderer_impl.h"
 #include "pipeline_registry.h"
 
@@ -739,7 +740,7 @@ void Renderer::Impl::buildPlacedTlas(std::span<const Prototype> prototypes,
                 r.loadPeak.all * kMiB);
     return;
   }
-  r.createTlas(r.placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + r.mostStands);
+  r.createTlas(r.placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + (r.stands ? r.stands->room() : 0));
   r.plantsMoving = false;
   VkDevice dev = r.device.device;
   const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(TlasFillConstants)};

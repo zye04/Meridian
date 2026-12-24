@@ -24,8 +24,12 @@ layout(buffer_reference, std430, buffer_reference_align = 16) writeonly buffer R
 layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counter { // must match GpuStandView
     uint count;
     float shadow; // a thing's shadow is up to so many times as long as the thing
-    float spare[2];
+    uvec2 left;   // LeftSquares; 0: nothing has left the land
     vec4 sides[4]; // the view's, from the eye, pointing inwards
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LeftSquares { // must match GpuLeftSquare
+    ivec4 v[]; // square, layer, whether there is one; the first is the head: what to mask a hash with
 };
 
 layout(push_constant) uniform Push { // must match GpuStandPush
@@ -54,6 +58,24 @@ mat3 turned(vec3 axis, float angle) {
 }
 
 vec4 standCauses(vec2 p) { return causesAt(p); }
+
+// Whether what stood there has been moved: it is drawn where it is now (renderer_loose.cpp).
+bool hasLeft(ivec2 square, uint layer) {
+    if (push.counter.left == uvec2(0u)) {
+        return false;
+    }
+    LeftSquares left = LeftSquares(push.counter.left);
+    uint mask = uint(left.v[0].z);
+    for (uint at = mixKeys(uint(square.x), uint(square.y), layer) & mask;; at = (at + 1u) & mask) {
+        ivec4 one = left.v[at + 1u];
+        if (one.w == 0) {
+            return false;
+        }
+        if (one.xy == square && uint(one.z) == layer) {
+            return true;
+        }
+    }
+}
 
 void main() {
     if (any(greaterThanEqual(gl_GlobalInvocationID.xy, uvec2(push.stand >> 16u)))) {
@@ -106,7 +128,7 @@ void main() {
         return;
     }
     uint seen = seenBy(key, far / range);
-    if (seen == 0u) {
+    if (seen == 0u || hasLeft(square, s.layer)) {
         return;
     }
     float scale = size * (s.uneven > 0.0 ? 1.0 + 0.3 * stones.y : 1.0); // what grows in a stone's shelter grows higher

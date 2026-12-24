@@ -146,6 +146,9 @@ struct RunOptions {
   // --set-at FRAME KEY=VALUE: a live edit after that frame, as the
   // inspector makes one (tests of live and rebuild changes in capture runs).
   std::vector<std::pair<int, CliSetting>> setAt;
+  // --run-at SECONDS COMMAND: a command of the console, so long into the run (a benchmark's, or 60
+  // frames a second).
+  std::vector<std::pair<float, std::string>> runAt;
 };
 
 // F8's cycle after off; --debug-filter's names.

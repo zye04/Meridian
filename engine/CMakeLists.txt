@@ -282,7 +282,7 @@ target_link_libraries(meridian_land PUBLIC meridian_core PRIVATE glaze::glaze)
 add_library(meridian_physics STATIC
     src/physics/physics.cpp
     src/physics/walk.cpp)
-target_link_libraries(meridian_physics PUBLIC meridian_land PRIVATE Jolt)
+target_link_libraries(meridian_physics PUBLIC meridian_land PRIVATE Jolt meshoptimizer)
 
 # What moves in a place, or has been moved: things and their components. No renderer here either.
 add_library(meridian_world STATIC src/world/world.cpp)
@@ -307,6 +307,7 @@ add_library(meridian STATIC
     src/renderer/renderer_micromap.cpp
     src/renderer/memory_book.cpp
     src/renderer/renderer_records.cpp
+    src/renderer/renderer_loose.cpp
     src/renderer/renderer_stands.cpp
     src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
     src/renderer/renderer_global_illumination.cpp

@@ -5,6 +5,7 @@
 // there its parent is shown, the same shape and less sharp. What was made is kept while there
 // is room.
 #include "pipeline_registry.h"
+#include "land_stands.h"
 #include "renderer_impl.h"
 
 #include <algorithm>
@@ -423,15 +424,20 @@ void LandStream::makeGpuData() {
     }
   }
   lookData.colours = giveAll(farColours).address;
-  lookData.stands = r.standTints();
-  lookData.shapes = r.standShapes();
-  lookData.fars = r.standFars();
-  lookData.gusts = r.standGusts();
+  if (r.stands) {
+    lookData.stands = r.stands->tints.address;
+    lookData.shapes = r.stands->meshes.address;
+    lookData.fars = r.stands->fars.address;
+    lookData.gusts = r.stands->gusts.address;
+  }
   wear = giveAll(wearTexels);
   lookData.wear = wear.address;
   lookData.wearSize = rock->worn().size() >> finest;
   lookData.wearMetres = rock->worn().metres();
-  std::tie(lookData.kinds, lookData.kindCount) = r.standKinds();
+  if (r.stands) {
+    lookData.kinds = r.stands->stands.address;
+    lookData.kindCount = static_cast<uint32_t>(r.stands->kinds.size());
+  }
   data.causes = lookData.causes = giveAll(causes).address;
   lookData.bands = giveAll(bands).address;
   const auto surface = [&](const SurfaceLevels &levels, const std::vector<std::array<uint32_t, 2>> &from) {
@@ -1348,8 +1354,8 @@ void Renderer::Impl::startLand() {
 
 LandStats Renderer::landStats() const {
   LandStats stats = impl_->land ? impl_->land->stats : LandStats{};
-  stats.stands = impl_->standCount;
-  stats.seen = impl_->landSettings.standsSeen * impl_->standsFit;
+  stats.stands = impl_->stands ? impl_->stands->count : 0;
+  stats.seen = impl_->landSettings.standsSeen * (impl_->stands ? impl_->stands->fit : 1.0f);
   return stats;
 }
 
@@ -1371,6 +1377,7 @@ bool Renderer::Impl::beginLand(GpuRadianceCache &scene, uint32_t rockMaterial) {
     land->material = rockMaterial;
     scene.ground = land->table.address;
     scene.land = land->look.address;
+    scene.loose = stands && landSettings.stands ? stands->looseThings(static_cast<uint32_t>(frameNumber % kFramesInFlight)) : 0;
   }
   return landOn;
 }
@@ -1422,7 +1429,7 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
   const Clock::time_point start = Clock::now();
   l.step(cmd, l.tick > kFramesInFlight ? l.tick - kFramesInFlight : 0, frameSlot);
   l.stats.cpuMs = static_cast<float>(since(start));
-  const float seen = landSettings.stands ? standsSeen() : 1e9f; // none: none painted either
+  const float seen = landSettings.stands && stands ? stands->seen() : 1e9f; // none: none painted either
   const uint32_t whole = std::ranges::all_of(l.shown, &LandStream::Shown::whole) ? 1 : 0;
   const uint32_t relief = landSettings.relief ? 1 : 0;
   if (l.seen != seen || l.sway != plantsSway() || l.whole != whole || l.relief != relief || l.leafPixels != landSettings.leafPixels) { // the far view paints what isn't there any more
