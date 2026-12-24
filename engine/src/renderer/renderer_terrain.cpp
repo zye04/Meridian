@@ -35,7 +35,6 @@ Buffer Renderer::Impl::uploadStorage(const void *data, VkDeviceSize bytes) {
     vkCmdCopyBuffer(cmd, staging.buffer, buffer.buffer, 1, &copy);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                      VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
                       VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                   VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
   });
@@ -97,7 +96,6 @@ void Renderer::Impl::uploadTerrainHeights(const Heightfield &field) {
                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                           VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                              VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
                               VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
   });

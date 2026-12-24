@@ -166,6 +166,9 @@ void Renderer::Impl::destroyDebugTargets() {
   debugPool = VK_NULL_HANDLE;
   debugSet = VK_NULL_HANDLE;
   debugSetLayout = VK_NULL_HANDLE;
+  destroyImage(debugAlbedo);
+  destroyImage(debugNormal);
+  destroyImage(debugId);
 }
 
 void Renderer::Impl::drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent2D extent) {

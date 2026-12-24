@@ -145,15 +145,13 @@ const VkSpecializationInfo &micromapSwitch() {
 }
 
 VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
-  VkShaderModule vertModule = loadShader(
-      device, desc.meshShader ? desc.meshShader : desc.vertexShader);
+  VkShaderModule vertModule = loadShader(device, desc.vertexShader);
   VkShaderModule fragModule =
       desc.fragmentShader ? loadShader(device, desc.fragmentShader) : VK_NULL_HANDLE;
 
   VkPipelineShaderStageCreateInfo stages[2]{};
   stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
-  stages[0].stage =
-      desc.meshShader ? VK_SHADER_STAGE_MESH_BIT_EXT : VK_SHADER_STAGE_VERTEX_BIT;
+  stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
   stages[0].module = vertModule;
   stages[0].pName = "main";
   stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -183,7 +181,6 @@ VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   rasterizer.cullMode = VK_CULL_MODE_NONE;
   rasterizer.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
   rasterizer.lineWidth = 1.0f;
-  rasterizer.depthBiasEnable = desc.dynamicDepthBias;
 
   VkPipelineMultisampleStateCreateInfo multisample{};
   multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
@@ -195,11 +192,8 @@ VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   const bool depthTest =
       desc.depthTest && desc.depthFormat != VK_FORMAT_UNDEFINED;
   depthStencil.depthTestEnable = depthTest;
-  depthStencil.depthWriteEnable =
-      depthTest && !desc.alphaBlend && !desc.depthEqualNoWrite;
-  depthStencil.depthCompareOp = desc.depthEqualNoWrite
-                                    ? VK_COMPARE_OP_EQUAL
-                                    : VK_COMPARE_OP_GREATER_OR_EQUAL;
+  depthStencil.depthWriteEnable = depthTest;
+  depthStencil.depthCompareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
 
   VkPipelineColorBlendAttachmentState blendAttachment{};
   blendAttachment.colorWriteMask =
@@ -207,54 +201,6 @@ VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
       VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
   std::vector<VkPipelineColorBlendAttachmentState> blendAttachments(
       desc.colorFormats.size(), blendAttachment);
-  if (desc.alphaBlend) {
-    VkPipelineColorBlendAttachmentState &color = blendAttachments[0];
-    color.blendEnable = VK_TRUE;
-    color.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-    color.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    color.colorBlendOp = VK_BLEND_OP_ADD;
-    color.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-    color.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-    color.alphaBlendOp = VK_BLEND_OP_ADD;
-    // Attachment 1 (motion) stays untouched; attachment 2 is the
-    // transparency mask, the most covering blended surface wins.
-    for (size_t i = 1; i < blendAttachments.size(); ++i) {
-      blendAttachments[i].colorWriteMask = 0;
-    }
-    if (blendAttachments.size() > 2) {
-      VkPipelineColorBlendAttachmentState &mask = blendAttachments[2];
-      mask.colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
-      mask.blendEnable = VK_TRUE;
-      mask.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-      mask.dstColorBlendFactor = VK_BLEND_FACTOR_ONE;
-      mask.colorBlendOp = VK_BLEND_OP_MAX;
-      mask.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-      mask.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-      mask.alphaBlendOp = VK_BLEND_OP_MAX;
-    }
-    // Attachment 6, the sun light: the surface behind shows through by
-    // (1 - coverage), and so does its sun.
-    if (blendAttachments.size() > 6) {
-      VkPipelineColorBlendAttachmentState &sun = blendAttachments[6];
-      sun.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
-                           VK_COLOR_COMPONENT_B_BIT;
-      sun.blendEnable = VK_TRUE;
-      sun.srcColorBlendFactor = VK_BLEND_FACTOR_ZERO;
-      sun.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
-      sun.colorBlendOp = VK_BLEND_OP_ADD;
-      sun.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
-      sun.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-      sun.alphaBlendOp = VK_BLEND_OP_ADD;
-    }
-  } else if (blendAttachments.size() > 2) {
-    blendAttachments[2].colorWriteMask = 0;
-  }
-
-  if (desc.noColorWrites) {
-    for (auto &attachment : blendAttachments) {
-      attachment.colorWriteMask = 0;
-    }
-  }
   for (size_t i = 0; i < blendAttachments.size(); ++i) {
     if ((desc.colorWriteMaskBits >> i & 1u) == 0) {
       blendAttachments[i].colorWriteMask = 0;
@@ -268,16 +214,10 @@ VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
 
   // Viewport and scissor are set per frame, so a resize doesn't need a new
   // pipeline.
-  VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT,
-                                    VK_DYNAMIC_STATE_SCISSOR,
-                                    VK_DYNAMIC_STATE_CULL_MODE,
-                                    VK_DYNAMIC_STATE_DEPTH_BIAS};
+  const VkDynamicState dynamicStates[] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
   VkPipelineDynamicStateCreateInfo dynamicState{};
   dynamicState.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
-  dynamicState.dynamicStateCount = 2 + (desc.dynamicCullMode ? 1 : 0);
-  if (desc.dynamicDepthBias) {
-    dynamicStates[dynamicState.dynamicStateCount++] = VK_DYNAMIC_STATE_DEPTH_BIAS;
-  }
+  dynamicState.dynamicStateCount = 2;
   dynamicState.pDynamicStates = dynamicStates;
 
   VkPipelineRenderingCreateInfo renderingInfo{};
@@ -292,9 +232,8 @@ VkPipeline buildGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   pipelineInfo.pNext = &renderingInfo;
   pipelineInfo.stageCount = desc.fragmentShader ? 2 : 1;
   pipelineInfo.pStages = stages;
-  // Mesh pipelines have no vertex input or input assembly.
-  pipelineInfo.pVertexInputState = desc.meshShader ? nullptr : &vertexInput;
-  pipelineInfo.pInputAssemblyState = desc.meshShader ? nullptr : &inputAssembly;
+  pipelineInfo.pVertexInputState = &vertexInput;
+  pipelineInfo.pInputAssemblyState = &inputAssembly;
   pipelineInfo.pViewportState = &viewportState;
   pipelineInfo.pRasterizationState = &rasterizer;
   pipelineInfo.pMultisampleState = &multisample;

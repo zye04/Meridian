@@ -49,32 +49,16 @@ VkShaderModule loadShader(VkDevice device, const std::string &name);
 VkPipeline createRayPipeline(const vkb::Device &device, const vkb::DispatchTable &dispatch, const char *shader, VkPipelineLayout layout);
 
 struct PipelineDesc {
-  // Exactly one of the two: a vertex shader, or a mesh shader (no task
-  // shader, no vertex input).
-  const char *vertexShader = nullptr;
-  const char *meshShader = nullptr;
+  const char *vertexShader = nullptr; // makes its own vertices
   // Null: depth only.
   const char *fragmentShader = nullptr;
   VkPipelineLayout layout = VK_NULL_HANDLE;
-  // Scene pipelines: 0 HDR, 1 motion, 2 transparency mask (alphaBlend
-  // writes it, see createGraphicsPipeline), 3-5 Ray Reconstruction guides,
-  // 6 sun light (opaque and masked only), 7 debug id (debug_id.glsl).
+  // The scene's: 0 HDR, 1 motion, 2 transparency mask, 3-5 the denoiser's guides, 6 debug id
+  // (debug_id.glsl).
   std::span<const VkFormat> colorFormats;
   VkFormat depthFormat = VK_FORMAT_UNDEFINED;
-  // Cull mode is set per draw (double-sided materials).
-  bool dynamicCullMode = false;
   bool depthTest = true;
-  // Premultiplied-alpha blending into the first attachment, no depth or
-  // motion writes: the surface behind keeps its depth and motion.
-  bool alphaBlend = false;
-  // Depth bias set per draw (vkCmdSetDepthBias).
-  bool dynamicDepthBias = false;
-  // Masked prepass: depth only, written without colour. Masked shading:
-  // tested EQUAL against the prepass, not written.
-  bool noColorWrites = false;
-  bool depthEqualNoWrite = false;
-  // Bit i clear: attachment i is not written (the visibility pipelines write
-  // only the id, attachment 7; the sky leaves it at its clear value).
+  // Bit i clear: attachment i is not written.
   uint32_t colorWriteMaskBits = ~0u;
 };
 

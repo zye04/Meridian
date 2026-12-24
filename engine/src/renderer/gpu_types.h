@@ -1021,8 +1021,7 @@ inline GpuMaterial toGpu(const MaterialData &m) {
   return g;
 }
 constexpr VkShaderStageFlags kScenePushStages =
-    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_MESH_BIT_EXT |
-    VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
+    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT;
 
 struct FrameData {
   VkCommandPool commandPool = VK_NULL_HANDLE;

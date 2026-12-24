@@ -696,11 +696,8 @@ void Renderer::Impl::createMaterialSystem() {
   VkDescriptorSetLayoutBinding bindings[3]{};
   bindings[0] = {0, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1,
                  VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT | rayStage(), nullptr};
-  // The terrain mesh shader and the terrain normal map's generator read the
-  // heightfield from it too.
   bindings[1] = {1, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxTextures,
-                 VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_MESH_BIT_EXT |
-                     VK_SHADER_STAGE_COMPUTE_BIT | rayStage(),
+                 VK_SHADER_STAGE_FRAGMENT_BIT | VK_SHADER_STAGE_COMPUTE_BIT | rayStage(),
                  nullptr};
   bindings[2] = {2, VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 1,
                  VK_SHADER_STAGE_COMPUTE_BIT, nullptr};
@@ -935,8 +932,7 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
 
   VkPhysicalDeviceFeatures features{};
   features.samplerAnisotropy = VK_TRUE;
-  // Blended surfaces blend color and the transparency mask differently
-  // from the other attachments, which they leave untouched.
+  // Attachments that the paths leave alone have write masks of their own.
   features.independentBlend = VK_TRUE;
   // The terrain normal map (RG16_SNORM) is written from a compute shader.
   features.shaderStorageImageExtendedFormats = VK_TRUE;

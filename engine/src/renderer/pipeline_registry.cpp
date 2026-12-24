@@ -21,7 +21,7 @@ struct Recipe {
   VkPipelineLayout layout = VK_NULL_HANDLE;
   // Graphics: desc with its names and formats pointing into this struct
   // (see build). Compute: only `compute`.
-  std::string vertex, mesh, fragment, compute;
+  std::string vertex, fragment, compute;
   PipelineDesc desc;
   std::vector<VkFormat> formats;
   uint64_t hash = 0; // of the compiled shaders in `current`
@@ -32,7 +32,7 @@ struct Recipe {
 
   std::vector<std::string> shaders() const {
     std::vector<std::string> names;
-    for (const std::string *name : {&vertex, &mesh, &fragment, &compute}) {
+    for (const std::string *name : {&vertex, &fragment, &compute}) {
       if (!name->empty()) {
         names.push_back(*name);
       }
@@ -82,7 +82,6 @@ VkPipeline build(const Recipe &recipe) {
   }
   PipelineDesc desc = recipe.desc;
   desc.vertexShader = recipe.vertex.empty() ? nullptr : recipe.vertex.c_str();
-  desc.meshShader = recipe.mesh.empty() ? nullptr : recipe.mesh.c_str();
   desc.fragmentShader = recipe.fragment.empty() ? nullptr : recipe.fragment.c_str();
   desc.colorFormats = recipe.formats;
   return buildGraphicsPipeline(recipe.device, desc);
@@ -116,7 +115,6 @@ VkPipeline createGraphicsPipeline(VkDevice device, const PipelineDesc &desc) {
   recipe.device = device;
   recipe.layout = desc.layout;
   recipe.vertex = text(desc.vertexShader);
-  recipe.mesh = text(desc.meshShader);
   recipe.fragment = text(desc.fragmentShader);
   recipe.desc = desc;
   recipe.formats.assign(desc.colorFormats.begin(), desc.colorFormats.end());
