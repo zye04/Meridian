@@ -9128,3 +9128,12 @@ User report: dark, blocky streaks where the clouds meet the horizon, seen from a
 - **Ripples in the beams** in a view that turns: the rows of the gradient noise in `cloud_rays.comp`. With Ray Reconstruction it now takes noise without a pattern. Four times the steps cured it too, at a cost.
 - **Not the cause:** the settings `play-valley.sh` left out (the bars are there with and without them). They are the defaults of `--place` now all the same.
 - **The land's edge:** tiles that reach over the edge of the height data end there (`TileNet::endAt`); before, a smooth strip stood beyond it. Only tiles at the edge changed; elsewhere a few hundred pixels on the seams between tiles take the other of two equal surfaces.
+
+## A grid in the clouds after every stop (2026-12-24)
+
+Small patches of dots in rows in the high clouds, in the same user screenshot. Only in real time, in the second after the camera stops, so captures of a view that stands or moves evenly never showed them.
+
+- **Cause:** blocks that rest hold what lay there when they were last marched. `clouds_resolve.comp` took them for as good as new as soon as a frame didn't move, so after a stop they held the history to the clouds of another view, block by block, until each had its turn (the high clouds': two looks a second).
+- **Choice:** the processor counts how many of the last frames together moved the view less than half a pixel (`CloudConstants::stillFor`; a slow drift adds up too), and a block marched before those counts as little as in a view that moves.
+- **Tried, reverted:** letting each look count for the pixels around it as well; the dots got stronger.
+- **Measured** (flight, turn, stop at the game's own speed, 118 fps, dots repeating every block pair against other spacings): 1.13 against 0.54 before, 0.42 against 0.35 now; 10 of 71 frames with dots before, none of 68 now.

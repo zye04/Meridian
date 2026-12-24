@@ -57,6 +57,8 @@ layout(push_constant) uniform CloudConstants {
     // High clouds far above have a picture of their own (clouds_march.comp): 0 there is
     // none, 1 this is it, 2 it goes with this one.
     uint far;
+    // So many of the last frames together moved the view less than half a pixel.
+    uint stillFor;
 } pc;
 
 // What is known of a block: how many times it was marched (15 bits), the last frame
@@ -70,6 +72,11 @@ const uint kCloudBlockHidden = 0x8000u;
 
 bool cloudBlockFresh(uint state) {
     return (state >> 16u & 0x3fffu) == (pc.scene.frameIndex & 0x3fffu);
+}
+
+// Frames since it was marched.
+uint cloudBlockAge(uint state) {
+    return (pc.scene.frameIndex - (state >> 16u)) & 0x3fffu;
 }
 
 uint cloudBlockState(uint turn, uint halved) {

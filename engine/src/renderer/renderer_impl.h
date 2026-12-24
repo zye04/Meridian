@@ -793,6 +793,10 @@ struct Renderer::Impl {
   // The resolution last frame's history was resolved at (none yet: 2).
   uint32_t cloudHistoryResolution = 2;
   double cloudShares = 0.0; // CloudConstants::shares
+  // How far (pixels) each of the last frames moved the view of the clouds.
+  std::array<float, 256> cloudViewMoved{};
+  void noteViewMoved(const Mat4 &view, Vec3 from, float pixelsPerRadian);
+  uint32_t cloudStillFor() const; // CloudConstants::stillFor
   uint32_t cloudBlock = 0; // CloudConstants::block, the last frame's
   uint64_t cloudBlockSince = 0; // and the frame it changed
   // Bottom and top (m) of the cloud layer at the camera, from setWeather.

@@ -528,6 +528,33 @@ int Renderer::Impl::farCloudLayer(Vec3 cameraPosition) const {
   return cameraPosition.y < layer.bottom - below ? static_cast<int>(top) : -1;
 }
 
+void Renderer::Impl::noteViewMoved(const Mat4 &view, Vec3 from, float pixelsPerRadian) {
+  constexpr float kNearClouds = 1000.0f; // m
+  float turned = 0.0f;
+  for (int axis = 0; axis < 3; ++axis) {
+    float off = 0.0f;
+    for (int i = 0; i < 3; ++i) {
+      const float d = view.m[i][axis] - previousView.m[i][axis];
+      off += d * d;
+    }
+    turned = std::max(turned, std::sqrt(off));
+  }
+  cloudViewMoved[frameNumber % cloudViewMoved.size()] = pixelsPerRadian * (turned + length(from - previousCameraPosition) / kNearClouds);
+}
+
+uint32_t Renderer::Impl::cloudStillFor() const {
+  constexpr float kMoved = 0.5f; // pixels, as kMovingTexels in clouds_resolve.comp
+  float moved = 0.0f;
+  uint32_t frames = 0;
+  for (; frames < cloudViewMoved.size(); ++frames) {
+    moved += cloudViewMoved[(frameNumber - frames) % cloudViewMoved.size()];
+    if (moved > kMoved) {
+      return frames;
+    }
+  }
+  return ~0u;
+}
+
 // Lists the blocks whose turn it is, for the dispatch that marches them.
 void Renderer::Impl::planClouds(VkCommandBuffer cmd, const CloudConstants &push, uint32_t r, VkBuffer list) {
   constexpr VkPipelineStageFlags2 kCompute = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT;
@@ -616,6 +643,7 @@ void Renderer::Impl::drawClouds(VkCommandBuffer cmd, const FrameData &frame, Vec
                    : 1.0f;
   cloudShares = std::fmod(cloudShares + double{push.share}, 8.0);
   push.shares = static_cast<float>(cloudShares);
+  push.stillFor = cloudStillFor();
   push.restMost = clouds.grownLayers > 0 && settled ? static_cast<uint32_t>(std::clamp(cloudSettings.rest, 0, 3)) : 0;
   push.list = cloudMarchList.address;
   cloudHistoryResolution = r;

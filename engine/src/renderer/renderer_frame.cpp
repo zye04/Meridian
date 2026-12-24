@@ -1209,6 +1209,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.previousViewProjection = impl_->previousViewProjection;
   scene.previousView = impl_->previousView;
   scene.previousCameraPosition = impl_->previousCameraPosition;
+  const float across = 1.0f / projection.m[0][0], upward = 1.0f / projection.m[1][1];
+  impl_->noteViewMoved(view, camera.position, 0.5f * static_cast<float>(renderExtent.height) * std::abs(projection.m[1][1]) *
+                                                  (1.0f + across * across + upward * upward)); // in a corner, where it is most
   impl_->previousViewProjection = scene.currentViewProjection;
   impl_->previousView = view;
   impl_->previousCameraPosition = camera.position;

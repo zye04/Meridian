@@ -182,7 +182,8 @@ void main() {
     // Neighborhood statistics over the texels cut like this one (a cut
     // texel says nothing about the clouds behind its surface).
     // Blocks that rested this frame hold what lay here some frames ago: as good as
-    // new in a view that stands still, another place's in one that moves.
+    // new in a view that has stood still since, another place's in one that moved. They
+    // drew their grid into the clouds for a second after every stop.
     vec2 pixelUv = (vec2(id) + 0.5) / vec2(size);
     vec4 cameFrom = cloudPreviousClip(cloudRay(pixelUv), depth);
     bool moves = length((cameFrom.xy / cameFrom.w * 0.5 + 0.5 - pixelUv) * vec2(size)) > kMovingTexels;
@@ -197,6 +198,7 @@ void main() {
     float tentWeight = 0.0;
     float nearbyDepth = 0.0;
     float nearestDepth = 1e30;
+    bool elsewhere = moves; // some hold another place's
     for (int y = -1; y <= 1; ++y) {
         for (int x = -1; x <= 1; ++x) {
             ivec2 p = clamp(low + ivec2(x, y), ivec2(0), lowSize - 1);
@@ -205,7 +207,9 @@ void main() {
                 vec4 c = aroundColor[own + y * across + x];
                 bool rested = !cloudBlockFresh(aroundState[own + y * across + x]);
                 c.rgb *= rested ? exposureSince : 1.0;
-                float counts = rested && moves ? 0.02 : 1.0;
+                bool stale = rested && (moves || cloudBlockAge(aroundState[own + y * across + x]) > pc.stillFor);
+                elsewhere = elsewhere || stale;
+                float counts = stale ? 0.02 : 1.0;
                 mean += c * counts;
                 meanSquared += c * c * counts;
                 count += counts;
@@ -263,7 +267,7 @@ void main() {
     // rested, what they hold is another place's, and the history, which moved along, is
     // better.
     vec4 held = clipToBox(history, mean - kVarianceGamma * sigma, mean + kVarianceGamma * sigma);
-    history = mix(history, held, moves ? smoothstep(1.0, 3.0, count) : 1.0);
+    history = mix(history, held, elsewhere ? smoothstep(1.0, 3.0, count) : 1.0);
     history = vec4(max(history.rgb, 0.0), clamp(history.a, 0.0, 1.0));
 
     // History depth: the gathered texels weighted bilinearly and by opacity
@@ -282,7 +286,7 @@ void main() {
     // dark blue bars along the horizon.
     if (nearbyDepth > 0.0) {
         historyDistance = mix(historyDistance, clamp(historyDistance, nearestDepth, nearbyDepth),
-                              moves ? smoothstep(1.0, 3.0, count) : 1.0);
+                              elsewhere ? smoothstep(1.0, 3.0, count) : 1.0);
     }
 
     vec2 currentWeight = pc.inLayer != 0u ? kCurrentWeightInLayer : kCurrentWeight;
