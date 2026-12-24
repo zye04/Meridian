@@ -104,6 +104,7 @@ Kept up to date with every step.
 | 2a: the land is its own (`terrain/land.h`, library `meridian_land`, no Vulkan); one call `setLand` | in | scene and first surface the same to the last bit; one copy of the heights, not three |
 | 2b, first part: places, kinds and rocks as text in the repository (`content/`, `terrain/place.h`), `--place`, permanent layer numbers | in | scene the same to the last bit; with the list shuffled and a new kind in its middle, all 270,000 things in four views stand as before |
 | 2b, second part: the processor knows what stands where and how (`terrain/stands.h`), without a renderer | in | thing by thing against the traced scene (`meridian-cook --check-stands`): all solid stones there, 0.0 to 0.13 mm off in the middle, 8.5 mm at most; of all else one river cobble in four views differs |
+| 2c, the part no library decides: the ground to stand on and its solid stones, in pieces of 8 m (`terrain/solid_ground.h`) | in | 7 to 15 ms a piece on one thread, 44 at most; within 2 cm of the finest ground in 99 of 100 places, 6 cm between broken rock (`ground_for_physics.md` in the research notes) |
 | Libraries for ECS and physics | trials running | |
 
 | The renderer's two numbers, which may only fall | before | now |

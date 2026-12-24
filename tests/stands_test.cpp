@@ -1,3 +1,4 @@
+#include <meridian/terrain/solid_ground.h>
 #include <meridian/terrain/stands.h>
 
 #include <doctest/doctest.h>
@@ -108,4 +109,85 @@ TEST_CASE("stands: nothing grows under a large stone, and nothing stands off the
   size_t off = 0;
   stands.within(0, -400, -400, 400, 400, [&](const Standing &one) { off += std::abs(one.x) > 128 || std::abs(one.z) > 128 ? 1 : 0; });
   CHECK(off == 0);
+}
+
+namespace {
+
+// The highest of the ground at a place; -1e9 where there is none.
+float standOn(const GroundPiece &piece, float x, float z) {
+  float best = -1e9f;
+  for (size_t t = 0; t < piece.indices.size(); t += 3) {
+    const Vec3 a = piece.from + piece.places[piece.indices[t]], b = piece.from + piece.places[piece.indices[t + 1]], c = piece.from + piece.places[piece.indices[t + 2]];
+    const float whole = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
+    if (std::abs(whole) < 1e-9f) {
+      continue;
+    }
+    const float v = ((x - a.x) * (c.z - a.z) - (c.x - a.x) * (z - a.z)) / whole, w = ((b.x - a.x) * (z - a.z) - (x - a.x) * (b.z - a.z)) / whole;
+    if (v >= -1e-4f && w >= -1e-4f && v + w <= 1.0001f) {
+      best = std::max(best, a.y + v * (b.y - a.y) + w * (c.y - a.y));
+    }
+  }
+  return best;
+}
+
+SolidGround solidGround(const Meadow &meadow) {
+  KindShape stone, grass;
+  stone.shapes.push_back({{{-0.5f, 0, -0.5f}, {0.5f, 0, -0.5f}, {0, 0, 0.5f}, {0, 1, 0}}, {0, 1, 3, 1, 2, 3, 2, 0, 3, 0, 2, 1}, 0.0f, 1.0f, 0.6f});
+  stone.radius = 0.6f;
+  grass.radius = 0.2f;
+  return SolidGround(meadow.land, {stone, grass});
+}
+
+} // namespace
+
+TEST_CASE("solid ground: there is ground everywhere, where the land is, and neighbours meet") {
+  const Meadow meadow;
+  const SolidGround ground = solidGround(meadow);
+  const GroundPiece piece = ground.piece(0, 0), east = ground.piece(1, 0), south = ground.piece(0, 1);
+  RockFace::Memory memory;
+  float off = 0.0f, up = 1.0f;
+  for (float z = 0.05f; z < 8.0f; z += 0.35f) {
+    for (float x = 0.05f; x < 8.0f; x += 0.35f) {
+      const LandFrame frame = landFrame(meadow.land->levels(), x, z, 0.0f);
+      const Vec3 finest = Vec3{x, frame.land, z} + frame.out * meadow.land->cover().at(x, z, meadow.land->levels(), frame, 0.02f, memory).height;
+      off = std::max(off, std::abs(standOn(piece, finest.x, finest.z) - finest.y));
+    }
+  }
+  CHECK(off < 0.03f);
+  for (float along = 0.1f; along < 8.0f; along += 0.3f) {
+    CHECK(std::abs(standOn(piece, 7.999f, along) - standOn(east, 8.001f, along)) < 0.04f);
+    CHECK(std::abs(standOn(piece, along, 7.999f) - standOn(south, along, 8.001f)) < 0.04f);
+  }
+  for (size_t t = 0; t < piece.indices.size(); t += 3) {
+    const Vec3 a = piece.places[piece.indices[t]], b = piece.places[piece.indices[t + 1]], c = piece.places[piece.indices[t + 2]];
+    up = std::min(up, normalize(cross(b - a, c - a)).y);
+  }
+  CHECK(up > 0.0f); // on gentle land all of it looks up
+}
+
+TEST_CASE("solid ground: every solid stone is in one piece, foot in the ground, and a piece is always the same") {
+  const Meadow meadow;
+  const SolidGround ground = solidGround(meadow);
+  const Stands stands(meadow.land, {0.6f, 0.2f});
+  std::set<Square> whole, parts;
+  size_t taken = 0;
+  stands.within(0, -32, -32, 32, 32, [&](const Standing &one) { whole.insert({one.kind, one.i, one.j}); });
+  for (int32_t j = -4; j < 4; ++j) {
+    for (int32_t i = -4; i < 4; ++i) {
+      const GroundPiece piece = ground.piece(i, j);
+      for (const GroundPiece::Stone &stone : piece.stones) {
+        parts.insert({stone.one.kind, stone.one.i, stone.one.j});
+        ++taken;
+        CHECK(std::abs(stone.pose.at({0, 0, 0}).y - meadow.land->levels().at(stone.one.x, stone.one.z, 0).height) < 0.1f);
+        CHECK(length(stone.pose.at({0, 1, 0}) - stone.pose.at({0, 0, 0})) == doctest::Approx(stone.one.size));
+      }
+    }
+  }
+  CHECK(!whole.empty());
+  CHECK(parts == whole);
+  CHECK(taken == whole.size());
+  const GroundPiece a = ground.piece(2, -1), b = ground.piece(2, -1);
+  REQUIRE(a.places.size() == b.places.size());
+  CHECK(a.places.back().y == b.places.back().y);
+  CHECK(a.indices == b.indices);
 }

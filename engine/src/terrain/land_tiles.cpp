@@ -17,9 +17,13 @@ GroundPoint LandShape::point(float x, float z, float cell, RockFace::Memory &mem
   return cover_.at(x, z, heights_, landFrame(heights_, x, z, texel), texel, memory);
 }
 
-TileCorner LandShape::corner(float x, float z, float cell, RockFace::Memory &memory) const {
+TileCorner LandShape::corner(float x, float z, float cell, RockFace::Memory &memory, CornerFrom from) const {
   const LandFrame frame = landFrame(heights_, x, z, cell);
   TileCorner corner{0.0f, frame.land, packRockNormal(frame.out)};
+  if (from == CornerFrom::OnePoint) {
+    corner.height = cover_.at(x, z, heights_, frame, cell, memory).height;
+    return corner;
+  }
   const auto weight = [](int i) { return std::abs(i) == kMeanReach ? 0.125f : 0.25f; };
   for (int j = -kMeanReach; j <= kMeanReach; ++j) {
     for (int i = -kMeanReach; i <= kMeanReach; ++i) {

@@ -40,13 +40,17 @@ struct TileCorner {
   uint32_t out; // LandFrame::out, octahedral, two snorm16
 };
 
+// The mean of the points around it calms what is seen from afar; one point is as near to the
+// finest ground, and a twentieth of the work.
+enum class CornerFrom { Mean, OnePoint };
+
 // The land's surface from place to place, on the CPU.
 class LandShape {
 public:
   LandShape(const GroundCover &cover, const HeightLevels &heights) : cover_(cover), heights_(heights) {}
   // One point a tile of such cells would have there; and one of its corners.
   GroundPoint point(float x, float z, float cell, RockFace::Memory &memory) const;
-  TileCorner corner(float x, float z, float cell, RockFace::Memory &memory) const;
+  TileCorner corner(float x, float z, float cell, RockFace::Memory &memory, CornerFrom from = CornerFrom::Mean) const;
 
 private:
   const GroundCover &cover_;
