@@ -1155,3 +1155,15 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   turquoise). Both were this renderer's own and approved by eye.
 - **Tried:** bright regions kept in full: clouds at their best, but the sky burnt out from the shade. Kept to a third from 1.6 stops on, as with the camera: clouds flat. Now a fifth
   from 2.6 stops on: only what doesn't fit on the screen gives way.
+
+## Clouds over the peaks, and green as far as it really goes (2026-12-24)
+
+- **The owner** on the valley at 14:00: "the distance looks so absolutely bland and worse".
+- **Clouds:** they always cast shadows, but the weather spreads them unevenly over 60 km, and the valley lay in a gap, the same one each time. Observed over the Rockies:
+  heaped clouds form first over the highest ground, most of them in the early afternoon. So high land in the sun draws them (`CloudCover::Drawn`, `sky.cloud-peaks`): by day, low heaped
+  clouds only, and never a gap there. Some of these views cost 0.5 to 1.5 ms more, for there are more clouds in them.
+- **Green:** 81 % of our land was bare; by satellite (Sentinel-2, 8 September 2023) 26 % is, 25 % thinly grown, 49 % green. The limits of meadow and plants are now
+  set by that: thinning out up to steep slopes and to 3900 m instead of ending. Now 36, 16 and 48 %; under 3650 m nearly everywhere within 10 points. That ribs are greener
+  than gullies came by itself, from the rubble that runs there. Slopes over 40 degrees are still too bare (72 % against 13).
+- **Not done, on purpose:** structure for slopes of rubble. In aerial photos of 0.3 m real rubble is as smooth as ours; what makes slopes rich is what grows there.
+- **Not cured by it:** distant land still spans 2.3 to 2.6 stops from dark to bright (photographs 4.3 to 6.3). Green is one colour of grass until the forest is there.
