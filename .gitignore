@@ -4,3 +4,4 @@ tools/usd2gltf/.venv/
 .superpowers/
 build-*/
 .cache/
+.cmake.log
