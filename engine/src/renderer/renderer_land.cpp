@@ -1303,7 +1303,7 @@ void LandStream::writeRecords(uint32_t frameSlot) {
     record.instanceCustomIndex = kLandBase + tile.table;
     // Bounced light keeps to what the first kind meets, the coarsest.
     record.mask = node.kinds == (1u << kRays) - 1 ? kShadowCasterMask | kWholeMask : node.kinds << 4 | ((node.kinds & 1u) != 0 ? kWholeMask : 0u);
-    record.flags = VK_GEOMETRY_INSTANCE_TRIANGLE_FACING_CULL_DISABLE_BIT_KHR;
+    record.flags = 0; // it has an underside: landSides() in ray_hit.glsl
     record.accelerationStructureReference = tile.address;
     list[recordCount++] = record;
     stats.triangles += tile.triangles;

@@ -434,6 +434,12 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
 
 bool landWhole() { return pc.scene.terrain.enabled == 3u && pc.scene.radiance.land.whole != 0u; } // kMadeTerrain
 
+// Bounced light meets the coarsest of the land's tiles (LandStream::writeRecords), the eye finer ones
+// too. Where the coarse one lies higher, light starts under it: it goes out through the underside.
+// The land alone has one; all else is met from both sides.
+bool bouncedRays = false;
+uint landSides() { return bouncedRays ? gl_RayFlagsCullBackFacingTrianglesEXT : 0u; }
+
 RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     skinOn = false;
     paintTile = 0u;
@@ -448,7 +454,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.tile = 0u;
     hit.t = tMax;
     rayQueryEXT query;
-    rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), LEAF_RAY_FLAGS,
+    rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), LEAF_RAY_FLAGS | landSides(),
                           mask, origin, 0.0, direction, tMax);
     while (rayQueryProceedEXT(query)) {
         if (rayQueryGetIntersectionTypeEXT(query, false) ==

@@ -1081,3 +1081,13 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   files down to 1.4. What is used was not guessed: every file the game and the editor opened was recorded over all six weathers,
   day and night; without the rest the scene is the same to the bit. Not in git, so they can't be brought back.
 - **Size:** 44,100 lines less in code and tests, some 20,000 in documents. All of it: tag `before-cleanup-2026-12-24`.
+
+## Black dashes in tiles on shaded slopes: the land has an underside (2026-12-24)
+
+- **Seen by the owner** in flight: rectangles full of black dashes on slopes in the shade, changing with the camera's height.
+- **Cause:** the eye's rays meet the land in four choices of tiles, bounced light only in the coarsest. Where that one lies
+  higher, light started under it and found darkness. In the sun it hardly shows.
+- **Choice:** bounced light passes through the land's triangles from below (`landSides()` in `ray_hit.glsl`); only the land is
+  one-sided, all else is met from both sides. No cost: 10.09 ms on the meadow route against 10.01 and 10.11.
+- **Tried:** light that starts twice as far out: no change. Bounced light in the eye's own choice of tiles: cures it, but such
+  rays also meet the plants of that choice, which were left out of bounced light to save time.

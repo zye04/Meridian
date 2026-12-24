@@ -97,6 +97,7 @@ void main() {
     vec2 spreadHaze = unpackHalf2x16(ray.spreadHaze);
 
     groundFinest = kGroundFinest * spreadHaze.x;
+    bouncedRays = true;
     RayHit hit = traceClosest(origin, direction, kRayLength, kWholeMask);
     vec3 light;
     if (!hit.hit) {

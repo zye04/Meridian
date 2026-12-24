@@ -751,7 +751,7 @@ float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
     }
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas),
-                          gl_RayFlagsTerminateOnFirstHitEXT | LEAF_RAY_FLAGS,
+                          gl_RayFlagsTerminateOnFirstHitEXT | LEAF_RAY_FLAGS | landSides(),
                           mask, origin, 0.0, direction,
                           kShadowRayLength);
     while (rayQueryProceedEXT(query)) {
@@ -1067,6 +1067,7 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
         pathPixel = pixel;
         seenBit = bounce > 0u ? 0u : 0x10u << (pcg3d(uvec3(pixel, PATH_FRAME * 64u + 60u)).y >> 30u);
         mask = bounce > 0u ? kWholeMask : mask | seenBit;
+        bouncedRays = bounce > 0u;
 #endif
         reliefSeen = bounce == 0u && groundFinest > 0.0;
         RayHit hit = traceClosest(origin, direction, kRayLength, mask);
