@@ -11,8 +11,9 @@ which is the next piece of work. Remove a line in the commit that mends it.
   far as it really does, which didn't change that number: missing are dark woods of broad leaves above
   all, then meadow that changes from lush to dry (decisions.md, "Mountain air, and why the distance is dull"). At 17:00, with the sun from the side, 3.8. `trials/eye/distance.py`.
 - **At dusk land seems too light** beside the sky since the eye (view 1500 1190 -600, 19:36). Dullness itself: waiting for the owner's own monitor.
-- **Open ground is as smooth as felt**, and that is most of what says "not real" from afar (the owner, 24 December: "this doesn't look photorealistic AT ALL"). Seen from above, treeless green
-  ground of ours changes by 0.02 to 0.03 stops over 2 to 32 m, real green ground by about 0.2. Where our trees stand it already matches (0.26 against 0.17 to 0.23). Missing: bushes,
+- **Open ground is as smooth as felt**, and that is most of what says "not real" from afar (the owner, 24 December: "this doesn't look photorealistic AT ALL"). Seen from above, an
+  open alpine meadow changes by 0.11 to 0.14 stops over 2 to 32 m, ours in the same place by 0.03: three to four times too even, and from one 32 m to the next 0.13 against 0.27. Where our
+  trees stand it already matches (0.26 against 0.17 to 0.23). Missing: bushes,
   lush hollows and dry streaks, bare patches, changing kinds of plants. `trials/distance/carpet2.py`, `meadow.py`.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
 - The forest is a first stage: one spruce for all, blades for needles when one stands right before it, no aspens (a grove of some 60 belongs in front of spot A), no wind, and it ends
