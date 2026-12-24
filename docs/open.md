@@ -5,6 +5,9 @@ which is the next piece of work. Remove a line in the commit that mends it.
 
 ## In the picture
 
+- **Everything looks duller than it should** (the owner, 24 December), not only plants. Measured at 2636.5 1041.2 -1866.5, 15:00: the
+  land spans 3.3 stops from dark to bright (2 to 98 %), four photographs of such land 5.7 to 8.3. The light before the camera has 3.1:
+  the scene has no dark things, and our camera adds no contrast as real ones do. The local exposure and the shade's lift aren't it.
 - Beyond the 8 km of the map there is no land, only haze.
 - There are no trees.
 - No water: streams are dry beds.
