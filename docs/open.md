@@ -9,6 +9,7 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - There are no trees.
 - No water: streams are dry beds.
 - No rain, snow or wet ground.
+- A dark brown band runs along the foot of the hill in the first view, as even as if drawn with a ruler.
 - Far plants are painted on the land; from the air the meadow looks flatter than it is.
 - Emissive surfaces give no light.
 
