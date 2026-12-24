@@ -378,11 +378,6 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     if (kept) {
         slope = paintSlope;
         ground = normalize(vec3(-slope.x, 1.0, -slope.y));
-    } else if (!bounced) {
-        const float kReach = 1.5;
-        slope = vec2(terrainHeight(pc.scene.terrain, position.xz + vec2(kReach, 0.0)) - terrainHeight(pc.scene.terrain, position.xz - vec2(kReach, 0.0)),
-                     terrainHeight(pc.scene.terrain, position.xz + vec2(0.0, kReach)) - terrainHeight(pc.scene.terrain, position.xz - vec2(0.0, kReach))) / (2.0 * kReach);
-        ground = normalize(vec3(-slope.x, 1.0, -slope.y));
     }
     float level = max(length(direction.xz), 0.05), sunLevel = max(length(sun.xz), 0.05);
     vec2 onward = direction.xz / level, sunward = sun.xz / sunLevel;
@@ -393,8 +388,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     bool known = false;
     vec3 grown = vec3(1.0);
     Stands kinds = Stands(land.kinds);
-    uint stonesOf = 0u, walked = 0u;
-    vec2 stones = vec2(0.0);
+    uint walked = 0u;
     float shares[24];
     if (kept) {
         LandTile tile = pc.scene.radiance.ground.tiles[paintTile - 1u];
@@ -434,21 +428,13 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         }
         if (!known) {
             known = true;
-            causes = bounced ? standCauses(p) : raggedCauses(p, standCauses(p), altitude, wide);
-            grown = bounced ? vec3(1.0) : grownTint(p, wide, 1.0);
+            causes = standCauses(p);
         }
         // One by one while they are not much smaller than a pixel, then the share of the ground they cover.
-        bool apart = !bounced && k < 24u && dice >= smoothstep(1.0, 2.2, wide / kinds.v[k].every);
-        float share = kept ? shares[k] : standShare(kinds, k, p, causes, altitude, !bounced, wide);
+        bool apart = kept && k < 24u && dice >= smoothstep(1.0, 2.2, wide / kinds.v[k].every);
+        float share = kept ? shares[k] : standShare(kinds, k, p, causes, altitude, false, wide); // (not made yet, or bounced light: the mean of its groups)
         if (share <= 0.0) {
             continue;
-        }
-        if (!kept && apart && kinds.v[k].stones > 0u) {
-            if (stonesOf != kinds.v[k].stones) { // mostly the same ones for all
-                stonesOf = kinds.v[k].stones;
-                stones = standsBeside(kinds, kinds.v[k].stones - 1u, p, position.y);
-            }
-            share *= (1.0 - stones.x) * (1.0 + kinds.v[k].beside * stones.y);
         }
         vec3 before = g.colour, litBefore = g.lit;
         if (apart) {
