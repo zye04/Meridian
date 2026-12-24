@@ -163,6 +163,9 @@ void registerRendererSettings(Registry &r) {
            "How far the picture loses colours and favours blue in the dark, as eyes do. 0: a "
            "camera's.",
            {0.0f, 1.0f}, &Exposure::nightSight);
+  exposure("exposure.white-cool", "How far the eye gets used to light bluer than day's, as in shade. 0: not at all.", {0.0f, 1.0f},
+           &Exposure::whiteCool);
+  exposure("exposure.white-warm", "The same for warmer light, as of a low sun.", {0.0f, 1.0f}, &Exposure::whiteWarm);
   exposure("exposure.dusk-from", "Daylight (lux) under which the picture darkens toward night.",
            {1.0f, 120000.0f}, &Exposure::duskFrom);
   exposure("exposure.dusk-fade", "EV darker for each halving of the light under exposure.dusk-from.",

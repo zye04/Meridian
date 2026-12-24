@@ -163,10 +163,16 @@ void Renderer::Impl::createSwapchain() {
   resolvedWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
   resolvedWrite.pImageInfo = &resolved;
   const VkDescriptorImageInfo moved{nearestSampler, motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-  VkWriteDescriptorSet postWrites[] = {resolvedWrite, resolvedWrite};
+  const VkDescriptorImageInfo coloured{nearestSampler, diffuseAlbedo.image != VK_NULL_HANDLE ? diffuseAlbedo.view : motion.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  const VkDescriptorImageInfo away{nearestSampler, depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+  VkWriteDescriptorSet postWrites[] = {resolvedWrite, resolvedWrite, resolvedWrite, resolvedWrite};
   postWrites[1].dstBinding = 6;
   postWrites[1].pImageInfo = &moved;
-  vkUpdateDescriptorSets(device.device, 2, postWrites, 0, nullptr);
+  postWrites[2].dstBinding = 7;
+  postWrites[2].pImageInfo = &coloured;
+  postWrites[3].dstBinding = 8;
+  postWrites[3].pImageInfo = &away;
+  vkUpdateDescriptorSets(device.device, 4, postWrites, 0, nullptr);
 
   createCloudTargets();
   swapchainOutOfDate = false;
@@ -445,8 +451,8 @@ void Renderer::Impl::createDescriptors() {
   // Must match post.glsl.
   constexpr VkShaderStageFlags kPostStages =
       VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-  VkDescriptorSetLayoutBinding bindings[7]{};
-  for (uint32_t b = 0; b < 7; ++b) {
+  VkDescriptorSetLayoutBinding bindings[9]{};
+  for (uint32_t b = 0; b < 9; ++b) {
     bindings[b].binding = b;
     bindings[b].descriptorType = b == 2 || b == 4 || b == 5
                                      ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE
@@ -457,7 +463,7 @@ void Renderer::Impl::createDescriptors() {
 
   VkDescriptorSetLayoutCreateInfo layoutInfo{};
   layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-  layoutInfo.bindingCount = 7;
+  layoutInfo.bindingCount = 9;
   layoutInfo.pBindings = bindings;
   check(vkCreateDescriptorSetLayout(dev, &layoutInfo, nullptr, &postSetLayout),
         "vkCreateDescriptorSetLayout");
@@ -493,7 +499,7 @@ void Renderer::Impl::createDescriptors() {
         "vkCreateDescriptorSetLayout");
 
   VkDescriptorPoolSize poolSizes[] = {
-      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 8},
+      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 10},
       {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, 7},
   };
   VkDescriptorPoolCreateInfo poolInfo{};
@@ -632,7 +638,7 @@ void Renderer::Impl::createExposureBuffers() {
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
       VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
   histogramBuffer =
-      createBuffer(kHistogramBins * sizeof(uint32_t), kUsage, 0);
+      createBuffer((kHistogramBins + 4) * sizeof(uint32_t), kUsage, 0); // and the sums of the light's colour
   exposureBuffer = createBuffer(sizeof(ExposureState), kUsage, 0);
   resetExposure();
 }

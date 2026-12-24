@@ -1152,6 +1152,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.duskMost = meter.duskMost;
   postConstants.glareFade = meter.glareFade;
   postConstants.nightSight = meter.nightSight;
+  if (impl_->diffuseAlbedo.image != VK_NULL_HANDLE) { // else light and colour aren't known apart
+    postConstants.whiteCool = meter.whiteCool;
+    postConstants.whiteWarm = meter.whiteWarm;
+  }
   if (impl_->aaSettings.rayReconstruction && !impl_->referencing) { // the less is made up, the less is missing
     const float madeUp = std::clamp(3.0f * (1.0f - static_cast<float>(impl_->renderExtent.height) / static_cast<float>(impl_->swapchain.extent.height)), 0.35f, 1.3f);
     postConstants.motionSharpness = impl_->pathMotionSharpness * madeUp;

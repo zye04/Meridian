@@ -10,6 +10,11 @@
 layout(local_size_x = 16, local_size_y = 16) in;
 
 shared uint localBins[kHistogramBins];
+shared int localRed, localBlue;
+shared uint localWeight;
+
+// How far things count for what the eye takes for white: haze has a light of its own.
+const float kNearPlane = 0.1, kWhiteReach = 250.0;
 
 uint luminanceToBin(float luminance) {
     if (luminance <= 0.0) {
@@ -21,6 +26,10 @@ uint luminanceToBin(float luminance) {
 
 void main() {
     localBins[gl_LocalInvocationIndex] = 0u;
+    if (gl_LocalInvocationIndex == 0u) {
+        localRed = localBlue = 0;
+        localWeight = 0u;
+    }
     barrier();
 
     ivec2 size = textureSize(resolved, 0);
@@ -31,8 +40,28 @@ void main() {
         float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722)) /
                           post.exposure.exposure;
         atomicAdd(localBins[luminanceToBin(luminance)], 1u);
+        if (max(post.whiteCool, post.whiteWarm) > 0.0) {
+            // Light and colour are known apart here: what a camera has to guess at.
+            ivec2 at = ivec2((vec2(pixel) + 0.5) * vec2(textureSize(sceneAlbedo, 0)) / vec2(size));
+            vec3 own = texelFetch(sceneAlbedo, at, 0).rgb;
+            float depth = texelFetch(sceneDepth, at, 0).r; // reversed, to infinity
+            if (depth > 0.0 && min(own.r, min(own.g, own.b)) > 0.012 && min(color.r, min(color.g, color.b)) > 0.0) {
+                vec3 light = color / own;
+                vec2 ratio = clamp(log2(light.rb / light.g), vec2(-3.0), vec2(3.0));
+                float weight = min(dot(color, vec3(0.2126, 0.7152, 0.0722)), 1.0) * exp(-kNearPlane / (depth * kWhiteReach));
+                ivec2 sums = ivec2(round(ratio * weight * kWhiteScale));
+                atomicAdd(localRed, sums.x);
+                atomicAdd(localBlue, sums.y);
+                atomicAdd(localWeight, uint(round(weight * kWhiteScale)));
+            }
+        }
     }
     barrier();
+    if (gl_LocalInvocationIndex == 0u && localWeight > 0u) {
+        atomicAdd(post.histogram.whiteRed, localRed);
+        atomicAdd(post.histogram.whiteBlue, localBlue);
+        atomicAdd(post.histogram.whiteWeight, localWeight);
+    }
 
     uint count = localBins[gl_LocalInvocationIndex];
     if (count > 0u) {

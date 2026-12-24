@@ -45,6 +45,37 @@ const float kGreyCard = 0.18;
 // A white cloud by day, about 16000 cd/m^2 (log2).
 const float kCloudLog = 14.0;
 
+// The light of day: what the picture takes for white as it is (linear, by its red and blue against green).
+const vec2 kDayWhite = vec2(1.01, 1.07); // on the ground at midday, fair weather
+const mat3 kToCones = mat3(0.302793, 0.153808, 0.027981, 0.602330, 0.777315, 0.147870, 0.070430, 0.085346, 0.908918); // linear sRGB to CAT16
+
+// An eye gets used to the colour of the light around it, but only so far: snow in shade stays a
+// little blue and an evening golden (von Kries, in CAT16's cones; the degree is Exposure::whiteCool, whiteWarm).
+void adaptWhite(float luminanceLog) {
+    vec2 used = vec2(post.exposure.whiteRed, post.exposure.whiteBlue), target = used;
+    float weight = float(post.histogram.whiteWeight);
+    if (weight > 40.0 * kWhiteScale) {
+        target = vec2(post.histogram.whiteRed, post.histogram.whiteBlue) / weight;
+    }
+    post.histogram.whiteRed = post.histogram.whiteBlue = 0;
+    post.histogram.whiteWeight = 0u;
+    used += (target - used) * (1.0 - exp(-post.deltaSeconds * 0.5 * post.adaptation));
+    post.exposure.whiteRed = used.x;
+    post.exposure.whiteBlue = used.y;
+    vec3 light = vec3(exp2(used.x), 1.0, exp2(used.y)), day = vec3(kDayWhite.x, 1.0, kDayWhite.y);
+    const vec3 kBright = vec3(0.2126, 0.7152, 0.0722);
+    light /= dot(light, kBright);
+    day /= dot(day, kBright);
+    float bluer = log2((light.b / light.r) / (day.b / day.r));
+    // By night the eye sees by its rods: there is no white to get used to (nightSight).
+    float much = mix(post.whiteWarm, post.whiteCool, smoothstep(-0.4, 0.4, bluer)) * smoothstep(-3.0, 3.0, luminanceLog);
+    vec3 cones = kToCones * light, gain = mix(vec3(1.0), (kToCones * day) / cones, much);
+    gain /= dot(inverse(kToCones) * (gain * cones), kBright); // as bright as before
+    post.exposure.whiteGain[0] = gain.x;
+    post.exposure.whiteGain[1] = gain.y;
+    post.exposure.whiteGain[2] = gain.z;
+}
+
 void main() {
     uint total = 0u;
     for (uint i = 0u; i < kHistogramBins; ++i) {
@@ -97,6 +128,7 @@ void main() {
         target = clamp(target, post.lowestEv, post.highestEv);
     }
 
+    adaptWhite(weightSum > 0.0 ? logSum / weightSum : 0.0);
     float ev100 = current + (target - current) *
                   (1.0 - exp(-post.deltaSeconds * post.adaptation));
     post.exposure.ev100 = ev100;

@@ -13,6 +13,11 @@ layout(buffer_reference, std430) buffer ExposureBuffer {
     // The exposure the previous frame shaded with: the TAA history is
     // pre-exposed by it. Whatever writes `exposure` must set this too.
     float previousExposure;
+    // What the eye is used to as white: log2 of red and of blue against green, of the light on
+    // the things near the camera. And what that does to the three kinds of cones (CAT16).
+    float whiteRed;
+    float whiteBlue;
+    float whiteGain[3];
 };
 
 // Sky irradiance on an upward-facing surface (sun illuminance 1), integrated

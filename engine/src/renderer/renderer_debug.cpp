@@ -217,7 +217,7 @@ std::optional<PixelPick> Renderer::pick(uint32_t x, uint32_t y) {
   check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");
   const Image &albedo = r.diffuseAlbedo.image != VK_NULL_HANDLE ? r.diffuseAlbedo : r.debugAlbedo;
   // id 0, albedo 16, HDR 64, exposure state 80.
-  Buffer readback = r.createBuffer(96, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
+  Buffer readback = r.createBuffer(80 + sizeof(ExposureState), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                    VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
                                        VMA_ALLOCATION_CREATE_MAPPED_BIT);
   r.submitNow([&](VkCommandBuffer cmd) {

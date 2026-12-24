@@ -100,8 +100,18 @@ vec3 sharpened(ivec2 pixel) {
     return color * (here > 1e-6 ? light / here : 1.0);
 }
 
+// With the eye used to the light of the place (exposure.comp, adaptWhite).
+vec3 usedTo(vec3 color) {
+    const mat3 kToCones = mat3(0.302793, 0.153808, 0.027981, 0.602330, 0.777315, 0.147870, 0.070430, 0.085346, 0.908918);
+    const mat3 kFromCones = inverse(kToCones);
+    return max(kFromCones * (vec3(post.exposure.whiteGain[0], post.exposure.whiteGain[1], post.exposure.whiteGain[2]) * (kToCones * color)), 0.0);
+}
+
 void main() {
     vec3 color = nightSight(sharpened(ivec2(gl_FragCoord.xy)));
+    if (max(post.whiteCool, post.whiteWarm) > 0.0) {
+        color = usedTo(color);
+    }
     if (post.localHighlights < 1.0 || post.localShadows < 1.0) {
         color *= exp2(localExposure(color, gl_FragCoord.xy / vec2(textureSize(resolved, 0))));
     }

@@ -843,8 +843,10 @@ struct ExposureState {
   float exposure = 0.0f;
   float ev100 = 0.0f;
   float previousExposure = 0.0f;
+  float whiteRed = 0.0f, whiteBlue = 0.0f; // log2 against green, of the light near the camera
+  float whiteGain[3] = {1.0f, 1.0f, 1.0f};
 };
-static_assert(sizeof(ExposureState) == 12);
+static_assert(sizeof(ExposureState) == 32);
 
 constexpr uint32_t kHistogramBins = 256;
 
@@ -887,11 +889,12 @@ struct PostConstants {
   float nightSight = 0;
   float motionSharpness = 0; // tonemap.frag
   float restSharpness = 0;
+  float whiteCool = 0, whiteWarm = 0; // exposure.comp, adaptWhite
 };
 static_assert(offsetof(PostConstants, gradeExposureEv) == 28);
 static_assert(offsetof(PostConstants, exposureShade) == 40);
 static_assert(offsetof(PostConstants, localFrom) == 92);
-static_assert(sizeof(PostConstants) == 120);
+static_assert(sizeof(PostConstants) == 128);
 
 // The grid of brightness across the picture (local_light.comp); its depth is
 // kLocalLightBins in post.glsl.

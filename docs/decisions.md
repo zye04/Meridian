@@ -1130,4 +1130,16 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   1.73 (1.86 to 1.90) and 0.74 (0.67), haze and all; the meadow 0.45 times as light as the rubble (about 0.43). No cost: 11.64 against 11.55 ms.
 - **Judgement, not measured:** the shares of the lower beds, which the report names without thickness.
 - **Tried:** chips as they are (too light and pink); the aerial photo's proportions (orange as a desert); chips times one factor (mint green beds).
-- **Waiting for the owner's eye.**
+- **The owner:** more real than before, "but we might need to revisit this again": once the forest stands.
+
+## An eye that gets used to the light's colour (2026-12-24)
+
+- **Fault:** in the evening's shade everything was milky and purple: only the blue sky lights it, and white was fixed at 6504 K.
+- **Built:** the metering pass divides what is seen by the surfaces' own colour (Ray Reconstruction's guide) and so has the light alone, near things
+  counting most (`histogram.comp`); the exposure pass gets used to it at half the pace of the brightness (`adaptWhite`, exposure.comp); the last pass
+  shifts the three kinds of cones (von Kries in CAT16). A camera has to guess the light from the picture and takes red rock for a red light.
+- **Degree:** half for light bluer than day's, a fifth for warmer: shade stays a little cool and an evening golden. At 0.8 haze and sky turned yellow.
+  White is the light on the ground at midday (red 1.01, blue 1.07 against green), so days look as before. By night it fades out.
+- **Measured** at spot A: 1.00 and 1.12 at 8:00, 1.01 and 1.09 at 10:00, 1.02 and 1.06 at 12:00, 0.78 and 1.65 at 18:18, 0.83 and 1.47 at 19:18.
+- Without Ray Reconstruction there is no such guide, and white stays fixed.
+- `exposure.white-cool`, `exposure.white-warm`; what it finds is printed at the end of a capture.

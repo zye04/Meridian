@@ -176,6 +176,10 @@ struct Exposure {
   float glareFade = 0.2f;
   // How far eyes in the dark lose colours and see blue brighter: 0 a camera's, 1 all.
   float nightSight = 0.6f;
+  // How far the eye gets used to light that is bluer than day's, as in shade, and to
+  // warmer light, as of a low sun: 0 a camera set to daylight, 1 all white is white.
+  float whiteCool = 0.5f;
+  float whiteWarm = 0.2f;
   // Dusk stays darker than day: from `duskFrom` lux down, `duskFade` EV for each
   // halving of the light, at most `duskMost` EV.
   float duskFrom = 20000.0f;

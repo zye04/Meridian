@@ -12,6 +12,9 @@ layout(set = 0, binding = 3) uniform sampler3D localLight;
 
 // How the picture moved, in shares of it (render pixels).
 layout(set = 0, binding = 6) uniform sampler2D sceneMotion;
+// What the things in it are coloured themselves, and how near (render pixels): bound where Post::whiteCool or whiteWarm isn't 0.
+layout(set = 0, binding = 7) uniform sampler2D sceneAlbedo;
+layout(set = 0, binding = 8) uniform sampler2D sceneDepth;
 
 // The brightness its bins cover, exposed: log2 from here on, this many.
 const float kLocalLightLow = -12.0;
@@ -26,7 +29,13 @@ float localLightPlace(vec3 color) {
 
 layout(buffer_reference, std430) buffer HistogramBuffer {
     uint bins[kHistogramBins];
+    // The light on what is near: sums of log2 red and blue against green, times kWhiteScale, and of their weights.
+    int whiteRed;
+    int whiteBlue;
+    uint whiteWeight;
+    uint spare;
 };
+const float kWhiteScale = 64.0;
 
 // Must match PostConstants in C++.
 layout(push_constant) uniform PostConstants {
@@ -58,4 +67,6 @@ layout(push_constant) uniform PostConstants {
     float nightSight;
     float motionSharpness;
     float restSharpness;
+    float whiteCool;
+    float whiteWarm;
 } post;
