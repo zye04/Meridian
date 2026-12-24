@@ -38,6 +38,8 @@ public:
   SolidGround(std::shared_ptr<const Land> land, std::vector<KindShape> shapes);
   GroundPiece piece(int32_t i, int32_t j) const;
   const std::vector<KindShape> &shapes() const { return shapes_; }
+  // The smooth land's altitude there: solid ground is some metres from it at most.
+  float height(float x, float z) const { return land_->levels().at(x, z, 0.0f).height; }
 
 private:
   std::shared_ptr<const Land> land_;

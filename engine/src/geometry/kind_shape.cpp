@@ -1,5 +1,7 @@
 #include <meridian/geometry/kind_shape.h>
 
+#include <meshoptimizer.h>
+
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -27,7 +29,28 @@ std::vector<Vec3> asItStands(const MeshData &mesh, const Mat4 &m) {
   return places;
 }
 
+namespace {
+
+// As few triangles as show the shape to within `off` metres. What one stands on or runs into needs no
+// more, and a body that touches thousands of small ones at once costs milliseconds.
+void simplify(KindShape::Shape &shape, float off) {
+  std::vector<uint32_t> remap(shape.places.size());
+  // By place alone: a seam in the picture is none in the stone.
+  const size_t count = meshopt_generateVertexRemap(remap.data(), shape.indices.data(), shape.indices.size(), shape.places.data(), shape.places.size(), sizeof(Vec3));
+  std::vector<Vec3> places(count);
+  std::vector<uint32_t> indices(shape.indices.size());
+  meshopt_remapVertexBuffer(places.data(), shape.places.data(), shape.places.size(), sizeof(Vec3), remap.data());
+  meshopt_remapIndexBuffer(indices.data(), shape.indices.data(), shape.indices.size(), remap.data());
+  indices.resize(meshopt_simplify(indices.data(), indices.data(), indices.size(), &places[0].x, places.size(), sizeof(Vec3), 0, off, meshopt_SimplifyErrorAbsolute | meshopt_SimplifyPrune, nullptr));
+  places.resize(meshopt_optimizeVertexFetch(places.data(), indices.data(), indices.size(), places.data(), places.size(), sizeof(Vec3)));
+  shape.places = std::move(places);
+  shape.indices = std::move(indices);
+}
+
+} // namespace
+
 KindShape measureKind(const GroundStand &kind, const Model &model) {
+  constexpr float kOff = 0.015f; // m, of the largest that stands
   KindShape out;
   const auto levels = static_cast<size_t>(std::max(kind.levels, 1));
   std::vector<size_t> items;
@@ -37,12 +60,12 @@ KindShape measureKind(const GroundStand &kind, const Model &model) {
     }
   }
   for (size_t first = 0; first + levels <= items.size(); first += levels) {
-    const DrawItem &item = model.drawItems[items[first]], &simplest = model.drawItems[items[first + levels - 1]];
+    const DrawItem &item = model.drawItems[items[first]];
     const size_t mesh = item.mesh.index - model.firstMesh;
-    const MeshData &data = model.meshes.at(mesh), &simple = model.meshes.at(simplest.mesh.index - model.firstMesh);
+    const MeshData &data = model.meshes.at(mesh);
     KindShape::Shape &shape = out.shapes.emplace_back();
-    shape.places = asItStands(simple, simplest.transform);
-    shape.indices = simple.indices;
+    shape.places = asItStands(data, item.transform);
+    shape.indices = data.indices;
     // Its mesh's own box as it stands, as makeStands() has it: things are put down by this.
     const Mat4 &m = item.transform;
     shape.low = shape.high = m.m[3][1];
@@ -51,11 +74,14 @@ KindShape measureKind(const GroundStand &kind, const Model &model) {
       shape.low += std::min(up * least, up * most);
       shape.high += std::max(up * least, up * most);
     }
-    std::vector<Vec3> over = asItStands(data, item.transform);
+    std::vector<Vec3> over = shape.places;
     for (Vec3 &v : over) {
       v.y -= shape.low + kind.sunk * (shape.high - shape.low);
     }
     shape.radius = farShape(data, over, model.looks.at(mesh)).radius;
+    if (!shape.indices.empty()) {
+      simplify(shape, kOff / std::max(kind.size[1], kind.size[0]));
+    }
   }
   for (const KindShape::Shape &shape : out.shapes) {
     out.radius += shape.radius / static_cast<float>(out.shapes.size());
@@ -124,7 +150,7 @@ std::optional<KindShape> unpack(std::vector<std::byte> bytes) {
 } // namespace
 
 std::vector<KindShape> measureKinds(const GroundRecipe &recipe, const std::filesystem::path &assets, const CookStore *cooked) {
-  constexpr uint32_t kShapeVersion = 1;
+  constexpr uint32_t kShapeVersion = 2;
   std::vector<std::future<KindShape>> all;
   for (const GroundStand &kind : recipe.stands) {
     const bool kept = kind.solid || std::ranges::any_of(recipe.stands, [&](const GroundStand &other) { return other.by == kind.name; });
@@ -138,7 +164,7 @@ std::vector<KindShape> measureKinds(const GroundRecipe &recipe, const std::files
       }
       CookKey key("kind-shape", kShapeVersion);
       addModel(key, path);
-      key.add(static_cast<uint32_t>(kind.levels)).add(kind.sunk);
+      key.add(static_cast<uint32_t>(kind.levels)).add(kind.sunk).add(std::max(kind.size[1], kind.size[0]));
       for (const int one : kind.only) {
         key.add(static_cast<uint32_t>(one));
       }

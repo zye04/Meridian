@@ -80,6 +80,12 @@ Each ends in something to look at. A step that only moves code must leave the tr
   microseconds more for how each stands: a worker does that when the cell comes near. Only what was moved or taken away will be
   written down (stage 3), by layer and square. Until then the graphics card still decides for itself what it draws, by the
   same rule; when things can be moved it has to be told.
+- **The fine ground for physics is a mesh, not a height field**, against the trial's advice: our ground has ledges that stand
+  out. Where it is plain its net is 648 triangles for 8 m.
+- **Jolt needs what its defaults lack**: moving stones and trunks swept, two sub-steps while a tree falls. To be set by the
+  kind of thing when things begin to move (stage 3).
+- **Settling a cell's stones takes 7 to 17 s** and is the same alone and in a full cook only if strips along the borders are
+  settled first. Stage 2d, cooked, never in the game.
 - **Settled stones and "a cell cooked alone is the same to the byte" contradict each other**: a stone rests on its neighbour,
   across the cell's edge. Existence keeps the rule; poses don't, until a trial shows a way.
 - **Particles were hidden in the weather stage**, and assets, materials and textures were missing altogether.
@@ -105,7 +111,9 @@ Kept up to date with every step.
 | 2b, first part: places, kinds and rocks as text in the repository (`content/`, `terrain/place.h`), `--place`, permanent layer numbers | in | scene the same to the last bit; with the list shuffled and a new kind in its middle, all 270,000 things in four views stand as before |
 | 2b, second part: the processor knows what stands where and how (`terrain/stands.h`), without a renderer | in | thing by thing against the traced scene (`meridian-cook --check-stands`): all solid stones there, 0.0 to 0.13 mm off in the middle, 8.5 mm at most; of all else one river cobble in four views differs |
 | 2c, the part no library decides: the ground to stand on and its solid stones, in pieces of 8 m (`terrain/solid_ground.h`) | in | 7 to 15 ms a piece on one thread, 44 at most; within 2 cm of the finest ground in 99 of 100 places, 6 cm between broken rock (`ground_for_physics.md` in the research notes) |
-| Libraries for ECS and physics | trials running | |
+| Libraries, by trial (`library_trials.md` in the research notes) | decided, the owner may object | **ECS: our own store**: 0.24 ms a frame against EnTT's 0.36, 0.3 s to compile a file against 3.2; EnTT stays as the partner it is tested against. **Physics: Jolt**, narrowly: Box3D is better at falling trunks, but has no finished walker and calls itself alpha |
+| 2c: physics (`physics/physics.h`, Jolt known to `physics.cpp` alone) and one who walks (`physics/walk.h`, `F` in the game) | in | 48 walkers, 1.65 km through meadow, cliff foot, ledges, river and scree: none fell through, none stuck; 5 to 24 microseconds a frame in the middle, 0.9 ms at most. Frame time in the game with somebody walking: not yet measured |
+| Denoiser's preset E, DLSS Balanced | measured, the owner's choice | E: grass standing in the wind flickers 0.20 instead of 0.44 (twice each), 0.17 ms dearer, not yet looked at for smearing. Balanced: 8.4 to 9.4 ms instead of 10.5 to 11.8 on the meadow route, one run |
 
 | The renderer's two numbers, which may only fall | before | now |
 |---|---|---|

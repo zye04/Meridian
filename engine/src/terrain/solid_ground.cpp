@@ -21,7 +21,9 @@ std::vector<float> radii(const std::vector<KindShape> &shapes) {
 SolidGround::SolidGround(std::shared_ptr<const Land> land, std::vector<KindShape> shapes) : land_(std::move(land)), shapes_(std::move(shapes)), stands_(land_, radii(shapes_)) {}
 
 GroundPiece SolidGround::piece(int32_t i, int32_t j) const {
-  GroundPiece piece{.i = i, .j = j};
+  GroundPiece piece;
+  piece.i = i;
+  piece.j = j;
   const float west = static_cast<float>(i) * kWide, north = static_cast<float>(j) * kWide, south = north + kWide;
   const HeightLevels &levels = land_->levels();
   const LandShape shape(land_->cover(), levels);

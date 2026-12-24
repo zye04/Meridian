@@ -14,7 +14,9 @@ where it was built. The log is kept in `~/.local/state/meridian/log.txt`, the on
 `crash-*.txt` there says where the program went down.
 
 Controls: WASD, mouse, Esc; in the editor program, `F1` switches between the editor and the game (below). Fly mode: Space/Ctrl up/down, 30 m/s,
-Shift x5. `F` toggles walk mode: eye 1.7 m above the ground, WASD horizontal at 1.4 m/s (Shift 5 m/s), no vertical keys.
+Shift x5. `F` toggles walk mode: eye 1.7 m above the ground, WASD horizontal at 1.4 m/s (Shift 5 m/s), Space jumps half a metre.
+In a place (`--place`) one walks on the ground as it is: ledges carry, stones and what is over 0.4 m high stop, slopes over 50 degrees
+can't be climbed. `--on-foot on` has a `--route` walked so.
 Runs are fullscreen on the primary monitor at its mode's size by default; `--windowed`
 opens a 1280x720 window instead (the compositor may resize it, so its size varies).
 `G` opens the grading panel (Dear ImGui overlay): every `Grade` field,

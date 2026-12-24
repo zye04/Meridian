@@ -1,0 +1,279 @@
+#include <meridian/physics/physics.h>
+
+#include <meridian/core/log.h>
+
+#include <Jolt/Jolt.h>
+
+#include <Jolt/Core/Factory.h>
+#include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyCreationSettings.h>
+#include <Jolt/Physics/Character/CharacterVirtual.h>
+#include <Jolt/Physics/Collision/CastResult.h>
+#include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
+#include <Jolt/Physics/Collision/Shape/ScaledShape.h>
+#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
+#include <Jolt/Physics/PhysicsSystem.h>
+#include <Jolt/RegisterTypes.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
+#include <map>
+#include <mutex>
+#include <stdexcept>
+#include <string>
+#include <utility>
+
+namespace meridian {
+
+namespace {
+
+namespace layer {
+constexpr JPH::ObjectLayer kStill = 0, kMoving = 1;
+}
+
+struct BroadLayers final : JPH::BroadPhaseLayerInterface {
+  JPH::uint GetNumBroadPhaseLayers() const override { return 2; }
+  JPH::BroadPhaseLayer GetBroadPhaseLayer(JPH::ObjectLayer of) const override { return JPH::BroadPhaseLayer(static_cast<JPH::BroadPhaseLayer::Type>(of)); }
+#if defined(JPH_EXTERNAL_PROFILE) || defined(JPH_PROFILE_ENABLED)
+  const char *GetBroadPhaseLayerName(JPH::BroadPhaseLayer) const override { return "layer"; }
+#endif
+};
+// Still things never meet each other.
+struct AgainstBroad final : JPH::ObjectVsBroadPhaseLayerFilter {
+  bool ShouldCollide(JPH::ObjectLayer a, JPH::BroadPhaseLayer b) const override { return a == layer::kMoving || b == JPH::BroadPhaseLayer(layer::kMoving); }
+};
+struct AgainstOther final : JPH::ObjectLayerPairFilter {
+  bool ShouldCollide(JPH::ObjectLayer a, JPH::ObjectLayer b) const override { return a == layer::kMoving || b == layer::kMoving; }
+};
+
+// What the library has to say.
+void heard(const char *format, ...) {
+  char text[512];
+  va_list list;
+  va_start(list, format);
+  std::vsnprintf(text, sizeof(text), format, list);
+  va_end(list);
+  log(LogLevel::Warning, "physics", "%s", text);
+}
+
+void startLibrary() {
+  static std::once_flag once;
+  std::call_once(once, [] {
+    JPH::RegisterDefaultAllocator();
+    JPH::Trace = heard;
+#ifdef JPH_ENABLE_ASSERTS
+    JPH::AssertFailed = [](const char *expression, const char *message, const char *file, JPH::uint line) {
+      assertionFailed(expression, file, static_cast<int>(line), "%s", message ? message : "in the physics library");
+      return true;
+    };
+#endif
+    JPH::Factory::sInstance = new JPH::Factory(); // for as long as the program runs
+    JPH::RegisterTypes();
+  });
+}
+
+JPH::Vec3 vec(Vec3 a) { return {a.x, a.y, a.z}; }
+JPH::RVec3 place(Vec3 a) { return {JPH::Real(a.x), JPH::Real(a.y), JPH::Real(a.z)}; }
+
+JPH::ShapeRefC made(const JPH::ShapeSettings &settings, const char *what) {
+  const JPH::ShapeSettings::ShapeResult result = settings.Create();
+  if (result.HasError()) {
+    throw std::runtime_error(std::string("can't make ") + what + " solid: " + result.GetError().c_str());
+  }
+  return result.Get();
+}
+
+JPH::ShapeRefC meshOf(const std::vector<Vec3> &places, const std::vector<uint32_t> &indices, const char *what) {
+  JPH::VertexList corners;
+  corners.reserve(places.size());
+  for (const Vec3 &p : places) {
+    corners.push_back({p.x, p.y, p.z});
+  }
+  JPH::IndexedTriangleList triangles;
+  triangles.reserve(indices.size() / 3);
+  for (size_t t = 0; t < indices.size(); t += 3) {
+    triangles.push_back({indices[t], indices[t + 1], indices[t + 2], 0});
+  }
+  JPH::MeshShapeSettings settings(std::move(corners), std::move(triangles));
+  settings.mBuildQuality = JPH::MeshShapeSettings::EBuildQuality::FavorBuildSpeed;
+  return made(settings, what);
+}
+
+} // namespace
+
+struct Physics::Piece {
+  int32_t i = 0, j = 0;
+  Vec3 from;
+  JPH::ShapeRefC shape;
+};
+
+struct Physics::Impl {
+  std::vector<std::vector<JPH::ShapeRefC>> stones; // of every kind, of every shape
+  BroadLayers broad;
+  AgainstBroad againstBroad;
+  AgainstOther againstOther;
+  JPH::PhysicsSystem system;
+  JPH::TempAllocatorImplWithMallocFallback scratch{4u << 20};
+  std::map<std::pair<int32_t, int32_t>, JPH::BodyID> pieces;
+  bool changed = false; // since the tree of still things was last put in order
+
+  void order() {
+    if (std::exchange(changed, false)) {
+      system.OptimizeBroadPhase();
+    }
+  }
+};
+
+Physics::Physics(const std::vector<KindShape> &kinds) {
+  startLibrary();
+  impl_ = std::make_unique<Impl>();
+  for (const KindShape &kind : kinds) {
+    auto &shapes = impl_->stones.emplace_back();
+    for (const KindShape::Shape &shape : kind.shapes) {
+      shapes.push_back(meshOf(shape.places, shape.indices, "a stone"));
+    }
+  }
+  constexpr JPH::uint kMostBodies = 65536, kMostPairs = 65536, kMostContacts = 32768;
+  impl_->system.Init(kMostBodies, 0, kMostPairs, kMostContacts, impl_->broad, impl_->againstBroad, impl_->againstOther);
+  impl_->system.SetGravity({0.0f, -9.81f, 0.0f});
+}
+
+Physics::~Physics() {
+  JPH::BodyInterface &bodies = impl_->system.GetBodyInterface();
+  for (const auto &[square, body] : impl_->pieces) {
+    bodies.RemoveBody(body);
+    bodies.DestroyBody(body);
+  }
+}
+
+std::shared_ptr<const Physics::Piece> Physics::prepare(const GroundPiece &piece) const {
+  auto out = std::make_shared<Piece>();
+  out->i = piece.i;
+  out->j = piece.j;
+  out->from = piece.from;
+  const JPH::ShapeRefC ground = meshOf(piece.places, piece.indices, "a piece of the ground");
+  if (piece.stones.empty()) {
+    out->shape = ground;
+    return out;
+  }
+  JPH::StaticCompoundShapeSettings all;
+  all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), ground);
+  for (const GroundPiece::Stone &stone : piece.stones) {
+    const JPH::ShapeRefC shape = new JPH::ScaledShape(impl_->stones.at(stone.one.kind).at(stone.shape), JPH::Vec3::sReplicate(stone.pose.scale));
+    const JPH::Mat44 turn(JPH::Vec4(vec(stone.pose.right), 0), JPH::Vec4(vec(stone.pose.up), 0), JPH::Vec4(vec(stone.pose.ahead), 0), JPH::Vec4(0, 0, 0, 1));
+    all.AddShape(vec(stone.pose.foot - piece.from), turn.GetQuaternion().Normalized(), shape);
+  }
+  out->shape = made(all, "a piece of the ground and its stones");
+  return out;
+}
+
+void Physics::add(const Piece &piece) {
+  remove(piece.i, piece.j);
+  JPH::BodyCreationSettings settings(piece.shape, place(piece.from), JPH::Quat::sIdentity(), JPH::EMotionType::Static, layer::kStill);
+  settings.mFriction = 0.7f;
+  const JPH::BodyID body = impl_->system.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+  MERIDIAN_ASSERT(!body.IsInvalid(), "no room for the ground at %d, %d: %zu pieces are there", piece.i, piece.j, impl_->pieces.size());
+  impl_->pieces.emplace(std::pair{piece.i, piece.j}, body);
+  impl_->changed = true;
+}
+
+void Physics::remove(int32_t i, int32_t j) {
+  const auto found = impl_->pieces.find({i, j});
+  if (found == impl_->pieces.end()) {
+    return;
+  }
+  JPH::BodyInterface &bodies = impl_->system.GetBodyInterface();
+  bodies.RemoveBody(found->second);
+  bodies.DestroyBody(found->second);
+  impl_->pieces.erase(found);
+  impl_->changed = true;
+}
+
+std::optional<float> Physics::below(Vec3 from, float reach) const {
+  impl_->order();
+  JPH::RayCastResult hit;
+  if (!impl_->system.GetNarrowPhaseQuery().CastRay(JPH::RRayCast(place(from), {0.0f, -reach, 0.0f}), hit)) {
+    return std::nullopt;
+  }
+  return hit.mFraction * reach;
+}
+
+struct Walker::Impl final : JPH::CharacterContactListener {
+  Physics::Impl &world;
+  Body body;
+  JPH::Ref<JPH::CharacterVirtual> character;
+  bool walks = false; // wants to go somewhere
+
+  Impl(Physics::Impl &of, Body as) : world(of), body(as) {}
+
+  // Who stands, stands: weight alone moves nobody down a slope one can walk on.
+  void OnContactSolve(const JPH::CharacterVirtual *who, const JPH::BodyID &, const JPH::SubShapeID &, JPH::RVec3Arg, JPH::Vec3Arg normal, JPH::Vec3Arg contactVelocity, const JPH::PhysicsMaterial *,
+                      JPH::Vec3Arg, JPH::Vec3 &velocity) override {
+    if (!walks && contactVelocity.IsNearZero() && !who->IsSlopeTooSteep(normal)) {
+      velocity = JPH::Vec3::sZero();
+    }
+  }
+};
+
+Walker::Walker(Physics &physics, Body body) : impl_(std::make_unique<Impl>(*physics.impl_, body)) {
+  JPH::CharacterVirtualSettings settings;
+  settings.mShape = new JPH::CapsuleShape(0.5f * body.tall - body.radius, body.radius);
+  settings.mShapeOffset = {0.0f, 0.5f * body.tall, 0.0f};
+  settings.mMaxSlopeAngle = JPH::DegreesToRadians(body.steepest);
+  settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -body.radius);
+  settings.mEnhancedInternalEdgeRemoval = true;
+  impl_->character = new JPH::CharacterVirtual(&settings, JPH::RVec3::sZero(), JPH::Quat::sIdentity(), 0, &impl_->world.system);
+  impl_->character->SetListener(impl_.get());
+}
+
+Walker::~Walker() = default;
+
+void Walker::put(Vec3 feet) {
+  impl_->world.order();
+  impl_->character->SetPosition(place(feet));
+  impl_->character->SetLinearVelocity(JPH::Vec3::sZero());
+  impl_->character->RefreshContacts(impl_->world.system.GetDefaultBroadPhaseLayerFilter(layer::kMoving), impl_->world.system.GetDefaultLayerFilter(layer::kMoving), {}, {}, impl_->world.scratch);
+}
+
+void Walker::move(Vec3 want, float jump, float seconds) {
+  if (seconds <= 0.0f) {
+    return;
+  }
+  Physics::Impl &world = impl_->world;
+  world.order();
+  JPH::CharacterVirtual &who = *impl_->character;
+  impl_->walks = length(want) > 1e-3f;
+  who.UpdateGroundVelocity();
+  const JPH::Vec3 gravity = world.system.GetGravity(), ground = who.GetGroundVelocity();
+  const float falls = who.GetLinearVelocity().GetY();
+  const bool stands = who.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround && falls - ground.GetY() < 0.1f;
+  JPH::Vec3 velocity = stands ? ground : JPH::Vec3(0.0f, falls, 0.0f);
+  if (stands && jump > 0.0f) {
+    velocity += JPH::Vec3(0.0f, jump, 0.0f);
+    impl_->walks = true;
+  }
+  velocity += gravity * seconds;
+  // What pushes into a slope too steep would only lift one up it.
+  velocity += who.CancelVelocityTowardsSteepSlopes(JPH::Vec3(want.x, 0.0f, want.z));
+  who.SetLinearVelocity(velocity);
+  JPH::CharacterVirtual::ExtendedUpdateSettings how;
+  how.mWalkStairsStepUp = {0.0f, impl_->body.step, 0.0f};
+  if (jump > 0.0f) {
+    how.mStickToFloorStepDown = JPH::Vec3::sZero();
+  }
+  who.ExtendedUpdate(seconds, gravity, how, world.system.GetDefaultBroadPhaseLayerFilter(layer::kMoving), world.system.GetDefaultLayerFilter(layer::kMoving), {}, {}, world.scratch);
+}
+
+Vec3 Walker::feet() const {
+  const JPH::RVec3 at = impl_->character->GetPosition();
+  return {static_cast<float>(at.GetX()), static_cast<float>(at.GetY()), static_cast<float>(at.GetZ())};
+}
+
+bool Walker::onGround() const { return impl_->character->GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround; }
+
+} // namespace meridian

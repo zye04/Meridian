@@ -61,7 +61,7 @@ public:
   const meridian::Lighting &lighting() const override { return lighting_; }
   float horizontalFovDegrees() const override { return gradePanel_.look().fovDegrees; }
   meridian::Effects effects() const override { return gradePanel_.effects(); }
-  const meridian::Land *land() const override { return land_.get(); }
+  std::shared_ptr<const meridian::Land> land() const override { return land_; }
 
   void registerCommands(meridian::app::App &app) override;
   bool hasPanel(std::string_view name) const override { return name == "grade"; }

@@ -46,8 +46,24 @@ FetchContent_Declare(glaze
     GIT_TAG v9.1.0
     GIT_SHALLOW TRUE
     SYSTEM)
+# Jolt: physics, the version that the trials of 2026-12-24 were run with (after 5.7.0). Known to
+# src/physics/physics.cpp alone. In double precision: a world some kilometres wide loses
+# falling trunks without it. It is built for processors with AVX2 (since 2013 and 2015).
+set(DOUBLE_PRECISION ON CACHE BOOL "" FORCE)
+foreach(off OVERRIDE_CXX_FLAGS GENERATE_DEBUG_SYMBOLS INTERPROCEDURAL_OPTIMIZATION ENABLE_ALL_WARNINGS ENABLE_INSTALL ENABLE_OBJECT_STREAM
+        DEBUG_RENDERER_IN_DEBUG_AND_RELEASE PROFILER_IN_DEBUG_AND_RELEASE JPH_USE_DX12 JPH_USE_VK JPH_USE_MTL JPH_USE_WGPU JPH_USE_CPU_COMPUTE)
+  set(${off} OFF CACHE BOOL "" FORCE)
+endforeach()
+set(CPP_RTTI_ENABLED ON CACHE BOOL "" FORCE)
+FetchContent_Declare(jolt
+    URL https://github.com/jrouwe/JoltPhysics/archive/f1b2b0a1291ab81529ebe2d1cb1e5783036a4475.tar.gz
+    URL_HASH SHA256=32917618b3c78f5b09184c243c9dbdc8d7f86f9460ea245948a330137742b0ef
+    SOURCE_SUBDIR Build
+    EXCLUDE_FROM_ALL
+    SYSTEM)
 FetchContent_MakeAvailable(vk-bootstrap VulkanMemoryAllocator basis_universal
-                           fastgltf mikktspace meshoptimizer imgui glaze)
+                           fastgltf mikktspace meshoptimizer imgui glaze jolt)
+target_compile_options(Jolt PRIVATE -w -fno-sanitize=all)
 
 add_library(imgui STATIC
     ${imgui_SOURCE_DIR}/imgui.cpp
@@ -253,7 +269,6 @@ add_library(meridian_land STATIC
     src/terrain/land.cpp
     src/terrain/land_tiles.cpp
     src/terrain/place.cpp
-    src/terrain/ground_around.cpp
     src/terrain/rock.cpp
     src/terrain/solid_ground.cpp
     src/terrain/stands.cpp
@@ -262,6 +277,12 @@ add_library(meridian_land STATIC
     src/terrain/terrain.cpp
     src/terrain/terrain_channels.cpp)
 target_link_libraries(meridian_land PUBLIC meridian_core PRIVATE glaze::glaze)
+
+# What is solid and what moves by its weight. No renderer here either.
+add_library(meridian_physics STATIC
+    src/physics/physics.cpp
+    src/physics/walk.cpp)
+target_link_libraries(meridian_physics PUBLIC meridian_land PRIVATE Jolt)
 
 add_library(meridian STATIC
     src/cluster_lod/cluster.cpp
@@ -313,6 +334,7 @@ add_library(meridian STATIC
     src/app/app_commands.cpp
     src/app/arguments.cpp
     src/app/nr_panel.cpp
+    src/app/on_foot.cpp
     src/app/perf_overlay.cpp
     src/app/report.cpp
     src/app/run_options.cpp
@@ -329,7 +351,7 @@ target_compile_definitions(meridian PRIVATE
     MERIDIAN_SHADER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     MERIDIAN_BUILD_DIR="${CMAKE_BINARY_DIR}"
     MERIDIAN_CMAKE="${CMAKE_COMMAND}")
-target_link_libraries(meridian PUBLIC meridian_core meridian_land imgui)
+target_link_libraries(meridian PUBLIC meridian_core meridian_land meridian_physics imgui)
 target_link_libraries(meridian PRIVATE
     glfw
     Vulkan::Vulkan

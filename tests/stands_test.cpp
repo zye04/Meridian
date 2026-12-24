@@ -1,57 +1,21 @@
-#include <meridian/terrain/ground_around.h>
-#include <meridian/terrain/solid_ground.h>
+#include "meadow.h"
+
+#include <meridian/core/around.h>
 #include <meridian/terrain/stands.h>
 
 #include <doctest/doctest.h>
 
 #include <cmath>
-#include <filesystem>
-#include <fstream>
 #include <set>
-#include <string>
 #include <tuple>
-#include <unistd.h>
 
 using namespace meridian;
+using test::Meadow;
+using test::solidGround;
 
 namespace {
 
 using Square = std::tuple<size_t, int32_t, int32_t>;
-
-// Gently rolling land with large stones, and grass that keeps off them.
-struct Meadow {
-  std::filesystem::path root = std::filesystem::temp_directory_path() / ("meridian-stands-test-" + std::to_string(getpid()));
-  std::shared_ptr<const Land> land;
-  Meadow() {
-    for (const char *folder : {"content/kinds", "content/rocks", "content/places", "assets"}) {
-      std::filesystem::create_directories(root / folder);
-    }
-    write("content/rocks/plain.json", R"({"scan": "flat.surface"})");
-    write("content/kinds/stone.json", R"({"id": "stone", "model": "s.gltf", "size": [1, 3], "solid": true, "origin": {"from": "own", "licence": "own"}})");
-    write("content/kinds/grass.json", R"({"id": "grass", "model": "g.gltf", "origin": {"from": "own", "licence": "own"}})");
-    write("content/places/here.json", R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}],
-      "stands": [{"layer": 3, "kind": "stone", "every": 5, "often": 0.5}, {"layer": 8, "kind": "grass", "every": 0.8, "often": 0.6, "by": "stone", "beside": 0.5}]})");
-    std::ofstream scan(root / "assets/flat.surface", std::ios::binary);
-    const uint32_t size = 64;
-    const float metres = 1.0f, texel[4] = {0.2f, 0.15f, 0.1f, 0.0f};
-    scan.write("MSF1", 4).write(reinterpret_cast<const char *>(&size), 4).write(reinterpret_cast<const char *>(&metres), 4);
-    for (uint32_t i = 0; i < size * size; ++i) {
-      scan.write(reinterpret_cast<const char *>(texel), sizeof(texel));
-    }
-    scan.close();
-    std::vector<float> heights(128 * 128);
-    for (size_t k = 0; k < heights.size(); ++k) {
-      heights[k] = 100.0f + 2.0f * std::sin(0.1f * static_cast<float>(k % 128)) * std::cos(0.07f * static_cast<float>(k / 128));
-    }
-    saveHeightfield(quantizeHeightfield(heights, 128, 128, 2.0f), root / "assets/here.height");
-    land = Land::open(root / "content/places/here.json", root / "assets");
-  }
-  ~Meadow() {
-    land.reset();
-    std::filesystem::remove_all(root);
-  }
-  void write(const std::string &name, const std::string &text) const { std::ofstream(root / name) << text; }
-};
 
 } // namespace
 
@@ -131,14 +95,6 @@ float standOn(const GroundPiece &piece, float x, float z) {
   return best;
 }
 
-SolidGround solidGround(const Meadow &meadow) {
-  KindShape stone, grass;
-  stone.shapes.push_back({{{-0.5f, 0, -0.5f}, {0.5f, 0, -0.5f}, {0, 0, 0.5f}, {0, 1, 0}}, {0, 1, 3, 1, 2, 3, 2, 0, 3, 0, 2, 1}, 0.0f, 1.0f, 0.6f});
-  stone.radius = 0.6f;
-  grass.radius = 0.2f;
-  return SolidGround(meadow.land, {stone, grass});
-}
-
 } // namespace
 
 TEST_CASE("solid ground: there is ground everywhere, where the land is, and neighbours meet") {
@@ -193,19 +149,22 @@ TEST_CASE("solid ground: every solid stone is in one piece, foot in the ground, 
   CHECK(a.indices == b.indices);
 }
 
-TEST_CASE("ground around: whoever walks always has ground, and what is left behind goes once") {
+TEST_CASE("around: whoever walks always has what is near, and what is left behind goes once") {
+  using Squares = Around<GroundPiece>;
   const Meadow meadow;
-  GroundAround around(std::make_shared<const SolidGround>(solidGround(meadow)), 12.0f, 3);
+  const SolidGround ground = solidGround(meadow);
+  Squares around([&](Squares::Square s) { return std::make_shared<const GroundPiece>(ground.piece(s.first, s.second)); }, SolidGround::kWide, 12.0f, 3);
   Vec3 at{4, 0, 4};
   CHECK_FALSE(around.ready(at, 4));
   around.wait(at, 12);
-  std::set<GroundAround::Square> here;
-  const auto take = [&](const GroundAround::Change &change) {
+  std::set<Squares::Square> here;
+  const auto take = [&](const Squares::Change &change) {
     for (const auto &square : change.gone) {
       CHECK(here.erase(square) == 1);
     }
-    for (const auto &piece : change.come) {
-      CHECK(here.insert({piece->i, piece->j}).second);
+    for (const auto &[square, piece] : change.come) {
+      CHECK(here.insert(square).second);
+      CHECK(piece->i == square.first);
     }
   };
   take(around.follow(at, at));
@@ -226,4 +185,10 @@ TEST_CASE("ground around: whoever walks always has ground, and what is left behi
   for (const auto &[i, j] : here) {
     CHECK(std::hypot(static_cast<float>(i) * 8 + 4 - at.x, static_cast<float>(j) * 8 + 4 - at.z) < 30.0f);
   }
+}
+
+TEST_CASE("around: what goes wrong in a thread is thrown where it is asked for") {
+  Around<int> around([](Around<int>::Square) -> std::shared_ptr<const int> { throw std::runtime_error("no such square"); }, 8.0f, 10.0f);
+  CHECK_THROWS_WITH(around.wait({}, 5), "no such square");
+  CHECK_THROWS_WITH(around.follow({}, {}), "no such square");
 }

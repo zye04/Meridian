@@ -52,6 +52,7 @@ struct RunOptions {
   std::filesystem::path benchmarkPath;
   // --route FILE: the benchmark's camera follows these keys (camera_route.h).
   std::vector<CameraKey> route;
+  bool onFoot = false; // --on-foot on: it walks there, on the ground, around and over what is in the way
   // --film FROM SECONDS FILE: that part of the benchmark is kept as pictures (saveFilm).
   float filmFrom = 0.0f, filmSeconds = 0.0f;
   std::filesystem::path filmPath;

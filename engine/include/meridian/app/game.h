@@ -67,7 +67,7 @@ public:
   // The effects under the settings registry's, for those not in it yet.
   virtual Effects effects() const { return {}; }
   // The land a walking camera follows, or none.
-  virtual const Land *land() const { return nullptr; }
+  virtual std::shared_ptr<const Land> land() const { return nullptr; }
 
   // ---- Around the frame ----
   virtual void registerCommands(App &) {}
