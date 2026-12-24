@@ -1,0 +1,15 @@
+{
+  "scan": "rock/layered-rock-cliff-ubulehofw.surface",
+  "dip": [0.04, 0.09],
+  "massiveShare": 0.38,
+  "thinShare": 0.42,
+  "lean": 0,
+  "longCracks": 3.6,
+  "roughness": 1,
+  "plate": 0.19,
+  "relief": [-0.028, 0.016],
+  "bedTints": [[1.03, 1.04, 1.03], [0.88, 0.83, 0.85], [1.08, 1.12, 1.13], [0.95, 0.98, 1.02]],
+  "groupTints": [[1, 1, 1], [0.88, 0.8, 0.81], [1.1, 1.15, 1.16], [0.94, 0.95, 0.98]],
+  "faces": [[2.9, 4.6, 0.17]],
+  "colour": [0.16, 0.097, 0.074]
+}

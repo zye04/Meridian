@@ -3,6 +3,8 @@
 #include "land_json.h"
 #include "placed_noise.h"
 
+#include <meridian/terrain/place.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -63,11 +65,18 @@ LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell) {
   return frame;
 }
 
-GroundRecipe loadGroundRecipe(const std::filesystem::path &path) { return readJson<GroundRecipe>(path); }
+GroundRecipe loadGroundRecipe(const std::filesystem::path &path) {
+  GroundRecipe recipe = readJson<GroundRecipe>(path);
+  checkLayers(recipe.stands, path.string());
+  return recipe;
+}
 
-GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const std::filesystem::path &folder, const CookStore *cooked) : recipe_(std::move(recipe)) {
+GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked)
+    : GroundCover(land, loadGroundRecipe(path), loadRockRecipe(path.parent_path() / loadGroundRecipe(path).rock), (path.parent_path() / loadGroundRecipe(path).rock).parent_path(), cooked) {}
+
+GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const RockRecipe &rock, const std::filesystem::path &scans, const CookStore *cooked) : recipe_(std::move(recipe)) {
   if (recipe_.layers.empty() || recipe_.layers.size() > kMost) {
-    throw std::runtime_error(folder.string() + ": a ground needs 1 to 8 layers");
+    throw std::runtime_error("a ground needs 1 to 8 layers");
   }
   const auto step = static_cast<uint32_t>(std::max(1.0f, std::round(2.0f / land.spacing)));
   width_ = land.width / step;
@@ -95,10 +104,10 @@ GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const std
   });
   // Where rubble and water run is one long walk over the land: beside it, the rock and the scans.
   std::future<void> flowing = std::async(std::launch::async, [&] { flowOnce(land, heights, cooked); });
-  rock_ = landRock(land, folder / recipe_.rock, cooked);
+  rock_ = landRock(land, rock, scans, cooked);
   std::vector<std::future<SurfaceScan>> cleaned;
   for (const GroundLayer &layer : recipe_.layers) {
-    cleaned.push_back(std::async(std::launch::async, [&] { return cleanOnce(layer, (folder / recipe_.rock).parent_path() / layer.surface, rock_->meanColour(), cooked); }));
+    cleaned.push_back(std::async(std::launch::async, [&] { return cleanOnce(layer, scans / layer.surface, rock_->meanColour(), cooked); }));
   }
   for (size_t l = 0; l < cleaned.size(); ++l) {
     SurfaceScan scan = cleaned[l].get();

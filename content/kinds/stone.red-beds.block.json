@@ -1,0 +1,18 @@
+{
+  "id": "stone.red-beds.block",
+  "model": "stones/red-beds.gltf",
+  "solid": true,
+  "levels": 3,
+  "size": [1.0, 4.2],
+  "sunk": 0.25,
+  "tilt": 30,
+  "tint": [1.35, 1.45, 1.55],
+  "vary": 0.28,
+  "ofRock": true,
+  "origin": {
+    "from": "own",
+    "name": "made by meridian-cook --stones from the rock recipe red-beds",
+    "licence": "ship-only",
+    "note": "wears the Megascans scan layered-rock-cliff-ubulehofw (Fab Standard License)"
+  }
+}

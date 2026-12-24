@@ -124,7 +124,8 @@ private:
 };
 
 // A recipe's rock with beds through the whole land: the same wherever it is asked for.
-// `cooked`: where its wear is kept.
-std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &recipe, const CookStore *cooked = nullptr);
+// `scans`: the folder its scan is named from. `cooked`: where its wear is kept.
+std::unique_ptr<RockFace> landRock(const Heightfield &land, RockRecipe recipe, const std::filesystem::path &scans, const CookStore *cooked = nullptr);
+std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &recipe); // the scan beside it
 
 } // namespace meridian

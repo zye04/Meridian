@@ -7,6 +7,12 @@ keeps the build/test/capture essentials. Every game run goes through
 
 ## Controls, overlays, benchmark
 
+`--place NAME|FILE.json` opens a place of `content/places` (`content/README.md`), path traced, at the camera it starts
+with; `./play-valley.sh` plays it. The flags about the older terrain, its trees and its ground cover don't touch it.
+`MERIDIAN_CONTENT`, `MERIDIAN_ASSETS` and `MERIDIAN_SHADERS` say where those folders are, if not beside the program or
+where it was built. The log is kept in `~/.local/state/meridian/log.txt`, the one before as `log-before.txt`, and a
+`crash-*.txt` there says where the program went down.
+
 Controls: WASD, mouse, Esc; in the editor program, `F1` switches between the editor and the game (below). Fly mode: Space/Ctrl up/down, 30 m/s,
 Shift x5. `F` toggles walk mode: eye 1.7 m above the ground, WASD horizontal at 1.4 m/s (Shift 5 m/s), no vertical keys.
 Runs are fullscreen on the primary monitor at its mode's size by default; `--windowed`

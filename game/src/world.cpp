@@ -3,6 +3,7 @@
 
 #include "geo_channels.h"
 
+#include <meridian/core/log.h>
 #include <meridian/geometry/model.h>
 #include <meridian/geometry/texture.h>
 #include <meridian/placement/placement.h>
@@ -718,6 +719,16 @@ void placeScenery(meridian::Renderer &renderer, const WorldOptions &options, boo
 World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   WorldOptions options = launch; // the clearings go without geo channels
   World world;
+  if (launch.placePath) {
+    world.land = meridian::Land::open(*launch.placePath, assets(), assets() / "cooked");
+    renderer.setLand(world.land);
+    if (const auto &start = world.land->place().start) {
+      world.start.position = {(*start)[0], (*start)[1], (*start)[2]};
+      world.start.yaw = (*start)[3];
+      world.start.pitch = (*start)[4];
+    }
+    return world;
+  }
   const meridian::Vec3 grassTint = grassTintOf(options);
   // Generated blades: the scanned grass's own tint near (a blade's green),
   // the sward's (grassTint) by 60 m, darker by kFarBladeShade there: sparse
@@ -735,7 +746,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   const auto heightPath = options.terrainPath.value_or(
       assets() / "terrain" / "napf.height");
   if (options.terrainPath || std::filesystem::exists(heightPath)) {
-    world.land = meridian::Land::load(heightPath, assets() / "cooked");
+    world.land = std::make_shared<const meridian::Land>(meridian::loadHeightfield(heightPath));
   } else {
     std::printf("Missing assets/terrain/napf.height; terrain is procedural (see "
                 "tools/fetch-sample-assets.sh)\n");
@@ -743,9 +754,9 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   }
   const meridian::Heightfield &terrain = world.land->heights();
   renderer.setLand(world.land);
-  // Described land is path traced and has its surfaces from its description: the older terrain's 14
-  // sets of textures (750 MiB) and the test models below are for land without.
-  const bool described = world.land->described();
+  if (std::filesystem::exists(std::filesystem::path(heightPath).replace_extension(".ground.json"))) {
+    meridian::log(meridian::LogLevel::Warning, "land", "%s is shown bare: what lies and stands on it is in content/places now (--place)", heightPath.c_str());
+  }
   // Its geo channels (meridian-cook --geo), which the causal placement
   // layers read.
   bool geoChannels = false;
@@ -830,7 +841,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
     }
   }
   // All read at once, then taken in turn.
-  bool layersLoaded = !described;
+  bool layersLoaded = true;
   std::vector<TerrainLayerFiles> layerFiles;
   for (const Role &role : roles) {
     for (const auto &variant : role.variants) {
@@ -865,13 +876,11 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
         start.position + start.forward() * forward + start.right() * right;
     return meridian::Vec3{p.x, terrain.heightAt(p.x, p.z), p.z};
   };
-  if (!described) {
-    if (auto helmet = loadModel(renderer, "FlightHelmet/FlightHelmet.gltf")) {
-      addModel(renderer, *helmet, meridian::translation(ground(3.0f, 0.0f)));
-    }
-    if (auto alpha = loadModel(renderer, "AlphaBlendModeTest/AlphaBlendModeTest.gltf")) {
-      addModel(renderer, *alpha, meridian::translation(ground(7.0f, -3.0f)));
-    }
+  if (auto helmet = loadModel(renderer, "FlightHelmet/FlightHelmet.gltf")) {
+    addModel(renderer, *helmet, meridian::translation(ground(3.0f, 0.0f)));
+  }
+  if (auto alpha = loadModel(renderer, "AlphaBlendModeTest/AlphaBlendModeTest.gltf")) {
+    addModel(renderer, *alpha, meridian::translation(ground(7.0f, -3.0f)));
   }
   if (options.scatter > 0) {
     scatterModels(renderer, terrain, start.position, 150.0f, options.scatter, options.trees);

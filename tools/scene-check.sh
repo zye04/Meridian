@@ -22,7 +22,7 @@ valley --camera 450 1147.3 -260 1.8 0.12 --frames 30
 V
   cd "$root"
   flock /tmp/meridian-gpu.lock timeout 170 "$build/game/game" \
-    --terrain "${LAND:-assets/terrain/maroon-bells-2.height}" --placement off --path-tracing on --dlss-mode quality \
+    --place "${PLACE:-maroon-bells}" --dlss-mode quality \
     --fov 110 --weather fair --skies presets/skies.json --sun 0.87 0.47 -0.12 \
     --set land.things=0 --set land.memory=5000 --set land.coarser=3 --set land.wait=on --set land.check=on ${EXTRA:-} \
     --capture-records --capture-surfaces --capture-views "$out/views.txt" "$out" > "$out/log.txt" 2>&1 || { tail -5 "$out/log.txt"; exit 1; }

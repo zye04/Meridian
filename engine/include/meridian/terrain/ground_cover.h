@@ -45,6 +45,7 @@ struct GroundLayer {
 // Something that stands on the ground: stones, plants. One at most in every square of a grid;
 // the causes say how many squares have one. Each of the model's meshes is a shape of it.
 struct GroundStand {
+  int layer = -1;           // its number in this place, for ever: which squares have one hangs on it, and saves name things by it. Never given to another kind
   std::string models;       // a glTF, beside this file
   std::vector<int> only;    // which of its meshes; none: all
   int levels = 1;           // so many of them in a row are one shape, ever simpler
@@ -62,6 +63,7 @@ struct GroundStand {
   std::string name;
   float sway = 0.0f;        // how easily the wind bends it: grass 1, a bush 0.2
   float uneven = 0.0f;      // it grows in darker and lighter, greener and drier drifts
+  bool solid = false;       // stops who walks into it
   bool ofRock = false;      // it is of the land's rock: what is finer than its own picture shows comes from the rock's scan
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
 };
@@ -97,11 +99,12 @@ LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell);
 
 class GroundCover {
 public:
-  // `folder`: where the files are that the recipe names. `cooked`: where to keep what takes long to
-  // work out, and find it again; without it the land takes some seconds, on all threads.
-  GroundCover(const Heightfield &land, GroundRecipe recipe, const std::filesystem::path &folder, const CookStore *cooked = nullptr);
-  GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked = nullptr)
-      : GroundCover(land, loadGroundRecipe(path), path.parent_path(), cooked) {}
+  // `scans`: the folder that the layers' and the rock's surfaces are named from. `cooked`: where to
+  // keep what takes long to work out, and find it again; without it the land takes some seconds, on
+  // all threads.
+  GroundCover(const Heightfield &land, GroundRecipe recipe, const RockRecipe &rock, const std::filesystem::path &scans, const CookStore *cooked = nullptr);
+  // All of it from one file, with the rock's and the surfaces beside it: for tests.
+  GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked = nullptr);
 
   struct Causes {
     float steepness, debris, water, stream, altitude;

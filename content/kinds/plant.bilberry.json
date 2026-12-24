@@ -1,0 +1,18 @@
+{
+  "id": "plant.bilberry",
+  "model": "bilberry_wmqlahuqx/bushes.gltf",
+  "size": [0.7, 1.35],
+  "sunk": 0.05,
+  "upright": 0.75,
+  "tilt": 12,
+  "tint": [1.073, 0.957, 1.334],
+  "vary": 0.15,
+  "sway": 0.22,
+  "uneven": 0.16,
+  "origin": {
+    "from": "fab",
+    "name": "Bilberry",
+    "licence": "ship-only",
+    "note": "Megascans wmqlahuqx."
+  }
+}

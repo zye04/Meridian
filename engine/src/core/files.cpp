@@ -49,11 +49,11 @@ const std::filesystem::path &shaderDirectory() {
   return found;
 }
 
-std::filesystem::path assetDirectory(const std::filesystem::path &built) {
-  if (const auto set = fromEnvironment("MERIDIAN_ASSETS")) {
+std::filesystem::path dataDirectory(const char *environment, const std::filesystem::path &name, const std::filesystem::path &built) {
+  if (const auto set = fromEnvironment(environment)) {
     return *set;
   }
-  const std::filesystem::path beside = programDirectory() / "assets";
+  const std::filesystem::path beside = programDirectory() / name;
   return isFolder(beside) ? beside : built;
 }
 

@@ -1307,8 +1307,9 @@ struct GpuStand {
   uint32_t far = 0;   // GpuFarShapes: the mean of its shapes
   float squares = 1;  // the mean of their sizes squared
   float blade = 0;    // how wide its blades and leaves are, m at size 1 (leafWidth())
+  uint32_t layer = 0; // GroundStand::layer
 };
-static_assert(sizeof(GpuStand) == 180);
+static_assert(sizeof(GpuStand) == 184);
 struct GpuStandMesh {
   std::array<std::array<float, 4>, 3> rows{};
   VkDeviceAddress structure = 0;

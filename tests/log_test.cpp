@@ -101,8 +101,8 @@ TEST_CASE("crash record: memory that isn't its own") {
 TEST_CASE("files: what is set by hand comes first, then what lies beside the program") {
   CHECK(std::filesystem::exists(programPath()));
   const std::filesystem::path built = "/nowhere/assets";
-  CHECK(assetDirectory(built) == built); // the tests have no assets beside them
-  setenv("MERIDIAN_ASSETS", "/set/by/hand", 1);
-  CHECK(assetDirectory(built) == "/set/by/hand");
-  unsetenv("MERIDIAN_ASSETS");
+  CHECK(dataDirectory("MERIDIAN_TEST_DATA", "no-such-folder", built) == built); 
+  setenv("MERIDIAN_TEST_DATA", "/set/by/hand", 1);
+  CHECK(dataDirectory("MERIDIAN_TEST_DATA", "no-such-folder", built) == "/set/by/hand");
+  unsetenv("MERIDIAN_TEST_DATA");
 }

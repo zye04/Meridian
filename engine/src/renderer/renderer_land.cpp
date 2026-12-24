@@ -348,7 +348,7 @@ void LandStream::prepare() {
     farColours = cover->farColours(land.cooked());
     causes = cover->causeTexels();
     if (r.landSettings.check && land.cooked() != nullptr) { // is what the store holds what this program would make?
-      const GroundCover fresh(land.heights(), land.recipe(), land.folder());
+      const GroundCover fresh(land.heights(), land.recipe(), land.rock(), land.assets());
       bool same = fresh.causeTexels() == causes && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
       for (size_t l = 0; l < fresh.made().size(); ++l) {
         same = same && surfaceHalves(fresh.made()[l].scan) == surfaceHalves(cover->made()[l].scan);

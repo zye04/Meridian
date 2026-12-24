@@ -15,8 +15,8 @@ std::filesystem::path programDirectory();
 // else the build's own.
 const std::filesystem::path &shaderDirectory();
 
-// The assets: MERIDIAN_ASSETS, `assets` beside the program, else `built`.
-std::filesystem::path assetDirectory(const std::filesystem::path &built);
+// A folder of the game's: what `environment` is set to, `name` beside the program, else `built`.
+std::filesystem::path dataDirectory(const char *environment, const std::filesystem::path &name, const std::filesystem::path &built);
 
 // Where the program may keep what it writes for itself (log, crash records):
 // $XDG_STATE_HOME/meridian, else ~/.local/state/meridian, else the temporary folder.

@@ -9,7 +9,12 @@
 #include <cstdio>
 
 const std::filesystem::path &assets() {
-  static const std::filesystem::path found = meridian::assetDirectory(MERIDIAN_ASSET_DIR);
+  static const std::filesystem::path found = meridian::dataDirectory("MERIDIAN_ASSETS", "assets", MERIDIAN_ASSET_DIR);
+  return found;
+}
+
+const std::filesystem::path &content() {
+  static const std::filesystem::path found = meridian::dataDirectory("MERIDIAN_CONTENT", "content", MERIDIAN_CONTENT_DIR);
   return found;
 }
 

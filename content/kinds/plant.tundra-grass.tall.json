@@ -1,0 +1,18 @@
+{
+  "id": "plant.tundra-grass.tall",
+  "model": "tundra_grass_wk2oaeyqx/tall.gltf",
+  "size": [0.8, 1.3],
+  "sunk": 0.03,
+  "upright": 0.75,
+  "tilt": 12,
+  "tint": [1.184, 1.056, 1.472],
+  "vary": 0.15,
+  "sway": 1.5,
+  "uneven": 0.16,
+  "origin": {
+    "from": "fab",
+    "name": "Tundra grass",
+    "licence": "ship-only",
+    "note": "Megascans wk2oaeyqx."
+  }
+}

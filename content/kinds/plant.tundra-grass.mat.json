@@ -1,0 +1,18 @@
+{
+  "id": "plant.tundra-grass.mat",
+  "model": "tundra_grass_wk2oaeyqx/mat.gltf",
+  "size": [0.5, 1.2],
+  "sunk": 0.05,
+  "upright": 0.75,
+  "tilt": 12,
+  "tint": [1.184, 1.056, 1.472],
+  "vary": 0.15,
+  "sway": 1.0,
+  "uneven": 0.16,
+  "origin": {
+    "from": "fab",
+    "name": "Tundra grass",
+    "licence": "ship-only",
+    "note": "Megascans wk2oaeyqx. Its tufts put together into mats"
+  }
+}

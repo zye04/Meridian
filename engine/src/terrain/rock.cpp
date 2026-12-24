@@ -205,9 +205,10 @@ RockWear wearOnce(const RockRecipe &recipe, SurfaceScan scan, const CookStore *c
 
 } // namespace
 
-std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked) {
-  RockRecipe recipe = loadRockRecipe(path);
-  RockWear wear = wearOnce(recipe, loadSurfaceScan(path.parent_path() / recipe.scan), cooked);
+std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &path) { return landRock(land, loadRockRecipe(path), path.parent_path()); }
+
+std::unique_ptr<RockFace> landRock(const Heightfield &land, RockRecipe recipe, const std::filesystem::path &scans, const CookStore *cooked) {
+  RockWear wear = wearOnce(recipe, loadSurfaceScan(scans / recipe.scan), cooked);
   const float tilted = 0.5f * land.spacing * (static_cast<float>(land.width) * std::abs(recipe.dip[0]) + static_cast<float>(land.height) * std::abs(recipe.dip[1]));
   return std::make_unique<RockFace>(std::move(recipe), std::move(wear), land.minHeight - tilted - 5.0f, land.minHeight + 65535.0f * land.heightScale + tilted + 5.0f);
 }

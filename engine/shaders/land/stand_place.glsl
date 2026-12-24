@@ -42,6 +42,7 @@ struct Stand { // must match GpuStand
     uint far;        // FarShapes: the mean of its shapes
     float squares;   // the mean of their sizes squared
     float blade;     // how wide its blades and leaves are, m at size 1
+    uint layer;      // its permanent number: what stands where hangs on it, not on its place in the list
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 
@@ -67,11 +68,11 @@ struct Standing {
 
 float suits(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
 
-uint standKey(uint kind, ivec2 square) { return mixKeys(uint(square.x), uint(square.y), 7001u + kind); }
+uint standKey(Stands kinds, uint kind, ivec2 square) { return mixKeys(uint(square.x), uint(square.y), 7001u + kinds.v[kind].layer); }
 float standLuck(uint key) { return chance(key, 1u); }
 Standing standIn(Stands kinds, uint kind, ivec2 square) {
     Standing one;
-    one.key = standKey(kind, square);
+    one.key = standKey(kinds, kind, square);
     one.luck = standLuck(one.key);
     // Most are small.
     one.size = kinds.v[kind].low * pow(kinds.v[kind].high / kinds.v[kind].low, pow(chance(one.key, 2u), 2.2));
@@ -143,7 +144,7 @@ float standShare(Stands kinds, uint kind, vec2 p, vec4 causes, float altitude, b
         return much * mix(1.0, 0.45, kinds.v[kind].clumped);
     }
     if (much > 0.0 && kinds.v[kind].clumped > 0.0) {
-        much *= mix(1.0, ramp(-0.05, 0.35, layersTo(p, 1.0 / kinds.v[kind].clump, 7100u + kind, 3, wide)), kinds.v[kind].clumped);
+        much *= mix(1.0, ramp(-0.05, 0.35, layersTo(p, 1.0 / kinds.v[kind].clump, 7100u + kinds.v[kind].layer, 3, wide)), kinds.v[kind].clumped);
     }
     return much;
 }

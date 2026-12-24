@@ -203,6 +203,13 @@ bool MeridianGame::parseOption(app::Arguments &args, const ctl::Registry &regist
     options.weatherFront = args.number();
   } else if (arg == "--terrain") {
     world.terrainPath = args.text();
+  } else if (arg == "--place") {
+    const std::filesystem::path place = args.text();
+    world.placePath = place.extension() == ".json" ? place : content() / "places" / (place.string() + ".json");
+    if (!std::filesystem::exists(*world.placePath)) {
+      throw std::runtime_error("--place: there is no " + world.placePath->string());
+    }
+    run.settings.push_back({"renderer.path-tracing", "on", "--place"}); // a later flag wins
   } else if (arg == "--lone-tree") {
     const std::string path = args.text();
     const float x = args.number();
@@ -265,7 +272,7 @@ std::string_view MeridianGame::optionHelp() const {
          "--wind-source X,Y,Z,RADIUS,OUTWARD[,SWIRL], "
          "--terrain file.height, --trees, --tree-palette name|none, --plant file.gltf, --plant-variants, "
          "--forest-picks all|open|domes, --forest-rule real|clearings, --forest-footprint m, "
-         "--lone-tree path x z, --scatter n, --placement on|off, --streamed on|off, "
+         "--place name|file.json, --lone-tree path x z, --scatter n, --placement on|off, --streamed on|off, "
          "--far-sward on|off, --far-field on|off, --rocks on|off, --ground-cover on|off, "
          "--grass off|blades, --grass-tint r g b, --sward-tint r g b, --grass-trunk off|on, "
          "--grass-banks off|on, --score-forest file";

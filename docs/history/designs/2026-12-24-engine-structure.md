@@ -98,6 +98,7 @@ Kept up to date with every step.
 | Speed: the four savings of 24 December | in | 90 to 94 and 90 to 96 fps, one run each |
 | Rough trees | measured, not in | open forest 0.6 ms, closed 1.8 ms moving (`rough_trees.md` in the research notes) |
 | 2a: the land is its own (`terrain/land.h`, library `meridian_land`, no Vulkan); one call `setLand` | in | scene and first surface the same to the last bit; one copy of the heights, not three |
+| 2b, first part: places, kinds and rocks as text in the repository (`content/`, `terrain/place.h`), `--place`, permanent layer numbers | in | scene the same to the last bit; with the list shuffled and a new kind in its middle, all 270,000 things in four views stand as before |
 | Libraries for ECS and physics | trials running | |
 
 | The renderer's two numbers, which may only fall | before | now |

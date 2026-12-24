@@ -1,0 +1,18 @@
+{
+  "id": "plant.wild-grass.mat",
+  "model": "wild_grass_vlkhcbxia/mat.gltf",
+  "size": [0.65, 1.4],
+  "sunk": 0.05,
+  "upright": 0.75,
+  "tilt": 12,
+  "tint": [1.184, 1.056, 1.472],
+  "vary": 0.15,
+  "sway": 0.9,
+  "uneven": 0.16,
+  "origin": {
+    "from": "fab",
+    "name": "Wild grass",
+    "licence": "ship-only",
+    "note": "Megascans vlkhcbxia. Its tufts put together into mats"
+  }
+}

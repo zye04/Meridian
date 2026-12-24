@@ -123,7 +123,7 @@ void Renderer::makeStands(const Land &land) {
   std::vector<GpuFarShape> fars(1); // 0: none
   std::map<std::string, Model> models;
   for (const GroundStand &kind : kinds) {
-    const std::filesystem::path file = land.folder() / kind.models;
+    const std::filesystem::path file = land.assets() / kind.models;
     if (!std::filesystem::exists(file)) {
       std::printf("Missing %s: it stands nowhere\n", file.c_str());
       continue;
@@ -133,6 +133,7 @@ void Renderer::makeStands(const Land &land) {
     }
     const Model &model = models.at(kind.models);
     GpuStand to;
+    to.layer = static_cast<uint32_t>(kind.layer);
     to.every = kind.every;
     to.often = kind.often;
     to.low = kind.size[0];
@@ -149,7 +150,7 @@ void Renderer::makeStands(const Land &land) {
     to.beside = kind.beside;
     if (const auto of = std::ranges::find(made->kinds, kind.by, &GroundStand::name); !kind.by.empty()) {
       if (of == made->kinds.end()) {
-        throw std::runtime_error(land.folder().string() + ": no kind before it is named " + kind.by);
+        throw std::runtime_error(land.place().name + ": " + kind.name + " stands by " + kind.by + ", which has to come before it");
       }
       to.stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
     }

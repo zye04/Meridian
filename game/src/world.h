@@ -19,6 +19,9 @@
 enum class ForestPicks { All, Open, Domes };
 
 struct WorldOptions {
+  // --place NAME|FILE.json: a place of content/places. It is path traced and has everything it needs
+  // of its own, so none of the rest here applies.
+  std::optional<std::filesystem::path> placePath;
   // --terrain FILE: the heightfield (default assets/terrain/napf.height).
   std::optional<std::filesystem::path> terrainPath;
   // --tree-palette NAME|none: the Megascans Trees cooked with that leaf

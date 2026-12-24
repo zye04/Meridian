@@ -1,0 +1,18 @@
+{
+  "id": "plant.wild-grass.tuft",
+  "model": "wild_grass_vlkhcbxia/tufts.gltf",
+  "size": [0.8, 1.5],
+  "sunk": 0.04,
+  "upright": 0.75,
+  "tilt": 12,
+  "tint": [1.184, 1.056, 1.472],
+  "vary": 0.15,
+  "sway": 1.1,
+  "uneven": 0.16,
+  "origin": {
+    "from": "fab",
+    "name": "Wild grass",
+    "licence": "ship-only",
+    "note": "Megascans vlkhcbxia."
+  }
+}

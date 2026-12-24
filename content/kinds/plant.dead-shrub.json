@@ -1,0 +1,17 @@
+{
+  "id": "plant.dead-shrub",
+  "model": "dead_shrubs_vdknbbuha/dead.gltf",
+  "size": [0.8, 1.8],
+  "sunk": 0.06,
+  "upright": 0.75,
+  "tilt": 12,
+  "tint": [0.72, 0.7, 0.76],
+  "vary": 0.15,
+  "sway": 0.05,
+  "origin": {
+    "from": "fab",
+    "name": "Dead shrubs",
+    "licence": "ship-only",
+    "note": "Megascans vdknbbuha."
+  }
+}

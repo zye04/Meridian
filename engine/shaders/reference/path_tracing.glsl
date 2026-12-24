@@ -187,7 +187,7 @@ void throughPlants(Stands kinds, uint k, vec2 from, float high, vec2 way, float 
             if (all(greaterThanEqual(square, before)) && all(lessThanEqual(square, before + 1))) {
                 continue; // it has been there
             }
-            if (standLuck(standKey(k, square)) >= share) { // mostly there is nothing: no need to know what it would be
+            if (standLuck(standKey(kinds, k, square)) >= share) { // mostly there is nothing: no need to know what it would be
                 continue;
             }
             Standing one = standIn(kinds, k, square);

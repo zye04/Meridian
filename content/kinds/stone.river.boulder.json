@@ -1,0 +1,16 @@
+{
+  "id": "stone.river.boulder",
+  "model": "stones/river/ukinbhhiw_tier_1.gltf",
+  "solid": true,
+  "size": [5.5, 14],
+  "sunk": 0.4,
+  "tilt": 60,
+  "tint": [0.8, 0.72, 0.66],
+  "vary": 0.18,
+  "origin": {
+    "from": "fab",
+    "name": "Stones and pebbles pack",
+    "licence": "ship-only",
+    "note": "Megascans ukinbhhiw."
+  }
+}

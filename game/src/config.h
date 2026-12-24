@@ -9,3 +9,5 @@ meridian::app::AppConfig appConfig();
 
 // Where this game's assets are (core/files.h: beside the program, else where it was built).
 const std::filesystem::path &assets();
+// And its text: places, kinds, rocks (content/README.md).
+const std::filesystem::path &content();
