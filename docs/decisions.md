@@ -1167,3 +1167,31 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   than gullies came by itself, from the rubble that runs there. Slopes over 40 degrees are still too bare (72 % against 13).
 - **Not done, on purpose:** structure for slopes of rubble. In aerial photos of 0.3 m real rubble is as smooth as ours; what makes slopes rich is what grows there.
 - **Not cured by it:** distant land still spans 2.3 to 2.6 stops from dark to bright (photographs 4.3 to 6.3). Green is one colour of grass until the forest is there.
+
+## The forest stands where the real one does (2026-12-24)
+
+- **The owner:** "Yes go ahead with the forest", then "i just want to make sure that this time and from now on we follow proper game dev, engine architecture". So: measured first, a design
+  with pass marks (`designs/forest.md`), its own library without Vulkan, species and places as text, tests, and what only moves code committed apart.
+- **Real trees, not a scatter.** The land is a real valley, and it was surveyed by laser from the air in 2020 (public domain). 73,223 trees over 2 m were found in 3 km², each with its
+  height, crown and whether it carries needles; the first trial with them was the largest gain of the picture so far. But the owner, the same evening: "the goal is not
+  an absolute replica of the place". So the survey stays as teacher and yardstick, and the rule that grows a forest anywhere comes next.
+- **Records, not a rule on the GPU.** Stones and small plants are worked out where they are looked at; trees are decided once, on the processor, by cells of 256 m, with a key for ever. The
+  renderer, the physics and the wind are to read the same ones.
+- **No second way into the picture.** Trees go through the tables, levels and records that stones and plants had. Their level is chosen by the error it makes, in pixels.
+- **NVIDIA's `ommlod`** (Apache 2.0) is the candidate for the far levels, not taken yet: it builds here unchanged and makes our branches a hundredth as heavy at 50 m, but nobody has
+  judged how that looks. Their partitioned scene list waits until the plain one passes 1 ms.
+- **Put right:** the trial spruces were never too dark. The number that said so had measured the shadows between them.
+
+## Mountain air, and why the distance is dull (2026-12-24)
+
+- **The owner:** "the aerial view and the distance still reads sadly way to dull ... distance is the point where realism dies harder". Measured this time from above, on the same 1.8 x 1 km
+  as the satellite (Sentinel-2) and the aerial photo, by the size of what changes (`meridian-research/trials/distance/`).
+- **A fault: the wrong air.** The valley's heights begin 1,954.6 m above the sea, and the engine took their zero for the sea. So a valley at 3,000 m had the air of 1,000 m: haze dimmed
+  29 millionths a metre at 550 nm. At Storm Peak in Colorado, 3,220 m, the median of 2011 to 2024 is 13 in summer and 6 in autumn (Atmos. Chem. Phys. 26, 6593, table 1). It came from
+  placing the new land at the old one's height "so that haze and clouds sit as they did".
+- **Now** a place says how high it lies (`Place::aboveSea`) and its air follows (`Atmosphere::raised()`): 8, and one sees 228 km far instead of 96. Clouds stay where they were.
+- **What it brought:** from above light and dark span 2.2 stops instead of 1.9 (satellite 2.7). Detail of 10 to 40 m is now as strong as in reality.
+- **What is still missing, by trying each cause on the measured picture:** large patterns (over 320 m: 0.16, real 0.37) and red against green (3.4, real 7.9). Putting dark woods of broad
+  leaves into the picture alone brings 0.32 and 6.0. They send back 0.035 of the light, bare rock 0.10 to 0.16, and real meadow without trees is only 5 % of that land. Ours is one khaki
+  meadow of 0.09 that hardly changes (0.25 stops). So: broadleaved woods by the forest's rule first, then meadow from lush and dark to dry and light.
+- **Not to be hidden** with contrast in the eye, as before.

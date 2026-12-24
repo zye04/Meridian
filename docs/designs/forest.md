@@ -1,11 +1,12 @@
 # The forest (2026-12-24)
 
-Status: **design, and stage 1 begun.** The owner: "trees would need proper variation in size, age, density", "follow proper game dev, engine architecture", "i need the work properly
+Status: **stage 1 is in** ("Where things stand"). The owner: "trees would need proper variation in size, age, density", "follow proper game dev, engine architecture", "i need the work properly
 made". This page is what we build from; it replaces stage 4 of `engine-structure.md` in detail, not in direction. What is judgement and not measured says so.
 
 ## The idea in five lines
 1. **A tree is a record in the world**, with a permanent key: the picture, physics, wind, sound and the ground under it read the same one. None of them decides anything.
-2. **Where a place has been surveyed, its real trees stand in their real places.** Where not, a rule grows a forest that measures the same.
+2. **A rule grows the forest, anywhere.** The owner: "the goal is not an absolute replica of the place", the engine has to make "earth like extremely convincing environments not copy and
+   paste environments". The surveyed trees of a real valley teach the rule and test it: what it grows has to be as rich, as uneven and as dark as the real one, not the same.
 3. **A species is a text file**: how tall at which height, how wide alone and in company, where it can live, which shapes it has. Engine code names no tree.
 4. **Detail is chosen by the error it makes on the screen**, in pixels, never by a list of distances.
 5. **What changes costs, what stands still doesn't**: far trees are not touched every frame.
@@ -36,7 +37,7 @@ them dead and standing (Rocky Mountain forest inventory, spruce and fir), seedli
 ## How the best do it, and where we stand
 | | They | We, today | To do |
 |---|---|---|---|
-| Where trees stand | Horizon, Ghost of Tsushima, Far Cry: rules over maps of causes. Research (Makowski 2019, Pałubicki 2022) lets forests grow and compete | rules by causes for small things (`Stands`) | survey first, rule second, both into the same records |
+| Where trees stand | Horizon, Ghost of Tsushima, Far Cry: rules over maps of causes. Research (Makowski 2019, Pałubicki 2022) lets forests grow and compete | rules by causes for small things (`Stands`) | the rule, into records; a survey fills the same records where one is needed to compare |
 | One tree's making | Shared parts on a skeleton (Epic's assemblies, SpeedTree, NVIDIA) | our spruce of shared branches with real needles, accepted by the owner | the same for more ages and species, made by the cook |
 | Far detail | NVIDIA's forest (HPG 2026, open source): parts merged as their motion stops to show, needles turned into masked cards, whole trees into three, groups into one | full mesh, or needles left out by chance (trial) | their library `ommlod` (Apache 2.0). Tried here: builds unchanged, and our shared parts fall from 2.07 M triangles to 284,000 at 15 m, 28,000 at 50 m, 1,000 at 150 m, with 1 to 4 MB of masks. **Its look is not judged yet** |
 | The traced scene | Partitioned list: only what changed is built again, 25 % of the frame saved | plain list, all of it every frame | plain first; partitioned when the list passes 1 ms. NVIDIA alone has it, so the plain way stays |
@@ -75,16 +76,21 @@ Each ends in something to look at and in its row of marks. The trial's Python go
 | | Built | Seen |
 |---|---|---|
 | 1 | Library, records, cells, survey file, species files. The renderer draws the records with the accepted spruce | real spruces at spot A and up the slope |
-| 2 | Levels with `ommlod`, judged beside the full tree; groups far away | the same picture, faster |
-| 3 | Spruce at five ages, alone and in company, at the treeline, dead. Then aspen, studied as the spruce was, and bushes | no two alike; the bright fans under the dark ribs |
-| 4 | Wind through boughs and crowns | it lives |
-| 5 | The rule, tuned on one tile and tested on another | forest where nobody surveyed |
+| 2 | **The rule** (was stage 5), taught on two surveyed squares and tested on the third; the survey leaves the place and stays as the yardstick | forest wherever it would grow, no straight edges |
+| 3 | Aspen, studied as the spruce was; bushes; spruce at five ages, alone and in company, at the treeline, dead | the bright fans under the dark ribs, no two alike |
+| 4 | Levels with `ommlod`, judged beside the full tree; groups far away; the full tree near | the same picture, faster, and right up close |
+| 5 | Wind through boughs and crowns | it lives |
 | 6 | Under the trees: needles instead of grass, fallen trunks, seedlings; trunks that stop a walker | a forest one can walk into |
 
 ## Where things stand
 | | State | Proof |
 |---|---|---|
 | 1, first part: the library, survey, species files | in | 7 tests; on the real valley (`meridian-cook --check-forest PLACE ASSETS`): 40,724 spruces in 69 cells, a cell in 4.3 ms, 20 at most; feet 0.4 cm off in the middle, 1.7 for 9 of 10, 12.5 at most; 3 of 455 stand a step (0.2 m) beside their surveyed square metre |
+| 1, second part: the renderer draws the records (`renderer_trees.cpp`, `land_trees.comp`) through the tables and levels that stones and plants already had | in | with trees off the scene is the same to the last bit in five views (`tools/scene-check.sh`). Forest route on foot with a full turn, 110 degrees, DLSS Quality, one run each: 10.18 ms with trees, 9.87 without (98 and 101 fps; slowest 1 % 81 and 84) |
+
+**What stage 1 doesn't have yet:** one tree for all ages and places, stretched to each one's height and crown; under some 10 m needles look like blades, for its finest level holds a ninth
+of them, larger (the full tree needs parts of its own, stage 4); no aspens: 32,499 surveyed ones wait for a model, a grove of them right in front of spot A; no wind; the forest ends
+where the survey does, along straight lines.
 
 Two marks were set too tight and are corrected above: 2 ms a cell (finding the finest ground under a tree takes most of it, and it is a worker's time), and 5 cm for all feet (on cliffs the
 walker's own ground is no finer than 12.5 cm). The check found that feet on ledges were up to 2.6 m off at first: the rock there grows out of the slope sideways.
