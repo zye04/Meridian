@@ -8,8 +8,6 @@
 
 #include "carve.h"
 #include "check_stands.h"
-#include "coverage.h"
-#include "geo.h"
 #include "ktx2.h"
 #include "stones.h"
 #include "tree.h"
@@ -699,22 +697,6 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
-  if (argc >= 3 && std::strcmp(argv[1], "--clusters") == 0) {
-    // Every model is tried; the exit code says whether all were cached.
-    int failed = 0;
-    for (int i = 2; i < argc; ++i) {
-      try {
-        if (!meridian::buildClusterCache(argv[i])) {
-          std::fprintf(stderr, "error: %s: cluster cache not written\n", argv[i]);
-          ++failed;
-        }
-      } catch (const std::exception &error) {
-        std::fprintf(stderr, "error: %s: %s\n", argv[i], error.what());
-        ++failed;
-      }
-    }
-    return failed == 0 ? 0 : 1;
-  }
   if (argc == 8 && std::strcmp(argv[1], "--check-stands") == 0) { // place, assets, records, the eye's x, y and z
     try {
       return meridian::cook::checkStands(argv[2], argv[3], argv[4], {std::stof(argv[5]), std::stof(argv[6]), std::stof(argv[7])}) ? 0 : 1;
@@ -752,75 +734,6 @@ int main(int argc, char **argv) {
     }
     return 0;
   }
-  if ((argc == 5 || argc == 6) && std::strcmp(argv[1], "--geo") == 0) {
-    try {
-      const auto start = std::chrono::steady_clock::now();
-      const meridian::GeoChannels geo = meridian::cook::cookGeo(
-          meridian::loadHeightfield(argv[2]), static_cast<uint32_t>(std::stoul(argv[4])),
-          argc == 6 ? std::stof(argv[5]) : 47.0f);
-      meridian::saveGeoChannels(geo, argv[3]);
-      const double seconds =
-          std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-      std::printf("Wrote %s (%ux%u, ratio %u) in %.1f s\n", argv[3], geo.width, geo.height,
-                  geo.ratio, seconds);
-      for (uint32_t c = 0; c < meridian::kGeoChannelCount; ++c) {
-        uint32_t lo = 255, hi = 0;
-        double sum = 0.0;
-        for (size_t k = c; k < geo.texels.size(); k += meridian::kGeoChannelCount) {
-          lo = std::min<uint32_t>(lo, geo.texels[k]);
-          hi = std::max<uint32_t>(hi, geo.texels[k]);
-          sum += geo.texels[k];
-        }
-        std::printf("  channel %u: min %u, mean %.1f, max %u\n", c, lo,
-                    sum / (double(geo.width) * geo.height), hi);
-      }
-    } catch (const std::exception &error) {
-      std::fprintf(stderr, "error: %s\n", error.what());
-      return 1;
-    }
-    return 0;
-  }
-  if ((argc == 3 || argc == 4) && std::strcmp(argv[1], "--parts") == 0) {
-    try {
-      const bool each = argc == 4 && std::strcmp(argv[3], "each") == 0;
-      const auto plants = meridian::loadMovingParts(
-          argv[2], each ? meridian::Plants::PerItem : meridian::Plants::Whole);
-      for (size_t i = 0; i < plants.size(); ++i) {
-        const auto &parts = plants[i].parts;
-        std::vector<uint32_t> depth(parts.size(), 0);
-        uint32_t deepest = 0;
-        for (size_t p = 1; p < parts.size(); ++p) {
-          depth[p] = depth[parts[p].parent] + 1;
-          deepest = std::max(deepest, depth[p]);
-        }
-        std::printf("plant %zu: %zu parts, up to %u deep\n", i, parts.size() - 1, deepest);
-        for (size_t p = 1; p < std::min<size_t>(parts.size(), 12); ++p) {
-          std::printf("  part %zu on %u: pivot %.2f %.2f %.2f, %.2f Hz, %.3g degrees at 15 Pa\n",
-                      p, parts[p].parent, parts[p].pivot.x, parts[p].pivot.y, parts[p].pivot.z,
-                      parts[p].frequency, parts[p].compliance * 15.0f * 57.2958f);
-        }
-      }
-      if (plants.empty()) {
-        std::printf("no foliage, so no moving parts\n");
-      }
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "meridian-cook: %s\n", e.what());
-      return 1;
-    }
-    return 0;
-  }
-  if (argc == 3 && std::strcmp(argv[1], "--coverage") == 0) {
-    try {
-      std::printf("%10s %10s %8s %12s\n", "distance", "coverage", "ratio", "triangles");
-      for (const auto &s : meridian::cook::crownCoverage(argv[2], {10.0f, 30.0f, 60.0f, 120.0f, 0.0f})) {
-        std::printf("%9.0fm %10.4f %8.3f %12zu\n", s.distance, s.coverage, s.ratio, s.triangles);
-      }
-    } catch (const std::exception &e) {
-      std::fprintf(stderr, "meridian-cook: %s\n", e.what());
-      return 1;
-    }
-    return 0;
-  }
   if ((argc == 6 || argc == 8) && std::strcmp(argv[1], "--tree") == 0 &&
       std::strcmp(argv[4], "--triangles") == 0 &&
       (argc == 6 || std::strcmp(argv[6], "--bark-texture") == 0)) {
@@ -845,13 +758,9 @@ int main(int argc, char **argv) {
                  "<color|data|normal>\n"
                  "       meridian-cook --heightfield <in.f32> <width> <height> "
                  "<spacing> <out.height>\n"
-                 "       meridian-cook --geo <in.height> <out.geo> <ratio> [latitude]\n"
                  "       meridian-cook --tree <in.gltf> <output-dir> --triangles <n> "
                  "[--bark-texture <dir>]\n"
-                 "       meridian-cook --stats <file.ktx2|.png>...\n"
-                 "       meridian-cook --clusters <model.gltf>...\n"
-                 "       meridian-cook --coverage <tree.gltf>\n"
-                 "       meridian-cook --parts <plant.gltf> [each]\n");
+                 "       meridian-cook --stats <file.ktx2|.png>...\n");
     return 2;
   }
   try {

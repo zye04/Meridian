@@ -25,8 +25,7 @@ FetchContent_Declare(fastgltf
 FetchContent_Declare(mikktspace
     GIT_REPOSITORY https://github.com/mmikk/MikkTSpace.git
     GIT_TAG 3e895b49d05ea07e4c2133156cfa94369e19e409)
-# meshoptimizer: simplification and clustering; its demo/clusterlod.h (cluster
-# LOD hierarchies, Nanite-style) is vendored in third_party/clusterlod.
+# meshoptimizer: simplification (the cook, physics).
 FetchContent_Declare(meshoptimizer
     GIT_REPOSITORY https://github.com/zeux/meshoptimizer.git
     GIT_TAG v1.3
@@ -130,36 +129,22 @@ function(add_shader source output)
   set_property(GLOBAL APPEND PROPERTY MERIDIAN_SHADERS ${spv})
 endfunction()
 
-# Swaps the terrain shadow march for a brute-force linear one, for A/B
-# checks.
-option(MERIDIAN_TERRAIN_MARCH_BRUTE_FORCE "Brute-force terrain shadow march" OFF)
-set(MARCH_DEFINES "")
-if(MERIDIAN_TERRAIN_MARCH_BRUTE_FORCE)
-  set(MARCH_DEFINES TERRAIN_MARCH_BRUTE_FORCE)
-endif()
-
 foreach(source
-    mesh.vert fullscreen.vert tonemap.frag taa.comp histogram.comp
-    exposure.comp local_light.comp sky.vert sky.frag transmittance_lut.comp
-    multiscattering_lut.comp sky_view_lut.comp aerial_perspective_lut.comp
-    sky_irradiance.comp dfg_lut.comp cull.comp depth_pyramid.comp
-    cluster_traverse.comp mesh.mesh terrain_select.comp
-    terrain.mesh terrain_normals.comp scan.comp cell_cull.comp tlas_fill.comp
-    grade_lut.comp sharpen.comp contact_shadows.comp gi_screen.comp gi_screen_filter.comp
-    cloud_noise.comp weather_map.comp cloud_light.comp cloud_light_filter.comp
-    cloud_light_air.comp cloud_room.comp cloud_shade.comp
-    clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp cloud_rays.comp cloud_shadow.comp
-    cloud_shadow_blur.comp sky_capture.comp voxel.mesh voxel_instance.mesh reference.comp
-    path_trace.vert path_trace.frag path_depth.frag
-    radiance_cache_resolve.comp land_tile.comp land_stands.comp land_gusts.comp land_press.comp micromap.comp
-    debug_view.frag grass_patches.comp grass.mesh)
+    fullscreen.vert tonemap.frag taa.comp histogram.comp exposure.comp local_light.comp
+    transmittance_lut.comp multiscattering_lut.comp sky_view_lut.comp
+    aerial_perspective_lut.comp sky_irradiance.comp dfg_lut.comp terrain_normals.comp
+    grade_lut.comp sharpen.comp cloud_noise.comp weather_map.comp cloud_light.comp
+    cloud_light_filter.comp cloud_light_air.comp cloud_room.comp cloud_shade.comp
+    clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp
+    cloud_rays.comp cloud_shadow.comp cloud_shadow_blur.comp sky_capture.comp reference.comp
+    path_trace.vert path_trace.frag path_depth.frag radiance_cache_resolve.comp land_tile.comp
+    land_stands.comp land_gusts.comp land_press.comp micromap.comp debug_view.frag)
   add_shader(${source} ${source})
 endforeach()
 add_shader(local_light.comp local_light_blur.comp LOCAL_LIGHT_BLUR)
 add_shader(land_tile.comp land_corners.comp CORNERS)
 add_shader(land_tile.comp land_texels.comp FINISH)
 add_shader(land_tile.comp land_growth.comp STANDS)
-add_shader(moving_pose.comp moving_select.comp SELECT)
 add_shader(clouds_march.comp clouds_march_grown.comp CLOUDS_GROWN)
 add_shader(sky_capture.comp sky_capture_grown.comp CLOUDS_GROWN)
 # Light is remembered with grown clouds only (Renderer::Impl::radianceCacheNow).
@@ -193,65 +178,9 @@ if(MICROMAP_CHECK EQUAL 0)
 else()
   message(STATUS "glslc knows no opacity micromaps: every leaf is tested")
 endif()
-add_shader(moving_pose.comp moving_pose.comp)
-add_shader(wind_cover.comp wind_cover.comp)
-add_shader(mesh.frag mesh.frag ${MARCH_DEFINES})
-add_shader(mesh.frag mesh_masked.frag ALPHA_MASK ${MARCH_DEFINES})
-add_shader(mesh.frag mesh_masked_depth.frag ALPHA_MASK DEPTH_ONLY)
-add_shader(mesh.frag mesh_blended.frag ALPHA_BLEND ${MARCH_DEFINES})
-add_shader(mesh.frag terrain.frag TERRAIN ${MARCH_DEFINES})
-# The ground-cover generator's blades (grass.mesh), shaded on the terrain's
-# path; the _vt variant writes id 0 under the visibility buffer.
-add_shader(mesh.frag grass.frag TERRAIN GRASS ${MARCH_DEFINES})
-add_shader(mesh.frag grass_vt.frag TERRAIN GRASS VISIBILITY_TARGET ${MARCH_DEFINES})
-add_shader(grass.mesh grass_debug.mesh DEBUG_ID)
-add_shader(mesh.frag grass_debug.frag TERRAIN GRASS DEBUG_ID ${MARCH_DEFINES})
-# The visibility buffer (--visibility on): id + depth for the cluster lists,
-# id 0 from the forward passes that share the scene pass.
-add_shader(mesh.mesh mesh_visibility.mesh VISIBILITY)
-add_shader(voxel_instance.mesh voxel_instance_visibility.mesh VISIBILITY)
-add_shader(visibility.frag visibility.frag)
-add_shader(visibility.frag visibility_masked.frag VISIBILITY_MASKED)
-add_shader(visibility_resolve.frag visibility_resolve.frag ${MARCH_DEFINES})
-add_shader(mesh.frag terrain_vt.frag TERRAIN VISIBILITY_TARGET ${MARCH_DEFINES})
-add_shader(voxel.frag voxel_vt.frag VISIBILITY_TARGET ${MARCH_DEFINES})
-# Debug id variants (debug_id.glsl), for the scene pipelines made while a
-# debug view or the report is on.
-add_shader(mesh.mesh mesh_debug.mesh DEBUG_ID)
-add_shader(terrain.mesh terrain_debug.mesh DEBUG_ID)
-add_shader(voxel_instance.mesh voxel_instance_debug.mesh DEBUG_ID)
-add_shader(mesh.frag mesh_debug.frag DEBUG_ID ${MARCH_DEFINES})
-add_shader(mesh.frag mesh_masked_debug.frag ALPHA_MASK DEBUG_ID ${MARCH_DEFINES})
-add_shader(mesh.frag terrain_debug.frag TERRAIN DEBUG_ID ${MARCH_DEFINES})
-add_shader(voxel.frag voxel_debug.frag DEBUG_ID ${MARCH_DEFINES})
-add_shader(voxel_instance.frag voxel_instance_debug.frag DEBUG_ID ${MARCH_DEFINES})
-add_shader(sky.frag sky_debug.frag DEBUG_ID)
-add_shader(shadow.mesh shadow.mesh)
-add_shader(shadow_masked.frag shadow_masked.frag)
-add_shader(voxel.frag voxel.frag ${MARCH_DEFINES})
-add_shader(voxel.frag voxel_shadow.frag SHADOW ${MARCH_DEFINES})
-add_shader(gi_probes.comp gi_probes.comp ${MARCH_DEFINES})
-add_shader(gi_probes.comp gi_probes_half.comp GI_HALF_RAYS ${MARCH_DEFINES})
-add_shader(gi_ground.comp gi_ground.comp ${MARCH_DEFINES})
-add_shader(gi_albedo.comp gi_albedo_scatter.comp SCATTER ${MARCH_DEFINES})
-add_shader(gi_albedo.comp gi_albedo_resolve.comp ${MARCH_DEFINES})
-add_shader(cluster_cull.comp cluster_cull.comp ${MARCH_DEFINES})
-add_shader(voxel_instance.frag voxel_instance.frag ${MARCH_DEFINES})
-add_shader(voxel_bricks.comp voxel_bricks.comp ${MARCH_DEFINES})
-add_shader(placement.comp placement_count.comp PLACEMENT_COUNT)
-add_shader(placement.comp placement_write.comp PLACEMENT_WRITE)
-add_shader(placement.comp placement_stream.comp PLACEMENT_STREAM)
-add_shader(placement.comp placement_forest.comp PLACEMENT_FOREST)
-add_shader(placement.comp placement_density8.comp PLACEMENT_FOREST PLACEMENT_BYTES)
 add_shader(bloom.comp bloom_down.comp)
 add_shader(bloom.comp bloom_up.comp BLOOM_UPSAMPLE)
 add_shader(bloom.comp bloom_composite.comp BLOOM_COMPOSITE)
-add_shader(farfield_splat.comp farfield_occupancy.comp FARFIELD_OCCUPANCY)
-add_shader(farfield_splat.comp farfield_accumulate.comp FARFIELD_ACCUMULATE)
-add_shader(farfield_splat.comp farfield_mask.comp FARFIELD_MASK)
-add_shader(farfield_splat.comp farfield_pack.comp FARFIELD_PACK)
-add_shader(farfield_check.comp farfield_check.comp)
-add_shader(farfield_shadow.comp farfield_shadow.comp)
 add_shader(terrain_shadow.comp terrain_shadow.comp)
 
 get_property(SHADER_OUTPUTS GLOBAL PROPERTY MERIDIAN_SHADERS)
@@ -274,8 +203,7 @@ add_library(meridian_land STATIC
     src/terrain/stands.cpp
     src/terrain/stone.cpp
     src/terrain/surface_scan.cpp
-    src/terrain/terrain.cpp
-    src/terrain/terrain_channels.cpp)
+    src/terrain/terrain.cpp)
 target_link_libraries(meridian_land PUBLIC meridian_core PRIVATE glaze::glaze)
 
 # What is solid and what moves by its weight. No renderer here either.
@@ -289,17 +217,9 @@ add_library(meridian_world STATIC src/world/world.cpp)
 target_link_libraries(meridian_world PUBLIC meridian_physics)
 
 add_library(meridian STATIC
-    src/cluster_lod/cluster.cpp
-    src/cluster_lod/visibility_buffer.cpp
-    src/cluster_lod/clusterlod_impl.cpp
     src/core/frame_stats.cpp
-    src/far_forest/far_forest.cpp
-    src/voxels/voxelize.cpp
-    src/far_forest/forest_patch.cpp
     src/post/grade.cpp
-    src/geometry/model.cpp src/geometry/moving_parts.cpp src/geometry/stray.cpp src/geometry/far_shape.cpp src/geometry/kind_shape.cpp src/geometry/leaf_width.cpp
-    src/placement/placement.cpp
-    src/lighting/shadow_cascades.cpp
+    src/geometry/model.cpp src/geometry/stray.cpp src/geometry/far_shape.cpp src/geometry/kind_shape.cpp src/geometry/leaf_width.cpp
     src/renderer/pipeline_registry.cpp
     src/renderer/renderer_clouds.cpp
     src/renderer/renderer_cloud_volume.cpp
@@ -310,22 +230,15 @@ add_library(meridian STATIC
     src/renderer/renderer_loose.cpp
     src/renderer/renderer_stands.cpp
     src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
-    src/renderer/renderer_global_illumination.cpp
-    src/renderer/renderer_visibility.cpp
     src/renderer/renderer_wind.cpp
     src/renderer/renderer_land.cpp
-    src/renderer/renderer_shadows.cpp
-    src/renderer/renderer_far_forest.cpp
-    src/renderer/renderer_far_shadow.cpp
     src/renderer/renderer_frame.cpp
-    src/renderer/renderer_placement.cpp
     src/renderer/renderer_resources.cpp
     src/renderer/renderer_setup.cpp
     src/renderer/renderer_terrain.cpp
     src/renderer/renderer_terrain_shadow.cpp
     src/renderer/taa_upscaler.cpp
     src/renderer/vulkan_util.cpp
-    src/lighting/global_illumination.cpp
     src/geometry/texture.cpp
     src/sky/cloud_cover.cpp src/sky/cloud_families.cpp src/sky/cloud_volume.cpp src/sky/heavens.cpp src/sky/night.cpp src/sky/weather.cpp src/sky/wind_field.cpp
     src/core/vulkan_memory_allocator.cpp
@@ -367,9 +280,6 @@ target_link_libraries(meridian PRIVATE
     mikktspace
     meshoptimizer
     glaze::glaze)
-target_include_directories(meridian SYSTEM PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/clusterlod)
-set_source_files_properties(src/cluster_lod/clusterlod_impl.cpp PROPERTIES
-    COMPILE_OPTIONS "-w;-O2;-fno-sanitize=all")
 
 # The editor's interface, which only the editor program links.
 add_library(meridian_editor STATIC

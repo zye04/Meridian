@@ -16,21 +16,12 @@ constexpr std::string_view kOptionHelp =
     "--camera-angular-velocity yaw pitch, --camera-yaw-rate rad/s, "
     "--set key=value, --settings file.json, --list-settings [text|json|markdown], "
     "--set-at frame key=value, --run-at seconds command, --reference spp, "
-    "--reference-mode radiance|albedo|white|leaf|sun, --no-occlusion, "
-    "--far-shadows tlas|voxel, --forest-patches off|on, --gi off|probes|hybrid, "
-    "--gi-fresh-budget n, --voxel-lod on|off|near, --visibility off|on, --voxel-near m, "
-    "--voxel-coverage hash|area-pixel-phase, --foliage-specular-aa off|on|neighbours, "
-    "--crown-fill off|on, --sky-reflection mix|filtered|horizon|filtered-horizon, "
-    "--foliage-roughness-floor R, --voxel-crown-light off|on, --voxel-self-shadow K, "
-    "--shade-light off|on, --leaf-light off|on|gi-weighted, --shadows raster|rt, "
-    "--shadow-refresh, --shadow-scroll off|on, --cascade-blend f, --cascade-ladder on|off, "
-    "--voxel-fine m, --voxel-leaf-ambient cooked|crown, --overlay name, "
-    "--benchmark seconds file.csv, --route file.route, --on-foot on|off, --film from seconds file, --lod-error px, --render-scale s, "
+    "--reference-mode radiance|albedo|white|leaf|sun, --overlay name, "
+    "--benchmark seconds file.csv, --route file.route, --on-foot on|off, --film from seconds file, --render-scale s, "
     "--aa dlss|taa, --dlss-mode dlaa|quality|balanced|performance, "
     "--dlss-preset E|F|J|K|L|M, --rr on|off, --rr-preset D|E|F, --windowed, "
-    "--debug-view none|base-color|lod|stretch|sun|ambient|specular|luminance, "
+    "--debug-view none|base-color|luminance|normal|roughness|motion|depth|wind, "
     "--report-at frame, --game-time s, --freeze-time, "
-    "--debug-filter solo-instance|solo-material|hide-instance|hide-material frame, "
     "--time-scale x, --clouds on|off, --dump-weather-map file.png, "
     "--capture file.png|file.pfm, --capture-albedo file.pfm, --capture-guides prefix, --capture-surfaces, --capture-records, "
     "--capture-sequence n, --capture-views file dir, --frames n";
@@ -40,10 +31,8 @@ constexpr std::string_view kOptionHelp =
 // reload.
 constexpr std::string_view kViewOptions[] = {
     "--camera",         "--game-time",    "--freeze-time",
-    "--time-scale",     "--debug-view",   "--debug-filter",
-    "--frames",         "--set",          "--sky-reflection",
-    "--foliage-roughness-floor",          "--foliage-specular-aa",
-    "--voxel-self-shadow",                "--camera-velocity",
+    "--time-scale",     "--debug-view",
+    "--frames",         "--set",          "--camera-velocity",
     "--camera-angular-velocity",          "--camera-yaw-rate"};
 
 CliSetting splitSetting(const std::string &text, const std::string &flag) {
@@ -52,14 +41,6 @@ CliSetting splitSetting(const std::string &text, const std::string &flag) {
     throw std::runtime_error(flag + " takes KEY=VALUE (got " + text + ")");
   }
   return {text.substr(0, eq), text.substr(eq + 1), flag};
-}
-
-float numberIn(Arguments &args, float min, float max, const char *takes) {
-  const float value = args.number();
-  if (!(value >= min && value <= max)) {
-    throw std::runtime_error(args.flag() + " takes " + takes);
-  }
-  return value;
 }
 
 // One of the engine's flags; false if it is not one.
@@ -160,18 +141,6 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
     }
   } else if (arg == "--windowed") {
     options.fullscreen = false;
-  } else if (arg == "--shadows") {
-    options.shadows = args.choice({"raster", "rt"}) == 1 ? ShadowMode::Rt : ShadowMode::Raster;
-  } else if (arg == "--ray-tracing") {
-    options.rayTracing = args.onOff();
-  } else if (arg == "--shadow-refresh") {
-    options.shadowRefresh = true;
-  } else if (arg == "--shadow-scroll") {
-    options.shadowScroll = args.onOff();
-  } else if (arg == "--no-occlusion") {
-    options.occlusion = false;
-  } else if (arg == "--lod-error") {
-    options.lodError = args.number();
   } else if (arg == "--render-scale") {
     const float scale = args.number();
     if (!(scale > 0.0f && scale <= 1.0f)) {
@@ -203,59 +172,6 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
                                         ReferenceMode::FurnaceWhite, ReferenceMode::FurnaceLeaf,
                                         ReferenceMode::FurnaceSun};
     options.referenceMode = kModes[args.choice({"radiance", "albedo", "white", "leaf", "sun"})];
-  } else if (arg == "--far-shadows") {
-    options.voxelFarShadows = args.choice({"tlas", "voxel"}) == 1;
-  } else if (arg == "--gi") {
-    constexpr GiMode kModes[] = {GiMode::Off, GiMode::Probes, GiMode::Hybrid};
-    options.gi = kModes[args.choice({"off", "probes", "hybrid"})];
-  } else if (arg == "--gi-fresh-budget") {
-    const int probes = args.integer();
-    if (probes < 0) {
-      throw std::runtime_error("--gi-fresh-budget takes a probe count >= 0");
-    }
-    options.giFreshBudget = static_cast<uint32_t>(probes);
-  } else if (arg == "--voxel-lod") {
-    const size_t mode = args.choice({"off", "on", "near"});
-    options.voxelLod = mode == 0 ? VoxelLod::Off : VoxelLod::On;
-    if (mode == 2) {
-      options.voxelNear = 150.0f;
-    }
-  } else if (arg == "--voxel-near") {
-    options.voxelNear = args.number();
-    if (!(options.voxelNear >= 0.0f)) {
-      throw std::runtime_error("--voxel-near takes meters >= 0");
-    }
-  } else if (arg == "--voxel-coverage") {
-    options.voxelCoverage = static_cast<VoxelCoverage>(args.choice({"hash", "area-pixel-phase"}));
-  } else if (arg == "--foliage-specular-aa") {
-    options.foliageSpecularAa =
-        static_cast<Renderer::FoliageSpecularAa>(args.choice({"off", "on", "neighbours"}));
-  } else if (arg == "--shade-light") {
-    options.shadeLight = args.onOff();
-  } else if (arg == "--crown-fill") {
-    options.crownFill = static_cast<Renderer::CrownFill>(args.choice({"off", "on"}));
-  } else if (arg == "--foliage-roughness-floor") {
-    options.foliageRoughnessFloor =
-        numberIn(args, 0.0f, 1.0f, "a perceptual roughness in 0..1");
-  } else if (arg == "--voxel-crown-light") {
-    const bool on = args.onOff();
-    if (on) {
-      options.crownFill = Renderer::CrownFill::On;
-    }
-    options.voxelSelfShadow = on ? kVoxelCrownLightSelfShadow : 0.0f;
-  } else if (arg == "--voxel-self-shadow") {
-    options.voxelSelfShadow = numberIn(args, 0.0f, 4.0f, "a strength in 0..4");
-  } else if (arg == "--voxel-leaf-ambient") {
-    options.voxelLeafAmbient = args.choice({"cooked", "crown"}) == 1
-                                   ? Renderer::VoxelLeafAmbient::Crown
-                                   : Renderer::VoxelLeafAmbient::Cooked;
-  } else if (arg == "--voxel-fine") {
-    options.voxelFine = numberIn(args, 0.0f, 1000.0f, "meters in 0..1000");
-  } else if (arg == "--cascade-ladder") {
-    options.cascadeLadder = args.onOff();
-  } else if (arg == "--leaf-light") {
-    options.leafLight =
-        static_cast<Renderer::LeafLight>(args.choice({"off", "on", "gi-weighted"}));
   } else if (arg == "--frames") {
     options.frames = args.integer();
   } else if (arg == "--time-scale") {
@@ -280,10 +196,6 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
     options.gameTime = args.number();
   } else if (arg == "--freeze-time") {
     options.freezeTime = true;
-  } else if (arg == "--debug-filter") {
-    options.filterStep = 1 + int(args.choice({kFilterSteps[1].name, kFilterSteps[2].name,
-                                              kFilterSteps[3].name, kFilterSteps[4].name}));
-    options.filterAt = args.integer();
   } else {
     return false;
   }

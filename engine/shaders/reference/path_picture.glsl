@@ -23,7 +23,7 @@ vec3 skyBehind(vec3 direction) {
 
 // How far the surface has moved since last frame (world space): by the wind, or because it rolls.
 vec3 ownMotion(PathStart start) {
-    if (!start.terrain && start.instance == kPatchInstance && (start.part & 0xFFFFu) == kLoosePart) {
+    if (!start.terrain && start.instance == kStandInstance && (start.part & 0xFFFFu) == kLoosePart) {
         LooseThings loose = pc.scene.radiance.loose;
         uint which = start.part >> 16;
         vec4 now[3] = loose.v[which].now, before[3] = loose.v[which].before;
@@ -31,7 +31,7 @@ vec3 ownMotion(PathStart start) {
         vec3 own = (now[0].xyz * from.x + now[1].xyz * from.y + now[2].xyz * from.z) / dot(now[0].xyz, now[0].xyz); // turned and scaled alike all round
         return start.relative - vec3(dot(before[0], vec4(own, 1.0)), dot(before[1], vec4(own, 1.0)), dot(before[2], vec4(own, 1.0)));
     }
-    if (!start.terrain && start.instance == kPatchInstance) {
+    if (!start.terrain && start.instance == kStandInstance) {
         LandLook land = pc.scene.radiance.land;
         if (start.part == 0u || start.objectPosition.y <= 0.0) {
             return vec3(0.0);
@@ -49,24 +49,7 @@ vec3 ownMotion(PathStart start) {
         vec3 axis = start.stalk / size, by = vec3(change.x, 0.0, change.y);
         return (by - axis * dot(axis, by)) * size * start.objectPosition.y;
     }
-    if (start.terrain || start.instance < kPlacedBase || uvec2(pc.scene.moving) == uvec2(0u)) {
-        return vec3(0.0);
-    }
-    uint index = start.instance - kPlacedBase;
-    PlacedInstance placed = pc.scene.placedInstances.placed[index];
-    uint plantId = pc.scene.prototypes.prototypes[placed.prototype].plant;
-    if (plantId == 0u) {
-        return vec3(0.0);
-    }
-    MovingBuffer moving = pc.scene.moving;
-    MovingPlant plant = moving.plants.plants[plantId - 1u];
-    uint part = start.part == 0u ? plant.stem : start.part;
-    PlantWind now = plantWind(moving, pc.scene.wind, placed, index, pc.scene.cameraPosition);
-    PlantWind then = plantWind(moving, pc.scene.previousWind, placed, index,
-                               pc.scene.previousCameraPosition);
-    vec3 moved = applyRigid(partPose(moving, now, plant, part), start.objectPosition) -
-                 applyRigid(partPose(moving, then, plant, part), start.objectPosition);
-    return rotateByQuaternion(placedRotation(placed), moved * placedScale(placed));
+    return vec3(0.0);
 }
 
 // `direction`: through the pixel's jittered place.
@@ -125,7 +108,6 @@ Picture pictureAt(uvec2 pixel, vec3 direction) {
         picture.motion = (previous.xy / previous.w - current.xy / current.w) * 0.5;
         picture.normalRoughness = vec4(start.normal, start.perceptualRoughness);
         picture.depth = current.z / current.w;
-        // No cluster: the rays hit whole meshes.
         picture.debugId = uvec4((start.terrain ? kDebugTerrain : kDebugTriangles) << 24u |
                                (start.instance & 0xFFFFFFu),
                            ~0u, floatBitsToUint(length(start.relative)), start.material);

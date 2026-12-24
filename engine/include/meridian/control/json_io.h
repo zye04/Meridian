@@ -8,7 +8,7 @@
 //   {
 //     "settings": {
 //       "lighting.sky-reflection": "filtered",
-//       "shadows.cascade-blend": 0.3
+//       "wind.strength": 0.3
 //     }
 //   }
 // Bools are true/false, numbers are numbers, enums are their names, vec3 is

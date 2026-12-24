@@ -51,7 +51,7 @@ void Renderer::Impl::createSwapchain() {
   }
 
   const Extent display{swapchain.extent.width, swapchain.extent.height};
-  // setAntiAliasing picks DLSS only when the provider supports it; if the
+  // setAaSettings picks DLSS only when the provider supports it; if the
   // feature still can't be made at this size, TAA takes over.
   Extent render;
   if (aaSettings.method == AaMethod::Dlss) {
@@ -75,14 +75,13 @@ void Renderer::Impl::createSwapchain() {
                             VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
                                 VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, // --capture-surfaces
                             VK_IMAGE_ASPECT_DEPTH_BIT);
-  createDepthPyramid();
   // Transfer source: the debug pick reads a texel.
   hdr = createRenderImage(kHdrFormat,
                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                         VK_IMAGE_USAGE_SAMPLED_BIT |
                         VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
                     VK_IMAGE_ASPECT_COLOR_BIT);
-  // Transfer source, here and on the sun light: --capture-guides.
+  // Transfer source: --capture-guides.
   motion = createRenderImage(kMotionFormat,
                        VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
                            VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -93,32 +92,6 @@ void Renderer::Impl::createSwapchain() {
                                            VK_IMAGE_USAGE_SAMPLED_BIT |
                                            VK_IMAGE_USAGE_STORAGE_BIT,
                                        VK_IMAGE_ASPECT_COLOR_BIT);
-  sunLight = createRenderImage(kSunLightFormat,
-                               VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                   VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
-                               VK_IMAGE_ASPECT_COLOR_BIT);
-  if (visibilityBuffer) {
-    visibilityId = createRenderImage(kVisibilityIdFormat,
-                                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
-                                         VK_IMAGE_USAGE_SAMPLED_BIT,
-                                     VK_IMAGE_ASPECT_COLOR_BIT);
-    createVisibilityResolve();
-  }
-  const VkDescriptorImageInfo contactInfos[3] = {
-      {nearestSampler, depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-      {nearestSampler, sunLight.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-      {VK_NULL_HANDLE, hdr.view, VK_IMAGE_LAYOUT_GENERAL}};
-  VkWriteDescriptorSet contactWrites[3]{};
-  for (uint32_t b = 0; b < 3; ++b) {
-    contactWrites[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-    contactWrites[b].dstSet = contactSet;
-    contactWrites[b].dstBinding = b;
-    contactWrites[b].descriptorCount = 1;
-    contactWrites[b].descriptorType = b < 2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                                            : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    contactWrites[b].pImageInfo = &contactInfos[b];
-  }
-  vkUpdateDescriptorSets(device.device, 3, contactWrites, 0, nullptr);
   // DLSS clears the output when its history resets (TRANSFER_DST).
   output = createDisplayImage(kHdrFormat,
                               VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
@@ -140,13 +113,11 @@ void Renderer::Impl::createSwapchain() {
                                             VK_IMAGE_USAGE_SAMPLED_BIT |
                                             VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
                                             VK_IMAGE_USAGE_STORAGE_BIT; // path_trace.rgen
-  // The GI's albedo feedback reads the diffuse albedo too.
-  if (upscaler->wantsGuides() || giMode != GiMode::Off || albedoCapture) {
+  if (upscaler->wantsGuides() || albedoCapture) {
     diffuseAlbedo = createRenderImage(kAlbedoFormat, kGuideUsage,
                                       VK_IMAGE_ASPECT_COLOR_BIT);
   }
-  // The GI near field traces against the normal.
-  if (upscaler->wantsGuides() || giMode == GiMode::Hybrid) {
+  if (upscaler->wantsGuides()) {
     normalRoughness = createRenderImage(kNormalRoughnessFormat, kGuideUsage,
                                         VK_IMAGE_ASPECT_COLOR_BIT);
   }
@@ -198,12 +169,6 @@ void Renderer::Impl::createSwapchain() {
   vkUpdateDescriptorSets(device.device, 2, postWrites, 0, nullptr);
 
   createCloudTargets();
-  if (giBuffer.buffer != VK_NULL_HANDLE) {
-    writeGiAlbedoSet();
-  }
-  if (giMode == GiMode::Hybrid) {
-    createGiScreenTargets();
-  }
   swapchainOutOfDate = false;
 
   std::cout << "Swapchain: " << swapchainImages.size() << " images, "
@@ -220,71 +185,6 @@ void Renderer::Impl::createSwapchain() {
   if (referencing) {
     resetReference();
   }
-}
-
-void Renderer::Impl::createDepthPyramid() {
-  const MemoryOwner owner("raster: culling");
-  pyramidValid = false;
-  depthPyramidExtent = {std::bit_floor(renderExtent.width),
-                        std::bit_floor(renderExtent.height)};
-  const auto levels = static_cast<uint32_t>(std::bit_width(
-      std::max(depthPyramidExtent.width, depthPyramidExtent.height)));
-  if (levels > kMaxPyramidLevels) {
-    throw std::runtime_error("screen too large for the depth pyramid");
-  }
-  depthPyramid = createImage(VK_FORMAT_R32_SFLOAT,
-                             {depthPyramidExtent.width, depthPyramidExtent.height, 1},
-                             VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                             VK_IMAGE_ASPECT_COLOR_BIT, levels);
-  depthPyramidLevels.resize(levels);
-  for (uint32_t level = 0; level < levels; ++level) {
-    VkImageViewCreateInfo viewInfo{};
-    viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
-    viewInfo.image = depthPyramid.image;
-    viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
-    viewInfo.format = VK_FORMAT_R32_SFLOAT;
-    viewInfo.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, level, 1, 0, 1};
-    check(vkCreateImageView(device.device, &viewInfo, nullptr,
-                            &depthPyramidLevels[level]),
-          "vkCreateImageView");
-  }
-  submitNow([&](VkCommandBuffer cmd) {
-    transitionImage(cmd, {depthPyramid.image, VK_IMAGE_ASPECT_COLOR_BIT,
-                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL,
-                          VK_PIPELINE_STAGE_2_NONE, 0,
-                          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                          VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
-  });
-
-  for (uint32_t level = 0; level < levels; ++level) {
-    const VkDescriptorImageInfo source =
-        level == 0 ? VkDescriptorImageInfo{nearestSampler, depth.view,
-                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
-                   : VkDescriptorImageInfo{minSampler, depthPyramidLevels[level - 1],
-                                           VK_IMAGE_LAYOUT_GENERAL};
-    const VkDescriptorImageInfo destination{VK_NULL_HANDLE, depthPyramidLevels[level],
-                                            VK_IMAGE_LAYOUT_GENERAL};
-    VkWriteDescriptorSet writes[2]{};
-    for (uint32_t b = 0; b < 2; ++b) {
-      writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-      writes[b].dstSet = pyramidSets[level];
-      writes[b].dstBinding = b;
-      writes[b].descriptorCount = 1;
-      writes[b].descriptorType = b == 0 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                                        : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-      writes[b].pImageInfo = b == 0 ? &source : &destination;
-    }
-    vkUpdateDescriptorSets(device.device, 2, writes, 0, nullptr);
-  }
-  const VkDescriptorImageInfo pyramidInfo{minSampler, depthPyramid.view,
-                                          VK_IMAGE_LAYOUT_GENERAL};
-  VkWriteDescriptorSet cullWrite{};
-  cullWrite.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  cullWrite.dstSet = cullSet;
-  cullWrite.descriptorCount = 1;
-  cullWrite.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-  cullWrite.pImageInfo = &pyramidInfo;
-  vkUpdateDescriptorSets(device.device, 1, &cullWrite, 0, nullptr);
 }
 
 void Renderer::Impl::createBloomChain() {
@@ -374,7 +274,6 @@ void Renderer::Impl::createBloomChain() {
 }
 
 void Renderer::Impl::destroySwapchain() {
-  destroyGiScreenTargets();
   destroyDebugTargets();
   destroyCloudTargets();
   upscaler.reset();
@@ -389,17 +288,9 @@ void Renderer::Impl::destroySwapchain() {
   destroyImage(specularAlbedo);
   destroyImage(diffuseAlbedo);
   destroyImage(output);
-  destroyImage(sunLight);
-  destroyVisibilityResolve();
-  destroyImage(visibilityId);
   destroyImage(transparencyMask);
   destroyImage(motion);
   destroyImage(hdr);
-  for (VkImageView view : depthPyramidLevels) {
-    vkDestroyImageView(device.device, view, nullptr);
-  }
-  depthPyramidLevels.clear();
-  destroyImage(depthPyramid);
   destroyImage(depth);
 
   for (VkSemaphore semaphore : renderFinished) {
@@ -470,10 +361,6 @@ void Renderer::Impl::createFrames() {
         kMaxInstances * sizeof(InstanceData), VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
             VMA_ALLOCATION_CREATE_MAPPED_BIT);
-    frame.drawCountReadback = createBuffer(
-        (1 + 2 * kShadowCascades) * sizeof(DrawCounters), VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-        VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
-            VMA_ALLOCATION_CREATE_MAPPED_BIT);
     frame.instanceBuffer = createBuffer(
         kMaxInstances * sizeof(VkAccelerationStructureInstanceKHR),
         VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -538,22 +425,6 @@ void Renderer::Impl::createTlas(uint32_t capacity) {
       0);
 }
 
-void Renderer::Impl::createVisibility() {
-  destroyBuffer(visibility);
-  const uint32_t cellCount = placementGrid.columns * placementGrid.rows;
-  visibility = createBuffer(
-      (VkDeviceSize{kPlacedBase} + placedCount + stream.ringCount + cellCount +
-       stream.recordCount) *
-          sizeof(uint32_t),
-      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
-          VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-      0);
-  // New instances start invisible; the late culling phase picks them up.
-  submitNow([&](VkCommandBuffer cmd) {
-    vkCmdFillBuffer(cmd, visibility.buffer, 0, VK_WHOLE_SIZE, 0);
-  });
-}
-
 void Renderer::Impl::createDescriptors() {
   VkDevice dev = device.device;
 
@@ -570,84 +441,6 @@ void Renderer::Impl::createDescriptors() {
   samplerInfo.minFilter = VK_FILTER_LINEAR;
   check(vkCreateSampler(dev, &samplerInfo, nullptr, &linearSampler),
         "vkCreateSampler");
-  VkSamplerReductionModeCreateInfo reduction{};
-  reduction.sType = VK_STRUCTURE_TYPE_SAMPLER_REDUCTION_MODE_CREATE_INFO;
-  reduction.reductionMode = VK_SAMPLER_REDUCTION_MODE_MIN;
-  samplerInfo.pNext = &reduction;
-  // Culling picks a pyramid level per instance with textureLod.
-  samplerInfo.maxLod = VK_LOD_CLAMP_NONE;
-  check(vkCreateSampler(dev, &samplerInfo, nullptr, &minSampler),
-        "vkCreateSampler");
-  samplerInfo.pNext = nullptr;
-  samplerInfo.maxLod = 0.0f;
-  // Reverse depth: the receiver is lit when it is at least as near the sun
-  // (greater) as the stored caster.
-  samplerInfo.compareEnable = VK_TRUE;
-  samplerInfo.compareOp = VK_COMPARE_OP_GREATER_OR_EQUAL;
-  check(vkCreateSampler(dev, &samplerInfo, nullptr, &shadowSampler),
-        "vkCreateSampler");
-
-  VkDescriptorSetLayoutBinding pyramidBindings[2]{};
-  for (uint32_t b = 0; b < 2; ++b) {
-    pyramidBindings[b].binding = b;
-    pyramidBindings[b].descriptorType = b == 0
-                                            ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
-                                            : VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
-    pyramidBindings[b].descriptorCount = 1;
-    pyramidBindings[b].stageFlags = VK_SHADER_STAGE_COMPUTE_BIT;
-  }
-  VkDescriptorSetLayoutCreateInfo pyramidLayoutInfo{};
-  pyramidLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-  pyramidLayoutInfo.bindingCount = 2;
-  pyramidLayoutInfo.pBindings = pyramidBindings;
-  check(vkCreateDescriptorSetLayout(dev, &pyramidLayoutInfo, nullptr,
-                                    &pyramidSetLayout),
-        "vkCreateDescriptorSetLayout");
-  VkDescriptorSetLayoutBinding cullBinding = pyramidBindings[0];
-  pyramidLayoutInfo.bindingCount = 1;
-  pyramidLayoutInfo.pBindings = &cullBinding;
-  check(vkCreateDescriptorSetLayout(dev, &pyramidLayoutInfo, nullptr, &cullSetLayout),
-        "vkCreateDescriptorSetLayout");
-
-  VkDescriptorSetLayoutBinding contactBindings[3]{};
-  for (uint32_t b = 0; b < 3; ++b) {
-    contactBindings[b] = pyramidBindings[b == 2 ? 1 : 0];
-    contactBindings[b].binding = b;
-  }
-  pyramidLayoutInfo.bindingCount = 3;
-  pyramidLayoutInfo.pBindings = contactBindings;
-  check(vkCreateDescriptorSetLayout(dev, &pyramidLayoutInfo, nullptr,
-                                    &contactSetLayout),
-        "vkCreateDescriptorSetLayout");
-
-  // One set per pyramid level, plus the culling pass's and contact shadows'.
-  VkDescriptorPoolSize pyramidPoolSizes[] = {
-      {VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, kMaxPyramidLevels + 3},
-      {VK_DESCRIPTOR_TYPE_STORAGE_IMAGE, kMaxPyramidLevels + 1},
-  };
-  VkDescriptorPoolCreateInfo pyramidPoolInfo{};
-  pyramidPoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-  pyramidPoolInfo.maxSets = kMaxPyramidLevels + 2;
-  pyramidPoolInfo.poolSizeCount = 2;
-  pyramidPoolInfo.pPoolSizes = pyramidPoolSizes;
-  check(vkCreateDescriptorPool(dev, &pyramidPoolInfo, nullptr, &pyramidPool),
-        "vkCreateDescriptorPool");
-  std::array<VkDescriptorSetLayout, kMaxPyramidLevels> pyramidSetLayouts;
-  pyramidSetLayouts.fill(pyramidSetLayout);
-  VkDescriptorSetAllocateInfo pyramidAlloc{};
-  pyramidAlloc.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
-  pyramidAlloc.descriptorPool = pyramidPool;
-  pyramidAlloc.descriptorSetCount = kMaxPyramidLevels;
-  pyramidAlloc.pSetLayouts = pyramidSetLayouts.data();
-  check(vkAllocateDescriptorSets(dev, &pyramidAlloc, pyramidSets.data()),
-        "vkAllocateDescriptorSets");
-  pyramidAlloc.descriptorSetCount = 1;
-  pyramidAlloc.pSetLayouts = &cullSetLayout;
-  check(vkAllocateDescriptorSets(dev, &pyramidAlloc, &cullSet),
-        "vkAllocateDescriptorSets");
-  pyramidAlloc.pSetLayouts = &contactSetLayout;
-  check(vkAllocateDescriptorSets(dev, &pyramidAlloc, &contactSet),
-        "vkAllocateDescriptorSets");
 
   // Must match post.glsl.
   constexpr VkShaderStageFlags kPostStages =
@@ -1005,20 +798,6 @@ void Renderer::Impl::createScene() {
   const MemoryOwner owner("frames and tables");
   vertexPool = createBuffer(kMinPoolBytes, kVertexPoolUsage, 0);
   indexPool = createBuffer(kMinPoolBytes, kIndexPoolUsage, 0);
-  clusterPool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  clusterVertexPool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  clusterTrianglePool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  clusterNodePool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  clusterLevelPool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  voxelBrickPool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  voxelPool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  voxelAxisPool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
-  voxelPoolInfo = createBuffer(sizeof(GpuVoxelPools),
-                               VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                   VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                               VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                                   VMA_ALLOCATION_CREATE_MAPPED_BIT);
-  writeVoxelPoolInfo();
 
   constexpr VkBufferUsageFlags kTableUsage =
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
@@ -1027,200 +806,6 @@ void Renderer::Impl::createScene() {
   instanceTable =
       createBuffer(kMaxInstances * sizeof(InstanceData), kTableUsage, 0);
 
-  constexpr VkBufferUsageFlags kListUsage =
-      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-  drawCounters = createBuffer(
-      sizeof(DrawCounters),
-      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-          VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
-          VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-      0);
-  createVisibility();
-  terrainCounters = createBuffer(
-      sizeof(TerrainCounters),
-      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-          VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-      0);
-  grassPatches = createBuffer(
-      kGrassPatchesSize,
-      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
-          VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-      0);
-  // Nodes are two uints (terrain.glsl).
-  constexpr VkDeviceSize kNodeSize = 2 * sizeof(uint32_t);
-  terrainLists = createBuffer(VkDeviceSize{3} * kMaxTerrainNodes * kNodeSize, kListUsage, 0);
-  terrain.nodes = terrainLists.address + VkDeviceSize{2} * kMaxTerrainNodes * kNodeSize;
-}
-
-// Before the raster path's first frame (raster_lists.h).
-void Renderer::Impl::createRasterLists() {
-  const MemoryOwner owner("raster: lists");
-  constexpr VkBufferUsageFlags kListUsage =
-      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-  if (raster.hasVoxels && raster.voxelInstances.buffer == VK_NULL_HANDLE) {
-    raster.voxelInstances = createBuffer(2 * (VkDeviceSize{kMaxVoxelInstances} + kMaxVoxelQuads) * 8, kListUsage, 0);
-  }
-  if (raster.chunks.buffer != VK_NULL_HANDLE) {
-    return;
-  }
-  // Two phases of work items and draw lists (see cullInstances).
-  raster.chunks = createBuffer(VkDeviceSize{2} * kMaxChunks * 2 * sizeof(uint32_t), kListUsage, 0);
-  raster.nodeQueues = createBuffer(VkDeviceSize{3} * kMaxTraversalNodes * 2 * sizeof(uint32_t),
-                           kListUsage, 0);
-  raster.workItems = createBuffer(VkDeviceSize{2} * kMaxWorkItems * 2 * sizeof(uint32_t),
-                           kListUsage, 0);
-  raster.drawLists = createBuffer(VkDeviceSize{2 * kDrawBuckets} * kMaxDrawnClusters * 2 *
-                               sizeof(uint32_t),
-                           kListUsage, 0);
-  raster.retestClusters = createBuffer(VkDeviceSize{kMaxRetestClusters} * 2 * sizeof(uint32_t),
-                                kListUsage, 0);
-  raster.retestBricks = createBuffer(VkDeviceSize{kMaxBrickRetests} * 4 * sizeof(uint32_t),
-                              kListUsage, 0);
-}
-
-// The pipelines that draw into the scene attachments; with debugId, the set
-// with attachment 7 and the DEBUG_ID shader variants; otherwise, with the
-// visibility buffer on, the set whose cluster lists and voxel quads write
-// only depth and the id (attachment 7), and whose forward pipelines write id
-// 0 there (terrain, far field) or leave its clear value (sky, blended).
-void Renderer::Impl::createScenePipelines(bool debugId) {
-  VkDevice dev = device.device;
-  const bool visibility = visibilityBuffer && !debugId;
-  const VkFormat formats[] = {kHdrFormat,    kMotionFormat,
-                              kTransparencyMaskFormat, kAlbedoFormat,
-                              kAlbedoFormat, kNormalRoughnessFormat,
-                              kSunLightFormat, visibility ? kVisibilityIdFormat : kDebugIdFormat};
-  // Attachment 7 only in the debug set (debug_id.glsl) or with the
-  // visibility buffer.
-  const std::span<const VkFormat> sceneFormats(formats, debugId || visibility ? 8 : 7);
-  constexpr uint32_t kWithoutId = 0x7Fu;
-  // Opaque and masked geometry is drawn as culled clusters (mesh shader),
-  // blended geometry as whole meshes from the CPU (vertex shader).
-  PipelineDesc meshDesc{.meshShader = debugId ? "mesh_debug.mesh" : "mesh.mesh",
-                        .fragmentShader = debugId ? "mesh_debug.frag" : "mesh.frag",
-                        .layout = sceneLayout,
-                        .colorFormats = sceneFormats,
-                        .depthFormat = kDepthFormat,
-                        .dynamicCullMode = true};
-  if (visibility) {
-    // The masked lists are drawn once, with the alpha test; nothing is
-    // shaded until the resolve.
-    meshDesc.meshShader = "mesh_visibility.mesh";
-    meshDesc.fragmentShader = "visibility.frag";
-    meshDesc.colorWriteMaskBits = 1u << 7;
-    visibilityPipeline = createGraphicsPipeline(dev, meshDesc);
-    meshDesc.fragmentShader = "visibility_masked.frag";
-    visibilityMaskedPipeline = createGraphicsPipeline(dev, meshDesc);
-    meshDesc.colorWriteMaskBits = ~0u;
-  } else {
-    meshPipeline = createGraphicsPipeline(dev, meshDesc);
-    // Alpha testing (discard) disables early depth testing, so masked
-    // materials are shaded after a depth-only alpha-test prepass and shade
-    // only the fragments whose depth equals the prepass's.
-    // The debug mesh shader applies solo/hide to the depth pre-pass too.
-    meshDesc.meshShader = debugId ? "mesh_debug.mesh" : "mesh.mesh";
-    meshDesc.fragmentShader = "mesh_masked_depth.frag";
-    meshDesc.noColorWrites = true;
-    maskedDepthPipeline = createGraphicsPipeline(dev, meshDesc);
-    meshDesc.noColorWrites = false;
-    meshDesc.depthEqualNoWrite = true;
-    meshDesc.meshShader = debugId ? "mesh_debug.mesh" : "mesh.mesh";
-    meshDesc.fragmentShader = debugId ? "mesh_masked_debug.frag" : "mesh_masked.frag";
-    maskedMeshPipeline = createGraphicsPipeline(dev, meshDesc);
-    meshDesc.depthEqualNoWrite = false;
-  }
-  meshDesc.meshShader = nullptr;
-  meshDesc.vertexShader = "mesh.vert";
-  meshDesc.fragmentShader = "mesh_blended.frag";
-  meshDesc.alphaBlend = true;
-  // With the visibility buffer, blended surfaces draw after the resolve, in
-  // a rendering of attachments 0-6.
-  if (visibility) {
-    meshDesc.colorFormats = sceneFormats.first(7);
-  }
-  blendedMeshPipeline = createGraphicsPipeline(dev, meshDesc);
-  meshDesc.colorFormats = sceneFormats;
-
-  // The CDLOD terrain: opaque, back faces culled.
-  meshDesc.vertexShader = nullptr;
-  meshDesc.meshShader = debugId ? "terrain_debug.mesh" : "terrain.mesh";
-  meshDesc.fragmentShader = debugId ? "terrain_debug.frag" : visibility ? "terrain_vt.frag" : "terrain.frag";
-  meshDesc.alphaBlend = false;
-  terrainPipeline = createGraphicsPipeline(dev, meshDesc);
-  // The generator's blades: the terrain's interface, both sides (cull mode
-  // is dynamic).
-  meshDesc.meshShader = debugId ? "grass_debug.mesh" : "grass.mesh";
-  meshDesc.fragmentShader = debugId ? "grass_debug.frag" : visibility ? "grass_vt.frag" : "grass.frag";
-  grassPipeline = createGraphicsPipeline(dev, meshDesc);
-
-  // Far cells' canopy boxes, back faces culled; voxel.frag writes the march's
-  // depth behind the face (conservative depth_less).
-  meshDesc.meshShader = "voxel.mesh";
-  meshDesc.fragmentShader = debugId ? "voxel_debug.frag" : visibility ? "voxel_vt.frag" : "voxel.frag";
-  voxelPipeline = createGraphicsPipeline(dev, meshDesc);
-  // Voxel clusters: one camera-facing quad per voxel.
-  // With the visibility buffer: depth and the voxel's id only, shaded in the
-  // resolve.
-  meshDesc.meshShader = debugId      ? "voxel_instance_debug.mesh"
-                        : visibility ? "voxel_instance_visibility.mesh"
-                                     : "voxel_instance.mesh";
-  meshDesc.fragmentShader = debugId     ? "voxel_instance_debug.frag"
-                            : visibility ? "visibility.frag"
-                                         : "voxel_instance.frag";
-  meshDesc.colorWriteMaskBits = visibility ? 1u << 7 : ~0u;
-  voxelInstancePipeline = createGraphicsPipeline(dev, meshDesc);
-  meshDesc.colorWriteMaskBits = ~0u;
-  skyPipeline = createGraphicsPipeline(dev, {.vertexShader = "sky.vert",
-                                             .fragmentShader =
-                                                 debugId ? "sky_debug.frag" : "sky.frag",
-                                             .layout = sceneLayout,
-                                             .colorFormats = sceneFormats,
-                                             .depthFormat = kDepthFormat,
-                                             .depthTest = false,
-                                             .colorWriteMaskBits = visibility ? kWithoutId : ~0u});
-}
-
-std::array<VkPipeline *, 11> Renderer::Impl::scenePipelineSlots() {
-  return {&skyPipeline,       &meshPipeline,          &maskedMeshPipeline,
-          &maskedDepthPipeline, &blendedMeshPipeline, &terrainPipeline,
-          &grassPipeline,     &voxelPipeline,         &voxelInstancePipeline,
-          &visibilityPipeline, &visibilityMaskedPipeline};
-}
-
-void Renderer::Impl::destroyScenePipelines() {
-  for (VkPipeline *pipeline : scenePipelineSlots()) {
-    destroyPipeline(device.device, *pipeline);
-    *pipeline = VK_NULL_HANDLE;
-  }
-  for (VkPipeline &pipeline : otherScenePipelines) {
-    destroyPipeline(device.device, pipeline);
-    pipeline = VK_NULL_HANDLE;
-  }
-  otherScenePipelinesValid = false;
-}
-
-void Renderer::Impl::switchScenePipelines(bool debug) {
-  if (debug == debugPipelines) {
-    return;
-  }
-  const std::array<VkPipeline *, 11> slots = scenePipelineSlots();
-  if (otherScenePipelinesValid && otherScenePipelinesDebug == debug) {
-    for (size_t i = 0; i < slots.size(); ++i) {
-      std::swap(*slots[i], otherScenePipelines[i]);
-    }
-  } else {
-    for (VkPipeline &pipeline : otherScenePipelines) { // a stale kept set
-      destroyPipeline(device.device, pipeline);
-    }
-    for (size_t i = 0; i < slots.size(); ++i) {
-      otherScenePipelines[i] = *slots[i];
-      *slots[i] = VK_NULL_HANDLE;
-    }
-    createScenePipelines(debug);
-  }
-  otherScenePipelinesDebug = debugPipelines;
-  otherScenePipelinesValid = true;
-  debugPipelines = debug;
 }
 
 namespace {
@@ -1254,8 +839,6 @@ void Renderer::Impl::createPipelines() {
   check(vkCreatePipelineLayout(dev, &sceneLayoutInfo, nullptr, &sceneLayout),
         "vkCreatePipelineLayout");
 
-  createScenePipelines(false);
-
   VkPushConstantRange postPushRange{};
   postPushRange.stageFlags =
       VK_SHADER_STAGE_COMPUTE_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
@@ -1279,68 +862,6 @@ void Renderer::Impl::createPipelines() {
         "vkCreatePipelineLayout");
   gradeLutPipeline = createComputePipeline(dev, "grade_lut.comp", gradeLayout);
 
-  VkPushConstantRange cullPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                                    sizeof(CullConstants)};
-  VkPipelineLayoutCreateInfo cullLayoutInfo{};
-  cullLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-  // Set 1 (bindless) holds the height image cluster_cull.comp's terrain
-  // march reads.
-  const VkDescriptorSetLayout cullSetLayouts[] = {cullSetLayout, materialSetLayout};
-  cullLayoutInfo.setLayoutCount = 2;
-  cullLayoutInfo.pSetLayouts = cullSetLayouts;
-  cullLayoutInfo.pushConstantRangeCount = 1;
-  cullLayoutInfo.pPushConstantRanges = &cullPushRange;
-  check(vkCreatePipelineLayout(dev, &cullLayoutInfo, nullptr, &cullLayout),
-        "vkCreatePipelineLayout");
-  cellCullPipeline = createComputePipeline(dev, "cell_cull.comp", cullLayout);
-  cullPipeline = createComputePipeline(dev, "cull.comp", cullLayout);
-  clusterTraversePipeline = createComputePipeline(dev, "cluster_traverse.comp", cullLayout);
-  clusterCullPipeline = createComputePipeline(dev, "cluster_cull.comp", cullLayout);
-  voxelBricksPipeline = createComputePipeline(dev, "voxel_bricks.comp", cullLayout);
-
-  VkPushConstantRange terrainPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                                       sizeof(TerrainSelectConstants)};
-  VkPipelineLayoutCreateInfo terrainLayoutInfo{};
-  terrainLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-  terrainLayoutInfo.pushConstantRangeCount = 1;
-  terrainLayoutInfo.pPushConstantRanges = &terrainPushRange;
-  check(vkCreatePipelineLayout(dev, &terrainLayoutInfo, nullptr, &terrainSelectLayout),
-        "vkCreatePipelineLayout");
-  terrainSelectPipeline =
-      createComputePipeline(dev, "terrain_select.comp", terrainSelectLayout);
-
-  // The ground-cover generator's patch pass reads the sward bake (bindless,
-  // set 1), bound with the cull set as set 0.
-  VkPushConstantRange grassPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GrassConstants)};
-  VkPipelineLayoutCreateInfo grassLayoutInfo = cullLayoutInfo;
-  grassLayoutInfo.pPushConstantRanges = &grassPushRange;
-  check(vkCreatePipelineLayout(dev, &grassLayoutInfo, nullptr, &grassPatchesLayout),
-        "vkCreatePipelineLayout");
-  grassPatchesPipeline = createComputePipeline(dev, "grass_patches.comp", grassPatchesLayout);
-
-  VkPushConstantRange pyramidPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                                       sizeof(PyramidConstants)};
-  VkPipelineLayoutCreateInfo pyramidLayoutInfo{};
-  pyramidLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-  pyramidLayoutInfo.setLayoutCount = 1;
-  pyramidLayoutInfo.pSetLayouts = &pyramidSetLayout;
-  pyramidLayoutInfo.pushConstantRangeCount = 1;
-  pyramidLayoutInfo.pPushConstantRanges = &pyramidPushRange;
-  check(vkCreatePipelineLayout(dev, &pyramidLayoutInfo, nullptr, &pyramidLayout),
-        "vkCreatePipelineLayout");
-  pyramidPipeline = createComputePipeline(dev, "depth_pyramid.comp", pyramidLayout);
-
-  VkPushConstantRange contactPushRange{VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                                       sizeof(ContactShadowConstants)};
-  VkPipelineLayoutCreateInfo contactLayoutInfo{};
-  contactLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
-  contactLayoutInfo.setLayoutCount = 1;
-  contactLayoutInfo.pSetLayouts = &contactSetLayout;
-  contactLayoutInfo.pushConstantRangeCount = 1;
-  contactLayoutInfo.pPushConstantRanges = &contactPushRange;
-  check(vkCreatePipelineLayout(dev, &contactLayoutInfo, nullptr, &contactLayout),
-        "vkCreatePipelineLayout");
-  contactPipeline = createComputePipeline(dev, "contact_shadows.comp", contactLayout);
   histogramPipeline =
       createComputePipeline(dev, "histogram.comp", postLayout);
   exposurePipeline = createComputePipeline(dev, "exposure.comp", postLayout);
@@ -1419,14 +940,12 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   features.independentBlend = VK_TRUE;
   // The terrain normal map (RG16_SNORM) is written from a compute shader.
   features.shaderStorageImageExtendedFormats = VK_TRUE;
-  // The debug shader variants' light split is a fragment shader store.
+  // The land's gusts and the light it remembers are written where rays are followed.
   features.fragmentStoresAndAtomics = VK_TRUE;
 
   VkPhysicalDeviceVulkan12Features features12{};
   features12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
   features12.bufferDeviceAddress = VK_TRUE;
-  // Min-reduction sampling builds the occlusion depth pyramid.
-  features12.samplerFilterMinmax = VK_TRUE;
   // Bindless textures: one large, partially filled array indexed per pixel.
   features12.descriptorIndexing = VK_TRUE;
   features12.runtimeDescriptorArray = VK_TRUE;
@@ -1444,16 +963,11 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   // glslc declares mesh shader workgroup sizes with LocalSizeId.
   features13.maintenance4 = VK_TRUE;
 
-  // Hardware ray tracing is required: shadows (and later reflections and GI)
-  // are traced with ray queries.
+  // Hardware ray tracing is required: the picture is path traced, with ray queries.
   VkPhysicalDeviceAccelerationStructureFeaturesKHR accelerationFeatures{};
   accelerationFeatures.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR;
   accelerationFeatures.accelerationStructure = VK_TRUE;
-
-  VkPhysicalDeviceMeshShaderFeaturesEXT meshShaderFeatures{};
-  meshShaderFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT;
-  meshShaderFeatures.meshShader = VK_TRUE;
 
   VkPhysicalDeviceRayQueryFeaturesKHR rayQueryFeatures{};
   rayQueryFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
@@ -1461,13 +975,6 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
 
   // The scene pass binds null views for the guide attachments when the
   // upscaler wants no guides; their writes are discarded.
-  // The debug shader variants order their light split writes per pixel
-  // (debug_id.glsl); the main shaders don't use it.
-  VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT interlockFeatures{};
-  interlockFeatures.sType =
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT;
-  interlockFeatures.fragmentShaderPixelInterlock = VK_TRUE;
-
   VkPhysicalDeviceDynamicRenderingUnusedAttachmentsFeaturesEXT unusedFeatures{};
   unusedFeatures.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_FEATURES_EXT;
@@ -1488,29 +995,10 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
           .add_required_extension(
               VK_EXT_DYNAMIC_RENDERING_UNUSED_ATTACHMENTS_EXTENSION_NAME)
           .add_required_extension_features(unusedFeatures)
-          .add_required_extension(VK_EXT_FRAGMENT_SHADER_INTERLOCK_EXTENSION_NAME)
-          .add_required_extension_features(interlockFeatures)
-          .add_required_extension(VK_EXT_MESH_SHADER_EXTENSION_NAME)
-          .add_required_extension_features(meshShaderFeatures)
           .set_surface(impl_->surface)
           .select();
   if (!physical) {
     throw std::runtime_error(physical.error().message());
-  }
-  {
-    // voxel_bricks.comp's prefix sums.
-    VkPhysicalDeviceSubgroupProperties subgroup{};
-    subgroup.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SUBGROUP_PROPERTIES;
-    VkPhysicalDeviceProperties2 properties{};
-    properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-    properties.pNext = &subgroup;
-    vkGetPhysicalDeviceProperties2(physical.value().physical_device, &properties);
-    const VkSubgroupFeatureFlags needed =
-        VK_SUBGROUP_FEATURE_BASIC_BIT | VK_SUBGROUP_FEATURE_ARITHMETIC_BIT;
-    if ((subgroup.supportedStages & VK_SHADER_STAGE_COMPUTE_BIT) == 0 ||
-        (subgroup.supportedOperations & needed) != needed) {
-      throw std::runtime_error("GPU lacks subgroup arithmetic in compute shaders");
-    }
   }
   { // rays pass through leaves faster where the GPU can be told what is leaf
     VkPhysicalDeviceOpacityMicromapFeaturesEXT feature{};
@@ -1574,26 +1062,13 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   VkPhysicalDeviceAccelerationStructurePropertiesKHR accelerationProperties{};
   accelerationProperties.sType =
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_PROPERTIES_KHR;
-  VkPhysicalDeviceMeshShaderPropertiesEXT meshProperties{};
-  meshProperties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_PROPERTIES_EXT;
-  accelerationProperties.pNext = &meshProperties;
   VkPhysicalDeviceVulkan13Properties properties13{};
   properties13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_PROPERTIES;
-  meshProperties.pNext = &properties13;
+  accelerationProperties.pNext = &properties13;
   VkPhysicalDeviceProperties2 properties{};
   properties.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
   properties.pNext = &accelerationProperties;
   vkGetPhysicalDeviceProperties2(physical.value().physical_device, &properties);
-  // The voxel passes' dispatches stay within the limits checked here: one
-  // voxel_bricks.comp workgroup per voxel cluster, one voxel_instance.mesh
-  // workgroup per 64 voxel quads.
-  static_assert(kMaxVoxelInstances <= kMaxWorkItems);
-  static_assert((kMaxVoxelQuads + 63) / 64 <= kMaxDrawnClusters);
-  if (meshProperties.maxMeshWorkGroupCount[0] < kMaxDrawnClusters ||
-      meshProperties.maxMeshWorkGroupTotalCount < kMaxDrawnClusters ||
-      properties.properties.limits.maxComputeWorkGroupCount[0] < kMaxWorkItems) {
-    throw std::runtime_error("GPU dispatch limits are below the culling list sizes");
-  }
   impl_->scratchAlignment =
       accelerationProperties.minAccelerationStructureScratchOffsetAlignment;
   impl_->maxBufferSize = properties13.maxBufferSize;
@@ -1646,8 +1121,8 @@ Renderer::Renderer(Window &window, UpscalerProvider *provider,
   impl_->createAtmosphere();
   impl_->createClouds();
   impl_->createReference();
-  impl_->createSunShadows();
   impl_->createScene();
+  impl_->createPathTracer();
 
   ImGui::CreateContext();
   ImGui::GetIO().IniFilename = nullptr;
@@ -1722,27 +1197,13 @@ Renderer::~Renderer() {
     impl_->destroyAccelerationStructure(mesh.blas);
   }
   impl_->destroyMicromaps();
-  for (AccelerationStructure &blas : impl_->prototypeBlas) {
-    impl_->destroyAccelerationStructure(blas);
-  }
-  impl_->destroyMovingPlants();
   impl_->land.reset();
-  impl_->destroyFarField();
   for (Buffer *buffer :
-       {&impl_->vertexPool, &impl_->indexPool, &impl_->meshTable,
-        &impl_->instanceTable, &impl_->raster.workItems, &impl_->raster.drawLists, &impl_->drawCounters,
-        &impl_->raster.retestClusters, &impl_->raster.retestBricks,
-        &impl_->clusterPool, &impl_->clusterVertexPool, &impl_->clusterTrianglePool,
-        &impl_->clusterNodePool, &impl_->clusterLevelPool, &impl_->raster.nodeQueues,
-        &impl_->voxelBrickPool, &impl_->voxelPool, &impl_->voxelAxisPool, &impl_->voxelPoolInfo,
-        &impl_->raster.voxelInstances,
-        &impl_->visibility, &impl_->terrainCounters, &impl_->terrainLists, &impl_->grassPatches,
-        &impl_->terrainPyramid, &impl_->geoBuffer, &impl_->placedInstances, &impl_->cells, &impl_->raster.chunks,
-        &impl_->prototypeTable, &impl_->prototypeMeshTable, &impl_->tlasRecords}) {
+       {&impl_->vertexPool, &impl_->indexPool, &impl_->meshTable, &impl_->instanceTable,
+        &impl_->terrainPyramid, &impl_->tlasRecords}) {
     impl_->destroyBuffer(*buffer);
   }
 
-  impl_->destroySunShadows();
   impl_->destroyCloudVolume();
   impl_->destroyClouds();
   impl_->destroyReference();
@@ -1751,7 +1212,6 @@ Renderer::~Renderer() {
   destroyPipeline(impl_->device.device, impl_->pathManyPipeline);
   destroyPipeline(impl_->device.device, impl_->pathFirstManyPipeline);
   impl_->destroyRayProgram();
-  impl_->destroyGi();
   impl_->destroyTerrainShadow();
   impl_->destroyRadianceCache();
   destroyPipeline(dev, impl_->tonemapPipeline);
@@ -1769,25 +1229,8 @@ Renderer::~Renderer() {
   destroyPipeline(dev, impl_->bloomCompositePipeline);
   vkDestroyPipelineLayout(dev, impl_->bloomLayout, nullptr);
   destroyPipeline(dev, impl_->histogramPipeline);
-  destroyPipeline(dev, impl_->contactPipeline);
-  vkDestroyPipelineLayout(dev, impl_->contactLayout, nullptr);
-  destroyPipeline(dev, impl_->pyramidPipeline);
-  vkDestroyPipelineLayout(dev, impl_->pyramidLayout, nullptr);
-  destroyPipeline(dev, impl_->cellCullPipeline);
-  destroyPipeline(dev, impl_->cullPipeline);
-  destroyPipeline(dev, impl_->clusterTraversePipeline);
-  destroyPipeline(dev, impl_->clusterCullPipeline);
-  destroyPipeline(dev, impl_->voxelBricksPipeline);
-  vkDestroyPipelineLayout(dev, impl_->cullLayout, nullptr);
   vkDestroyPipelineLayout(dev, impl_->postLayout, nullptr);
   vkDestroyPipelineLayout(dev, impl_->gradeLayout, nullptr);
-  // Destroyed here whichever set is in use; destroySwapchain mustn't remake them.
-  impl_->debugPipelines = false;
-  impl_->destroyScenePipelines();
-  destroyPipeline(dev, impl_->terrainSelectPipeline);
-  vkDestroyPipelineLayout(dev, impl_->terrainSelectLayout, nullptr);
-  destroyPipeline(dev, impl_->grassPatchesPipeline);
-  vkDestroyPipelineLayout(dev, impl_->grassPatchesLayout, nullptr);
   vkDestroyPipelineLayout(dev, impl_->sceneLayout, nullptr);
 
   vkDestroyQueryPool(dev, impl_->timestampPool, nullptr);
@@ -1795,7 +1238,6 @@ Renderer::~Renderer() {
   vkDestroyCommandPool(dev, impl_->uploadPool, nullptr);
   impl_->destroyAccelerationStructure(impl_->tlas);
   impl_->destroyBuffer(impl_->tlasScratch);
-  impl_->destroyStream();
   for (FrameData &frame : impl_->frames) {
     impl_->destroyBuffer(frame.instanceBuffer);
     impl_->destroyBuffer(frame.instanceStaging);
@@ -1803,7 +1245,6 @@ Renderer::~Renderer() {
     impl_->destroyBuffer(frame.weatherHistory);
     impl_->destroyBuffer(frame.grownClouds);
     impl_->destroyBuffer(frame.windField);
-    impl_->destroyBuffer(frame.drawCountReadback);
     vkDestroySemaphore(dev, frame.imageAvailable, nullptr);
     vkDestroyFence(dev, frame.renderFence, nullptr);
     vkDestroyCommandPool(dev, frame.commandPool, nullptr);
@@ -1814,8 +1255,6 @@ Renderer::~Renderer() {
   }
   impl_->destroyImage(impl_->dfgLut);
   impl_->destroyImage(impl_->terrainHeightImage);
-  impl_->destroyImage(impl_->forestFloorImage);
-  impl_->destroyImage(impl_->swardImage);
   impl_->destroyImage(impl_->terrainNormalImage);
   vkDestroySampler(dev, impl_->terrainSampler, nullptr);
   impl_->destroyBuffer(impl_->windLand);
@@ -1840,17 +1279,11 @@ Renderer::~Renderer() {
   if (impl_->upscalerProvider) {
     impl_->upscalerProvider->shutdown();
   }
-  vkDestroyDescriptorPool(dev, impl_->pyramidPool, nullptr);
-  vkDestroyDescriptorSetLayout(dev, impl_->pyramidSetLayout, nullptr);
-  vkDestroyDescriptorSetLayout(dev, impl_->cullSetLayout, nullptr);
-  vkDestroyDescriptorSetLayout(dev, impl_->contactSetLayout, nullptr);
-  vkDestroySampler(dev, impl_->minSampler, nullptr);
   vkDestroyDescriptorPool(dev, impl_->descriptorPool, nullptr);
   vkDestroyDescriptorSetLayout(dev, impl_->atmosphereSetLayout, nullptr);
   vkDestroyDescriptorSetLayout(dev, impl_->postSetLayout, nullptr);
   vkDestroyDescriptorSetLayout(dev, impl_->bloomSetLayout, nullptr);
   vkDestroySampler(dev, impl_->linearSampler, nullptr);
-  vkDestroySampler(dev, impl_->shadowSampler, nullptr);
   vkDestroySampler(dev, impl_->nearestSampler, nullptr);
   vmaDestroyAllocator(impl_->allocator);
 

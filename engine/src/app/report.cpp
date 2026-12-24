@@ -24,7 +24,7 @@ const std::map<std::string_view, int> kDroppedOptions = {
     {"--frames", 1},          {"--dump-weather-map", 1},
     {"--reference", 1},       {"--reference-mode", 1}, {"--debug-view", 1},
     {"--report-at", 1},       {"--game-time", 1},     {"--freeze-time", 0},
-    {"--debug-filter", 2},    {"--editor", 0},        {"--editor-command", 1},
+    {"--editor", 0},        {"--editor-command", 1},
     {"--set-at", 2}};
 
 std::string quoted(const std::string &text) {
@@ -136,38 +136,16 @@ void Report::finish(Renderer &renderer, const Game &game, const ReportState &sta
     };
     json << "  \"kind\": " << jsonString(pickKindName(pick->kind)) << ",\n";
     json << "  \"instance\": " << pick->instance << ",\n";
-    json << "  \"placed\": " << (pick->placed ? "true" : "false") << ",\n";
-    json << "  \"mesh\": " << optional(pick->mesh) << ",\n";
-    json << "  \"mesh_name\": " << jsonString(pick->meshName) << ",\n";
     json << "  \"material\": " << optional(pick->material) << ",\n";
     json << "  \"material_name\": " << jsonString(pick->materialName) << ",\n";
-    json << "  \"cluster\": " << optional(pick->cluster) << ",\n";
-    json << "  \"lod_level\": " << optional(pick->lodLevel) << ",\n";
-    json << "  \"far_cell\": " << optional(pick->farCell) << ",\n";
     json << "  \"distance_m\": " << number(pick->distance) << ",\n";
     json << "  \"views\": {\n";
     json << "    \"base-color\": [" << number(pick->baseColor[0]) << ", "
          << number(pick->baseColor[1]) << ", " << number(pick->baseColor[2]) << "],\n";
-    json << "    \"lod\": {\"kind\": " << jsonString(pickKindName(pick->kind))
-         << ", \"level\": " << optional(pick->lodLevel) << "},\n";
-    if (pick->lit) {
-      json << "    \"stretch\": {\"texels_per_m\": " << number(pick->texelsPerMeter)
-           << ", \"ratio\": " << number(pick->stretch) << "},\n";
-      json << "    \"light_cd_m2\": {\"sun_diffuse\": " << triple(pick->sunDiffuse)
-           << ", \"sun_specular\": " << triple(pick->sunSpecular)
-           << ", \"ambient_diffuse\": " << triple(pick->ambientDiffuse)
-           << ", \"ambient_specular\": " << triple(pick->ambientSpecular) << "},\n";
-    } else {
-      json << "    \"stretch\": null,\n    \"light_cd_m2\": null,\n";
-    }
     json << "    \"luminance\": {\"hdr_cd_m2\": " << triple(pick->hdr)
          << ", \"ev_from_grey\": " << number(pick->ev)
          << ", \"exposure\": " << number(pick->exposure) << "}\n";
     json << "  },\n";
-    const char *modes[] = {"none", "solo", "hide"};
-    json << "  \"filter\": {\"mode\": \"" << modes[uint32_t(state.filter.mode)]
-         << "\", \"target\": \"" << (state.filter.material ? "material" : "instance")
-         << "\", \"id\": " << state.filter.target << "},\n";
     json << "  \"time_frozen\": " << (state.timeFrozen ? "true" : "false") << "\n";
   } else {
     json << "  \"error\": \"no debug targets\"\n";
@@ -175,7 +153,7 @@ void Report::finish(Renderer &renderer, const Game &game, const ReportState &sta
   json << "}\n";
 
   std::ofstream(directory_ / "legend.txt")
-      << lodViewLegend() << "\n" << luminanceViewLegend();
+      << luminanceViewLegend();
 
   // A --capture run steps game time by 1/60 s per frame; start it so its
   // last frame lands on this one's game time.

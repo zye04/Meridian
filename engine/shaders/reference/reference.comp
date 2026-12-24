@@ -5,8 +5,7 @@
 // Reference path tracer (--reference): one sample per pixel per dispatch,
 // accumulated over frames into sum / count, written to the upscaler's
 // output so the capture path saves it. Surfaces only: the sky, haze, cloud
-// shadow and sun transmittance are the raster path's lookups.
-#define SURFACE_ALL
+// shadow and sun transmittance are the picture's own lookups.
 // Camera rays skim kilometres of 0.5 m cells; shadow rays rarely do.
 #define TERRAIN_MARCH_STEPS 1024u
 #define TERRAIN_MARCH_HIT_AT_END
@@ -48,7 +47,6 @@ vec2 shadingPixel;
 #include "material.glsl"
 #include "terrain.glsl"
 #include "lighting.glsl"
-#include "placement.glsl"
 #include "surface.glsl"
 #include "ray_hit.glsl"
 #define PATH_MODE pc.mode

@@ -122,20 +122,6 @@ Result selectCommand(App &app, Args args) {
   return {true, "selecting after the next frame"};
 }
 
-Result filterCommand(App &app, Args args) {
-  if (args.size() == 1 && args[0] == "clear") {
-    app.renderer.setDebugFilter({});
-    return {true, "filter cleared"};
-  }
-  if (args.size() != 3 || (args[0] != "solo" && args[0] != "hide") ||
-      (args[1] != "instance" && args[1] != "material")) {
-    return {false, "filter takes solo|hide instance|material ID, or clear"};
-  }
-  app.renderer.setDebugFilter({args[0] == "solo" ? DebugFilterMode::Solo : DebugFilterMode::Hide,
-                               args[1] == "material", uint32_t(std::stoul(args[2]))});
-  return {true, "filter " + args[0] + " " + args[1] + " " + args[2]};
-}
-
 } // namespace
 
 void addAppCommands(App &app) {
@@ -202,9 +188,6 @@ void addAppCommands(App &app) {
   commands.add({"select", "[X Y]",
                 "selects what a render pixel shows (default the centre), as a click does",
                 [&app](Args args) { return selectCommand(app, args); }});
-  commands.add({"filter", "solo|hide instance|material ID | clear",
-                "solo or hide one instance or material (as F8 and the Details panel do)",
-                [&app](Args args) { return filterCommand(app, args); }});
   commands.add({"quit", "", "closes the game", [&app](Args) {
                   app.window.close();
                   return Result{true, "bye"};

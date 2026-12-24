@@ -1,7 +1,6 @@
 #include "renderer_impl.h"
 
 #include <bit>
-#include <meridian/placement/placement.h>
 #include <meridian/geometry/vertex_pack.h>
 
 #include <algorithm>
@@ -82,59 +81,6 @@ Renderer::Impl::MemoryUse Renderer::Impl::memoryUse() const {
     }
   }
   return use;
-}
-
-void Renderer::Impl::trimPools() {
-  struct Trim {
-    Buffer &pool;
-    VkDeviceSize used;
-    VkBufferUsageFlags usage;
-  };
-  Trim trims[] = {
-      {vertexPool, VkDeviceSize{vertexCount} * sizeof(PackedVertex), kVertexPoolUsage},
-      {indexPool, VkDeviceSize{indexCount} * sizeof(uint32_t), kIndexPoolUsage},
-      {clusterPool, VkDeviceSize{clusterCount} * sizeof(ClusterInfo), kPoolUsage},
-      {clusterVertexPool, VkDeviceSize{clusterVertexCount} * sizeof(uint32_t), kPoolUsage},
-      {clusterTrianglePool, VkDeviceSize{clusterTriangleCount} * sizeof(uint32_t), kPoolUsage},
-      {clusterNodePool, VkDeviceSize{clusterNodeCount} * sizeof(ClusterNodeInfo), kPoolUsage},
-      {clusterLevelPool, VkDeviceSize{clusterLevelCount} * sizeof(ClusterLevelGpu), kPoolUsage},
-      {voxelBrickPool, VkDeviceSize{voxelBrickCount} * sizeof(GpuVoxelBrick), kPoolUsage},
-      {voxelPool, VkDeviceSize{voxelCount} * sizeof(PackedVoxel), kPoolUsage},
-      {voxelAxisPool, VkDeviceSize{voxelCount} * sizeof(uint32_t), kPoolUsage},
-  };
-  // Frames in flight may still read the pools, and the copies read them.
-  check(vkDeviceWaitIdle(device.device), "vkDeviceWaitIdle");
-  // One pool at a time, the old one freed before the next is allocated: all
-  // the copies at once exceeded device memory and VMA placed them in system
-  // memory (2.2 GB of voxel and cluster pools, forest edge 25 -> 42 ms).
-  for (Trim &t : trims) {
-    const VkDeviceSize bytes = std::max(t.used, kMinPoolBytes);
-    const MemoryOwner owner(&t < trims + 2 ? "models' triangles" : "raster: clusters and voxels");
-    if (bytes >= t.pool.size) {
-      continue;
-    }
-    Buffer trimmed = createBuffer(bytes, t.usage, 0);
-    submitNow([&](VkCommandBuffer cmd) {
-      if (t.used > 0) {
-        const VkBufferCopy copy{0, 0, t.used};
-        vkCmdCopyBuffer(cmd, t.pool.buffer, trimmed.buffer, 1, &copy);
-      }
-      VkMemoryBarrier2 copied{};
-      copied.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-      copied.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-      copied.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-      copied.dstStageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
-      copied.dstAccessMask = VK_ACCESS_2_MEMORY_READ_BIT;
-      VkDependencyInfo dependency{};
-      dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-      dependency.memoryBarrierCount = 1;
-      dependency.pMemoryBarriers = &copied;
-      vkCmdPipelineBarrier2(cmd, &dependency);
-    });
-    destroyBuffer(t.pool);
-    t.pool = trimmed;
-  }
-  writeVoxelPoolInfo();
 }
 
 AccelerationStructure
@@ -470,66 +416,6 @@ TextureId Renderer::uploadTexture(const TextureData &texture) {
   return {index};
 }
 
-void Renderer::setTerrainMaterial(const TerrainMaterial &material) {
-  size_t total = 0;
-  for (const std::vector<TerrainLayer> &variants : material.layers) {
-    if (variants.empty()) {
-      throw std::runtime_error("terrain material: every role needs a layer");
-    }
-    total += variants.size();
-  }
-  if (total > static_cast<size_t>(kMaxTerrainLayers)) {
-    throw std::runtime_error("terrain material: more than kMaxTerrainLayers layers");
-  }
-  GpuTerrain &terrain = impl_->terrain;
-  uint32_t count = 0;
-  for (int role = 0; role < kTerrainRoles; ++role) {
-    const std::vector<TerrainLayer> &variants = material.layers[role];
-    terrain.roles[role] = count | static_cast<uint32_t>(variants.size()) << 8;
-    for (const TerrainLayer &layer : variants) {
-      terrain.layers[count++] = toGpu(layer);
-    }
-  }
-  terrain.layerCount = count;
-  // setPlacement bakes the floor for this layer id.
-  impl_->forestLayerId = material.forestLayerId;
-  impl_->forestFloorClosedOnly = material.forestFloorClosedOnly;
-  if (material.forestLayerId == 0) {
-    terrain.forestEnabled = 0;
-  }
-  impl_->swardLayerId = material.swardLayerId;
-  if (material.swardLayerId == 0) {
-    terrain.swardEnabled = 0;
-  }
-  terrain.swardColor[0] = material.sward.color.x;
-  terrain.swardColor[1] = material.sward.color.y;
-  terrain.swardColor[2] = material.sward.color.z;
-  terrain.swardCoverScale = material.sward.clumpsPerArea * 0.25f * std::numbers::pi_v<float> *
-                            material.sward.clumpSize * material.sward.clumpSize;
-  terrain.snowLine = material.snowLine;
-  if (material.sward.depth > 0.0f && !(material.sward.clumpSize > 0.0f)) {
-    throw std::runtime_error("terrain material: a sward needs a clump size above 0");
-  }
-  terrain.swardClumpSize = material.sward.clumpSize;
-  terrain.swardDepth = material.sward.depth;
-  terrain.swardExtinction = material.sward.extinction;
-  terrain.swardTransmission = material.sward.transmission;
-  terrain.swardFullDistance = material.sward.fullDistance;
-  terrain.swardMottle = std::clamp(material.swardMottle, 0.0f, 1.0f);
-  terrain.swardFarDistance = std::max(material.swardFarDistance, 0.0f);
-  const auto bits10 = [](float v) {
-    return static_cast<uint32_t>(std::lround(std::clamp(v, 0.0f, 2.0f) * 511.5f));
-  };
-  // The top two bits carry swardGrain (surface.glsl swardGrain).
-  terrain.swardNearScale = bits10(material.swardNearScale.x) |
-                           bits10(material.swardNearScale.y) << 10 |
-                           bits10(material.swardNearScale.z) << 20 |
-                           static_cast<uint32_t>(std::lround(
-                               std::clamp(material.swardGrain, 0.0f, 1.0f) * 3.0f))
-                               << 30;
-  terrain.enabled = 1;
-}
-
 MaterialId Renderer::createMaterial(const MaterialData &material) {
   if (impl_->materialCount == kMaxMaterials) {
     throw std::runtime_error("material table is full");
@@ -560,147 +446,17 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   const auto indexCount = static_cast<uint32_t>(data.indices.size());
   const MaterialData &materialData = impl_->materials[material.index];
 
-  // Opaque and masked meshes are drawn as clusters; blended ones whole.
-  ClusterLod builtClusters;
-  const bool clustered = materialData.alphaMode != AlphaMode::Blend;
-  if (clustered && data.clusters.clusters.empty()) {
-    builtClusters = buildClusterLod(data);
-  }
-  const ClusterLod &lod = data.clusters.clusters.empty() ? builtClusters : data.clusters;
   const auto meshIndex = static_cast<uint32_t>(impl_->meshes.size());
-  std::vector<ClusterInfo> clusterInfos;
-  std::vector<ClusterNodeInfo> nodeInfos;
-  std::vector<ClusterLevelGpu> levelInfos;
-  uint32_t traversalDepths = clustered ? 1 : 0;
-  std::vector<uint32_t> clusterTriangles;
-  std::vector<GpuVoxelBrick> voxelBricks;
-  if (clustered) {
-    // Triangle clusters whose group voxel clusters replace (the voxel LOD
-    // A/B keeps drawing them instead).
-    std::vector<uint8_t> voxelGroup;
-    for (const Cluster &c : lod.clusters) {
-      if (c.brickCount > 0 && c.refinedGroup >= 0) {
-        voxelGroup.resize(std::max<size_t>(voxelGroup.size(), size_t(c.refinedGroup) + 1), 0);
-        voxelGroup[size_t(c.refinedGroup)] = 1;
-      }
-    }
-    const std::vector<LodThresholds> thresholds = clusterThresholds(lod, 1.0f);
-    clusterInfos.reserve(lod.clusters.size());
-    for (size_t i = 0; i < lod.clusters.size(); ++i) {
-      const Cluster &c = lod.clusters[i];
-      ClusterInfo info;
-      info.boundsCenter = c.boundsCenter;
-      info.boundsRadius = c.boundsRadius;
-      info.selfCenter = c.self.center;
-      info.selfRadius = c.self.radius;
-      info.selfError = c.self.error;
-      info.refinedCenter = c.refined.center;
-      info.refinedRadius = c.refined.radius;
-      info.refinedError = c.refined.error;
-      if (c.brickCount > 0) {
-        info.firstTriangle = impl_->voxelBrickCount + c.firstBrick;
-        info.triangleCount = c.brickCount;
-        info.voxelEdge = c.voxelEdge;
-        info.firstVertex = data.voxelSeed ^ uint32_t(i);
-        // 1: the refined side switches at the threshold itself (made from
-        // triangles), else at kVoxelPixels times it.
-        info.vertexCount = thresholds[i].refined < thresholds[i].self ? 1u : 0u;
-      } else {
-        info.firstVertex = impl_->clusterVertexCount + c.firstVertex;
-        info.firstTriangle = impl_->clusterTriangleCount + c.firstTriangle;
-        info.vertexCount = c.vertexCount;
-        info.triangleCount = c.triangleCount;
-        if (c.group < voxelGroup.size() && voxelGroup[c.group]) {
-          info.voxelEdge = -1.0f;
-        }
-      }
-      info.mesh = meshIndex;
-      clusterInfos.push_back(info);
-    }
-    voxelBricks.reserve(lod.bricks.size());
-    for (const VoxelBrickRef &b : lod.bricks) {
-      voxelBricks.push_back({{b.origin[0], b.origin[1], b.origin[2]},
-                             impl_->voxelCount + b.firstVoxel,
-                             {uint32_t(b.occupied), uint32_t(b.occupied >> 32)}});
-    }
-    // Children and roots index the shared pools.
-    for (const ClusterBvhNode &n : lod.nodes) {
-      ClusterNodeInfo node;
-      node.lodCenter = n.lod.center;
-      node.lodRadius = n.lod.radius;
-      node.lodError = n.lod.error;
-      node.boundsCenter = n.boundsCenter;
-      node.boundsRadius = n.boundsRadius;
-      node.firstChild = n.firstChild + (n.leaf ? impl_->clusterCount : impl_->clusterNodeCount);
-      node.childCount = n.childCount;
-      node.leaf = n.leaf;
-      nodeInfos.push_back(node);
-    }
-    for (const ClusterLevelInfo &l : lod.levels) {
-      levelInfos.push_back({l.rootNode + impl_->clusterNodeCount, l.minError, l.maxError,
-                            l.minGroupRadius});
-    }
-    // Roots stay at depth 0: they are nobody's child, and children come
-    // after their parent.
-    std::vector<uint32_t> depths(lod.nodes.size(), 0);
-    for (size_t n = 0; n < lod.nodes.size(); ++n) {
-      for (uint32_t i = 0; !lod.nodes[n].leaf && i < lod.nodes[n].childCount; ++i) {
-        depths[lod.nodes[n].firstChild + i] = depths[n] + 1;
-        traversalDepths = std::max(traversalDepths, depths[n] + 2);
-      }
-    }
-    clusterTriangles.reserve(lod.triangles.size() / 3);
-    for (size_t i = 0; i < lod.triangles.size(); i += 3) {
-      clusterTriangles.push_back(uint32_t{lod.triangles[i]} |
-                                 uint32_t{lod.triangles[i + 1]} << 8 |
-                                 uint32_t{lod.triangles[i + 2]} << 16);
-    }
-  }
-  const auto clusterCount = static_cast<uint32_t>(clusterInfos.size());
-  const auto clusterVertexCount =
-      clustered ? static_cast<uint32_t>(lod.vertices.size()) : 0u;
-  const auto clusterTriangleCount = static_cast<uint32_t>(clusterTriangles.size());
-  const auto nodeCount = static_cast<uint32_t>(nodeInfos.size());
-  const auto levelCount = static_cast<uint32_t>(levelInfos.size());
-  const auto brickCount = static_cast<uint32_t>(voxelBricks.size());
-  const auto voxelCount = clustered ? static_cast<uint32_t>(lod.voxels.size()) : 0u;
-  if (clustered && lod.voxelAxis.size() != lod.voxels.size()) {
-    throw std::runtime_error("voxel axis depths missing (bakeModelAxisDepths)");
-  }
-
   const auto total = [](uint32_t used, uint32_t added) { return uint64_t{used} + added; };
   if (total(impl_->vertexCount, vertexCount) > INT32_MAX ||
-      total(impl_->indexCount, indexCount) > UINT32_MAX ||
-      total(impl_->clusterVertexCount, clusterVertexCount) > UINT32_MAX ||
-      total(impl_->clusterTriangleCount, clusterTriangleCount) > UINT32_MAX ||
-      total(impl_->clusterNodeCount, nodeCount) > UINT32_MAX ||
-      total(impl_->clusterLevelCount, levelCount) > UINT32_MAX ||
-      total(impl_->voxelBrickCount, brickCount) > UINT32_MAX ||
-      total(impl_->voxelCount, voxelCount) > UINT32_MAX) {
+      total(impl_->indexCount, indexCount) > UINT32_MAX) {
     throw std::runtime_error("geometry pool offsets exceed 32 bits");
-  }
-  // A voxel quad entry packs its pool brick above the 6-bit voxel index.
-  if (total(impl_->voxelBrickCount, brickCount) > (uint64_t{1} << 26)) {
-    throw std::runtime_error("more voxel bricks than a quad entry can index (2^26)");
-  }
-  if (total(impl_->clusterCount, clusterCount) > kMaxClusterIndex) {
-    throw std::runtime_error("more clusters than work items can index (kMaxClusterIndex)");
-  }
-  if (traversalDepths > kBvhDepths) {
-    throw std::runtime_error("cluster BVH deeper than the traversal's kBvhDepths");
   }
   if (impl_->meshes.size() == kMaxMeshes) {
     throw std::runtime_error("mesh table is full (kMaxMeshes)");
   }
   if (std::max({total(impl_->vertexCount, vertexCount) * sizeof(PackedVertex),
-                total(impl_->indexCount, indexCount) * sizeof(uint32_t),
-                total(impl_->clusterCount, clusterCount) * sizeof(ClusterInfo),
-                total(impl_->clusterVertexCount, clusterVertexCount) * sizeof(uint32_t),
-                total(impl_->clusterTriangleCount, clusterTriangleCount) * sizeof(uint32_t),
-                total(impl_->clusterNodeCount, nodeCount) * sizeof(ClusterNodeInfo),
-                total(impl_->clusterLevelCount, levelCount) * sizeof(ClusterLevelGpu),
-                total(impl_->voxelBrickCount, brickCount) * sizeof(GpuVoxelBrick),
-                total(impl_->voxelCount, voxelCount) * sizeof(PackedVoxel)}) >
+                total(impl_->indexCount, indexCount) * sizeof(uint32_t)}) >
       impl_->maxBufferSize) {
     throw std::runtime_error("a geometry pool would exceed the device's maxBufferSize");
   }
@@ -713,54 +469,8 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   mesh.materialIndex = material.index;
   mesh.alphaMode = materialData.alphaMode;
   mesh.doubleSided = materialData.doubleSided;
-  switch (mesh.alphaMode) {
-  case AlphaMode::Opaque:
-    mesh.drawBucket = mesh.doubleSided ? 1 : 0;
-    break;
-  case AlphaMode::Mask:
-    mesh.drawBucket = mesh.doubleSided ? 3 : 2;
-    break;
-  case AlphaMode::Blend:
-    mesh.drawBucket = kDrawBucketBlended;
-    break;
-  }
   impl_->vertexCount += vertexCount;
   impl_->indexCount += indexCount;
-  const uint32_t firstCluster = impl_->clusterCount;
-  const uint32_t firstClusterVertex = impl_->clusterVertexCount;
-  const uint32_t firstClusterTriangle = impl_->clusterTriangleCount;
-  impl_->clusterCount += clusterCount;
-  // Each cluster's DAG level, from the level BVHs' leaves, for the debug views.
-  impl_->clusterMeshes.resize(impl_->clusterCount, meshIndex);
-  impl_->clusterLevels.resize(impl_->clusterCount, 0);
-  for (size_t level = 0; clustered && level < lod.levels.size(); ++level) {
-    if (lod.levels[level].rootNode >= lod.nodes.size()) {
-      continue;
-    }
-    std::vector<uint32_t> stack = {lod.levels[level].rootNode};
-    while (!stack.empty()) {
-      const ClusterBvhNode &node = lod.nodes[stack.back()];
-      stack.pop_back();
-      for (uint32_t i = 0; i < node.childCount; ++i) {
-        if (node.leaf) {
-          impl_->clusterLevels[firstCluster + node.firstChild + i] = uint8_t(level);
-        } else {
-          stack.push_back(node.firstChild + i);
-        }
-      }
-    }
-  }
-  impl_->clusterVertexCount += clusterVertexCount;
-  impl_->clusterTriangleCount += clusterTriangleCount;
-  const uint32_t firstNode = impl_->clusterNodeCount;
-  const uint32_t firstLevel = impl_->clusterLevelCount;
-  impl_->clusterNodeCount += nodeCount;
-  impl_->clusterLevelCount += levelCount;
-  const uint32_t firstBrick = impl_->voxelBrickCount;
-  const uint32_t firstVoxel = impl_->voxelCount;
-  impl_->voxelBrickCount += brickCount;
-  impl_->voxelCount += voxelCount;
-  impl_->traversalDepths = std::max(impl_->traversalDepths, traversalDepths);
 
   // Bounding sphere around the bounding box: cheap and good enough for
   // culling. The box also quantizes the vertices.
@@ -795,11 +505,6 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   info.indexCount = mesh.indexCount;
   info.vertexOffset = mesh.vertexOffset;
   info.materialIndex = mesh.materialIndex;
-  info.drawBucket = mesh.drawBucket;
-  info.firstCluster = firstCluster;
-  info.clusterCount = clusterCount;
-  info.firstLevel = firstLevel;
-  info.levelCount = levelCount;
 
   const VkDeviceSize vertexBytes = VkDeviceSize{vertexCount} * sizeof(PackedVertex);
   const VkDeviceSize indexBytes = VkDeviceSize{indexCount} * sizeof(uint32_t);
@@ -810,35 +515,8 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
 
   // GPU-only memory is fastest to read but the CPU can't write it, so the
   // data goes through a temporary CPU-visible staging buffer.
-  const VkDeviceSize clusterBytes = VkDeviceSize{clusterCount} * sizeof(ClusterInfo);
-  const VkDeviceSize clusterVertexBytes =
-      VkDeviceSize{clusterVertexCount} * sizeof(uint32_t);
-  const VkDeviceSize clusterTriangleBytes =
-      VkDeviceSize{clusterTriangleCount} * sizeof(uint32_t);
-  const VkDeviceSize nodeBytes = VkDeviceSize{nodeCount} * sizeof(ClusterNodeInfo);
-  const VkDeviceSize levelBytes = VkDeviceSize{levelCount} * sizeof(ClusterLevelGpu);
-  const VkDeviceSize brickBytes = VkDeviceSize{brickCount} * sizeof(GpuVoxelBrick);
-  const VkDeviceSize voxelBytes = VkDeviceSize{voxelCount} * sizeof(PackedVoxel);
-  const VkDeviceSize axisBytes = VkDeviceSize{voxelCount} * sizeof(uint32_t);
-  // Staging layout: vertices, indices, clusters, cluster vertices, cluster
-  // triangles, BVH nodes, levels, voxel bricks, voxels, axis depths.
-  const VkDeviceSize stagingOffsets[] = {
-      0,
-      vertexBytes,
-      vertexBytes + indexBytes,
-      vertexBytes + indexBytes + clusterBytes,
-      vertexBytes + indexBytes + clusterBytes + clusterVertexBytes,
-      vertexBytes + indexBytes + clusterBytes + clusterVertexBytes + clusterTriangleBytes,
-      vertexBytes + indexBytes + clusterBytes + clusterVertexBytes + clusterTriangleBytes +
-          nodeBytes,
-      vertexBytes + indexBytes + clusterBytes + clusterVertexBytes + clusterTriangleBytes +
-          nodeBytes + levelBytes,
-      vertexBytes + indexBytes + clusterBytes + clusterVertexBytes + clusterTriangleBytes +
-          nodeBytes + levelBytes + brickBytes,
-      vertexBytes + indexBytes + clusterBytes + clusterVertexBytes + clusterTriangleBytes +
-          nodeBytes + levelBytes + brickBytes + voxelBytes};
   Buffer staging = impl_->createBuffer(
-      stagingOffsets[9] + axisBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+      vertexBytes + indexBytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
       VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
           VMA_ALLOCATION_CREATE_MAPPED_BIT);
   auto *stagingBytes = static_cast<char *>(staging.mapped);
@@ -846,37 +524,7 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   for (size_t i = 0; i < data.vertices.size(); ++i) {
     packed[i] = packVertex(data.vertices[i], quantization);
   }
-  const auto stage = [&](size_t part, const void *source, size_t bytes) {
-    if (bytes > 0) {
-      std::memcpy(stagingBytes + stagingOffsets[part], source, bytes);
-    }
-  };
-  stage(1, data.indices.data(), indexBytes);
-  if (clusterCount > 0) {
-    stage(2, clusterInfos.data(), clusterBytes);
-    stage(3, lod.vertices.data(), clusterVertexBytes);
-    stage(4, clusterTriangles.data(), clusterTriangleBytes);
-    stage(5, nodeInfos.data(), nodeBytes);
-    stage(6, levelInfos.data(), levelBytes);
-    if (brickCount > 0) {
-      stage(7, voxelBricks.data(), brickBytes);
-      stage(8, lod.voxels.data(), voxelBytes);
-      stage(9, lod.voxelAxis.data(), axisBytes);
-      // Each voxel's place in its brick, in bits 24-29 of its axis word (free
-      // but in a folded voxel's all-ones word, so set, not or-ed):
-      // voxel_bricks.comp reads it (voxelIndex) instead of selecting the n-th
-      // occupancy bit, and with the same word drops a voxel its model hides
-      // before loading the payload.
-      auto *stagedAxis = reinterpret_cast<uint32_t *>(stagingBytes + stagingOffsets[9]);
-      for (const VoxelBrickRef &b : lod.bricks) {
-        uint32_t slot = b.firstVoxel;
-        for (uint64_t bits = b.occupied; bits != 0; bits &= bits - 1) {
-          stagedAxis[slot] = (stagedAxis[slot] & 0xC0FFFFFFu) | uint32_t(std::countr_zero(bits)) << 24;
-          ++slot;
-        }
-      }
-    }
-  }
+  std::memcpy(stagingBytes + vertexBytes, data.indices.data(), indexBytes);
   check(vmaFlushAllocation(impl_->allocator, staging.allocation, 0,
                            VK_WHOLE_SIZE),
         "vmaFlushAllocation");
@@ -892,28 +540,12 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
     Buffer grown{};
   };
   PoolUpload uploads[] = {
-      {impl_->vertexPool, vertexPoolOffset, stagingOffsets[0], vertexBytes, kVertexPoolUsage},
-      {impl_->indexPool, indexPoolOffset, stagingOffsets[1], indexBytes, kIndexPoolUsage},
-      {impl_->clusterPool, firstCluster * sizeof(ClusterInfo), stagingOffsets[2], clusterBytes,
-       kPoolUsage},
-      {impl_->clusterVertexPool, firstClusterVertex * sizeof(uint32_t), stagingOffsets[3],
-       clusterVertexBytes, kPoolUsage},
-      {impl_->clusterTrianglePool, firstClusterTriangle * sizeof(uint32_t), stagingOffsets[4],
-       clusterTriangleBytes, kPoolUsage},
-      {impl_->clusterNodePool, firstNode * sizeof(ClusterNodeInfo), stagingOffsets[5], nodeBytes,
-       kPoolUsage},
-      {impl_->clusterLevelPool, firstLevel * sizeof(ClusterLevelGpu), stagingOffsets[6],
-       levelBytes, kPoolUsage},
-      {impl_->voxelBrickPool, firstBrick * sizeof(GpuVoxelBrick), stagingOffsets[7], brickBytes,
-       kPoolUsage},
-      {impl_->voxelPool, firstVoxel * sizeof(PackedVoxel), stagingOffsets[8], voxelBytes,
-       kPoolUsage},
-      {impl_->voxelAxisPool, firstVoxel * sizeof(uint32_t), stagingOffsets[9], axisBytes,
-       kPoolUsage},
+      {impl_->vertexPool, vertexPoolOffset, 0, vertexBytes, kVertexPoolUsage},
+      {impl_->indexPool, indexPoolOffset, vertexBytes, indexBytes, kIndexPoolUsage},
   };
   bool grows = false;
   for (PoolUpload &upload : uploads) {
-    const MemoryOwner owner(&upload < uploads + 2 ? "models' triangles" : "raster: clusters and voxels");
+    const MemoryOwner owner("models' triangles");
     upload.grown = impl_->grownPool(upload.pool, upload.offset + upload.bytes, upload.usage);
     grows |= upload.grown.buffer != VK_NULL_HANDLE;
   }
@@ -985,25 +617,17 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
         upload.pool = upload.grown;
       }
     }
-    impl_->writeVoxelPoolInfo();
   }
-  impl_->raster.hasVoxels = impl_->raster.hasVoxels || brickCount > 0;
-
   impl_->meshes.push_back(mesh);
-  impl_->meshFarVoxels.push_back({lod.farBricks, lod.farVoxels});
   return {meshIndex};
 }
 
-uint32_t Renderer::instanceCount() const {
-  return static_cast<uint32_t>(impl_->instances.size());
-}
-
 InstanceId Renderer::addInstance(MeshId mesh, const Mat4 &transform) {
-  if (impl_->instances.size() == kPatchInstance) {
+  if (impl_->instances.size() == kMaxInstances - 1) {
     throw std::runtime_error("instance table is full");
   }
   GpuMesh &gpuMesh = impl_->meshes.at(mesh.index);
-  if (impl_->rayTracing && gpuMesh.blas.handle == VK_NULL_HANDLE) {
+  if (gpuMesh.blas.handle == VK_NULL_HANDLE) {
     gpuMesh.blas = impl_->buildBlas(std::span(&mesh.index, 1));
   }
   InstanceData instance;
@@ -1011,18 +635,17 @@ InstanceId Renderer::addInstance(MeshId mesh, const Mat4 &transform) {
   instance.meshIndex = mesh.index;
   impl_->instances.push_back(instance);
   impl_->instancesDirty = true;
-  impl_->shadowStale = true;
   return {static_cast<uint32_t>(impl_->instances.size() - 1)};
 }
 
-void Renderer::Impl::writeVoxelPoolInfo() {
-  GpuVoxelPools pools;
-  pools.bricks = voxelBrickPool.address;
-  pools.voxels = voxelPool.address;
-  pools.axis = voxelAxisPool.address;
-  std::memcpy(voxelPoolInfo.mapped, &pools, sizeof(pools));
-  check(vmaFlushAllocation(allocator, voxelPoolInfo.allocation, 0, VK_WHOLE_SIZE),
-        "vmaFlushAllocation");
+// The diffuse albedo is made with the targets, so asking for it after they exist recreates them.
+void Renderer::enableAlbedoCapture() {
+  impl_->albedoCapture = true;
+  if (impl_->diffuseAlbedo.image == VK_NULL_HANDLE) {
+    check(vkDeviceWaitIdle(impl_->device.device), "vkDeviceWaitIdle");
+    impl_->destroySwapchain();
+    impl_->createSwapchain();
+  }
 }
 
 } // namespace meridian

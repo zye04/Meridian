@@ -14,7 +14,7 @@ struct RayHit {
     bool terrain;
     float t;
     vec3 position;
-    // Both face the ray, as mesh.frag flips them for back faces.
+    // Both face the ray.
     vec3 geometricNormal;
     vec3 normal;
     vec2 uv;
@@ -38,7 +38,7 @@ struct RayHit {
 float landSolid(float rock) { return mix(0.12, 0.6, clamp(rock, 0.0, 1.0)); }
 
 // `mask`: kSeenMask for what the camera sees, kWholeMask for bounced light.
-const uint kSeenMask = kShadowCasterMask | kFarFieldCasterMask;
+const uint kSeenMask = kShadowCasterMask;
 
 // The finest ground that matters to the ray, as a share of the way there; 0: all.
 float groundFinest = 0.0;
@@ -354,7 +354,7 @@ void landHit(rayQueryEXT query, vec3 origin, vec3 direction, inout RayHit hit) {
     hit.part = 0u;
     hit.objectPosition = vec3(0.0);
     hit.materialIndex = tile.material;
-    hit.instance = kPatchInstance;
+    hit.instance = kStandInstance;
     // Tiles are moved, not turned.
     vec3 p0 = vec3(v0.position[0], v0.position[1], v0.position[2]), e1 = vec3(v1.position[0], v1.position[1], v1.position[2]) - p0, e2 = vec3(v2.position[0], v2.position[1], v2.position[2]) - p0;
     hit.geometricNormal = normalize(cross(e1, e2));
@@ -525,9 +525,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.t = objectT;
     hit.position = origin + direction * objectT;
     vec3 objectPosition = w.x * v0.position + w.y * v1.position + w.z * v2.position;
-    // The winding's normal (glTF: counter-clockwise front, as the raster
-    // pipeline). Seen from its back, mesh.frag flips the interpolated normal
-    // (gl_FrontFacing); both then face the ray.
+    // The winding's normal (glTF: counter-clockwise front); seen from its back, both are turned
+    // to face the ray.
     hit.geometricNormal =
         normalize(normalMatrix * cross(v1.position - v0.position, v2.position - v0.position));
     hit.normal = normalize(normalMatrix * (w.x * v0.normal + w.y * v1.normal + w.z * v2.normal));
@@ -549,11 +548,6 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.tangent = vec4(linear * tangent.xyz, v0.tangent.w);
     hit.materialIndex = mesh.materialIndex;
     hit.tint = vec3(1.0);
-    if (id >= kPlacedBase) {
-        LoadedInstance instance = loadInstance(pc.scene, id);
-        hit.tint = unpackPrototypeTint(
-            pc.scene.prototypes.prototypes[instance.meshOrPrototype].tint);
-    }
     if (named >= kStandBase) {
         uint kind = (named - kStandBase) / kStandMeshes;
         vec4 tint = pc.scene.radiance.land.stands.tints[2u * kind];

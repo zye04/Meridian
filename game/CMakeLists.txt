@@ -4,8 +4,6 @@ add_library(meridian_game STATIC src/config.cpp src/haze.cpp src/meridian_game.c
     src/overlay.cpp src/world.cpp)
 target_include_directories(meridian_game PUBLIC src)
 target_link_libraries(meridian_game PUBLIC meridian)
-# geo_channels.h: what the geo channels mean (header only, shared with the cook).
-target_include_directories(meridian_game PRIVATE ${CMAKE_SOURCE_DIR}/tools/cook)
 target_compile_definitions(meridian_game PRIVATE MERIDIAN_ASSET_DIR="${CMAKE_SOURCE_DIR}/assets"
     MERIDIAN_CONTENT_DIR="${CMAKE_SOURCE_DIR}/content")
 

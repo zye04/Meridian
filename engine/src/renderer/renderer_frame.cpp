@@ -24,12 +24,6 @@ namespace meridian {
 
 namespace {
 
-// x minus the nearest multiple of period: identity within half a period of
-// the origin.
-float wrapAround(float x, double period) {
-  return static_cast<float>(x - period * std::round(x / period));
-}
-
 } // namespace
 
 float halfToFloat(uint16_t h) {
@@ -172,25 +166,6 @@ bool gradeLutRaiseCheck(const Grade &grade, const uint16_t *rgba) {
   return worstUnraised <= kGradeLutTolerance && worstL <= kRaiseOklabTolerance && worstAb <= 1.0f;
 }
 
-// A list's need in one frame: its largest phase, queue or bucket.
-void accumulateNeed(CullNeed &need, const DrawCounters &c) {
-  for (uint32_t phase = 0; phase < 2; ++phase) {
-    need.chunks = std::max(need.chunks, c.chunkDispatch[phase][0]);
-    need.workItems = std::max(need.workItems, c.workDispatch[phase][0]);
-    for (uint32_t depth = 0; depth < kBvhDepths; ++depth) {
-      need.traversalNodes = std::max(need.traversalNodes, c.traverseCount[phase][depth]);
-    }
-    for (const auto &tasks : c.meshTasks[phase]) {
-      need.drawnClusters = std::max(need.drawnClusters, tasks[0]);
-    }
-    need.voxelClusters = std::max(need.voxelClusters, c.voxelDispatch[phase][0]);
-    need.voxelQuads = std::max(need.voxelQuads, c.voxelQuads[phase][0]);
-  }
-  need.terrainNodes = std::max(need.terrainNodes, c.terrainNodes);
-  need.retestClusters = std::max(need.retestClusters, c.retestCount);
-  need.dropped = std::max(need.dropped, c.overflow);
-}
-
 } // namespace
 
 // Writes the CPU instance list to the GPU instance table. The table is
@@ -220,274 +195,9 @@ void Renderer::Impl::uploadInstances(VkCommandBuffer cmd, FrameData &frame) {
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
 }
 
-// Clears the DrawCounters before the terrain selection and both culling
-// phases count into them. The counters, work items and draw lists (the
-// terrain's too) are shared by both frames in flight, so this first waits
-// for the previous frame's use of them (the fragment stage too: the
-// visibility resolve reads the voxel list there).
-void Renderer::Impl::resetDrawCounters(VkCommandBuffer cmd, const Buffer &counters) {
-  memoryBarrier(cmd,
-                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
-                    VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT,
-                0, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-  DrawCounters initial{};
-  for (auto &dispatch : initial.workDispatch) {
-    dispatch[1] = dispatch[2] = 1;
-  }
-  for (auto &dispatch : initial.chunkDispatch) {
-    dispatch[1] = dispatch[2] = 1;
-  }
-  for (auto &depths : initial.traverseDispatch) {
-    for (auto &dispatch : depths) {
-      dispatch[1] = dispatch[2] = 1;
-    }
-  }
-  for (auto &lists : initial.meshTasks) {
-    for (auto &tasks : lists) {
-      tasks[1] = tasks[2] = 1;
-    }
-  }
-  initial.retestDispatch[1] = initial.retestDispatch[2] = 1;
-  initial.brickRetestDispatch[1] = initial.brickRetestDispatch[2] = 1;
-  initial.farTasks[1] = initial.farTasks[2] = 1;
-  for (uint32_t phase = 0; phase < 2; ++phase) {
-    initial.voxelDispatch[phase][1] = initial.voxelDispatch[phase][2] = 1;
-    for (auto &tasks : initial.voxelTasks[phase]) {
-      tasks[1] = tasks[2] = 1;
-    }
-  }
-  vkCmdUpdateBuffer(cmd, counters.buffer, 0, sizeof(initial), &initial);
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-}
-
-CullConstants Renderer::Impl::cullConstants(const FrameData &frame, uint32_t phase,
-                                            const ShadowCull *shadow) const {
-  CullConstants constants;
-  constants.sceneBuffer = shadow ? shadow->scene : frame.sceneBuffer.address;
-  constants.workItems =
-      raster.workItems.address + VkDeviceSize{phase} * kMaxWorkItems * 2 * sizeof(uint32_t);
-  constants.counters = shadow ? shadow->counters->address : drawCounters.address;
-  constants.visibility = visibility.address;
-  constants.phase = phase;
-  constants.occlusion = occlusionCulling ? 1 : 0;
-  constants.pyramidSize[0] = static_cast<float>(depthPyramidExtent.width);
-  constants.pyramidSize[1] = static_cast<float>(depthPyramidExtent.height);
-  constants.pyramidLevels = static_cast<uint32_t>(depthPyramidLevels.size());
-  constants.previousPyramid = pyramidValid ? 1 : 0;
-  constants.retest = raster.retestClusters.address;
-  constants.chunks = raster.chunks.address + VkDeviceSize{phase} * kMaxChunks * 2 * sizeof(uint32_t);
-  constants.nodeQueues = raster.nodeQueues.address;
-  return constants;
-}
-
-// One phase of the cell cull: placement cells (and the hand-placed
-// instances) become chunks of instances for cullInstances. Phase 1 also
-// waits on phase 0's visibility reads before writing.
-void Renderer::Impl::cullCells(VkCommandBuffer cmd, const FrameData &frame, uint32_t phase,
-                               const ShadowCull *shadow) {
-  const CullConstants constants = cullConstants(frame, phase, shadow);
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cellCullPipeline);
-  const VkDescriptorSet sets[] = {cullSet, materialSet};
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cullLayout, 0, 2, sets, 0,
-                          nullptr);
-  vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
-                     &constants);
-  const uint32_t threads = placementGrid.columns * placementGrid.rows + stream.recordCount +
-                           (static_cast<uint32_t>(instances.size()) + 63) / 64;
-  vkCmdDispatch(cmd, std::max(1u, (threads + 63) / 64), 1, 1);
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-}
-
-// Culls on the GPU and fills one phase's cluster draw lists, in three steps
-// (cullInstances, traverseClusters, cullClusters). Phase 0 takes last
-// frame's visible instances (frustum test only); phase 1 tests all of them
-// against the depth pyramid, adds the newly visible ones and records
-// visibility for the next frame. In each phase the instance cull runs over
-// cullCells' chunks and seeds the cluster BVH traversal, whose leaves emit
-// work items the cluster cull LOD-selects and culls.
-void Renderer::Impl::cullInstances(VkCommandBuffer cmd, const FrameData &frame,
-                                   uint32_t phase, const ShadowCull *shadow) {
-  CullConstants constants = cullConstants(frame, phase, shadow);
-  const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cullPipeline);
-  const VkDescriptorSet sets[] = {cullSet, materialSet};
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, cullLayout, 0, 2, sets, 0,
-                          nullptr);
-  vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                     sizeof(constants), &constants);
-  vkCmdDispatchIndirect(cmd, counters.buffer,
-                        offsetof(DrawCounters, chunkDispatch) +
-                            phase * sizeof(DrawCounters::chunkDispatch[0]));
-
-  // Phase 1 also waits on phase 0's visibility reads before writing.
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-}
-
-// The voxel clusters cluster_cull.comp listed in this phase become bricks
-// and voxels to draw (voxel_bricks.comp, one workgroup per cluster); for a
-// cascade, seen from the sun.
-void Renderer::Impl::expandVoxelBricks(VkCommandBuffer cmd, const FrameData &frame,
-                                       uint32_t phase, const ShadowCull *shadow) {
-  if (raster.voxelInstances.buffer == VK_NULL_HANDLE) {
-    return;
-  }
-  CullConstants constants = cullConstants(frame, phase, shadow);
-  const bool brickTest = !shadow && effects.voxelBrickHiz;
-  constants.retest = raster.retestBricks.address;
-  constants.depth = brickTest ? 1 : 0;
-  const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, voxelBricksPipeline);
-  vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
-                     &constants);
-  vkCmdDispatchIndirect(cmd, counters.buffer,
-                        offsetof(DrawCounters, voxelDispatch) +
-                            phase * sizeof(DrawCounters::voxelDispatch[0]));
-  if (brickTest && phase == 1) {
-    // The bricks phase 0 hid, against this frame's pyramid; it appends to
-    // the same lists, by atomics only, so no barrier between the two.
-    constants.phase = kBrickRetestPhase;
-    vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
-                       &constants);
-    vkCmdDispatchIndirect(cmd, counters.buffer, offsetof(DrawCounters, brickRetestDispatch));
-  }
-  // voxel_instance.mesh reads the quad list and count; with the visibility
-  // buffer the resolve reads the list too, from the fragment stage.
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                    VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-}
-
-// One dispatch per BVH depth, each over the nodes the previous one pushed.
-void Renderer::Impl::traverseClusters(VkCommandBuffer cmd, const FrameData &frame,
-                                      uint32_t phase, const ShadowCull *shadow) {
-  CullConstants constants = cullConstants(frame, phase, shadow);
-  const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, clusterTraversePipeline);
-  for (uint32_t depth = 0; depth < traversalDepths; ++depth) {
-    constants.depth = depth;
-    vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                       sizeof(constants), &constants);
-    vkCmdDispatchIndirect(cmd, counters.buffer,
-                          offsetof(DrawCounters, traverseDispatch) +
-                              (phase * kBvhDepths + depth) *
-                                  sizeof(DrawCounters::traverseDispatch[0][0]));
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                  VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT |
-                      VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                      VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  }
-}
-
-void Renderer::Impl::cullClusters(VkCommandBuffer cmd, const FrameData &frame,
-                                  uint32_t phase, const ShadowCull *shadow) {
-  CullConstants constants = cullConstants(frame, phase, shadow);
-  const Buffer &counters = shadow ? *shadow->counters : drawCounters;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, clusterCullPipeline);
-  vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                     sizeof(constants), &constants);
-  vkCmdDispatchIndirect(cmd, counters.buffer,
-                        offsetof(DrawCounters, workDispatch) +
-                            phase * sizeof(DrawCounters::workDispatch[0]));
-  if (phase == 1 && !shadow) {
-    // Retest what phase 0 found occluded by last frame's pyramid; draws into
-    // phase 1's lists like the newly visible instances.
-    constants.phase = kCullRetest;
-    vkCmdPushConstants(cmd, cullLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                       sizeof(constants), &constants);
-    vkCmdDispatchIndirect(cmd, counters.buffer,
-                          offsetof(DrawCounters, retestDispatch));
-  }
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
-                    VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT |
-                    VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                    VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-}
-
-// A view's counters to the host, after the last pass that writes them (the
-// late voxel expansion: its counts and drops are counters too). The shaders
-// reach the counters by device address, which synchronization validation
-// does not track.
-void Renderer::Impl::readBackCounters(VkCommandBuffer cmd, const FrameData &frame,
-                                      const Buffer &counters, uint32_t slot) {
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-  const VkBufferCopy copy{0, slot * sizeof(DrawCounters), sizeof(DrawCounters)};
-  vkCmdCopyBuffer(cmd, counters.buffer, frame.drawCountReadback.buffer, 1, &copy);
-  // A fence wait alone doesn't make device writes visible to the host.
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
-}
-
-// Reduces the scene depth into the pyramid, one level per dispatch.
-void Renderer::Impl::buildDepthPyramid(VkCommandBuffer cmd) {
-  transitionImage(cmd, {depth.image, VK_IMAGE_ASPECT_DEPTH_BIT,
-                        VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                        VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT,
-                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
-  // The pyramid is shared by both frames in flight: wait for the previous
-  // frame's reads before overwriting it.
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 0,
-                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidPipeline);
-  int32_t sourceWidth = static_cast<int32_t>(renderExtent.width);
-  int32_t sourceHeight = static_cast<int32_t>(renderExtent.height);
-  for (uint32_t level = 0; level < depthPyramidLevels.size(); ++level) {
-    PyramidConstants constants;
-    constants.sourceSize[0] = sourceWidth;
-    constants.sourceSize[1] = sourceHeight;
-    constants.destinationSize[0] =
-        std::max(1, static_cast<int32_t>(depthPyramidExtent.width >> level));
-    constants.destinationSize[1] =
-        std::max(1, static_cast<int32_t>(depthPyramidExtent.height >> level));
-    constants.level = level;
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, pyramidLayout, 0,
-                            1, &pyramidSets[level], 0, nullptr);
-    vkCmdPushConstants(cmd, pyramidLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                       sizeof(constants), &constants);
-    vkCmdDispatch(cmd, (constants.destinationSize[0] + 7) / 8,
-                  (constants.destinationSize[1] + 7) / 8, 1);
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
-                      VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    sourceWidth = constants.destinationSize[0];
-    sourceHeight = constants.destinationSize[1];
-  }
-}
-
-// Builds the TLAS over all instances (including those outside the view:
-// they still cast shadows into it): the placed instances' records, written
-// at setPlacement, then the hand-placed ones', copied from the frame's
-// staging. Both frames in flight share it, so the build waits for earlier
+// Builds the TLAS over all there is (including what lies outside the view: it still casts shadows
+// into it): the hand-placed instances, copied from the frame's staging, the land's tiles, what has
+// left the land and what stands on it. Both frames in flight share it, so the build waits for earlier
 // frames' ray queries and builds, and the barrier after it covers every
 // later frame on the queue.
 void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
@@ -530,7 +240,7 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
   vkCmdPipelineBarrier2(cmd, &dependency);
   if (!instances.empty()) {
     constexpr VkDeviceSize kRecord = sizeof(VkAccelerationStructureInstanceKHR);
-    const VkBufferCopy copy{0, placedCount * kRecord, instances.size() * kRecord};
+    const VkBufferCopy copy{0, 0, instances.size() * kRecord};
     vkCmdCopyBuffer(cmd, frame.instanceBuffer.buffer, tlasRecords.buffer, 1, &copy);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR,
@@ -555,8 +265,7 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
   build.scratchData.deviceAddress = tlasScratch.address;
 
   VkAccelerationStructureBuildRangeInfoKHR range{};
-  range.primitiveCount = placedCount + static_cast<uint32_t>(instances.size()) +
-                         (plantsMoving ? kMaxPartRecords : 0u);
+  range.primitiveCount = static_cast<uint32_t>(instances.size());
   range.primitiveCount += copyLandRecords(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount);
   if (stands && landOn && landSettings.stands) {
     range.primitiveCount += stands->recordLoose(cmd, static_cast<uint32_t>(frameNumber % kFramesInFlight), range.primitiveCount, landEye);
@@ -605,50 +314,6 @@ std::span<const PassTime> Renderer::gpuPassTimes() const {
   return {impl_->passTimes.data(), impl_->passTimeCount};
 }
 
-uint32_t Renderer::drawnInstanceCount() const { return impl_->drawnInstances; }
-
-uint32_t Renderer::drawnClusterCount() const { return impl_->drawnClusters; }
-
-uint32_t Renderer::drawnTriangleCount() const { return impl_->drawnTriangles; }
-
-uint32_t Renderer::droppedCullEntryCount() const { return impl_->droppedEntries; }
-
-CullNeed Renderer::cullNeed(bool cascades) const {
-  return cascades ? impl_->cascadeNeed : impl_->mainNeed;
-}
-
-CullNeed Renderer::cascadeCullNeed(uint32_t cascade) const {
-  return impl_->cascadeNeeds.at(cascade);
-}
-
-CullDrops Renderer::droppedCullEntries() const {
-  const auto &d = impl_->droppedByList;
-  return {d[0], d[1], d[2], d[3], d[4]};
-}
-
-uint32_t Renderer::drawnCellCount() const { return impl_->drawnCells; }
-
-uint32_t Renderer::drawnFarCellCount() const { return impl_->drawnFarCells; }
-uint32_t Renderer::drawnVoxelTreeCount() const { return impl_->drawnVoxelTrees; }
-
-uint32_t Renderer::drawnVoxelBrickCount() const { return impl_->drawnVoxelBricks; }
-
-uint32_t Renderer::retestedBrickBatchCount() const { return impl_->retestedBrickBatches; }
-
-uint32_t Renderer::droppedBrickRetestCount() const { return impl_->droppedBrickRetests; }
-
-uint32_t Renderer::drawnVoxelQuadCount() const { return impl_->drawnVoxelQuads; }
-double Renderer::drawnVoxelQuadArea() const { return impl_->drawnVoxelArea; }
-double Renderer::drawnVoxelQuadComplexity() const {
-  return impl_->drawnVoxelArea /
-         (double(impl_->renderExtent.width) * impl_->renderExtent.height);
-}
-uint32_t Renderer::drawnSubpixelVoxelQuads() const { return impl_->drawnSubpixelVoxels; }
-
-uint32_t Renderer::visitedBvhNodeCount() const { return impl_->visitedBvhNodes; }
-
-void Renderer::setLodErrorPixels(float pixels) { impl_->lodErrorPixels = pixels; }
-
 void Renderer::setGrade(const Grade &grade) {
   impl_->grade = grade;
   impl_->gradeDirty = true;
@@ -661,12 +326,6 @@ void Renderer::setBloom(const Bloom &bloom) {
 
 void Renderer::setEffects(const Effects &effects) {
   impl_->effects = effects;
-  impl_->effects.parallaxDepth = std::clamp(effects.parallaxDepth, 0.0f, 4.0f);
-  impl_->effects.microShadowStrength = std::clamp(effects.microShadowStrength, 0.0f, 1.0f);
-  impl_->effects.contactLength = std::clamp(effects.contactLength, 0.0f, 3.0f);
-  impl_->effects.cutoutMipBias = std::clamp(effects.cutoutMipBias, -2.0f, 2.0f);
-  impl_->effects.giCanopyClumping =
-      effects.giCanopyClumping > 0.0f ? std::clamp(effects.giCanopyClumping, 0.3f, 1.0f) : 0.0f;
   impl_->effects.cloudOutline = std::clamp(effects.cloudOutline, 0.0f, 3.0f);
   impl_->effects.cloudBaseLight = std::clamp(effects.cloudBaseLight, 0.0f, 2.0f);
   impl_->effects.cloudCirrusBreakup = std::clamp(effects.cloudCirrusBreakup, 0.0f, 1.0f);
@@ -682,19 +341,6 @@ void Renderer::setSettings(const RendererSettings &next) {
   if (next.effects != impl_->effects) { // a plain copy and clamp: cheap even every frame
     setEffects(next.effects);
   }
-  if (next.cascadeBlend != impl_->cascadeBlend) {
-    setCascadeBlend(next.cascadeBlend);
-  }
-  if (static_cast<uint32_t>(next.skyReflection) != impl_->skyReflection) {
-    setSkyReflection(next.skyReflection);
-  }
-  if (next.forestPatches != impl_->forestPatches) {
-    setForestPatches(next.forestPatches);
-  }
-  // Rebuild phase last: one GPU wait for the whole call.
-  if (next.visibilityBuffer != impl_->visibilityBuffer) {
-    setVisibilityBuffer(next.visibilityBuffer);
-  }
   impl_->pathBounces = next.pathBounces;
   impl_->pathSamples = next.pathSamples;
   impl_->pathCap = next.pathCap;
@@ -702,24 +348,15 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->pathSharpness = next.pathSharpness;
   impl_->pathMemory = next.pathMemory;
   impl_->plantsMove = next.plantsMove;
-  impl_->plantReach = next.plantReach;
   impl_->plantWind = next.plantWind;
   impl_->landSettings = next.land;
   impl_->exposure = next.exposure;
   impl_->cloudSettings = next.cloudSettings;
-  if (next.pathTracing != impl_->pathTracing) {
-    setPathTracing(next.pathTracing);
-  }
 }
 
 RendererSettings Renderer::settings() const {
   RendererSettings s;
   s.effects = impl_->effects;
-  s.cascadeBlend = impl_->cascadeBlend;
-  s.skyReflection = static_cast<SkyReflection>(impl_->skyReflection);
-  s.visibilityBuffer = impl_->visibilityBuffer;
-  s.forestPatches = impl_->forestPatches;
-  s.pathTracing = impl_->pathTracing;
   s.pathBounces = impl_->pathBounces;
   s.pathSamples = impl_->pathSamples;
   s.pathCap = impl_->pathCap;
@@ -727,7 +364,6 @@ RendererSettings Renderer::settings() const {
   s.pathSharpness = impl_->pathSharpness;
   s.pathMemory = impl_->pathMemory;
   s.plantsMove = impl_->plantsMove;
-  s.plantReach = impl_->plantReach;
   s.plantWind = impl_->plantWind;
   s.land = impl_->landSettings;
   s.exposure = impl_->exposure;
@@ -735,54 +371,9 @@ RendererSettings Renderer::settings() const {
   return s;
 }
 
-void Renderer::setOcclusionCulling(bool enabled) {
-  impl_->occlusionCulling = enabled;
-}
-
-void Renderer::setVoxelFarShadows(bool enabled) { impl_->voxelFarShadows = enabled; }
-void Renderer::setVoxelLod(VoxelLod mode) { impl_->voxelLod = mode; }
-void Renderer::setVisibilityBuffer(bool on) {
-  if (on == impl_->visibilityBuffer) {
-    return;
-  }
-  check(vkDeviceWaitIdle(impl_->device.device), "vkDeviceWaitIdle");
-  impl_->visibilityBuffer = on;
-  impl_->destroySwapchain();
-  impl_->createSwapchain();
-  impl_->destroyScenePipelines();
-  impl_->createScenePipelines(impl_->debugPipelines);
-}
-void Renderer::setVoxelNear(float meters) { impl_->voxelNear = meters; }
-void Renderer::setVoxelCoverage(VoxelCoverage rule) { impl_->voxelCoverage = rule; }
-void Renderer::setLeafLight(LeafLight mode) { impl_->leafLight = static_cast<uint32_t>(mode); }
-void Renderer::setFoliageSpecularAa(FoliageSpecularAa mode) {
-  impl_->foliageSpecularAa = static_cast<uint32_t>(mode);
-}
-
-
-void Renderer::setCrownFill(CrownFill mode) { impl_->crownFill = static_cast<uint32_t>(mode); }
-void Renderer::setSkyReflection(SkyReflection mode) {
-  impl_->skyReflection = static_cast<uint32_t>(mode);
-}
-void Renderer::setFoliageRoughnessFloor(float perceptualRoughness) {
-  impl_->foliageRoughnessFloor = perceptualRoughness;
-}
-void Renderer::setVoxelSelfShadow(float strength) { impl_->voxelSelfShadow = strength; }
-void Renderer::setCascadeBlend(float fraction) { impl_->cascadeBlend = fraction; }
-void Renderer::setVoxelFine(float meters) { impl_->voxelFine = meters; }
-void Renderer::setVoxelLeafAmbient(VoxelLeafAmbient mode) {
-  impl_->voxelLeafAmbient = static_cast<uint32_t>(mode);
-}
-void Renderer::setShadeLight(bool on) { impl_->shadeLight = on; }
-void Renderer::setGrass(const Grass &grass) {
-  impl_->grass = grass.enabled;
-  impl_->grassAlbedo = grass.albedo;
-  impl_->grassFarAlbedo = grass.farAlbedo;
-}
-
 void Renderer::Impl::setAaSettings(const AaSettings &settings) {
   if (!(settings.renderScale > 0.0f && settings.renderScale <= 1.0f)) {
-    throw std::invalid_argument("setAntiAliasing: renderScale must be in (0, 1]");
+    throw std::invalid_argument("renderScale must be in (0, 1]");
   }
   aaSettings = settings;
   if (aaSettings.method != AaMethod::Dlss || !upscalerProvider) {
@@ -799,15 +390,6 @@ void Renderer::Impl::setAaSettings(const AaSettings &settings) {
     aaSettings.method = AaMethod::Taa;
   }
 }
-
-void Renderer::setAntiAliasing(const AaSettings &settings) {
-  check(vkDeviceWaitIdle(impl_->device.device), "vkDeviceWaitIdle");
-  impl_->setAaSettings(settings);
-  impl_->destroySwapchain();
-  impl_->createSwapchain();
-}
-
-AaSettings Renderer::antiAliasing() const { return impl_->aaSettings; }
 
 void Renderer::setWeather(const Weather &weather) {
   const WeatherState &state = weather.current();
@@ -881,61 +463,6 @@ void Renderer::requestCapture(const std::filesystem::path &path, CaptureSource s
 
 uint32_t Renderer::validationErrorCount() const { return validationErrors; }
 
-// A submitted frame's counters, once its fence has signalled: the last
-// frame's statistics, and the run's most drops and need.
-void Renderer::Impl::readCounters(FrameData &frame) {
-  check(vmaInvalidateAllocation(allocator, frame.drawCountReadback.allocation,
-                                0, VK_WHOLE_SIZE),
-        "vmaInvalidateAllocation");
-  const auto *counters =
-      static_cast<const DrawCounters *>(frame.drawCountReadback.mapped);
-  drawnInstances = counters->instances;
-  drawnTriangles = counters->triangles;
-  // Drops and need: the most in any frame of the run, cascades included.
-  std::array<uint32_t, 5> drops{};
-  std::copy(std::begin(counters->drops), std::end(counters->drops), drops.begin());
-  uint32_t overflow = counters->overflow;
-  accumulateNeed(mainNeed, *counters);
-  for (uint32_t slot = 0; slot < 2 * kShadowCascades; ++slot) {
-    if (frame.cascadesRead & (1u << slot)) {
-      const DrawCounters &cascade = counters[1 + slot];
-      accumulateNeed(cascadeNeed, cascade);
-      accumulateNeed(cascadeNeeds[slot % kShadowCascades], cascade);
-      overflow += cascade.overflow;
-      for (size_t list = 0; list < drops.size(); ++list) {
-        drops[list] += cascade.drops[list];
-      }
-    }
-  }
-  droppedEntries = std::max(droppedEntries, overflow);
-  for (size_t list = 0; list < drops.size(); ++list) {
-    droppedByList[list] = std::max(droppedByList[list], drops[list]);
-  }
-  drawnTerrainNodes = counters->terrainNodes;
-  drawnCells = counters->cells;
-  drawnFarCells = counters->farTasks[0];
-  drawnVoxelTrees = 0;
-  drawnVoxelBricks = 0;
-  drawnVoxelQuads = 0;
-  for (uint32_t phase = 0; phase < 2; ++phase) {
-    drawnVoxelTrees += std::min(counters->voxelDispatch[phase][0], kMaxVoxelInstances);
-    drawnVoxelBricks += counters->voxelBricks[phase];
-    drawnVoxelQuads += std::min(counters->voxelQuads[phase][0], kMaxVoxelQuads);
-  }
-  drawnVoxelArea = counters->voxelArea / 16.0;
-  retestedBrickBatches = std::min(counters->brickRetestDispatch[0], kMaxBrickRetests);
-  droppedBrickRetests = std::max(droppedBrickRetests, counters->brickRetestDrops);
-  drawnSubpixelVoxels = counters->voxelSubpixel;
-  visitedBvhNodes = counters->bvhNodes;
-  drawnClusters = 0;
-  for (const auto &lists : counters->meshTasks) {
-    for (const auto &tasks : lists) {
-      drawnClusters += tasks[0];
-    }
-  }
-  frame.countersPending = false;
-}
-
 ShaderReload Renderer::buildChangedShaders() { return buildChangedPipelines(); }
 
 void Renderer::applyShaders() {
@@ -944,7 +471,6 @@ void Renderer::applyShaders() {
   swapChangedPipelines();
   r.builtAtmosphere.reset();
   r.gradeDirty = true;
-  r.shadowStale = true;
   r.terrainShadowValid = false;
 }
 
@@ -952,45 +478,10 @@ void Renderer::cut() {
   Impl &r = *impl_;
   check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");
   r.historyValid = false;
-  r.pyramidValid = false;
   r.cloudWindLocalValid = false;
   r.cloudWindTravel[0] = r.cloudWindTravel[1] = 0.0;
   r.previousCameraPosition = {};
-  r.giReset = true;
-  // The fresh budget's counters start per view (a launch's first frame).
-  r.giSkippedFrames = 0;
-  r.giHalfRayFrames = 0;
-  r.giOverBudgetRun = 0;
-  // The reset flag re-traces the probes, but the ground cache keeps the
-  // albedo it has seen: clear all of it, as loading does.
-  if (r.giBuffer.buffer != VK_NULL_HANDLE) {
-    r.submitNow([&](VkCommandBuffer cmd) {
-      for (const Buffer *buffer : {&r.giBuffer, &r.giGroundBuffer, &r.giVolumeBuffer}) {
-        vkCmdFillBuffer(cmd, buffer->buffer, 0, VK_WHOLE_SIZE, 0);
-      }
-      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT,
-                    VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT);
-    });
-  }
-  // The GI near field is read through last frame's camera: after a cut it
-  // holds another place. Zero view depth reads as none (open).
-  if (r.giScreenNear[0].image != VK_NULL_HANDLE) {
-    r.submitNow([&](VkCommandBuffer cmd) {
-      const VkClearColorValue zero{};
-      const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
-      for (const Image *image : {&r.giScreenNear[0], &r.giScreenNear[1]}) {
-        vkCmdClearColorImage(cmd, image->image, VK_IMAGE_LAYOUT_GENERAL, &zero, 1, &range);
-      }
-      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                    VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_SAMPLED_READ_BIT |
-                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-    });
-  }
-  r.shadowStale = true;
   r.terrainShadowValid = false;
-  r.farShadowState = {};
   r.cutFrame = r.frameNumber;
   r.radianceStale = true;
   r.cloudShadeStale = true;
@@ -998,30 +489,6 @@ void Renderer::cut() {
     family.cover.restart();
   }
   r.resetExposure();
-}
-
-void Renderer::resetStatistics() {
-  Impl &r = *impl_;
-  r.droppedEntries = 0;
-  r.droppedByList = {};
-  r.droppedBrickRetests = 0;
-  r.mainNeed = {};
-  r.cascadeNeed = {};
-  r.cascadeNeeds = {};
-  r.shadowRenderCount = 0;
-  r.shadowStripCount = 0;
-  r.shadowMaxMs = 0.0f;
-}
-
-void Renderer::drainStatistics() {
-  for (uint32_t k = 0; k < kFramesInFlight; ++k) {
-    FrameData &frame = impl_->frames[(impl_->frameNumber + k) % kFramesInFlight];
-    if (frame.countersPending) {
-      check(vkWaitForFences(impl_->device.device, 1, &frame.renderFence, VK_TRUE, UINT64_MAX),
-            "vkWaitForFences");
-      impl_->readCounters(frame);
-    }
-  }
 }
 
 namespace {
@@ -1054,15 +521,12 @@ GpuNight nightToGpu(const Lighting &lighting, const MainLight &light) {
 
 } // namespace
 
-// Before a frame: the raster path's lists if it is to draw; and once, what loading left on the GPU.
+// Before a frame: once, what loading left on the GPU.
 void Renderer::Impl::beforeFrame() {
-  if (!pathTracing) {
-    createRasterLists();
-  }
   if (loadPrinted) {
     return;
   }
-  // The VRAM gate's resident figure: everything loaded, far field included.
+  // The VRAM gate's resident figure: everything loaded.
   loadPrinted = true;
   const MemoryUse use = memoryUse();
   std::printf("Loaded: resident %.0f MiB device memory allocated (all heaps %.0f MiB)\n",
@@ -1138,16 +602,10 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       impl_->passTimes[i].name = impl_->slotPassNames[frameSlot][i];
       impl_->passTimes[i].ms =
           static_cast<float>(timestamps[i + 1] - timestamps[i]) * msPerTick;
-      if (std::strcmp(impl_->passTimes[i].name, "sun shadows") == 0) {
-        impl_->shadowMaxMs = std::max(impl_->shadowMaxMs, impl_->passTimes[i].ms);
-      }
     }
     impl_->gpuFrameMs =
         static_cast<float>(timestamps[slotPasses] - timestamps[0]) *
         msPerTick;
-  }
-  if (frame.countersPending) {
-    impl_->readCounters(frame);
   }
 
   uint32_t imageIndex = 0;
@@ -1207,7 +665,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->previousWind = impl_->wind;
   }
   scene.previousViewProjection = impl_->previousViewProjection;
-  scene.previousView = impl_->previousView;
   scene.previousCameraPosition = impl_->previousCameraPosition;
   const float across = 1.0f / projection.m[0][0], upward = 1.0f / projection.m[1][1];
   impl_->noteViewMoved(view, camera.position, 0.5f * static_cast<float>(renderExtent.height) * std::abs(projection.m[1][1]) *
@@ -1225,10 +682,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   impl_->sunJumped = dot(light.direction, impl_->mainLightBefore) < kSunJump;
   impl_->mainLightBefore = light.direction;
   impl_->radianceStale = impl_->radianceStale || impl_->sunJumped || light.moon != impl_->moonIsMain;
-  if (light.moon != impl_->moonIsMain) { // what probes remember is relative to the other
+  if (light.moon != impl_->moonIsMain) { // what is remembered is relative to the other
     impl_->moonIsMain = light.moon;
     impl_->sunJumped = true;
-    impl_->giReset = true;
   }
   scene.night = nightToGpu(lighting, light);
   scene.sunDirection = light.direction;
@@ -1243,24 +699,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.atmosphere = toGpu(lighting.atmosphere);
   scene.atmosphere.aerialDistanceScale = impl_->effects.aerialDistanceScale;
   scene.terrain = impl_->terrain;
-  if (impl_->terrain.enabled) {
-    const uint32_t firstRock = scene.terrain.roles[static_cast<int>(TerrainRole::Rock)] & 0xFFu;
-    for (uint32_t i = 0; i < scene.terrain.layerCount; ++i) {
-      GpuTerrainLayer &layer = scene.terrain.layers[i];
-      const double period = kTerrainWrapTiles * static_cast<double>(layer.tileSize);
-      // Planar layers are hex-tiled over (x, z): columns along x repeat
-      // every `period`, rows along z every hex row period (256.3 tiles).
-      // Rock (the last role) is triplanar with hex-tiled sides, whose u is x
-      // or z (columns) and whose v is y (rows).
-      const double rowPeriod = kTerrainHexWrapRows * std::sqrt(3.0) / 4.0 * layer.tileSize;
-      const bool rock = i >= firstRock;
-      layer.offset[0] = wrapAround(camera.position.x, period);
-      layer.offset[1] = wrapAround(camera.position.y, rock ? rowPeriod : period);
-      layer.offset[2] = wrapAround(camera.position.z, rock ? period : rowPeriod);
-    }
-    scene.terrain.noiseOffset[0] = wrapAround(camera.position.x, kTerrainNoiseWrap);
-    scene.terrain.noiseOffset[1] = wrapAround(camera.position.z, kTerrainNoiseWrap);
-  }
   scene.view = view;
   scene.projectionScale[0] = projection.m[0][0];
   scene.projectionScale[1] = projection.m[1][1];
@@ -1271,115 +709,24 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.meshes = impl_->meshTable.address;
   scene.instances = impl_->instanceTable.address;
   scene.materials = impl_->materialBuffer.address;
-  scene.instanceCount = static_cast<uint32_t>(impl_->instances.size());
-  scene.lodErrorPixels = impl_->lodErrorPixels;
-  scene.clusters = impl_->clusterPool.address;
-  scene.clusterVertices = impl_->clusterVertexPool.address;
-  scene.clusterTriangles = impl_->clusterTrianglePool.address;
-  scene.clusterNodes = impl_->clusterNodePool.address;
-  scene.clusterLevels = impl_->clusterLevelPool.address;
-  const Effects &effects = impl_->effects;
-  scene.parallaxDepthScale = effects.parallax ? effects.parallaxDepth : 0.0f;
-  scene.parallaxSelfShadow = effects.parallaxSelfShadow ? 1.0f : 0.0f;
-  scene.terrain.detailScale = effects.terrainDetail ? 1.0f : 0.0f;
-  if (!effects.sward) {
-    scene.terrain.swardDepth = 0.0f;
-  }
-  scene.terrain.swardCanopy = effects.swardCanopy ? 1.0f : 0.0f;
-  scene.microShadowStrength = effects.microShadows ? effects.microShadowStrength : 0.0f;
-  scene.contactLengthScale = effects.contactLength;
-  scene.cutoutMipBias = effects.cutoutMipBias;
-  scene.giCanopyClumping =
-      effects.giCanopyClumping > 0.0f ? effects.giCanopyClumping : impl_->farClumping[0];
-  scene.drawLists = impl_->raster.drawLists.address;
-  scene.placedInstances = impl_->placedInstances.address;
-  scene.cells = impl_->cells.address;
-  scene.cellGrid[0] = impl_->placementGrid.firstX;
-  scene.cellGrid[1] = impl_->placementGrid.firstZ;
-  scene.cellGridSize[0] = impl_->placementGrid.columns;
-  scene.cellGridSize[1] = impl_->placementGrid.rows;
-  scene.prototypes = impl_->prototypeTable.address;
-  scene.prototypeMeshes = impl_->prototypeMeshTable.address;
-  scene.placedCount = impl_->placedCount;
-  scene.ringCount = impl_->stream.ringCount;
-  scene.streamRecordCount = impl_->stream.recordCount;
-  scene.streamLayers = impl_->stream.layerTable.address;
-  scene.streamThresholds = impl_->stream.thresholds.address;
-  scene.streamCoords = impl_->stream.coords.address;
-  scene.cellDrawDistance = impl_->cellDrawDistance;
-  scene.cellMargin = impl_->cellMargin;
-  scene.farFieldEnabled = impl_->farFieldInfo.buffer == VK_NULL_HANDLE ? 0
-                          : impl_->patchCells.buffer != VK_NULL_HANDLE && impl_->effects.forestPatches
-                              ? 3
-                              : 1;
-  scene.farField = impl_->farFieldInfo.address;
-  scene.farCellList = impl_->farCellList.address;
-  scene.voxelFarShadows = scene.farFieldEnabled != 0 && impl_->voxelFarShadows ? 1 : 0;
-  // Path tracing replaces every pass that culls, draws or lights the scene.
-  const bool pathTracing = impl_->pathTracing;
-  if (impl_->giMode != GiMode::Off && impl_->giBuffer.buffer == VK_NULL_HANDLE) {
-    impl_->createGi();
-  }
-  scene.giMode = static_cast<uint32_t>(impl_->giMode);
-  scene.nearField = impl_->giScreenTexture;
-  scene.gi = impl_->giBuffer.address;
-  if (impl_->debugLight.buffer != VK_NULL_HANDLE) {
-    scene.debugLight = impl_->debugLight.address;
-    scene.debugLightStride = impl_->renderExtent.width;
-  }
-  scene.debugFilter = encodeDebugFilter(impl_->debugFilter);
-  if (!pathTracing) {
-    impl_->updateFarShadow(light.direction, scene);
-  }
   impl_->updateTerrainShadow(light.direction, camera.position, frame.sceneBuffer.address, scene);
-  scene.voxelPools = impl_->voxelPoolInfo.address;
-  scene.voxelInstances = impl_->raster.voxelInstances.address;
-  scene.drawCounters = impl_->drawCounters.address;
-  scene.voxelLod = impl_->raster.voxelInstances.buffer != VK_NULL_HANDLE
-                       ? static_cast<uint32_t>(impl_->voxelLod)
-                       : 0;
-  scene.voxelNear = impl_->voxelNear;
-  scene.foliageSpecularAa = impl_->foliageSpecularAa;
-  scene.crownFill = impl_->crownFill;
-  scene.skyReflection = impl_->skyReflection;
-  scene.foliageRoughnessFloor = impl_->foliageRoughnessFloor;
-  scene.voxelSelfShadow = impl_->voxelSelfShadow;
-  scene.cascadeBlend = impl_->cascadeBlend;
-  scene.voxelFine = impl_->voxelFine;
-  scene.voxelLeafAmbient = impl_->voxelLeafAmbient;
-  scene.shadeLight = impl_->shadeLight || impl_->effects.shadeLight ? 1u : 0u;
-  scene.farMatte = impl_->effects.farMatte ? 1u : 0u;
-  scene.groundCanopy = impl_->effects.groundCanopy ? 1u : 0u;
-  scene.moving = pathTracing && impl_->plantsMove ? impl_->moving.address : 0;
-
-  scene.leafLight = impl_->leafLight;
-  const uint32_t voxelPhases = std::min(phases, kMaxVoxelCoveragePhases);
-  scene.voxelCoverage = static_cast<uint32_t>(impl_->voxelCoverage) |
-                        static_cast<uint32_t>((impl_->frameNumber - impl_->cutFrame) % voxelPhases) << 8 |
-                        voxelPhases << 16;
-  extractFrustumPlanes(scene.currentViewProjection, scene.frustumPlanes);
   impl_->updateWind(frame, lighting.sunDirection);
   scene.wind = impl_->wind;
   scene.previousWind = impl_->previousWind;
   impl_->previousWind = impl_->wind;
   scene.weather = impl_->weather;
-  if (pathTracing) {
-    scene.radiance = impl_->radianceCacheNow();
-    if (impl_->rockMaterial == 0) {
-      MaterialData rock;
-      rock.metallicFactor = 0.0f;
-      rock.roughnessFactor = 0.9f;
-      impl_->rockMaterial = createMaterial(rock).index;
-    }
-    if (impl_->beginLand(scene.radiance, impl_->rockMaterial)) {
-      scene.terrain.enabled = 3; // must match kMadeTerrain in path_tracing.glsl
-    }
-    if (impl_->landSettings.grey) {
-      scene.terrain.enabled = 2; // must match kGreyTerrain
-    }
-  } else {
-    impl_->landLeft = impl_->landOn;
-    impl_->landOn = false;
+  scene.radiance = impl_->radianceCacheNow();
+  if (impl_->rockMaterial == 0) {
+    MaterialData rock;
+    rock.metallicFactor = 0.0f;
+    rock.roughnessFactor = 0.9f;
+    impl_->rockMaterial = createMaterial(rock).index;
+  }
+  if (impl_->beginLand(scene.radiance, impl_->rockMaterial)) {
+    scene.terrain.enabled = 3; // must match kMadeTerrain in path_tracing.glsl
+  }
+  if (impl_->landSettings.grey) {
+    scene.terrain.enabled = 2; // must match kGreyTerrain
   }
   scene.weather.history = frame.weatherHistory.address;
   impl_->placeCloudShade(light.direction, camera.position);
@@ -1387,14 +734,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   impl_->placeWeatherMap(camera.position);
   impl_->placeCloudShadow(camera.position, light.direction);
   scene.clouds = impl_->clouds;
-  if (!pathTracing) {
-    impl_->planSunShadows(scene, frameSlot, camera.position, light.direction);
-  }
-  for (uint32_t i = 0; i < kShadowCascades; ++i) {
-    const auto &cascade = scene.sunShadows.cascades[i];
-    impl_->debugCascadeRadii[i] =
-        scene.shadowMode == 0 && cascade.valid != 0 ? cascade.radius : 0.0f;
-  }
   std::memcpy(frame.weatherHistory.mapped, impl_->weatherHistory.data(),
               impl_->weather.historyCount * sizeof(GpuWeatherHistorySample));
   check(vmaFlushAllocation(impl_->allocator, frame.weatherHistory.allocation, 0,
@@ -1404,16 +743,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   check(vmaFlushAllocation(impl_->allocator, frame.sceneBuffer.allocation, 0,
                            VK_WHOLE_SIZE),
         "vmaFlushAllocation");
-
-  // Streamed slots whose cell changed. Debug places them on their own and
-  // checks them before the frame; Release records them into the frame.
-  const uint32_t streamUpdates = impl_->planStreamUpdates(camera.position, frame);
-  if (kEnableValidation && streamUpdates > 0) {
-    impl_->submitNow([&](VkCommandBuffer upload) {
-      impl_->recordStreamUpdate(upload, frame, streamUpdates);
-    });
-    impl_->checkStreamUpdate(frame, streamUpdates);
-  }
 
   VkCommandBuffer cmd = frame.commandBuffer;
   check(vkResetCommandBuffer(cmd, 0), "vkResetCommandBuffer");
@@ -1439,70 +768,24 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                          impl_->timestampPool, firstQuery + ++passCount);
   };
 
-  VkViewport viewport{};
-  viewport.width = static_cast<float>(renderExtent.width);
-  viewport.height = static_cast<float>(renderExtent.height);
-  viewport.maxDepth = 1.0f;
-  VkRect2D scissor = {{0, 0}, renderExtent};
-
   if (impl_->instancesDirty) {
     impl_->uploadInstances(cmd, frame);
-    if (impl_->rayTracing) {
-      if (impl_->tlas.handle == VK_NULL_HANDLE) {
-        impl_->createTlas(impl_->placedCount + kMaxInstances + kMaxPartRecords + kMaxLandTiles + (impl_->stands ? impl_->stands->room() : 0));
-      }
-      if (!impl_->landOn) { // else it is built below, once the land is there
-        impl_->buildTlas(cmd, frame);
-      }
+    if (impl_->tlas.handle == VK_NULL_HANDLE) {
+      impl_->createTlas(kMaxInstances + kMaxLandTiles + (impl_->stands ? impl_->stands->room() : 0));
+    }
+    if (!impl_->landOn) { // else it is built below, once the land is there
+      impl_->buildTlas(cmd, frame);
     }
     impl_->instancesDirty = false;
   }
   impl_->recordLand(cmd, frameSlot, camera, light.direction.y);
   endPass("land");
-  if (const bool move = pathTracing && impl_->plantsMove; impl_->moving.buffer != VK_NULL_HANDLE && (move || impl_->plantsMoving)) {
-    impl_->recordMovingPlants(cmd, frame, move, camera.position);
-  } else if ((impl_->landOn || impl_->landLeft) && impl_->rayTracing) {
+  if (impl_->landOn || impl_->landLeft) {
     impl_->buildTlas(cmd, frame);
   }
   endPass("upload + tlas");
-  frame.cascadesRead = 0;
   impl_->recordTerrainShadow(cmd);
   endPass("terrain shadow");
-  if (!pathTracing) {
-    // Before the main view's counters reset: the cascades' culls use the same
-    // scratch buffers.
-    for (uint32_t i = 0; i < kShadowCascades; ++i) {
-      frame.cascadesRead |= impl_->shadowPlanned[i] ? 1u << i : 0u;
-      frame.cascadesRead |= impl_->shadowStrips[i] > 1 ? 1u << (kShadowCascades + i) : 0u;
-    }
-    impl_->recordSunShadows(cmd, frame);
-    endPass("sun shadows");
-    impl_->resetDrawCounters(cmd, impl_->drawCounters);
-    impl_->selectTerrain(cmd, frame);
-    endPass("terrain select");
-    if (impl_->stream.active()) {
-      if (!kEnableValidation) {
-        impl_->recordStreamUpdate(cmd, frame, streamUpdates);
-      }
-      endPass("stream");
-    }
-    if (impl_->grass && impl_->effects.grass) {
-      impl_->generateGrass(cmd, frame);
-      endPass("grass patches");
-    }
-    impl_->cullCells(cmd, frame, 0);
-    endPass("cull cells");
-    impl_->cullInstances(cmd, frame, 0);
-    endPass("cull early");
-    impl_->traverseClusters(cmd, frame, 0);
-    endPass("traverse");
-    impl_->cullClusters(cmd, frame, 0);
-    endPass("cull clusters");
-    impl_->expandVoxelBricks(cmd, frame, 0);
-    endPass("voxel bricks");
-    impl_->recordFarShadow(cmd);
-    endPass("far shadow");
-  }
 
   // --- Atmosphere: LUTs for the sky, sun color and haze.
 
@@ -1586,48 +869,26 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   vkCmdPipelineBarrier2(cmd, &atmosphereDependency);
   endPass("weather");
 
-  // --- GI probes, then the ground cache (the sky capture and irradiance
-  // above are their sky).
-  if (impl_->giMode != GiMode::Off && !pathTracing) {
-    impl_->drawGiProbes(cmd, camera.position, scene.frameIndex);
-    endPass("gi probes");
-    impl_->drawGiGround(cmd);
-    endPass("gi ground");
-  }
-
   // --- Scene pass: shade into the HDR target.
 
   // The HDR and depth images are shared by both frames in flight, so each
   // barrier also waits for the previous frame's use of the image.
-  // The diffuse albedo also exists for the GI; the rest only for the upscaler.
   const bool guides = impl_->specularAlbedo.image != VK_NULL_HANDLE;
   std::vector<VkImage> colorTargets = {
-      impl_->hdr.image, impl_->motion.image, impl_->transparencyMask.image,
-      impl_->sunLight.image};
+      impl_->hdr.image, impl_->motion.image, impl_->transparencyMask.image};
   if (impl_->diffuseAlbedo.image != VK_NULL_HANDLE) {
     colorTargets.push_back(impl_->diffuseAlbedo.image);
   }
   if (guides) {
     colorTargets.push_back(impl_->specularAlbedo.image);
   }
-  // The normal also exists for the GI near field.
   if (impl_->normalRoughness.image != VK_NULL_HANDLE) {
     colorTargets.push_back(impl_->normalRoughness.image);
   }
-  for (const Image *extra : {&impl_->debugId, &impl_->debugAlbedo, &impl_->debugNormal,
-                             &impl_->visibilityId}) {
+  for (const Image *extra : {&impl_->debugId, &impl_->debugAlbedo, &impl_->debugNormal}) {
     if (extra->image != VK_NULL_HANDLE) {
       colorTargets.push_back(extra->image);
     }
-  }
-  if (impl_->debugLight.buffer != VK_NULL_HANDLE) {
-    // Last frame's debug view may still read it.
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_READ_BIT,
-                  VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT);
-    vkCmdFillBuffer(cmd, impl_->debugLight.buffer, 0, VK_WHOLE_SIZE, 0);
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
   }
   for (VkImage target : colorTargets) {
     transitionImage(cmd, {target, VK_IMAGE_ASPECT_COLOR_BIT,
@@ -1687,13 +948,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   maskAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
   maskAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
 
-  VkRenderingAttachmentInfo sunLightAttachment{};
-  sunLightAttachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-  sunLightAttachment.imageView = impl_->sunLight.view;
-  sunLightAttachment.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
-  sunLightAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-  sunLightAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-
   // A null view discards the writes when the upscaler wants no guides.
   auto guideAttachment = [&](const Image &image) {
     VkRenderingAttachmentInfo attachment{};
@@ -1705,11 +959,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     return attachment;
   };
   // Null unless a debug view or the report is on (debugTargetsWanted).
-  // Attachment 7: the debug id with the debug set, else the visibility id
-  // when the visibility buffer is on; both cleared to 0 (kind none).
-  const bool visibility = impl_->visibilityActive();
-  VkRenderingAttachmentInfo debugIdAttachment =
-      guideAttachment(visibility ? impl_->visibilityId : impl_->debugId);
+  VkRenderingAttachmentInfo debugIdAttachment = guideAttachment(impl_->debugId);
   debugIdAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
   const VkRenderingAttachmentInfo sceneAttachments[] = {
       hdrAttachment,
@@ -1720,259 +970,29 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       guideAttachment(impl_->specularAlbedo),
       guideAttachment(impl_->normalRoughness.image != VK_NULL_HANDLE ? impl_->normalRoughness
                                                                      : impl_->debugNormal),
-      sunLightAttachment,
       debugIdAttachment};
-  sceneRendering.colorAttachmentCount = impl_->debugPipelines || visibility
-                                            ? std::size(sceneAttachments)
-                                            : std::size(sceneAttachments) - 1;
+  sceneRendering.colorAttachmentCount = std::size(sceneAttachments);
   sceneRendering.pColorAttachments = sceneAttachments;
   sceneRendering.pDepthAttachment = &depthAttachment;
 
-  // Two phases (occlusion culling): first what was visible last frame, then,
-  // tested against a depth pyramid of that, whatever has become visible.
-  auto beginScene = [&](const VkRenderingInfo &rendering) {
-    vkCmdBeginRendering(cmd, &rendering);
-    const VkDescriptorSet sceneSets[] = {impl_->atmosphereSet, impl_->materialSet};
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                            impl_->sceneLayout, 0, 2, sceneSets, 0, nullptr);
-    vkCmdSetViewport(cmd, 0, 1, &viewport);
-    vkCmdSetScissor(cmd, 0, 1, &scissor);
-    vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0,
-                       sizeof(scenePush), &scenePush);
-    vkCmdBindIndexBuffer(cmd, impl_->indexPool.buffer, 0, VK_INDEX_TYPE_UINT32);
-  };
-  // The GPU-culled cluster draw lists, one mesh workgroup per cluster:
-  // opaque or alpha-masked (the masked ones twice: the depth prepass
-  // carries the alpha test, the shading pass tests depth EQUAL), each
-  // single- and double-sided. With the visibility buffer each list is drawn
-  // once, depth and id only (the masked ones with the alpha test).
-  auto drawCulled = [&](uint32_t phase, bool masked, bool prepass) {
-    for (uint32_t bucket = masked ? 2 : 0; bucket < (masked ? kDrawBuckets : 2);
-         ++bucket) {
-      const bool doubleSided = bucket % 2 == 1;
-      PushConstants listPush = scenePush;
-      listPush.drawList = phase * kDrawBuckets + bucket;
-      vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0,
-                         sizeof(listPush), &listPush);
-      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                        visibility ? (masked ? impl_->visibilityMaskedPipeline
-                                             : impl_->visibilityPipeline)
-                        : !masked  ? impl_->meshPipeline
-                        : prepass  ? impl_->maskedDepthPipeline
-                                   : impl_->maskedMeshPipeline);
-      vkCmdSetCullMode(cmd, doubleSided ? VK_CULL_MODE_NONE : VK_CULL_MODE_BACK_BIT);
-      impl_->dispatch.cmdDrawMeshTasksIndirectEXT(
-          cmd, impl_->drawCounters.buffer,
-          offsetof(DrawCounters, meshTasks) +
-              listPush.drawList * sizeof(DrawCounters::meshTasks[0][0]),
-          1, sizeof(DrawCounters::meshTasks[0][0]));
-    }
-    vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0,
-                       sizeof(scenePush), &scenePush);
-  };
-
-  // The voxel clusters' voxels (voxel_instance.mesh), one workgroup per 64;
-  // the phase rides in drawList (list phase * 2; the odd lists are unused).
-  auto drawVoxelTrees = [&](uint32_t phase) {
-    if (impl_->raster.voxelInstances.buffer == VK_NULL_HANDLE) {
-      return;
-    }
-    vkCmdSetCullMode(cmd, VK_CULL_MODE_NONE);
-    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->voxelInstancePipeline);
-    PushConstants listPush = scenePush;
-    listPush.drawList = phase * 2;
-    vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0, sizeof(listPush),
-                       &listPush);
-    impl_->dispatch.cmdDrawMeshTasksIndirectEXT(
-        cmd, impl_->drawCounters.buffer,
-        offsetof(DrawCounters, voxelTasks) + listPush.drawList * sizeof(DrawCounters::voxelTasks[0][0]),
-        1, sizeof(DrawCounters::voxelTasks[0][0]));
-    vkCmdPushConstants(cmd, impl_->sceneLayout, kScenePushStages, 0, sizeof(scenePush),
-                       &scenePush);
-  };
-
-  if (pathTracing) {
-    if (scene.radiance.on != 0) {
-      impl_->resolveRadianceCache(cmd, scenePush);
-      endPass("light memory");
-    }
-    impl_->drawPathTraced(cmd, sceneRendering, scenePush);
-    if (scene.radiance.on != 0 && !impl_->pathsCut()) {
-      impl_->updateRadianceCache(cmd, scenePush);
-    }
-    endPass("path tracing");
-  } else {
-    beginScene(sceneRendering);
-    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->skyPipeline);
-    vkCmdDraw(cmd, 3, 1, 0, 0);
-    endPass("scene sky");
-    drawCulled(0, true, true);
-    endPass("scene masked");
-    // With the visibility buffer the opaque lists and the voxel quads write
-    // only depth and the id, so drawing them before the forward-shaded terrain
-    // lets early depth skip the terrain they cover.
-    if (visibility) {
-      drawCulled(0, false, false);
-      endPass("scene opaque");
-      drawVoxelTrees(0);
-      endPass("voxel trees");
-      impl_->drawTerrain(cmd);
-      endPass("scene terrain");
-      if (impl_->grass && impl_->effects.grass) {
-        impl_->drawGrass(cmd, frame);
-        endPass("scene grass");
-      }
-    } else {
-      impl_->drawTerrain(cmd);
-      endPass("scene terrain");
-      if (impl_->grass && impl_->effects.grass) {
-        impl_->drawGrass(cmd, frame);
-        endPass("scene grass");
-      }
-      drawCulled(0, false, false);
-      drawCulled(0, true, false);
-      endPass("scene opaque");
-      drawVoxelTrees(0);
-      endPass("voxel trees");
-    }
-    impl_->drawFarField(cmd);
-    vkCmdEndRendering(cmd);
-    endPass("far field");
-
-    impl_->buildDepthPyramid(cmd);
-    impl_->pyramidValid = true;
-    endPass("pyramid");
-    impl_->cullCells(cmd, frame, 1);
-    impl_->cullInstances(cmd, frame, 1);
-    impl_->traverseClusters(cmd, frame, 1);
-    impl_->cullClusters(cmd, frame, 1);
-    endPass("cull late");
-    impl_->expandVoxelBricks(cmd, frame, 1);
-    impl_->readBackCounters(cmd, frame, impl_->drawCounters, 0);
-    endPass("voxel bricks late");
-
-    transitionImage(cmd, {impl_->depth.image, VK_IMAGE_ASPECT_DEPTH_BIT,
-                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                          VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
-                          VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, 0, kDepthStages,
-                          VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                              VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT});
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                  VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                  VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
-                      VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-    VkRenderingAttachmentInfo lateAttachments[std::size(sceneAttachments)];
-    std::copy(std::begin(sceneAttachments), std::end(sceneAttachments),
-              lateAttachments);
-    for (VkRenderingAttachmentInfo &attachment : lateAttachments) {
-      attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    }
-    depthAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
-    sceneRendering.pColorAttachments = lateAttachments;
-    beginScene(sceneRendering);
-    drawCulled(1, true, true);
-    drawCulled(1, false, false);
-    if (!visibility) {
-      drawCulled(1, true, false);
-    }
-    endPass("scene late");
-    drawVoxelTrees(1);
-    endPass("voxel trees late");
-
-    // The visibility resolve: shade every pixel whose id names a cluster
-    // triangle or a voxel, once, into attachments 0-6; then the blended
-    // surfaces over it.
-    if (visibility) {
-      vkCmdEndRendering(cmd);
-      transitionImage(cmd, {impl_->visibilityId.image, VK_IMAGE_ASPECT_COLOR_BIT,
-                            VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                            VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                            VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                            VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                            VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
-      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-      VkRenderingInfo resolveRendering = sceneRendering;
-      resolveRendering.colorAttachmentCount = 7;
-      resolveRendering.pDepthAttachment = nullptr;
-      vkCmdBeginRendering(cmd, &resolveRendering);
-      const VkDescriptorSet resolveSets[] = {impl_->atmosphereSet, impl_->materialSet,
-                                             impl_->visibilitySet};
-      vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->resolveLayout, 0, 3,
-                              resolveSets, 0, nullptr);
-      vkCmdSetViewport(cmd, 0, 1, &viewport);
-      vkCmdSetScissor(cmd, 0, 1, &scissor);
-      vkCmdPushConstants(cmd, impl_->resolveLayout, kScenePushStages, 0, sizeof(scenePush),
-                         &scenePush);
-      bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, impl_->resolvePipeline);
-      vkCmdDraw(cmd, 3, 1, 0, 0);
-      vkCmdEndRendering(cmd);
-      endPass("resolve");
-      // The resolve's counters are read on the host (visibilityResolveStats).
-      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
-      memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                    VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                    VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-      // The blended rendering loads and tests the depth the late rendering wrote.
-      memoryBarrier(cmd, kDepthStages, VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, kDepthStages,
-                    VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT |
-                        VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT);
-      VkRenderingInfo blendedRendering = sceneRendering;
-      blendedRendering.colorAttachmentCount = 7;
-      beginScene(blendedRendering);
-    }
-
-    // Blended last, back to front, from the CPU: each surface must composite
-    // over everything behind it, and there are few of them.
-    impl_->blendedDraws.clear();
-    for (uint32_t i = 0; i < impl_->instances.size(); ++i) {
-      const InstanceData &instance = impl_->instances[i];
-      if (impl_->meshes[instance.meshIndex].drawBucket == kDrawBucketBlended) {
-        const Mat4 &t = instance.transform;
-        const Vec3 offset = Vec3{t.m[3][0], t.m[3][1], t.m[3][2]} - camera.position;
-        impl_->blendedDraws.emplace_back(dot(offset, offset), i);
-      }
-    }
-    std::sort(impl_->blendedDraws.begin(), impl_->blendedDraws.end(),
-              [](const auto &a, const auto &b) { return a.first > b.first; });
-    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
-                      impl_->blendedMeshPipeline);
-    for (const auto &[distance, index] : impl_->blendedDraws) {
-      const GpuMesh &mesh = impl_->meshes[impl_->instances[index].meshIndex];
-      vkCmdSetCullMode(cmd, mesh.doubleSided ? VK_CULL_MODE_NONE
-                                             : VK_CULL_MODE_BACK_BIT);
-      vkCmdDrawIndexed(cmd, mesh.indexCount, 1, mesh.firstIndex, mesh.vertexOffset,
-                       index);
-    }
-
-    vkCmdEndRendering(cmd);
-    endPass("blended");
-
+  if (scene.radiance.on != 0) {
+    impl_->resolveRadianceCache(cmd, scenePush);
+    endPass("light memory");
   }
+  impl_->drawPathTraced(cmd, sceneRendering, scenePush);
+  if (scene.radiance.on != 0 && !impl_->pathsCut()) {
+    impl_->updateRadianceCache(cmd, scenePush);
+  }
+  endPass("path tracing");
 
   if (impl_->cloudsEnabled) {
     impl_->drawClouds(cmd, frame, camera.position, scenePush, endPass);
   }
 
-  // --- Contact shadows: the full depth exists now; subtract the sun's
-  // radiance where a short march toward the sun hits it. After the clouds:
-  // within the 60 m fade, a cloud stands in front only inside the layer.
-
   // The cloud composite (compute) leaves HDR, motion and the transparency
   // mask in GENERAL and depth in SHADER_READ_ONLY.
   const bool clouds = impl_->cloudsEnabled;
   for (size_t i = 0; i < colorTargets.size(); ++i) {
-    // The visibility id is already read-only (the resolve sampled it).
-    if (colorTargets[i] == impl_->hdr.image ||
-        (visibility && colorTargets[i] == impl_->visibilityId.image)) {
-      continue;
-    }
     const bool written = clouds && i < 3;
     transitionImage(cmd, {colorTargets[i], VK_IMAGE_ASPECT_COLOR_BIT,
                           written ? VK_IMAGE_LAYOUT_GENERAL
@@ -1985,17 +1005,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
   }
-  transitionImage(cmd, {impl_->hdr.image, VK_IMAGE_ASPECT_COLOR_BIT,
-                        clouds ? VK_IMAGE_LAYOUT_GENERAL
-                               : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                        VK_IMAGE_LAYOUT_GENERAL,
-                        clouds ? VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
-                               : VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                        clouds ? VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
-                               : VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                            VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT});
   if (!clouds) {
     transitionImage(cmd, {impl_->depth.image, VK_IMAGE_ASPECT_DEPTH_BIT,
                           VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL,
@@ -2004,35 +1013,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
                           VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                           VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
   }
-  if (impl_->giMode != GiMode::Off && !pathTracing) {
-    impl_->drawGiAlbedo(cmd, scenePush.sceneBuffer);
-    endPass("gi albedo");
-  }
-  if (impl_->effects.contactShadows && !pathTracing) {
-    ContactShadowConstants contactPush;
-    contactPush.sceneBuffer = scenePush.sceneBuffer;
-    contactPush.size[0] = static_cast<int32_t>(renderExtent.width);
-    contactPush.size[1] = static_cast<int32_t>(renderExtent.height);
-    bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->contactPipeline);
-    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, impl_->contactLayout,
-                            0, 1, &impl_->contactSet, 0, nullptr);
-    vkCmdPushConstants(cmd, impl_->contactLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                       sizeof(contactPush), &contactPush);
-    vkCmdDispatch(cmd, (renderExtent.width + 7) / 8, (renderExtent.height + 7) / 8, 1);
-  }
-  transitionImage(cmd, {impl_->hdr.image, VK_IMAGE_ASPECT_COLOR_BIT,
-                        VK_IMAGE_LAYOUT_GENERAL,
-                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                        VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                        VK_ACCESS_2_SHADER_SAMPLED_READ_BIT});
-  endPass("contact shadows");
-  if (impl_->giMode == GiMode::Hybrid && !pathTracing) {
-    impl_->drawGiScreen(cmd, scenePush.sceneBuffer);
-    endPass("gi screen");
-  }
-
   // --- Upscaler: render-sized scene -> display-sized output.
 
   // The output is shared by both frames in flight: the previous frame's
@@ -2366,7 +1346,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       {&impl_->motion, 2, 2, {}},
       {&impl_->specularAlbedo, 4, 1, {}},
       {&impl_->normalRoughness, 4, 2, {}},
-      {&impl_->sunLight, 4, 2, {}},
       {&impl_->depth, 1, 4, {}},
   }};
   for (size_t i = 0; i < kAttachmentCaptures; ++i) {
@@ -2486,7 +1465,6 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   submit.pSignalSemaphoreInfos = &signalInfo;
   check(vkQueueSubmit2(impl_->graphicsQueue, 1, &submit, frame.renderFence),
         "vkQueueSubmit2");
-  frame.countersPending = !pathTracing; // nothing was culled or drawn
 
   if (gradeReadback.buffer != VK_NULL_HANDLE) {
     check(vkWaitForFences(dev, 1, &frame.renderFence, VK_TRUE, UINT64_MAX),

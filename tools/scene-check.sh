@@ -23,7 +23,7 @@ V
   cd "$root"
   flock /tmp/meridian-gpu.lock timeout 170 "$build/game/game" \
     --place "${PLACE:-maroon-bells}" --dlss-mode quality \
-    --fov 110 --weather fair --skies presets/skies.json --sun 0.87 0.47 -0.12 \
+    --fov 110 --weather fair --sun 0.87 0.47 -0.12 \
     --set land.things=0 --set land.memory=5000 --set land.coarser=3 --set land.wait=on --set land.check=on ${EXTRA:-} \
     --capture-records --capture-surfaces --capture-views "$out/views.txt" "$out" > "$out/log.txt" 2>&1 || { tail -5 "$out/log.txt"; exit 1; }
   for view in meadow above cliff wall valley; do

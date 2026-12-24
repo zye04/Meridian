@@ -29,21 +29,6 @@ TEST_CASE("applyUvTransform matches the KHR_texture_transform example") {
   }
 }
 
-TEST_CASE("a model voxelizes when a foliage mesh is taller than 4 m") {
-  meridian::MeshData crown, trunk;
-  for (float y : {0.0f, 5.0f}) {
-    meridian::Vertex v;
-    v.position = {0.0f, y, 0.0f};
-    crown.vertices.push_back(v);
-    trunk.vertices.push_back(v);
-  }
-  std::vector<meridian::MeshData> meshes{crown, trunk};
-  CHECK(meridian::voxelizesModel(meshes, std::vector<uint8_t>{1, 0}));
-  CHECK(!meridian::voxelizesModel(meshes, std::vector<uint8_t>{0, 0}));
-  meshes[0].vertices[1].position.y = 3.0f; // a 3 m plant: grass, ferns, flowers stay triangles
-  CHECK(!meridian::voxelizesModel(meshes, std::vector<uint8_t>{1, 0}));
-}
-
 TEST_CASE("stray: how far a simpler shape is from the finest one") {
   using namespace meridian;
   // A sheet of 1 m with a bump every 10 cm, 4 mm high, against a flat one.

@@ -59,14 +59,6 @@ std::string lookToJson(const Look &look) {
                            ",\n  \"haze\": \"" + kHazeNames[static_cast<int>(look.haze)] +
                            "\",\n  \"bloomIntensity\": " + number(look.bloom.intensity) +
                            ",\n  \"bloomScatter\": " + number(look.bloom.scatter) +
-                           ",\n  \"effectParallax\": " + number(e.parallax) +
-                           ",\n  \"effectParallaxDepth\": " + number(e.parallaxDepth) +
-                           ",\n  \"effectParallaxSelfShadow\": " + number(e.parallaxSelfShadow) +
-                           ",\n  \"effectTerrainDetail\": " + number(e.terrainDetail) +
-                           ",\n  \"effectMicroShadows\": " + number(e.microShadows) +
-                           ",\n  \"effectMicroShadowStrength\": " + number(e.microShadowStrength) +
-                           ",\n  \"effectContactShadows\": " + number(e.contactShadows) +
-                           ",\n  \"effectContactLength\": " + number(e.contactLength) +
                            ",\n  \"effectBloom\": " + number(e.bloom) +
                            ",\n  \"effectCloudOutline\": " + number(e.cloudOutline) +
                            ",\n  \"effectCloudFootprint\": " + number(e.cloudFootprint) +
@@ -77,7 +69,6 @@ std::string lookToJson(const Look &look) {
                            ",\n  \"effectCloudSunMarch\": " + number(e.cloudSunMarch) +
                            ",\n  \"effectCloudForwardDiffuse\": " + number(e.cloudForwardDiffuse) +
                            ",\n  \"effectCloudCells\": " + std::to_string(e.cloudCells) +
-                           ",\n  \"effectCutoutMipBias\": " + number(e.cutoutMipBias) +
                            ",\n  \"effectStableTaa\": " + number(e.stableTaa) + "\n}\n";
   return json + tail;
 }
@@ -98,15 +89,6 @@ Look lookFromJson(std::string_view json, const Look &base) {
   };
   meridian::Effects &e = look.effects;
   const meridian::Effects &b = base.effects;
-  e.parallax = flag("effectParallax", b.parallax);
-  e.parallaxDepth = meridian::jsonNumber(json, "effectParallaxDepth").value_or(b.parallaxDepth);
-  e.parallaxSelfShadow = flag("effectParallaxSelfShadow", b.parallaxSelfShadow);
-  e.terrainDetail = flag("effectTerrainDetail", b.terrainDetail);
-  e.microShadows = flag("effectMicroShadows", b.microShadows);
-  e.microShadowStrength =
-      meridian::jsonNumber(json, "effectMicroShadowStrength").value_or(b.microShadowStrength);
-  e.contactShadows = flag("effectContactShadows", b.contactShadows);
-  e.contactLength = meridian::jsonNumber(json, "effectContactLength").value_or(b.contactLength);
   e.bloom = flag("effectBloom", b.bloom);
   e.cloudOutline = meridian::jsonNumber(json, "effectCloudOutline").value_or(b.cloudOutline);
   e.cloudFootprint = flag("effectCloudFootprint", b.cloudFootprint);
@@ -119,7 +101,6 @@ Look lookFromJson(std::string_view json, const Look &base) {
   e.cloudSunMarch = flag("effectCloudSunMarch", b.cloudSunMarch);
   e.cloudForwardDiffuse = meridian::jsonNumber(json, "effectCloudForwardDiffuse").value_or(b.cloudForwardDiffuse);
   e.cloudCells = static_cast<int>(meridian::jsonNumber(json, "effectCloudCells").value_or(b.cloudCells));
-  e.cutoutMipBias = meridian::jsonNumber(json, "effectCutoutMipBias").value_or(b.cutoutMipBias);
   e.stableTaa = flag("effectStableTaa", b.stableTaa);
   if (auto haze = meridian::jsonString(json, "haze")) {
     for (int i = 0; i < static_cast<int>(std::size(kHazeNames)); ++i) {
@@ -228,21 +209,6 @@ GradePanel::Changes GradePanel::draw(DayClock &day) {
 
   ImGui::SeparatorText("Effects");
   meridian::Effects &fx = look_.effects;
-  auto effect = [&](const char *name, bool &on, float *value, float max, const char *label) {
-    ImGui::PushID(name);
-    changes.effects |= ImGui::Checkbox(name, &on);
-    if (value) {
-      ImGui::SameLine();
-      ImGui::SetNextItemWidth(160.0f);
-      slider(label, *value, 0.0f, max, changes.effects);
-    }
-    ImGui::PopID();
-  };
-  effect("parallax", fx.parallax, &fx.parallaxDepth, 4.0f, "depth x");
-  effect("parallax self-shadow", fx.parallaxSelfShadow, nullptr, 0.0f, "");
-  effect("terrain detail", fx.terrainDetail, nullptr, 0.0f, "");
-  effect("micro shadows", fx.microShadows, &fx.microShadowStrength, 1.0f, "strength");
-  effect("contact shadows", fx.contactShadows, &fx.contactLength, 3.0f, "length x");
   slider("cloud outline", fx.cloudOutline, 0.0f, 3.0f, changes.effects);
   changes.effects |= ImGui::Checkbox("cloud footprint", &fx.cloudFootprint);
   slider("cirrus breakup", fx.cloudCirrusBreakup, 0.0f, 1.0f, changes.effects);
@@ -251,7 +217,6 @@ GradePanel::Changes GradePanel::draw(DayClock &day) {
   changes.effects |= ImGui::Checkbox("cloud sun march", &fx.cloudSunMarch);
   slider("cloud forward diffuse", fx.cloudForwardDiffuse, 0.0f, 1.0f, changes.effects);
   changes.effects |= ImGui::SliderInt("cloud cells", &fx.cloudCells, 0, 3);
-  slider("cut-out mip bias", fx.cutoutMipBias, -2.0f, 2.0f, changes.effects);
   changes.effects |= ImGui::Checkbox("stable TAA", &fx.stableTaa);
 
   ImGui::Separator();

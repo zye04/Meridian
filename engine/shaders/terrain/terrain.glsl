@@ -1,47 +1,13 @@
-// The terrain heightfield and its CDLOD quadtree (Strugar 2009), shared by
-// terrain_select.comp, terrain.mesh and the terrain variant of mesh.frag.
-// Include after common.glsl.
+// The terrain heightfield: its heights, rays over it and the sun's shadow on it. Include after
+// common.glsl.
 #ifndef TERRAIN_GLSL
 #define TERRAIN_GLSL
 
 #include "material.glsl"
 
-// Level 0 nodes are 16 m of 32x32 quads (0.5 m); each level doubles both.
-const float kTerrainLeafSize = 16.0;
-const uint kTerrainNodeQuads = 32u;
-// Must match kMaxTerrainNodes and kTerrainTasksPerNode in C++: selection
-// and draw list capacity; mesh shader workgroups per node.
-const uint kMaxTerrainNodes = 8192u;
-const uint kTerrainTasksPerNode = 16u;
-// Vertices morph toward the next coarser grid over the last 30% of their
-// level's distance span.
-const float kTerrainMorphZone = 0.3;
-float terrainNodeSize(uint level) {
-    return kTerrainLeafSize * float(1u << level);
-}
-
 // World (x, z) of sample (0, 0).
 vec2 terrainSampleOrigin(Terrain t) {
     return -0.5 * vec2(float(t.width - 1u), float(t.height - 1u)) * t.spacing;
-}
-
-// World (x, z) of a node's corner. The root is centered on the origin,
-// shifted by less than one sample spacing so that grid vertices at the
-// data's spacing land on samples. The shift is added last: the root's
-// corner (~524 km out) would round it to centimeters.
-vec2 terrainNodeOrigin(Terrain t, uint level, uvec2 index) {
-    vec2 o = terrainSampleOrigin(t);
-    return (vec2(index) * terrainNodeSize(level) - 0.5 * terrainNodeSize(t.rootLevel)) +
-           (o - t.spacing * floor(o / t.spacing));
-}
-
-// Nodes are (level, x, z) with x, z < 2^(rootLevel - level) <= 2^16.
-uvec2 terrainEncodeNode(uint level, uint x, uint z) {
-    return uvec2(level | (x << 5), z);
-}
-
-uvec3 terrainDecodeNode(uvec2 node) {
-    return uvec3(node.x & 0x1Fu, node.x >> 5, node.y);
 }
 
 // floor(i / n) for any sign; the float estimate is corrected because GPU
@@ -89,70 +55,6 @@ float terrainHeight(Terrain t, vec2 p) {
     return top + (bottom - top) * f.y;
 }
 
-// How far the bilinear cell under p rises above the plane through the
-// surface point (p, height) with this normal: the highest of its corners,
-// since the cell minus a plane is bilinear. 0 if it stays below.
-float terrainCellAbovePlane(Terrain t, vec2 p, float height, vec3 normal) {
-    vec2 g = p / t.spacing + 0.5 * vec2(float(t.width - 1u), float(t.height - 1u));
-    vec2 g0 = floor(g);
-    ivec2 i = ivec2(g0);
-    vec2 slope = -normal.xz / normal.y;
-    float above = 0.0;
-    for (int corner = 0; corner < 4; ++corner) {
-        ivec2 c = ivec2(corner & 1, corner >> 1);
-        vec2 offset = (g0 + vec2(c) - g) * t.spacing;
-        above = max(above, terrainSample(t, i.x + c.x, i.y + c.y) - (height + dot(slope, offset)));
-    }
-    return above;
-}
-
-// The samples the index range [lo, hi] maps to through the mirror, as one
-// conservative range in [0, n). A range shorter than n crosses at most one
-// mirror edge; the end of an even period half maps to n - 1, of an odd one
-// to 0.
-ivec2 terrainMirrorRange(int lo, int hi, int n) {
-    if (hi - lo + 1 >= n) {
-        return ivec2(0, n - 1);
-    }
-    int a = terrainMirror(lo, n);
-    int b = terrainMirror(hi, n);
-    ivec2 range = ivec2(min(a, b), max(a, b));
-    int half0 = terrainFloorDiv(lo, n);
-    if (half0 != terrainFloorDiv(hi, n)) {
-        int edge = (half0 & 1) == 0 ? n - 1 : 0;
-        range = ivec2(min(range.x, edge), max(range.y, edge));
-    }
-    return range;
-}
-
-// Lowest and highest terrain over the world rectangle [lo, hi] (x, z),
-// including detail displacement, from the min/max pyramid.
-vec2 terrainHeightBounds(Terrain t, vec2 lo, vec2 hi) {
-    vec2 o = terrainSampleOrigin(t);
-    ivec2 first = ivec2(floor((lo - o) / t.spacing));
-    ivec2 last = ivec2(ceil((hi - o) / t.spacing));
-    ivec2 rx = terrainMirrorRange(first.x, last.x, int(t.width));
-    ivec2 rz = terrainMirrorRange(first.y, last.y, int(t.height));
-    // The level whose texels (2^level samples) cover the range in at most
-    // 2x2 of them.
-    int extent = max(rx.y - rx.x, rz.y - rz.x) + 1;
-    uint level = clamp(uint(findMSB(extent - 1) + 1), 1u, t.pyramidLevels);
-    uint levelWidth = (t.width + (1u << level) - 1u) >> level;
-    uvec2 a = uvec2(rx.x, rz.x) >> level;
-    uvec2 b = uvec2(rx.y, rz.y) >> level;
-    uint low = 0xFFFFu;
-    uint high = 0u;
-    for (uint z = a.y; z <= b.y; ++z) {
-        for (uint x = a.x; x <= b.x; ++x) {
-            uint v = t.pyramid.minMax[t.pyramidOffsets[level] + z * levelWidth + x];
-            low = min(low, v & 0xFFFFu);
-            high = max(high, v >> 16);
-        }
-    }
-    return t.minHeight + t.heightScale * vec2(float(low), float(high)) +
-           vec2(-kTerrainDetailAmplitude, kTerrainDetailAmplitude);
-}
-
 // ---------------------------------------------------------------- Shadows
 
 // Highest terrain (m) over pyramid level >= 1 texel c, which bounds the
@@ -174,8 +76,8 @@ float terrainCellMiddle(SceneBuffer scene, uint level, uvec2 c) {
     return t.minHeight + t.heightScale * 0.5 * (float(v >> 16) + float(v & 0xffffu));
 }
 
-// The path tracers' rays are straight over a round planet, as the raster
-// path shows it (displayedPosition); the heightfield is stored flat. Over the
+// The path tracers' rays are straight over a round planet, as the
+// picture shows it (displayedPosition); the heightfield is stored flat. Over the
 // flat map such a ray bends up by terrainRayLift(t) = k t^2: it clears the
 // ground past the horizon instead of skimming it for hundreds of kilometres.
 float terrainRayBend(SceneBuffer scene, vec3 direction) {
@@ -453,15 +355,6 @@ float terrainShadowVisibility(SceneBuffer scene, vec3 p) {
 
 bool terrainOccludes(SceneBuffer scene, vec3 origin, vec3 direction, float maxDistance) {
     return terrainRayDistance(scene, origin, direction, maxDistance) >= 0.0;
-}
-
-// 0 until the last kTerrainMorphZone of the level's span (from the previous
-// level's range to its own), then up to 1 at its range.
-float terrainMorph(Terrain t, uint level, float distanceToCamera) {
-    float end = terrainLodRange(t, level);
-    float start = level == 0u ? 0.0 : 0.5 * end;
-    float morphStart = mix(start, end, 1.0 - kTerrainMorphZone);
-    return clamp((distanceToCamera - morphStart) / (end - morphStart), 0.0, 1.0);
 }
 
 #endif

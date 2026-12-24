@@ -1,5 +1,5 @@
 // The path tracer: one path per call, with next-event estimation to the sun,
-// the sky's lookups and the raster path's materials. Shared by the reference
+// the sky's lookups and the materials of surface.glsl. Shared by the reference
 // (reference.comp) and the real-time renderer (path_trace.frag).
 //
 // The including shader defines PATH_MODE and PATH_FRAME (the random
@@ -11,7 +11,6 @@
 
 #ifdef SURFACE_FRAGMENT
 #include "radiance_cache.glsl"
-#include "moving.glsl"
 #include "stand_place.glsl"
 #endif
 
@@ -564,7 +563,7 @@ const float kDiffuseSpread = 0.25;
 #endif
 
 vec3 madeNormal = vec3(0.0, 1.0, 0.0);
-// The hit's material as the raster path evaluates it.
+// The hit's material.
 Surface hitSurface(RayHit hit, vec3 direction) {
     surfaceIn.relativePosition = hit.position - pc.scene.cameraPosition;
     surfaceIn.worldPosition = hit.position;
@@ -600,9 +599,6 @@ Surface hitSurface(RayHit hit, vec3 direction) {
 #endif
     surfaceIn.tangent = hit.tangent;
     surfaceIn.tint = hit.tint;
-    surfaceIn.height = hit.height;
-    surfaceIn.streamFade = 1.0;
-    surfaceIn.crownVisibility = 1.0;
     bool madeFar = hit.terrain && pc.scene.terrain.enabled == kMadeTerrain;
 #ifdef SURFACE_FRAGMENT
     vec3 made = hit.tint;
@@ -642,7 +638,7 @@ Surface hitSurface(RayHit hit, vec3 direction) {
 #endif
             ground.perceptualRoughness = 0.95;
         } else {
-            ground = pc.scene.terrain.enabled != 0u ? terrainSurface(normal) : proceduralTerrain(normal);
+            ground = proceduralTerrain(normal);
         }
         return ground;
     }
@@ -650,13 +646,10 @@ Surface hitSurface(RayHit hit, vec3 direction) {
     Surface s = materialSurface(material, hit.normal);
     s.baseColor = mix(s.baseColor, hit.soil.rgb, hit.soil.a);
     s.perceptualRoughness = mix(s.perceptualRoughness, 0.95, hit.soil.a);
-    if (material.diffuseTransmission > 0.0) {
-        s.perceptualRoughness = max(s.perceptualRoughness, pc.scene.foliageRoughnessFloor);
-    }
     return s;
 }
 
-// What mesh.frag writes to the diffuse albedo guide: the reflected share.
+// For the denoiser's guide: the reflected share.
 vec3 diffuseAlbedo(RayHit hit, Surface s) {
     vec3 albedo = s.baseColor * (1.0 - s.metallic);
     if (!hit.terrain) {
@@ -674,10 +667,8 @@ struct Lobes {
     bool specular;
 };
 
-// The raster path's BSDF (lighting.glsl, mesh.frag): Lambert front, KHR
-// diffuse transmission back, GGX specular with energy compensation; the
-// raster's occlusion approximations (material AO, micro, crown, plant base)
-// are left out: the path tracer sees the geometry they stand for.
+// The BSDF: Lambert front, KHR diffuse transmission back, GGX specular with energy compensation.
+// Occlusion pictures are left out: the rays see the geometry they stand for.
 Lobes hitLobes(RayHit hit, Surface s) {
     Lobes l;
     float f = 0.0;
@@ -780,14 +771,14 @@ float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
 }
 
 // Sun irradiance at `world` relative to the sun's illuminance: atmosphere
-// transmittance and cloud shadow, as the raster path's sunAtSurface.
+// transmittance and cloud shadow.
 vec3 sunAt(vec3 world) {
     vec3 p = atmospherePosition(world);
     float height = length(p);
     return transmittanceToSun(height, dot(p / height, pc.scene.sunDirection)) * cloudShadow(world);
 }
 
-// The sky along a ray that leaves the scene, as the raster ambient reads it:
+// The sky along a ray that leaves the scene:
 // the sky-view LUT behind the sky capture's clouds. No sun disk (sampled by
 // next-event estimation only).
 vec3 skyAlong(vec3 origin, vec3 direction) {
@@ -894,7 +885,7 @@ Tuft tuft;
 void findTuft(RayHit hit) {
     LandLook land = pc.scene.radiance.land;
     tuft.share = 0.0;
-    if (seenBit == 0u || hit.instance != kPatchInstance || hit.part == 0u || land.leafPixels <= 0.0) {
+    if (seenBit == 0u || hit.instance != kStandInstance || hit.part == 0u || land.leafPixels <= 0.0) {
         return;
     }
     Stands kinds = Stands(land.kinds);
@@ -944,7 +935,7 @@ vec3 sunReflected(RayHit hit, PathSurface p, vec2 u, bool coarse, uint mask, out
         return colour * farShine(tuft.far.upward, through, p.V, L) / kPi * sun * open_ * sunRayVisibility(hit.position + L * (gone + 0.004), L, coarse, mask);
     }
 #endif
-    // The lit side is the geometric normal's (mesh.frag's rule): a
+    // The lit side is the geometric normal's : a
     // thin surface's Lambert lobes take |N.L| where the shading
     // normal disagrees, GGX only where both face the sun.
     float NgoL = dot(hit.geometricNormal, L);
@@ -999,23 +990,6 @@ bool pathGoesOn(PathSurface p, vec2 pick, vec2 u, inout vec3 direction, inout ve
     }
     return true;
 }
-
-#ifdef SURFACE_FRAGMENT
-// From a place on a piece of a plant that moves in the wind to the same place on
-// the plant as bounced light meets it, whole (moving_pose.comp). Without, light
-// left a branch from inside its other self.
-vec3 toWholePlant(RayHit hit) {
-    uint index = hit.instance - kPlacedBase;
-    PlacedInstance placed = pc.scene.placedInstances.placed[index];
-    MovingBuffer moving = pc.scene.moving;
-    MovingPlant plant = moving.plants.plants[pc.scene.prototypes.prototypes[placed.prototype].plant - 1u];
-    PlantWind wind = plantWind(moving, pc.scene.wind, placed, index, pc.scene.cameraPosition);
-    vec3 there = applyRigid(partPose(moving, wind, plant, hit.part), hit.objectPosition);
-    wind.detail = 0.0;
-    vec3 whole = applyRigid(partPose(moving, wind, plant, plant.stem), hit.objectPosition);
-    return rotateByQuaternion(placedRotation(placed), (whole - there) * placedScale(placed));
-}
-#endif
 
 #ifdef SURFACE_FRAGMENT
 // What all further bounces come to at a surface, where that is known: with
@@ -1192,9 +1166,6 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             direction = cosineDirection(hit.geometricNormal, random2(pixel, r + 3u));
         }
 #ifdef SURFACE_FRAGMENT
-        if (hit.part != 0u && hit.instance >= kPlacedBase) {
-            origin += toWholePlant(hit);
-        }
         pathCone.width += pathCone.spread * hit.t;
         pathCone.spread = max(pathCone.spread, kDiffuseSpread * min(4.0 * l.a, 1.0));
 #endif

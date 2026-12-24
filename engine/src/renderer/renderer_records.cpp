@@ -17,10 +17,10 @@
 namespace meridian {
 namespace {
 
-constexpr std::array<const char *, 5> kKinds{"hand", "placed", "part", "tile", "stand"};
+constexpr std::array<const char *, 3> kKinds{"hand", "tile", "stand"};
 
 size_t kindOf(uint32_t index) {
-  return index >= kStandBase ? 4 : index >= kLandBase ? 3 : index >= kMovingBase ? 2 : index >= kPlacedBase ? 1 : 0;
+  return index >= kStandBase ? 2 : index >= kLandBase ? 1 : 0;
 }
 
 uint64_t mixed(uint64_t hash, std::string_view text) {
@@ -77,7 +77,7 @@ void SceneRecords::write(Renderer::Impl &r, VkFence drawn) {
     const size_t kind = kindOf(index);
     char text[384];
     int at = 0;
-    if (kind == 3) {
+    if (kind == 1) { // a tile
       const auto tile = tiles.find(index - kLandBase);
       const LandTileName name = tile != tiles.end() ? tile->second : LandTileName{};
       at = std::snprintf(text, sizeof(text), "tile cell %.9g net %016llx", static_cast<double>(name.cell), static_cast<unsigned long long>(name.net));

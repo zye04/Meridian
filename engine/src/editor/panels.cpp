@@ -128,16 +128,7 @@ void StatsPanel::draw(const Renderer &renderer) {
   ImGui::PlotLines("##frames", values, static_cast<int>(count_), 0, overlay, 0.0f,
                    std::max(16.7f, worst * 1.1f), ImVec2(-1.0f, 54.0f));
 
-  ImGui::Text("Render %ux%u   instances %u   clusters %u   triangles %u   terrain nodes %u",
-              renderer.renderWidth(), renderer.renderHeight(), renderer.drawnInstanceCount(),
-              renderer.drawnClusterCount(), renderer.drawnTriangleCount(),
-              renderer.drawnTerrainNodeCount());
-  ImGui::Text("Voxel trees %u   bricks %u   far cells %u", renderer.drawnVoxelTreeCount(),
-              renderer.drawnVoxelBrickCount(), renderer.drawnFarCellCount());
-  if (const uint32_t dropped = renderer.droppedCullEntryCount()) {
-    ImGui::TextColored({1.0f, 0.45f, 0.4f, 1.0f},
-                       "%u entries dropped by full cull lists: the image is incomplete", dropped);
-  }
+  ImGui::Text("Render %ux%u", renderer.renderWidth(), renderer.renderHeight());
   if (const uint32_t errors = renderer.validationErrorCount()) {
     ImGui::TextColored({1.0f, 0.45f, 0.4f, 1.0f}, "%u Vulkan validation errors", errors);
   }
@@ -206,77 +197,12 @@ void DebugPanel::draw(Renderer &renderer) {
   if (std::isfinite(p.distance)) {
     ImGui::Text("Distance %.2f m", p.distance);
   }
-  if (p.kind == PickKind::Triangles || p.kind == PickKind::Voxels) {
-    ImGui::Text("Instance %u%s", p.instance, p.placed ? " (placed)" : "");
-  }
-  if (p.mesh) {
-    ImGui::Text("Mesh %u  %s", *p.mesh, p.meshName.c_str());
-  }
   if (p.material) {
     ImGui::Text("Material %u  %s", *p.material, p.materialName.c_str());
   }
-  if (p.cluster) {
-    ImGui::Text("Cluster %u%s", *p.cluster,
-                p.lodLevel ? (" at LOD level " + std::to_string(*p.lodLevel)).c_str() : "");
-  }
-  if (p.farCell) {
-    ImGui::Text("Far cell %u", *p.farCell);
-  }
-  if (p.voxelEdge > 0.0f) {
-    ImGui::Text("Voxel edge %.3f m", p.voxelEdge);
-  }
-  if (p.texelsPerMeter > 0.0f) {
-    ImGui::Text("Texels/m %.0f  stretch %.2f", p.texelsPerMeter, p.stretch);
-  }
   rgb("base colour", p.baseColor);
-  if (p.lit) {
-    rgb("sun diffuse", p.sunDiffuse);
-    rgb("sun specular", p.sunSpecular);
-    rgb("ambient diffuse", p.ambientDiffuse);
-    rgb("ambient specular", p.ambientSpecular);
-  }
   rgb("HDR (cd/m2)", p.hdr);
   ImGui::Text("EV %+.2f (exposure %.3g)", p.ev, p.exposure);
-
-  const DebugFilter filter = renderer.debugFilter();
-  const auto apply = [&](DebugFilterMode mode, bool material, uint32_t target) {
-    if (run_) {
-      run_(mode == DebugFilterMode::None
-               ? std::string("filter clear")
-               : std::string("filter ") + (mode == DebugFilterMode::Solo ? "solo " : "hide ") +
-                     (material ? "material " : "instance ") + std::to_string(target));
-    } else {
-      renderer.setDebugFilter({mode, material, target});
-    }
-  };
-  const bool instanceKind = p.kind == PickKind::Triangles || p.kind == PickKind::Voxels;
-  ImGui::BeginDisabled(!instanceKind);
-  if (ImGui::Button("Solo instance")) {
-    apply(DebugFilterMode::Solo, false, p.instance);
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Hide instance")) {
-    apply(DebugFilterMode::Hide, false, p.instance);
-  }
-  ImGui::EndDisabled();
-  ImGui::BeginDisabled(!p.material);
-  if (ImGui::Button("Solo material")) {
-    apply(DebugFilterMode::Solo, true, p.material.value_or(0));
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Hide material")) {
-    apply(DebugFilterMode::Hide, true, p.material.value_or(0));
-  }
-  ImGui::EndDisabled();
-  ImGui::BeginDisabled(filter.mode == DebugFilterMode::None);
-  if (ImGui::Button("Clear filter")) {
-    apply(DebugFilterMode::None, false, 0);
-  }
-  ImGui::EndDisabled();
-  ImGui::SameLine();
-  if (ImGui::Button("Deselect")) {
-    selection_.reset();
-  }
 }
 
 } // namespace meridian::editor

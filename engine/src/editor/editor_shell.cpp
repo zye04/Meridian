@@ -114,7 +114,6 @@ void EditorShell::selected(const std::optional<PixelPick> &pick, uint32_t x, uin
   if (pick) {
     console_->log(std::string("selected ") + pickKindName(pick->kind) + " at " +
                   std::to_string(x) + "," + std::to_string(y) +
-                  (pick->meshName.empty() ? "" : " mesh " + pick->meshName) +
                   (pick->materialName.empty() ? "" : " material " + pick->materialName));
   }
 }
@@ -149,11 +148,6 @@ void EditorShell::viewMenu(app::App &app) {
     if (ImGui::MenuItem(debugViewName(view), nullptr, app.renderer.debugView() == view)) {
       run(std::string("debug-view ") + debugViewName(view));
     }
-  }
-  ImGui::Separator();
-  if (ImGui::MenuItem("Clear solo/hide", nullptr, false,
-                      app.renderer.debugFilter().mode != DebugFilterMode::None)) {
-    run("filter clear");
   }
 }
 
@@ -210,8 +204,7 @@ void EditorShell::statusBar(app::App &app) {
               camera.position.z, camera.yaw, camera.pitch);
   ImGui::SameLine(0.0f, 30.0f);
   if (const auto &pick = debug_.selection()) {
-    ImGui::Text("selected: %s %s", pickKindName(pick->kind),
-                pick->meshName.empty() ? pick->materialName.c_str() : pick->meshName.c_str());
+    ImGui::Text("selected: %s %s", pickKindName(pick->kind), pick->materialName.c_str());
     ImGui::SameLine(0.0f, 30.0f);
   }
   ImGui::TextDisabled("%zu live edit(s)%s   right mouse: fly   left click: select   F1: game",

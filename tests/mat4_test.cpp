@@ -68,7 +68,6 @@ TEST_CASE("perspective flips Y for Vulkan") {
 
 namespace {
 
-// The same sphere test cull.comp runs.
 bool sphereVisible(const float planes[6][4], Vec3 center, float radius) {
   for (int i = 0; i < 6; ++i) {
     if (planes[i][0] * center.x + planes[i][1] * center.y +

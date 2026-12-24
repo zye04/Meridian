@@ -277,14 +277,9 @@ TEST_CASE("settings: every RendererSettings field is registered") {
   }
 
   const std::set<std::string> notMigrated = {
-      "parallax",         "parallaxDepth",       "parallaxSelfShadow", "terrainDetail",
-      "sward",            "swardCanopy",         "microShadows",       "microShadowStrength",
-      "contactShadows",   "contactLength",       "bloom",              "cloudOutline",
-      "cloudFootprint",   "cloudCirrusBreakup",  "cloudFlatBase",      "cloudCirrusVeil",
-      "cloudSunMarch",    "cloudForwardDiffuse", "cloudCells",         "cloudShadowStrength",
-      "aerialDistanceScale", "cutoutMipBias",    "giCanopyClumping",   "forestPatches",
-      "stableTaa",        "shadeLight",          "farMatte",           "groundCanopy",
-      "exposureShade",    "grass"};
+      "bloom",         "cloudOutline",        "cloudFootprint", "cloudCirrusBreakup",  "cloudFlatBase",       "cloudCirrusVeil",
+      "cloudSunMarch", "cloudForwardDiffuse", "cloudCells",     "cloudShadowStrength", "aerialDistanceScale", "stableTaa",
+      "exposureShade"};
   std::set<std::string> unregistered;
   for (const auto &[name, address] : members(s.effects)) {
     if (!registered.contains(address)) {
@@ -304,18 +299,16 @@ TEST_CASE("settings: the renderer's entries are sane") {
   // The registry's defaults are the struct's, and resolve keeps them.
   CHECK(s == meridian::RendererSettings{});
   // Old spellings reach the same entries.
-  CHECK(r.findLegacyFlag("--cascade-blend") == r.find("shadows.cascade-blend"));
-  CHECK(r.findLegacyEffect("voxel-brick-hiz") == r.find("voxels.brick-hiz"));
-  // The old flag's range: 0 would make the blend's smoothstep degenerate.
-  CHECK_THROWS_AS(stack.putText(Layer::CommandLine, "shadows.cascade-blend", "0", "test"),
+  CHECK(r.findLegacyEffect("cloud-base-light") == r.find("sky.cloud-base-light"));
+  CHECK_THROWS_AS(stack.putText(Layer::CommandLine, "path-tracing.bounces", "0", "test"),
                   std::invalid_argument);
-  stack.putText(Layer::CommandLine, "lighting.sky-reflection", "filtered-horizon", "test");
+  stack.putText(Layer::CommandLine, "path-tracing.bounces", "3", "test");
   stack.resolve();
-  CHECK(s.skyReflection == meridian::Renderer::SkyReflection::FilteredHorizon);
+  CHECK(s.pathBounces == 3);
   // Every listing writes.
-  CHECK(listJson(stack).find("\"key\": \"forest.patches\"") != std::string::npos);
-  CHECK(listMarkdown(stack).find("`geometry.visibility-buffer`") != std::string::npos);
-  CHECK(listText(stack).find("lighting.sky-reflection = filtered-horizon") != std::string::npos);
+  CHECK(listJson(stack).find("\"key\": \"land.on\"") != std::string::npos);
+  CHECK(listMarkdown(stack).find("`land.on`") != std::string::npos);
+  CHECK(listText(stack).find("path-tracing.bounces = 3") != std::string::npos);
 }
 
 TEST_CASE("commands: set, get, reset and list over the live layer") {

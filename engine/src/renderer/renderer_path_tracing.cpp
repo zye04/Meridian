@@ -1,6 +1,5 @@
-// The real-time path tracer: path_trace.frag in place of the raster scene
-// passes. It writes the same attachments and depth, so everything after the
-// scene (clouds, the upscaler, exposure, debug views) is shared.
+// The path tracer: what the camera sees and the light on it. It writes the scene's attachments and
+// depth, which everything after it (clouds, the upscaler, exposure, debug views) reads.
 #include "pipeline_registry.h"
 #include "renderer_impl.h"
 #include "vulkan_util.h"
@@ -12,56 +11,28 @@
 
 namespace meridian {
 
-void Renderer::setPathTracing(bool on) {
-  Impl &r = *impl_;
-  if (on == r.pathTracing) {
-    return;
+void Renderer::Impl::createPathTracer() {
+  pathPipeline = createPathPipeline(micromaps ? "path_trace_maps.frag" : "path_trace.frag");
+  pathFirstPipeline = createPathPipeline(micromaps ? "path_trace_first_maps.frag" : "path_trace_first.frag");
+  if (rayPrograms) {
+    createRayProgram();
   }
-  if (on && !r.rayTracing) {
-    if (!r.pathTracingRefused) {
-      std::printf("path tracing needs --ray-tracing on at launch\n");
-    }
-    r.pathTracingRefused = true;
-    return;
-  }
-  check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");
-  if (on && !r.pathPipeline) {
-    r.pathPipeline = r.createPathPipeline(r.micromaps ? "path_trace_maps.frag" : "path_trace.frag");
-    r.pathFirstPipeline = r.createPathPipeline(r.micromaps ? "path_trace_first_maps.frag" : "path_trace_first.frag");
-    if (r.rayPrograms) {
-      r.createRayProgram();
-    }
-  }
-  AaSettings aa = r.aaSettings;
-  if (on) {
-    r.rasterAa = aa;
-    aa.rayReconstruction = true;
-    aa.preset = 0; // a Super Resolution preset means nothing to it
-  } else {
-    aa = r.rasterAa;
-  }
-  r.pathTracing = on;
-  setAntiAliasing(aa);
-  if (on && !r.aaSettings.rayReconstruction) {
+  if (!aaSettings.rayReconstruction) {
     std::printf("path tracing without DLSS Ray Reconstruction: the image stays noisy\n");
   }
-  // The raster path's shadow maps, probes and culling history stood still
-  // meanwhile, and the two renderers' exposures differ.
-  cut();
 }
 
 VkPipeline Renderer::Impl::createPathPipeline(const char *shader) {
-  // Attachment 2, the transparency mask, and 6, the raster sun light, keep
-  // their clear values.
+  // Attachment 2, the transparency mask, keeps its clear value.
   const VkFormat formats[] = {kHdrFormat,    kMotionFormat, kTransparencyMaskFormat,
                               kAlbedoFormat, kAlbedoFormat, kNormalRoughnessFormat,
-                              kSunLightFormat, kDebugIdFormat};
+                              kDebugIdFormat};
   return createGraphicsPipeline(device.device, {.vertexShader = "path_trace.vert",
                                                 .fragmentShader = shader,
                                                 .layout = sceneLayout,
                                                 .colorFormats = formats,
                                                 .depthFormat = kDepthFormat,
-                                                .colorWriteMaskBits = 0xBBu});
+                                                .colorWriteMaskBits = 0x7Bu});
 }
 
 GpuRadianceCache Renderer::Impl::radianceCacheNow() {
@@ -182,10 +153,10 @@ void Renderer::Impl::drawPathTraced(VkCommandBuffer cmd, const VkRenderingInfo &
     traceFirstSurfaces(cmd, sceneRendering, push);
     return;
   }
-  VkRenderingAttachmentInfo attachments[8];
-  std::copy_n(sceneRendering.pColorAttachments, 7, attachments);
-  attachments[7] = attachments[0];
-  attachments[7].imageView = debugId.view; // null unless a debug view is on
+  VkRenderingAttachmentInfo attachments[7];
+  std::copy_n(sceneRendering.pColorAttachments, 6, attachments);
+  attachments[6] = attachments[0];
+  attachments[6].imageView = debugId.view; // null unless a debug view is on
   VkRenderingInfo rendering = sceneRendering;
   rendering.colorAttachmentCount = static_cast<uint32_t>(std::size(attachments));
   rendering.pColorAttachments = attachments;
@@ -258,7 +229,7 @@ void Renderer::Impl::createRayProgram() {
   check(vmaFlushAllocation(allocator, p.table.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
 
   const VkFormat formats[] = {kHdrFormat,    kMotionFormat, kTransparencyMaskFormat, kAlbedoFormat,
-                              kAlbedoFormat, kNormalRoughnessFormat, kSunLightFormat, kDebugIdFormat};
+                              kAlbedoFormat, kNormalRoughnessFormat, kDebugIdFormat};
   p.depth = createGraphicsPipeline(dev, {.vertexShader = "path_trace.vert", .fragmentShader = "path_depth.frag", .layout = sceneLayout, .colorFormats = formats, .depthFormat = kDepthFormat, .colorWriteMaskBits = 0});
 }
 
@@ -316,11 +287,11 @@ void Renderer::Impl::traceFirstSurfaces(VkCommandBuffer cmd, const VkRenderingIn
                           VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT});
   }
 
-  // Depth, and the two attachments the paths leave at their clear values.
-  VkRenderingAttachmentInfo attachments[8];
-  std::copy_n(sceneRendering.pColorAttachments, 7, attachments);
-  attachments[7] = attachments[0];
-  for (const int written : {0, 1, 3, 4, 5, 7}) {
+  // Depth, and the attachment the paths leave at its clear value.
+  VkRenderingAttachmentInfo attachments[7];
+  std::copy_n(sceneRendering.pColorAttachments, 6, attachments);
+  attachments[6] = attachments[0];
+  for (const int written : {0, 1, 3, 4, 5, 6}) {
     attachments[written].imageView = VK_NULL_HANDLE;
   }
   VkRenderingInfo rendering = sceneRendering;

@@ -13,10 +13,7 @@ namespace meridian {
 
 namespace {
 
-constexpr const char *kViewNames[] = {"none",     "base-color", "lod",      "stretch",
-                                       "sun",      "ambient",    "specular", "luminance",
-                                       "normal",   "roughness",  "motion",   "depth",
-                                       "cascades", "wind"};
+constexpr const char *kViewNames[] = {"none", "base-color", "luminance", "normal", "roughness", "motion", "depth", "wind"};
 static_assert(std::size(kViewNames) == size_t(DebugView::Count));
 
 constexpr VkImageUsageFlags kDebugTargetUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
@@ -25,61 +22,20 @@ constexpr VkImageUsageFlags kDebugTargetUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_
 
 // Must match Push in debug_view.frag.
 struct DebugViewPush {
-  VkDeviceAddress clusterLevels = 0;
-  VkDeviceAddress debugLight = 0;
   uint32_t view = 0;
-  float cascadeBlend = 0.0f;
+  uint32_t spare = 0;
   uint32_t renderSize[2] = {};
   uint32_t targetSize[2] = {};
-  float cascadeRadii[kShadowCascades] = {}; // 0: not used
   VkDeviceAddress scene = 0;
 };
-static_assert(offsetof(DebugViewPush, scene) == 40 + 4 * kShadowCascades);
+static_assert(offsetof(DebugViewPush, scene) == 24);
 
 // The luminance view's colour per EV from -5 to +5 (sRGB); must match
 // kEvColors in debug_view.frag.
 constexpr uint32_t kEvColors[] = {0x2a0050, 0x3a20b0, 0x2060e0, 0x20a8c8, 0x30a040, 0x808080,
                                   0xc8c830, 0xf0d000, 0xf08800, 0xe02010, 0xffffff};
-constexpr uint32_t kDebugLightBytes = 32; // two uvec4 per render pixel
-
-// debug_view.frag's hsv, then the sRGB encoding the swapchain applies.
-std::string srgbHex(float h, float s, float v) {
-  char text[8];
-  uint8_t rgb[3];
-  for (int c = 0; c < 3; ++c) {
-    const float offset = c == 0 ? 0.0f : c == 1 ? 2.0f / 3.0f : 1.0f / 3.0f;
-    float f = h + offset;
-    f -= std::floor(f);
-    const float k = std::clamp(std::abs(f * 6.0f - 3.0f) - 1.0f, 0.0f, 1.0f);
-    const float linear = v * (1.0f + (k - 1.0f) * s);
-    const float encoded = linear <= 0.0031308f ? linear * 12.92f
-                                               : 1.055f * std::pow(linear, 1.0f / 2.4f) - 0.055f;
-    rgb[c] = uint8_t(std::lround(std::clamp(encoded, 0.0f, 1.0f) * 255.0f));
-  }
-  std::snprintf(text, sizeof(text), "#%02x%02x%02x", rgb[0], rgb[1], rgb[2]);
-  return text;
-}
 
 } // namespace
-
-std::string lodViewLegend() {
-  std::string text = "lod view: kind + DAG level (0 = full detail) -> sRGB at full brightness;\n"
-                     "each cluster is drawn at 0.7-1.0 of it (a per-cluster hash), so borders show\n";
-  for (int level = 0; level < 8; ++level) {
-    text += "triangles level " + std::to_string(level) + (level == 7 ? "+" : "") + ": " +
-            srgbHex(0.33f * (1.0f - level / 7.0f), 0.85f, 1.0f) + "\n";
-  }
-  for (int level = 0; level < 8; ++level) {
-    text += "voxels level " + std::to_string(level) + (level == 7 ? "+" : "") + ": " +
-            srgbHex(0.62f + 0.18f * level / 7.0f, 0.8f, 1.0f) + "\n";
-  }
-  for (int level = 0; level < 4; ++level) {
-    text += "far cell level " + std::to_string(level) + ": " +
-            srgbHex(0.5f, 0.8f, 0.6f + 0.1f * level) + "\n";
-  }
-  text += "terrain: " + srgbHex(0.0f, 0.0f, 0.25f) + "\nsky: #000000\n";
-  return text;
-}
 
 std::string luminanceViewLegend() {
   std::string text = "luminance view: EV relative to 18% grey after exposure, rounded -> sRGB\n";
@@ -90,14 +46,6 @@ std::string luminanceViewLegend() {
     text += line;
   }
   return text;
-}
-
-uint32_t encodeDebugFilter(const DebugFilter &filter) {
-  if (filter.mode == DebugFilterMode::None) {
-    return 0;
-  }
-  return uint32_t(filter.mode) << 30 | (filter.material ? 1u << 29 : 0u) |
-         (filter.target & ((1u << 29) - 1));
 }
 
 const char *debugViewName(DebugView view) {
@@ -117,8 +65,6 @@ const char *pickKindName(PickKind kind) {
   switch (kind) {
   case PickKind::Sky: return "sky";
   case PickKind::Triangles: return "triangles";
-  case PickKind::Voxels: return "voxels";
-  case PickKind::FarCell: return "far cell";
   case PickKind::Terrain: return "terrain";
   }
   return "?";
@@ -126,9 +72,7 @@ const char *pickKindName(PickKind kind) {
 
 void Renderer::Impl::updateDebugTargets() {
   const bool want = debugTargetsWanted();
-  const VkDeviceSize levelBytes = std::max<VkDeviceSize>(4, (clusterLevels.size() + 3) / 4 * 4);
-  if (want == (debugId.image != VK_NULL_HANDLE) &&
-      (!want || debugClusterLevels.size == levelBytes)) {
+  if (want == (debugId.image != VK_NULL_HANDLE)) {
     return;
   }
   VkDevice dev = device.device;
@@ -137,7 +81,6 @@ void Renderer::Impl::updateDebugTargets() {
   if (!want) {
     return;
   }
-  switchScenePipelines(true);
   debugId = createRenderImage(kDebugIdFormat, kDebugTargetUsage, VK_IMAGE_ASPECT_COLOR_BIT);
   if (diffuseAlbedo.image == VK_NULL_HANDLE) {
     debugAlbedo = createRenderImage(kAlbedoFormat, kDebugTargetUsage, VK_IMAGE_ASPECT_COLOR_BIT);
@@ -146,18 +89,6 @@ void Renderer::Impl::updateDebugTargets() {
     debugNormal =
         createRenderImage(kNormalRoughnessFormat, kDebugTargetUsage, VK_IMAGE_ASPECT_COLOR_BIT);
   }
-  debugLight = createBuffer(VkDeviceSize{renderExtent.width} * renderExtent.height * kDebugLightBytes,
-                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT |
-                                VK_BUFFER_USAGE_TRANSFER_DST_BIT | VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
-                            0);
-  debugClusterLevels = createBuffer(levelBytes, VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                                    VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
-                                        VMA_ALLOCATION_CREATE_MAPPED_BIT);
-  std::memset(debugClusterLevels.mapped, 0, levelBytes);
-  std::memcpy(debugClusterLevels.mapped, clusterLevels.data(), clusterLevels.size());
-  check(vmaFlushAllocation(allocator, debugClusterLevels.allocation, 0, VK_WHOLE_SIZE),
-        "vmaFlushAllocation");
 
   constexpr uint32_t kBindings = 5;
   VkDescriptorSetLayoutBinding bindings[kBindings]{};
@@ -226,7 +157,6 @@ void Renderer::Impl::updateDebugTargets() {
 
 void Renderer::Impl::destroyDebugTargets() {
   VkDevice dev = device.device;
-  switchScenePipelines(false);
   destroyPipeline(dev, debugPipeline);
   vkDestroyPipelineLayout(dev, debugLayout, nullptr);
   vkDestroyDescriptorPool(dev, debugPool, nullptr);
@@ -236,17 +166,6 @@ void Renderer::Impl::destroyDebugTargets() {
   debugPool = VK_NULL_HANDLE;
   debugSet = VK_NULL_HANDLE;
   debugSetLayout = VK_NULL_HANDLE;
-  if (debugClusterLevels.buffer != VK_NULL_HANDLE) {
-    destroyBuffer(debugClusterLevels);
-  }
-  debugClusterLevels = {};
-  if (debugLight.buffer != VK_NULL_HANDLE) {
-    destroyBuffer(debugLight);
-  }
-  debugLight = {};
-  destroyImage(debugAlbedo);
-  destroyImage(debugNormal);
-  destroyImage(debugId);
 }
 
 void Renderer::Impl::drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent2D extent) {
@@ -259,16 +178,12 @@ void Renderer::Impl::drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent
   vkCmdSetViewport(cmd, 0, 1, &viewport);
   vkCmdSetScissor(cmd, 0, 1, &scissor);
   DebugViewPush push;
-  push.clusterLevels = debugClusterLevels.address;
-  push.debugLight = debugLight.address;
   push.scene = scene;
   push.view = uint32_t(view);
   push.renderSize[0] = renderExtent.width;
   push.renderSize[1] = renderExtent.height;
   push.targetSize[0] = extent.width;
   push.targetSize[1] = extent.height;
-  push.cascadeBlend = cascadeBlend;
-  std::copy(debugCascadeRadii.begin(), debugCascadeRadii.end(), push.cascadeRadii);
   vkCmdPushConstants(cmd, debugLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
   vkCmdDraw(cmd, 3, 1, 0, 0);
 }
@@ -279,20 +194,9 @@ DebugView Renderer::debugView() const { return impl_->debugView; }
 
 void Renderer::keepDebugTargets(bool keep) { impl_->debugTargetsKept = keep; }
 
-void Renderer::setDebugFilter(const DebugFilter &filter) { impl_->debugFilter = filter; }
-
-DebugFilter Renderer::debugFilter() const { return impl_->debugFilter; }
-
 uint32_t Renderer::renderWidth() const { return impl_->renderExtent.width; }
 
 uint32_t Renderer::renderHeight() const { return impl_->renderExtent.height; }
-
-void Renderer::setMeshName(MeshId mesh, std::string name) {
-  if (impl_->meshNames.size() <= mesh.index) {
-    impl_->meshNames.resize(mesh.index + 1);
-  }
-  impl_->meshNames[mesh.index] = std::move(name);
-}
 
 void Renderer::setMaterialName(MaterialId material, std::string name) {
   if (impl_->materialNames.size() <= material.index) {
@@ -309,16 +213,13 @@ std::optional<PixelPick> Renderer::pick(uint32_t x, uint32_t y) {
   }
   check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");
   const Image &albedo = r.diffuseAlbedo.image != VK_NULL_HANDLE ? r.diffuseAlbedo : r.debugAlbedo;
-  // id 0, albedo 16, light split 32, HDR 64, exposure state 80.
+  // id 0, albedo 16, HDR 64, exposure state 80.
   Buffer readback = r.createBuffer(96, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
                                    VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT |
                                        VMA_ALLOCATION_CREATE_MAPPED_BIT);
   r.submitNow([&](VkCommandBuffer cmd) {
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_WRITE_BIT,
                   VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
-    const VkBufferCopy light{(VkDeviceSize{y} * r.renderExtent.width + x) * kDebugLightBytes, 32,
-                             kDebugLightBytes};
-    vkCmdCopyBuffer(cmd, r.debugLight.buffer, readback.buffer, 1, &light);
     const VkBufferCopy exposure{0, 80, sizeof(ExposureState)};
     vkCmdCopyBuffer(cmd, r.exposureBuffer.buffer, readback.buffer, 1, &exposure);
     const std::pair<VkImage, VkDeviceSize> images[] = {
@@ -350,12 +251,10 @@ std::optional<PixelPick> Renderer::pick(uint32_t x, uint32_t y) {
   const auto *bytes = static_cast<const uint8_t *>(readback.mapped);
   uint32_t id[4];
   uint8_t rgba[4];
-  uint32_t light[8];
   uint16_t hdrHalves[4];
   ExposureState exposure;
   std::memcpy(id, bytes, sizeof(id));
   std::memcpy(rgba, bytes + 16, sizeof(rgba));
-  std::memcpy(light, bytes + 32, sizeof(light));
   std::memcpy(hdrHalves, bytes + 64, sizeof(hdrHalves));
   std::memcpy(&exposure, bytes + 80, sizeof(exposure));
   r.destroyBuffer(readback);
@@ -365,7 +264,6 @@ std::optional<PixelPick> Renderer::pick(uint32_t x, uint32_t y) {
   pick.y = y;
   pick.kind = PickKind(id[0] >> 24);
   pick.instance = id[0] & 0xFFFFFFu;
-  pick.placed = pick.instance >= kPlacedBase;
   pick.distance = std::bit_cast<float>(id[2]);
   for (int c = 0; c < 3; ++c) {
     pick.baseColor[c] = rgba[c] / 255.0f;
@@ -373,39 +271,14 @@ std::optional<PixelPick> Renderer::pick(uint32_t x, uint32_t y) {
   // The frame shaded with the exposure its exposure pass then kept as previous.
   pick.exposure = exposure.previousExposure;
   const float toPhysical = pick.exposure > 0.0f ? 1.0f / pick.exposure : 0.0f;
-  float halves[16];
-  for (int i = 0; i < 7; ++i) {
-    halves[i * 2] = halfToFloat(uint16_t(light[1 + i] & 0xFFFFu));
-    halves[i * 2 + 1] = halfToFloat(uint16_t(light[1 + i] >> 16));
-  }
-  pick.lit = light[0] != 0;
   for (int c = 0; c < 3; ++c) {
-    pick.sunDiffuse[c] = halves[c] * toPhysical;
-    pick.sunSpecular[c] = halves[3 + c] * toPhysical;
-    pick.ambientDiffuse[c] = halves[6 + c] * toPhysical;
-    pick.ambientSpecular[c] = halves[9 + c] * toPhysical;
     pick.hdr[c] = halfToFloat(hdrHalves[c]) * toPhysical;
   }
-  pick.texelsPerMeter = std::abs(halves[12]);
-  pick.stretch = halves[13];
   const float exposedLuminance = (0.2126f * pick.hdr[0] + 0.7152f * pick.hdr[1] +
                                   0.0722f * pick.hdr[2]) * pick.exposure;
   pick.ev = std::log2(std::max(exposedLuminance, 1e-9f) / 0.18f);
-  if (pick.kind == PickKind::Triangles || pick.kind == PickKind::Voxels) {
-    pick.cluster = id[1];
-    if (id[1] < r.clusterLevels.size()) {
-      pick.lodLevel = r.clusterLevels[id[1]];
-      pick.mesh = r.clusterMeshes[id[1]];
-    }
-  } else if (pick.kind == PickKind::FarCell) {
-    pick.farCell = id[1] & 0x3FFFFFFFu;
-    pick.lodLevel = id[1] >> 30;
-  }
-  if (pick.mesh) {
-    pick.material = id[3] != ~0u ? id[3] : r.meshes[*pick.mesh].materialIndex;
-    if (*pick.mesh < r.meshNames.size()) {
-      pick.meshName = r.meshNames[*pick.mesh];
-    }
+  if (id[3] != ~0u) {
+    pick.material = id[3];
   }
   if (pick.material && *pick.material < r.materialNames.size()) {
     pick.materialName = r.materialNames[*pick.material];

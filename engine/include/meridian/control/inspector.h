@@ -19,7 +19,7 @@ struct InspectorResult {
   bool changed = false;
   // "Restart with these settings" was pressed.
   bool restart = false;
-  // Committed edits, as commands ("set shadows.cascade-blend=0.3"); a
+  // Committed edits, as commands ("set wind.strength=0.3"); a
   // slider commits when it is released.
   std::vector<std::string> commands;
 };

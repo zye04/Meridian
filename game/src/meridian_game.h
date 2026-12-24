@@ -1,6 +1,6 @@
 #pragma once
 
-// This game as the engine runs it (app/game.h): the Napf world, its look
+// This game as the engine runs it (app/game.h): a place, its look
 // (sun, haze, grade, effects) and its weather.
 
 #include "day_clock.h"
@@ -15,8 +15,6 @@
 
 struct MeridianOptions : meridian::app::GameOptions {
   WorldOptions world;
-  // --score-forest FILE: score the forest rule against canopy truth, exit.
-  std::optional<std::filesystem::path> scoreForestPath;
   std::optional<meridian::Vec3> sunDirection;
   // Unset: nearly full, across the sky from the sun.
   std::optional<meridian::Vec3> moonDirection;
@@ -25,7 +23,7 @@ struct MeridianOptions : meridian::app::GameOptions {
   // Grade file (see overlay.h) to load in any run; interactive runs also
   // load the default one.
   std::optional<std::filesystem::path> gradePath;
-  // Clean: Bruneton's very clean defaults (for A/B). Unset: clear.
+  // Clean: Bruneton's very clean defaults (for A/B). Unset: fair.
   std::optional<Haze> haze;
   std::optional<meridian::Bloom> bloom;
   // Horizontal field of view; unset = the grade file's, else 70.
@@ -34,9 +32,9 @@ struct MeridianOptions : meridian::app::GameOptions {
   std::string weather = "fair";
   // Blends from the start weather to overcast over this many game seconds.
   std::optional<float> weatherFront;
-  // Clouds grown ahead of time (Renderer::setGrownClouds): the game's skies, or
-  // some that lie everywhere whatever the weather.
-  std::optional<std::filesystem::path> skies;
+  // Clouds grown ahead of time (Renderer::setGrownClouds): which skies there are (content/skies.json
+  // unless another file is named), or some that lie everywhere whatever the weather.
+  std::filesystem::path skies;
   std::vector<std::filesystem::path> clouds;
   std::string wind; // parseWind; empty: the weather's own
   std::vector<meridian::WindSource> windSources;
@@ -44,15 +42,12 @@ struct MeridianOptions : meridian::app::GameOptions {
 
 class MeridianGame final : public meridian::app::Game {
 public:
-  std::unique_ptr<meridian::app::GameOptions> makeOptions() const override {
-    return std::make_unique<MeridianOptions>();
-  }
+  std::unique_ptr<meridian::app::GameOptions> makeOptions() const override;
   bool parseOption(meridian::app::Arguments &args, const meridian::control::Registry &registry,
                    meridian::app::GameOptions &options,
                    meridian::app::RunOptions &run) const override;
   std::string_view optionHelp() const override;
   std::span<const meridian::app::ViewOption> viewOptions() const override;
-  std::optional<int> runTool(const meridian::app::GameOptions &options) override;
 
   meridian::Camera load(meridian::app::App &app,
                         const meridian::app::GameOptions &options) override;

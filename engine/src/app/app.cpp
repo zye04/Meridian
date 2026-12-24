@@ -12,7 +12,6 @@
 #include <meridian/control/renderer_settings.h>
 #include <meridian/core/files.h>
 #include <meridian/core/log.h>
-#include <meridian/lighting/shadow_cascades.h>
 #include <meridian/post/upscaler_vk.h>
 #include <meridian/terrain/terrain.h>
 
@@ -89,32 +88,6 @@ std::optional<World::Walking> steerCamera(Camera &camera, const Window &window, 
   return std::nullopt;
 }
 
-// Applies a filter step to a pick (nothing to apply: off, with a message).
-void applyFilter(Renderer &renderer, int step, const std::optional<PixelPick> &pick) {
-  const FilterStep &f = kFilterSteps[step];
-  DebugFilter filter;
-  if (step != 0 && pick) {
-    if (f.material && pick->material) {
-      filter = {f.mode, true, *pick->material};
-    } else if (!f.material &&
-               (pick->kind == PickKind::Triangles || pick->kind == PickKind::Voxels)) {
-      filter = {f.mode, false, pick->instance};
-    }
-  }
-  renderer.setDebugFilter(filter);
-  if (step == 0) {
-    std::printf("Filter: off\n");
-  } else if (filter.mode == DebugFilterMode::None) {
-    std::printf("Filter: %s: no %s at the crosshair\n", f.name,
-                f.material ? "material" : "instance");
-  } else if (f.material) {
-    std::printf("Filter: %s %u (%s)\n", f.name, filter.target, pick->materialName.c_str());
-  } else {
-    std::printf("Filter: %s %u (%s)\n", f.name, filter.target, pick->meshName.c_str());
-  }
-  std::fflush(stdout);
-}
-
 // A run's (or a --capture-views view's) command-line settings.
 void putCommandLine(control::Stack &settings, const RunOptions &options) {
   settings.clear(control::Layer::CommandLine);
@@ -188,7 +161,6 @@ private:
   void swapShaders();
   void startView();
   void scriptMotion(const RunOptions &script, int framesLeft);
-  void startFilter(int step);
   void measureFrame(WallClock::time_point now, float frameMs);
   void handleInput(float deltaSeconds);
   void requestCaptures(int runFrame);
@@ -234,11 +206,6 @@ private:
   Vec3 scriptedEnd_;
   float scriptedYaw_ = 0.0f, scriptedPitch_ = 0.0f;
 
-  // The solo/hide step (kFilterSteps) and its pick, made after the draw
-  // that F8 (or --debug-filter) kept the id target for.
-  int filterStep_ = 0;
-  bool filterPickPending_ = false;
-  std::optional<PixelPick> filterPick_;
 
   int totalFrames_ = 0;
   bool benchmarkDone_ = false;
@@ -304,33 +271,11 @@ void Runner::swapShaders() {
 
 void Runner::load() {
   window.setCursorCaptured(interactive);
-  renderer.setOcclusionCulling(options.occlusion);
-  renderer.setShadowMode(options.shadows);
   settings.resolve();
-  renderer.setRayTracing(options.shadows == ShadowMode::Rt || options.referenceSamples > 0 ||
-                         options.rayTracing || launch_.rendererSettings.pathTracing);
-  renderer.setShadowRefresh(options.shadowRefresh);
-  renderer.setShadowScroll(options.shadowScroll);
-  renderer.setCascadeLadder(options.cascadeLadder);
-  renderer.setVoxelFarShadows(options.voxelFarShadows);
   renderer.setDebugView(options.debugView);
-  renderer.setGiMode(options.gi);
-  renderer.setGiFreshBudget(options.giFreshBudget);
   if (options.albedoCapturePath || options.guidesCapturePrefix || options.captureSurfaces) {
     renderer.enableAlbedoCapture();
   }
-  renderer.setVoxelLod(options.voxelLod);
-  renderer.setVoxelNear(options.voxelNear);
-  renderer.setVoxelCoverage(options.voxelCoverage);
-  renderer.setFoliageSpecularAa(options.foliageSpecularAa);
-  renderer.setCrownFill(options.crownFill);
-  renderer.setFoliageRoughnessFloor(options.foliageRoughnessFloor);
-  renderer.setVoxelSelfShadow(options.voxelSelfShadow);
-  renderer.setVoxelFine(options.voxelFine);
-  renderer.setVoxelLeafAmbient(options.voxelLeafAmbient);
-  renderer.setShadeLight(options.shadeLight);
-  renderer.setLeafLight(options.leafLight);
-  renderer.setLodErrorPixels(options.lodError);
   renderer.setCloudsEnabled(options.clouds);
   applySettings();
   launchSettings_ = launch_.rendererSettings;
@@ -417,30 +362,9 @@ void Runner::startView() {
   scriptedPitch_ = camera.pitch;
   scriptMotion(*run_, run_->frames);
   renderer.setDebugView(run_->debugView);
-  renderer.setFoliageRoughnessFloor(run_->foliageRoughnessFloor);
-  renderer.setFoliageSpecularAa(run_->foliageSpecularAa);
-  renderer.setVoxelSelfShadow(run_->voxelSelfShadow);
-  if (filterPickPending_) {
-    renderer.keepDebugTargets(false);
-  }
-  filterStep_ = 0;
-  filterPickPending_ = false;
-  filterPick_.reset();
-  renderer.setDebugFilter({});
   viewStart_ = totalFrames_;
-  renderer.resetVisibilityResolveStats();
   std::printf("View %zu/%zu: %s\n", viewIndex_ + 1, launch_.views.size(), view.name.c_str());
   std::fflush(stdout);
-}
-
-void Runner::startFilter(int step) {
-  filterStep_ = step;
-  if (step == 1 || !filterPick_) {
-    renderer.keepDebugTargets(true);
-    filterPickPending_ = true;
-  } else {
-    applyFilter(renderer, step, filterPick_);
-  }
 }
 
 void Runner::measureFrame(WallClock::time_point now, float frameMs) {
@@ -525,13 +449,6 @@ void Runner::handleInput(float deltaSeconds) {
     clock.frozen = !clock.frozen;
     std::printf("Time: %s\n", clock.frozen ? "frozen" : "running");
   }
-  if (hotkey(Key::F8)) {
-    startFilter((filterStep_ + 1) % int(std::size(kFilterSteps)));
-  }
-  if (hotkey(Key::F9)) {
-    commands.run(renderer.settings().pathTracing ? "set renderer.path-tracing=off"
-                                                 : "set renderer.path-tracing=on");
-  }
   if (flying) {
     onFoot_ = steerCamera(camera, window, deltaSeconds, walking && live_, shellActive() ? shell_->flySpeed() : 1.0f);
   } else if (walking && live_) {
@@ -552,7 +469,6 @@ void Runner::requestCaptures(int runFrame) {
       renderer.requestCapture(prefix + "-motion.pfm", CaptureSource::Motion);
       renderer.requestCapture(prefix + "-specular.pfm", CaptureSource::SpecularAlbedo);
       renderer.requestCapture(prefix + "-normal.pfm", CaptureSource::NormalRoughness);
-      renderer.requestCapture(prefix + "-sun.pfm", CaptureSource::SunLight);
     }
   } else if (options.captureSequence > 0 && totalFrames_ % options.captureSequence == 0) {
     char suffix[24];
@@ -626,8 +542,7 @@ void Runner::drawOverlay() {
   }
 }
 
-// What waits for the frame's draw: the report, a selection, a filter's pick
-// and the end of a capture view.
+// What waits for the frame's draw: the report, a selection and the end of a capture view.
 void Runner::afterDraw(int runFrame) {
   if (report_.pending()) {
     std::vector<std::string> live; // so the repro line shows the same settings
@@ -638,28 +553,19 @@ void Runner::afterDraw(int runFrame) {
     }
     report_.finish(renderer, game,
                    {camera, clock.seconds, interactive ? 120 : runFrame, clock.scale,
-                    clock.frozen, renderer.debugFilter(), std::move(live)});
+                    clock.frozen, std::move(live)});
   }
   if (selection_) {
     const auto [x, y] = *selection_;
     selection_.reset();
     const std::optional<PixelPick> pick = renderer.pick(x, y);
-    if (!filterPickPending_) {
-      renderer.keepDebugTargets(false);
-    }
+    renderer.keepDebugTargets(false);
     if (shell_) {
       shell_->selected(pick, x, y);
     }
   }
-  if (filterPickPending_) {
-    filterPick_ = renderer.pick(renderer.renderWidth() / 2, renderer.renderHeight() / 2);
-    renderer.keepDebugTargets(false);
-    filterPickPending_ = false;
-    applyFilter(renderer, filterStep_, filterPick_);
-  }
   if (!launch_.views.empty() && runFrame == run_->frames) {
     printStats(runFrame, renderer.validationErrorCount() - viewValidationStart_);
-    renderer.resetStatistics();
     viewValidationStart_ = renderer.validationErrorCount();
     viewPending_ = ++viewIndex_ < launch_.views.size();
   }
@@ -754,9 +660,6 @@ int Runner::run() {
       referenceStart_ = WallClock::now();
     }
     requestCaptures(runFrame);
-    if (run_->filterAt > 0 && runFrame == run_->filterAt) {
-      startFilter(run_->filterStep);
-    }
     if (reportRequested_ || (options.reportAt > 0 && totalFrames_ == options.reportAt)) {
       report_.begin(renderer);
       reportRequested_ = false;
@@ -819,49 +722,8 @@ int Runner::finish() {
 
 // What a capture run prints at its end (and a --capture-views run per view).
 void Runner::printStats(int frameCount, uint32_t validationErrors) {
-  renderer.drainStatistics();
   renderer.printAmbient();
-  std::printf("sun shadows: %u cascade renders, max %.2f ms, %u strips\n",
-              renderer.sunShadowRenderCount(), renderer.sunShadowMaxMs(),
-              renderer.sunShadowStripCount());
-  const CullDrops drops = renderer.droppedCullEntries();
-  std::printf("Rendered %d frames, GPU %.2f ms, %u drawn instances, %u clusters, "
-              "%u triangles, %u terrain nodes, cells %u, far cells %u, voxel trees %u (bricks %u, voxels %u), bvh nodes %u, "
-              "%u dropped by full "
-              "cull lists (most in a frame, cascades included: chunks %u, work items %u, "
-              "clusters %u, terrain nodes %u, bvh nodes %u), placed %u, %u validation errors\n",
-              frameCount, renderer.gpuFrameMs(), renderer.drawnInstanceCount(),
-              renderer.drawnClusterCount(), renderer.drawnTriangleCount(),
-              renderer.drawnTerrainNodeCount(), renderer.drawnCellCount(),
-              renderer.drawnFarCellCount(), renderer.drawnVoxelTreeCount(),
-              renderer.drawnVoxelBrickCount(), renderer.drawnVoxelQuadCount(),
-              renderer.visitedBvhNodeCount(), renderer.droppedCullEntryCount(), drops.chunks,
-              drops.workItems, drops.clusters, drops.terrainNodes, drops.traversalNodes,
-              renderer.placedInstanceCount(),
-              validationErrors);
-  if (options.giFreshBudget > 0) {
-    std::printf("GI fresh budget %u: %u frames over it, %u of them on the half-ray pipeline\n",
-                options.giFreshBudget, renderer.giOverBudgetFrames(), renderer.giHalfRayFrames());
-  }
-  if (renderer.drawnVoxelQuadCount() > 0) {
-    std::printf("voxel quads %u: area %.0f px = %.2f x the render's pixels, %.1f%% under 1 px\n",
-                renderer.drawnVoxelQuadCount(), renderer.drawnVoxelQuadArea(),
-                renderer.drawnVoxelQuadComplexity(),
-                100.0 * renderer.drawnSubpixelVoxelQuads() / renderer.drawnVoxelQuadCount());
-  }
-  if (renderer.retestedBrickBatchCount() > 0 || renderer.droppedBrickRetestCount() > 0) {
-    std::printf("voxel brick retests: %u batches in the last frame, most dropped in a frame %u\n",
-                renderer.retestedBrickBatchCount(), renderer.droppedBrickRetestCount());
-  }
-  const Renderer::StreamStats stream = renderer.streamStats();
-  std::printf("streamed: %u layers, window %ux%u, ring %u slots, %u live\n", stream.layers,
-              stream.window, stream.window, stream.ringInstances, stream.live);
-  const Renderer::VisibilityResolveStats resolve = renderer.visibilityResolveStats();
-  if (resolve.resolvedPixels > 0) {
-    std::printf("resolve: %u pixels, %u clamped > 1e-3 (%.2e; every 16th frame)\n",
-                resolve.resolvedPixels, resolve.clampedPixels,
-                double(resolve.clampedPixels) / resolve.resolvedPixels);
-  }
+  std::printf("Rendered %d frames, GPU %.2f ms, %u validation errors\n", frameCount, renderer.gpuFrameMs(), validationErrors);
   // The mean of the latest frames that ran the same passes as the last.
   std::vector<PassTime> means;
   float frames = 0.0f;
@@ -890,31 +752,7 @@ void Runner::printStats(int frameCount, uint32_t validationErrors) {
     std::printf("Land: %u tiles, %.1f M triangles, %.0f MiB (texels %.0f %%, triangles %.0f %%, structures %.0f %% full), %.2f times too coarse at most, all %.2f times coarser\n", land.tiles, static_cast<double>(land.triangles) * 1e-6, land.usedMb, 100 * land.filled[0], 100 * land.filled[1], 100 * land.filled[2], land.worst, land.coarser);
   }
   game.printStats(*this);
-  for (const bool cascades : {false, true}) {
-    const CullNeed need = renderer.cullNeed(cascades);
-    std::printf("cull list need, %s, most in a frame: chunks %u, work items %u, bvh nodes %u, "
-                "drawn clusters %u, voxel clusters %u, voxel quads %u, terrain nodes %u, "
-                "retest clusters %u; %u dropped\n",
-                cascades ? "sun shadow cascades" : "main view", need.chunks, need.workItems,
-                need.traversalNodes, need.drawnClusters, need.voxelClusters, need.voxelQuads,
-                need.terrainNodes, need.retestClusters, need.dropped);
-  }
-  const uint32_t cascades =
-      (options.cascadeLadder ? kLadderCascades : kQuadCascades).count;
-  for (uint32_t i = 0; i < cascades; ++i) {
-    const CullNeed need = renderer.cascadeCullNeed(i);
-    std::printf("cull list need, cascade %u: chunks %u, work items %u, bvh nodes %u, drawn "
-                "clusters %u, voxel clusters %u, voxel quads %u; %u dropped\n",
-                i, need.chunks, need.workItems, need.traversalNodes, need.drawnClusters,
-                need.voxelClusters, need.voxelQuads, need.dropped);
-  }
   std::fflush(stdout);
-  if (renderer.droppedCullEntryCount() > 0) {
-    std::fprintf(stderr,
-                 "WARNING: up to %u entries dropped by full cull lists in a frame (main view "
-                 "and sun shadow cascades): the image is incomplete\n",
-                 renderer.droppedCullEntryCount());
-  }
 }
 
 int runOnce(std::span<const std::string> words, Game &game, const AppConfig &config, Shell *shell,

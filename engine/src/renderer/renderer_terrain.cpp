@@ -284,16 +284,11 @@ void Renderer::setLand(std::shared_ptr<const Land> land) {
     return;
   }
   impl_->startLand();
-  if (impl_->rayTracing) {
-    makeStands(*impl_->theLand);
-  } else {
-    log(LogLevel::Warning, "land", "no ray tracing: nothing stands on the land (setRayTracing comes before setLand)");
-  }
+  makeStands(*impl_->theLand);
 }
 
 void Renderer::takeHeights(const Heightfield &field) {
   const MemoryOwner owner("heights");
-  impl_->giReset = true;
   impl_->terrainShadowValid = false;
   const std::vector<HeightPyramidLevel> levels = buildHeightPyramid(field);
   // Levels >= 1 go to the GPU (level 0 is the samples themselves).
@@ -328,18 +323,6 @@ void Renderer::takeHeights(const Heightfield &field) {
       impl_->uploadStorage(pyramid.data(), pyramid.size() * sizeof(uint32_t));
 
   impl_->uploadWindLand(field);
-  // The old terrain's channels and forest floor no longer apply.
-  impl_->geo.reset();
-  impl_->destroyBuffer(impl_->geoBuffer);
-  terrain.forestEnabled = 0;
-  terrain.swardEnabled = 0;
-  if (!field.samples.empty()) {
-    impl_->shadowCasterTop =
-        field.minHeight +
-        static_cast<double>(field.heightScale) *
-            *std::max_element(field.samples.begin(), field.samples.end()) +
-        kTallestCaster;
-  }
   terrain.pyramid = impl_->terrainPyramid.address;
   terrain.pyramidLevels = static_cast<uint32_t>(levels.size() - 1);
   terrain.width = field.width;
@@ -347,119 +330,6 @@ void Renderer::takeHeights(const Heightfield &field) {
   terrain.spacing = field.spacing;
   terrain.minHeight = field.minHeight;
   terrain.heightScale = field.heightScale;
-  terrain.lodRange0 = kTerrainLodRange0;
-  terrain.rootLevel = kTerrainRootLevel;
-}
-
-uint32_t Renderer::drawnTerrainNodeCount() const { return impl_->drawnTerrainNodes; }
-
-// Walks the quadtree from the root down, one dispatch per level, into the
-// terrain draw list. Runs after resetDrawCounters (it counts drawn and
-// dropped nodes there).
-void Renderer::Impl::selectTerrain(VkCommandBuffer cmd, const FrameData &frame) {
-  if (terrainPyramid.buffer == VK_NULL_HANDLE) {
-    return;
-  }
-  // The root's dispatch is a single workgroup; every other level's grows as
-  // the level above adds nodes to its list.
-  TerrainCounters initial{};
-  for (auto &dispatch : initial.dispatch) {
-    dispatch[1] = dispatch[2] = 1;
-  }
-  initial.dispatch[kTerrainRootLevel][0] = 1;
-  initial.drawTasks[1] = initial.drawTasks[2] = 1;
-  vkCmdUpdateBuffer(cmd, terrainCounters.buffer, 0, sizeof(initial), &initial);
-
-  constexpr VkAccessFlags2 kSelectAccess = VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT |
-                                           VK_ACCESS_2_SHADER_STORAGE_READ_BIT |
-                                           VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT;
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                kSelectAccess);
-
-  TerrainSelectConstants constants;
-  constants.sceneBuffer = frame.sceneBuffer.address;
-  constants.counters = terrainCounters.address;
-  constants.lists = terrainLists.address;
-  constants.drawCounters = drawCounters.address;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainSelectPipeline);
-  for (uint32_t level = kTerrainRootLevel + 1; level-- > 0;) {
-    constants.level = level;
-    vkCmdPushConstants(cmd, terrainSelectLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-                       sizeof(constants), &constants);
-    vkCmdDispatchIndirect(cmd, terrainCounters.buffer,
-                          offsetof(TerrainCounters, dispatch) +
-                              level * sizeof(TerrainCounters::dispatch[0]));
-    memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                  VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                  VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT |
-                      VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT |
-                      VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT,
-                  kSelectAccess);
-  }
-}
-
-// In the early scene pass (before the clusters without the visibility
-// buffer, after them with it), so hills reach the depth pyramid and occlude
-// what's behind them.
-void Renderer::Impl::drawTerrain(VkCommandBuffer cmd) {
-  if (terrainPyramid.buffer == VK_NULL_HANDLE) {
-    return;
-  }
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, terrainPipeline);
-  vkCmdSetCullMode(cmd, VK_CULL_MODE_BACK_BIT);
-  dispatch.cmdDrawMeshTasksIndirectEXT(cmd, terrainCounters.buffer,
-                                       offsetof(TerrainCounters, drawTasks), 1,
-                                       sizeof(TerrainCounters::drawTasks));
-}
-
-// The ground-cover generator's patch list for this frame (after the
-// terrain selection; it reads only the heightfield and the sward bake).
-void Renderer::Impl::generateGrass(VkCommandBuffer cmd, const FrameData &frame) {
-  if (!grass || terrainPyramid.buffer == VK_NULL_HANDLE) {
-    return;
-  }
-  const GrassPatchesHeader initial{{0, 1, 1},
-                                   0,
-                                   {grassAlbedo.x, grassAlbedo.y, grassAlbedo.z, 0.0f},
-                                   {grassFarAlbedo.x, grassFarAlbedo.y, grassFarAlbedo.z, 0.0f}};
-  vkCmdUpdateBuffer(cmd, grassPatches.buffer, 0, sizeof(initial), &initial);
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
-                VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  GrassConstants constants;
-  constants.sceneBuffer = frame.sceneBuffer.address;
-  constants.patches = grassPatches.address;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, grassPatchesPipeline);
-  const VkDescriptorSet sets[] = {cullSet, materialSet};
-  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, grassPatchesLayout, 0, 2, sets, 0,
-                          nullptr);
-  vkCmdPushConstants(cmd, grassPatchesLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(constants),
-                     &constants);
-  vkCmdDispatch(cmd, kGrassLevels * kGrassGrid * kGrassGrid / 64, 1, 1);
-  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_MESH_SHADER_BIT_EXT,
-                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
-}
-
-// In the early scene pass after the terrain: forward shaded, two-sided, id
-// 0 under the visibility buffer; restores the scene push constants after.
-void Renderer::Impl::drawGrass(VkCommandBuffer cmd, const FrameData &frame) {
-  if (!grass || terrainPyramid.buffer == VK_NULL_HANDLE) {
-    return;
-  }
-  GrassConstants constants;
-  constants.sceneBuffer = frame.sceneBuffer.address;
-  constants.patches = grassPatches.address;
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, grassPipeline);
-  vkCmdSetCullMode(cmd, VK_CULL_MODE_NONE);
-  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(constants), &constants);
-  dispatch.cmdDrawMeshTasksIndirectEXT(cmd, grassPatches.buffer,
-                                       offsetof(GrassPatchesHeader, drawTasks), 1,
-                                       sizeof(GrassPatchesHeader::drawTasks));
-  PushConstants scenePush;
-  scenePush.sceneBuffer = frame.sceneBuffer.address;
-  vkCmdPushConstants(cmd, sceneLayout, kScenePushStages, 0, sizeof(scenePush), &scenePush);
 }
 
 } // namespace meridian

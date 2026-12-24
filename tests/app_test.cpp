@@ -34,7 +34,7 @@ public:
     } else if (args.flag() == "--world") {
       stub.world = args.onOff();
     } else if (args.flag() == "--dark") {
-      run.voxelSelfShadow = 2.0f;
+      run.timeScale = 2.0f;
     } else {
       return false;
     }
@@ -71,38 +71,38 @@ struct Fixture {
 
 TEST_CASE_FIXTURE(Fixture, "engine and game flags parse from one command line") {
   const ParsedOptions options =
-      parse({"--camera", "1", "2", "3", "0.5", "-0.25", "--mood", "calm", "--voxel-fine", "500",
-             "--world", "on", "--cascade-ladder", "on", "--overlay", "mood"});
+      parse({"--camera", "1", "2", "3", "0.5", "-0.25", "--mood", "calm", "--game-time", "500",
+             "--world", "on", "--on-foot", "on", "--overlay", "mood"});
   REQUIRE(options.run.camera);
   CHECK(options.run.camera->position.y == 2.0f);
   CHECK(options.run.camera->pitch == -0.25f);
-  CHECK(options.run.voxelFine == 500.0f);
-  CHECK(options.run.cascadeLadder);
+  CHECK(options.run.gameTime == 500.0);
+  CHECK(options.run.onFoot);
   CHECK(options.run.overlayGame == "mood");
   CHECK(stub(options).mood == "calm");
   CHECK(stub(options).world);
 }
 
 TEST_CASE_FIXTURE(Fixture, "later flags win over a game flag that sets a run option") {
-  CHECK(parse({"--dark", "--voxel-self-shadow", "0"}).run.voxelSelfShadow == 0.0f);
-  CHECK(parse({"--voxel-self-shadow", "0", "--dark"}).run.voxelSelfShadow == 2.0f);
+  CHECK(parse({"--dark", "--time-scale", "0"}).run.timeScale == 0.0f);
+  CHECK(parse({"--time-scale", "0", "--dark"}).run.timeScale == 2.0f);
 }
 
-TEST_CASE_FIXTURE(Fixture, "old flags become settings") {
-  const ParsedOptions options = parse({"--visibility", "on", "--set", "shadows.cascade-blend=0.3"});
+TEST_CASE_FIXTURE(Fixture, "settings are kept in the order given") {
+  const ParsedOptions options = parse({"--set", "wind.plants=off", "--set", "path-tracing.bounces=3"});
   REQUIRE(options.run.settings.size() == 2);
-  CHECK(options.run.settings[0].key == "geometry.visibility-buffer");
-  CHECK(options.run.settings[0].origin == "--visibility");
-  CHECK(options.run.settings[1].text == "0.3");
+  CHECK(options.run.settings[0].key == "wind.plants");
+  CHECK(options.run.settings[0].origin == "--set");
+  CHECK(options.run.settings[1].text == "3");
 }
 
 TEST_CASE_FIXTURE(Fixture, "bad command lines are refused") {
   CHECK_THROWS_AS(parse({"--nonsense"}), std::runtime_error);
   CHECK_THROWS_WITH(parse({"--frames"}), "missing value for --frames");
-  CHECK_THROWS_WITH(parse({"--lod-error", "big"}), "--lod-error needs a number (got big)");
-  CHECK_THROWS_WITH(parse({"--gi", "some"}), "--gi takes off, probes or hybrid (got some)");
+  CHECK_THROWS_WITH(parse({"--time-scale", "big"}), "--time-scale needs a number (got big)");
+  CHECK_THROWS_WITH(parse({"--aa", "some"}), "--aa takes dlss or taa (got some)");
   CHECK_THROWS_AS(parse({"--overlay", "other"}), std::runtime_error);
-  CHECK_THROWS_AS(parse({"--voxel-self-shadow", "5"}), std::runtime_error);
+  CHECK_THROWS_AS(parse({"--render-scale", "5"}), std::runtime_error);
   CHECK_THROWS_AS(parse({"--capture-sequence", "4"}), std::runtime_error);
   CHECK_THROWS_AS(parse({"--benchmark", "5", "a.csv", "--capture", "a.png"}), std::runtime_error);
   CHECK_THROWS_WITH(parse({"--film", "0", "5", "a.film"}), "--film needs --benchmark");
@@ -148,17 +148,17 @@ TEST_CASE_FIXTURE(Fixture, "a restart keeps the launch, the edits and the camera
   RendererSettings values;
   registry.bind(values);
   control::Stack stack(registry);
-  stack.putText(control::Layer::Live, "shadows.cascade-blend", "0.5", "test");
-  stack.stage("forest.patches", true);
+  stack.putText(control::Layer::Live, "wind.strength", "0.5", "test");
+  stack.stage("land.on", true);
   Camera camera;
   camera.position = {1.0f, 2.5f, -3.0f};
   camera.yaw = 0.25f;
   const std::vector<std::string> words{"--editor",  "--editor-command",         "help", "--mood",
                                        "calm",      "--set-at", "4",
-                                       "shadows.cascade-blend=0.2"};
+                                       "wind.strength=0.2"};
   const std::vector<std::string> args = restartArguments(words, stack, camera);
   CHECK(args == std::vector<std::string>{"--editor", "--mood", "calm", "--set",
-                                         "shadows.cascade-blend=0.5", "--set", "forest.patches=on",
+                                         "wind.strength=0.5", "--set", "land.on=on",
                                          "--camera", "1.000", "2.500", "-3.000", "0.2500",
                                          "0.0000"});
   // What it writes parses again.
@@ -167,7 +167,7 @@ TEST_CASE_FIXTURE(Fixture, "a restart keeps the launch, the edits and the camera
 
 TEST_CASE("compilerErrors keeps each compiler message once, without the build tool's lines") {
   const std::string file = std::string(MERIDIAN_SHADER_DIR) + "/lighting/lighting.glsl";
-  const std::string output = "[ 12%] Building shaders/mesh.frag.spv\n" + file +
+  const std::string output = "[ 12%] Building shaders/path_trace.frag.spv\n" + file +
                              ":40: error: 'x' : undeclared identifier\n" + file +
                              ":40: error: '' : compilation terminated\n2 errors generated.\n" +
                              "gmake: *** [shaders] Error 1\n" + file +

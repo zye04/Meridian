@@ -1,5 +1,7 @@
 #include "meridian_game.h"
 
+#include "config.h"
+
 #include <meridian/app/app.h>
 
 #include <algorithm>
@@ -29,20 +31,12 @@ const meridian::Grade kStartingGrade{
 
 } // namespace
 
-std::optional<int> MeridianGame::runTool(const app::GameOptions &base) {
-  const auto &options = static_cast<const MeridianOptions &>(base);
-  if (!options.scoreForestPath) {
-    return std::nullopt;
-  }
-  return scoreForest(options.world, *options.scoreForestPath);
-}
-
 meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &options) {
   const auto &own = static_cast<const MeridianOptions &>(options);
   World world = buildWorld(app.renderer, own.world);
   std::vector<meridian::CloudFamily> clouds;
-  if (own.skies && own.clouds.empty()) { // clouds named one by one replace the weather's
-    clouds = meridian::loadCloudFamilies(*own.skies);
+  if (own.clouds.empty()) { // clouds named one by one replace the weather's
+    clouds = meridian::loadCloudFamilies(own.skies.empty() ? content() / "skies.json" : own.skies);
   }
   for (const std::filesystem::path &path : own.clouds) {
     clouds.push_back({meridian::CloudHeight::Low, {{path, 1.0f}}, true});
@@ -77,7 +71,7 @@ void MeridianGame::startView(app::App &app, const app::GameOptions &base) {
 // line gives.
 void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
   Look builtIn = lookWithSun(options.sunDirection.value_or(meridian::Lighting{}.sunDirection),
-                             options.haze.value_or(Haze::Clear));
+                             options.haze.value_or(Haze::Fair));
   builtIn.grade = kStartingGrade;
   builtIn.fovDegrees = options.fovDegrees.value_or(builtIn.fovDegrees);
   builtIn.bloom = options.bloom.value_or(meridian::Bloom{});

@@ -56,7 +56,7 @@ struct EnumName {
 
 // What an entry declares besides its field.
 struct Spec {
-  std::string_view key; // <domain>.<name>, e.g. "shadows.cascade-blend"
+  std::string_view key; // <domain>.<name>, e.g. "wind.strength"
   std::string_view doc;
   Phase phase = Phase::Live;
   // Why the setting is not Live (required when phase != Live).
@@ -64,7 +64,7 @@ struct Spec {
   std::optional<Range> range = std::nullopt; // numbers: values outside are refused
   std::span<const EnumName> names = {};      // enums: every value's name
   // Old spellings kept during the migration: a game flag taking one value
-  // ("--cascade-blend") and/or an --effects key ("cloud-base-light").
+  // ("--path-bounces") and/or an --effects key ("cloud-base-light").
   std::string_view legacyFlag = {};
   std::string_view legacyEffect = {};
 };
@@ -198,7 +198,7 @@ const char *layerName(Layer layer);
 
 struct Entry {
   Value value;
-  std::string origin; // e.g. "presets/baseline.json", "--cascade-blend", "inspector"
+  std::string origin; // e.g. "presets/baseline.json", "--path-bounces", "inspector"
 };
 
 class Stack {

@@ -121,7 +121,7 @@ void Renderer::makeStands(const Land &land) {
       continue;
     }
     if (!models.contains(kind.models)) {
-      models.emplace(kind.models, loadGltf(*this, file, Plants::None, true));
+      models.emplace(kind.models, loadGltf(*this, file, true));
     }
     const Model &model = models.at(kind.models);
     GpuStand to;

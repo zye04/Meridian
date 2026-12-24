@@ -12,7 +12,6 @@
 // (radiance_cache.glsl): follows the ray path_trace.frag left at each pixel to
 // the surface it meets and adds what comes back. A small program beside a large
 // one: it needs no materials, and runs while the clouds are marched.
-#define SURFACE_ALL
 #define TERRAIN_MARCH_STEPS 1024u
 #define TERRAIN_MARCH_HIT_AT_END
 #define TERRAIN_MARCH_CURVED
@@ -29,7 +28,6 @@ layout(constant_id = 90) gl_EnableOpacityMicromapEXT;
 #include "material.glsl"
 #include "terrain.glsl"
 #include "lighting.glsl"
-#include "placement.glsl"
 #include "surface.glsl"
 #include "ray_hit.glsl"
 #define PATH_MODE kReferenceRadiance
@@ -50,7 +48,7 @@ vec3 quickLight(RayHit hit, uvec2 pixel) {
         vec3 normal = vec3(0.0, 1.0, 0.0);
         reflected = pc.scene.terrain.enabled == kGreyTerrain ? kGreyGround
                     : pc.scene.terrain.enabled == kMadeTerrain ? landColour(hit.position, 2.0, normal)
-                    : swardColorAt(pc.scene.terrain, distance(hit.position, pc.scene.cameraPosition));
+                                                               : kGreyGround;
         if (pc.scene.terrain.enabled == kMadeTerrain) {
             reflected = paintStands(hit.position, vec3(0.0), 0.6, 2.0, reflected, vec3(0.0, 1.0, 0.0));
         }

@@ -1,7 +1,7 @@
 // The terrain shadow-height map (terrain_shadow.comp): per texel of a
 // sun-aligned window around the camera, the height above which the
 // heightfield lets the sun through, so receivers fetch it instead of
-// marching the height pyramid (lighting.glsl terrainShadowVisibility).
+// marching the height pyramid (terrain.glsl terrainShadowVisibility).
 #include "renderer_impl.h"
 #include "pipeline_registry.h"
 
@@ -12,11 +12,8 @@ namespace {
 
 // The near window: 8.2 km of 4 m texels, twice the heightfield's spacing,
 // whose samples the lines step through. The far window: 49 km of 16 m
-// texels, so receivers out to the far field's edge (its cells, the terrain;
-// up to ~18 km per axis from a camera in the crop) read a texel instead of
-// marching the pyramid per pixel (a far voxel cluster's sun bit: 11 ms of
-// voxel bricks at the high aerial view); from 4 km a 16 m texel is a few
-// pixels.
+// texels, so receivers far out read a texel instead of marching the pyramid;
+// from 4 km a 16 m texel is a few pixels.
 struct TerrainShadowWindowSpec {
   uint32_t size;
   float texel;
@@ -64,9 +61,8 @@ void Renderer::Impl::updateTerrainShadow(Vec3 sun, Vec3 cameraPosition,
     }
     const VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0,
                                     sizeof(TerrainShadowConstants)};
-    // Set 1 (bindless) holds the height image; set 0 is the cull set, bound
-    // with it.
-    const VkDescriptorSetLayout setLayouts[] = {cullSetLayout, materialSetLayout};
+    // Set 1 (bindless) holds the height image; nothing of set 0 is read.
+    const VkDescriptorSetLayout setLayouts[] = {atmosphereSetLayout, materialSetLayout};
     VkPipelineLayoutCreateInfo info{};
     info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     info.setLayoutCount = 2;
@@ -117,7 +113,7 @@ void Renderer::Impl::updateTerrainShadow(Vec3 sun, Vec3 cameraPosition,
       built.texel = spec.texel;
       built.size = spec.size;
       built.tanE = builtSun.y / builtHorizontal;
-      built.maxLength = static_cast<float>(kShadowRayLength);
+      built.maxLength = kShadowRayLength;
       terrainShadowPending[w] = true;
     }
     // Each frame's scene buffer (the terrain) is the one the build reads.
@@ -156,7 +152,7 @@ void Renderer::Impl::recordTerrainShadow(VkCommandBuffer cmd) {
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainShadowPipeline);
-  const VkDescriptorSet sets[] = {cullSet, materialSet};
+  const VkDescriptorSet sets[] = {atmosphereSet, materialSet};
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, terrainShadowLayout, 0, 2, sets, 0,
                           nullptr);
   for (uint32_t w = 0; w < 2; ++w) {

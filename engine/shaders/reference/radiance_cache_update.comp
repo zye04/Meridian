@@ -13,7 +13,6 @@
 // rest of the path brought back to it. Not the first: what the camera sees of a
 // place isn't what other surfaces see of it (in a wood, the shaded side). The last takes its own from the cache, so that over the
 // frames light arrives over any number of bounces.
-#define SURFACE_ALL
 #define TERRAIN_MARCH_STEPS 1024u
 #define TERRAIN_MARCH_HIT_AT_END
 #define TERRAIN_MARCH_CURVED
@@ -28,7 +27,6 @@ layout(constant_id = 90) gl_EnableOpacityMicromapEXT;
 #include "material.glsl"
 #include "terrain.glsl"
 #include "lighting.glsl"
-#include "placement.glsl"
 #include "surface.glsl"
 #include "ray_hit.glsl"
 #define PATH_MODE kReferenceRadiance
@@ -103,9 +101,6 @@ void main() {
             break;
         }
         origin = offsetAlong(hit, direction);
-        if (hit.part != 0u && hit.instance >= kPlacedBase) {
-            origin += toWholePlant(hit);
-        }
         pathCone.width += pathCone.spread * hit.t;
         pathCone.spread = max(pathCone.spread, kDiffuseSpread * min(4.0 * surface.lobes.a, 1.0));
     }

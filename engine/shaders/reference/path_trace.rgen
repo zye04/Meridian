@@ -13,7 +13,6 @@
 // quarters of its time or less. Once it is known what each ray has met, those that met the same are
 // gathered (SORTED, ray_hit.glsl) and go on together. Depth goes with the ray the bounces continue, and from
 // there into the picture's (path_depth.frag): no program but a pixel shader may write that.
-#define SURFACE_ALL
 // Camera rays skim kilometres of 0.5 m cells; shadow rays rarely do.
 #define TERRAIN_MARCH_STEPS 1024u
 #define TERRAIN_MARCH_HIT_AT_END
@@ -30,7 +29,6 @@ layout(constant_id = 90) gl_EnableOpacityMicromapEXT;
 #include "material.glsl"
 #include "terrain.glsl"
 #include "lighting.glsl"
-#include "placement.glsl"
 #include "surface.glsl"
 #include "ray_hit.glsl"
 #define PATH_MODE kReferenceRadiance
@@ -38,7 +36,6 @@ layout(constant_id = 90) gl_EnableOpacityMicromapEXT;
 uint pathSample = 0u;
 #define PATH_FRAME (pc.scene.frameIndex * 8u + pathSample)
 #include "path_tracing.glsl"
-#include "moving.glsl"
 #include "stand_wind.glsl"
 #define DEBUG_ID
 #define DEBUG_ID_CONSTANTS_ONLY

@@ -8,12 +8,8 @@
 
 #include <unordered_map>
 #include "memory_book.h"
-#include "raster_lists.h"
 #include <meridian/terrain/land.h>
 #include <meridian/terrain/land_tiles.h>
-#include <meridian/geometry/moving_parts.h>
-#include <meridian/lighting/global_illumination.h>
-#include <meridian/placement/placement.h>
 #include <meridian/renderer/renderer.h>
 #include <meridian/sky/cloud_cover.h>
 #include <meridian/sky/weather.h>
@@ -86,8 +82,6 @@ struct Renderer::Impl {
   Image hdr;
   Image motion;
   Image transparencyMask;
-  // Scene attachment 6: the sun radiance already in hdr (contact shadows).
-  Image sunLight;
   // Only created when the upscaler wants guides (Ray Reconstruction).
   Image diffuseAlbedo;
   Image specularAlbedo;
@@ -97,10 +91,6 @@ struct Renderer::Impl {
   // the tonemap and .pfm captures. Always in VK_IMAGE_LAYOUT_GENERAL.
   Image output;
   std::unique_ptr<Upscaler> upscaler;
-  // Min-reduced depth for occlusion culling: the render size rounded down to
-  // powers of two, one view per level. Always in VK_IMAGE_LAYOUT_GENERAL.
-  Image depthPyramid;
-  std::vector<VkImageView> depthPyramidLevels;
   // Glare mip chain (bloom.comp) at half the display size, display-sized
   // like `output`. Each set reads binding 0 and writes binding 1:
   // bloomDownSets[i] writes level i (from `output` for i = 0),
@@ -113,7 +103,6 @@ struct Renderer::Impl {
   std::vector<VkDescriptorSet> bloomDownSets;
   std::vector<VkDescriptorSet> bloomUpSets;
   VkDescriptorSet bloomCompositeSet = VK_NULL_HANDLE;
-  VkExtent2D depthPyramidExtent{};
   bool historyValid = false;
   Mat4 previousViewProjection;
   Mat4 previousView;
@@ -121,23 +110,19 @@ struct Renderer::Impl {
   // From setWeather; the history is copied to the frame's buffer in draw.
   GpuWind wind;
   GpuWind previousWind;
-  // What shapes it (setLand, setPlacement, setWindSources), its GPU copy
+  // What shapes it (setLand, setWindSources), its GPU copy
   // and last frame's.
   WindField windField;
   Air air;
   GpuWindField gpuWindField, previousWindField;
   Buffer windLand, windCover;
   void uploadWindLand(const Heightfield &field);
-  void buildWindCover(std::span<const Prototype> prototypes);
   // The frame's wind under this sun, into the frame's buffer.
   void updateWind(FrameData &frame, Vec3 sunDirection);
   GpuWeather weather;
   std::array<GpuWeatherHistorySample, kWeatherHistoryCapacity> weatherHistory{};
   // Wind offset and time from setWeather, the map window from draw.
   GpuClouds clouds;
-  // The depth pyramid holds last frame's depth at the current size, so the
-  // early cluster cull can test against it.
-  bool pyramidValid = false;
 
   std::array<FrameData, kFramesInFlight> frames;
   uint64_t frameNumber = 0;
@@ -161,27 +146,8 @@ struct Renderer::Impl {
   // beginOverlay() was called since the last draw().
   bool overlayPending = false;
   float cpuWaitMs = 0.0f;
-  uint32_t drawnInstances = 0;
-  uint32_t drawnClusters = 0;
-  uint32_t drawnTriangles = 0;
-  // Over the run, main view and cascades (draw reads them back).
-  uint32_t droppedEntries = 0;
-  std::array<uint32_t, 5> droppedByList{};
-  CullNeed mainNeed;
-  CullNeed cascadeNeed;
-  std::array<CullNeed, kShadowCascades> cascadeNeeds{};
-  uint32_t drawnTerrainNodes = 0;
-  uint32_t drawnCells = 0;
-  uint32_t drawnFarCells = 0;
-  uint32_t visitedBvhNodes = 0;
-  float lodErrorPixels = 1.0f;
-  bool occlusionCulling = true;
-  ShadowMode shadowMode = ShadowMode::Raster;
-  bool rayTracing = false;
   bool loadPrinted = false;
-  // The real-time path tracer (renderer_path_tracing.cpp).
-  bool pathTracing = false;
-  bool pathTracingRefused = false; // asked for without setRayTracing
+  // The path tracer (renderer_path_tracing.cpp).
   uint32_t pathBounces = 4;
   uint32_t pathSamples = 1;
   float pathCap = 16.0f, pathMotionSharpness = 0.5f, pathSharpness = 0.0f;
@@ -196,14 +162,14 @@ struct Renderer::Impl {
   VkPipeline pathBouncePipeline = VK_NULL_HANDLE;
   Buffer pathRays; // PathRay, one a pixel
   bool pathsCut() const {
-    return pathTracing && pathMemory && pathSamples == 1 && pathBounces > 1 && cloudsEnabled &&
+    return pathMemory && pathSamples == 1 && pathBounces > 1 && cloudsEnabled &&
            clouds.grownLayers > 0;
   }
   bool radianceStale = true; // of another place or time: emptied before use
   uint64_t radianceSettled = 0; // the frame from which it is kept again
-  AaSettings rasterAa; // to return to: path tracing turns Ray Reconstruction on
-  VkPipeline pathPipeline = VK_NULL_HANDLE; // made when first switched on
+  VkPipeline pathPipeline = VK_NULL_HANDLE;
   VkPipeline pathManyPipeline = VK_NULL_HANDLE, pathFirstManyPipeline = VK_NULL_HANDLE; // made when first asked for
+  void createPathTracer();
   VkPipeline createPathPipeline(const char *shader);
   // The first surfaces as a program of rays, half the time of the pixel shader's (path_trace.rgen).
   bool rayPrograms = false, sortsRays = false; // what the GPU can do
@@ -239,80 +205,7 @@ struct Renderer::Impl {
   VkDescriptorSet referenceSet = VK_NULL_HANDLE;
   VkPipelineLayout referenceLayout = VK_NULL_HANDLE;
   VkPipeline referencePipeline = VK_NULL_HANDLE;
-  // Each cascade's rendered window, the sun it was rendered for and what
-  // plan chose for this frame. shadowStale: instances or placement changed.
-  // --cascade-ladder: which cascades of the kShadowCascades slots are used.
-  CascadeLayout cascadeLayout = kQuadCascades;
-  std::array<Image, kShadowCascades> shadowMaps;
-  std::array<uint32_t, kShadowCascades> shadowTextures = {};
-  std::array<CascadeWindow, kShadowCascades> shadowWindows;
-  std::array<bool, kShadowCascades> shadowRendered = {};
-  std::array<bool, kShadowCascades> shadowPlanned = {};
-  // Shadow scroll: a planned cascade with strips keeps its texels moved by
-  // shadowShift and renders only its strips (at most two: a column and a
-  // row); with none it renders whole. Each render has its own scene copy.
-  bool shadowScroll = false;
-  Image shadowScratch;
-  std::array<uint32_t, kShadowCascades> shadowStrips = {};
-  std::array<std::array<VkRect2D, 2>, kShadowCascades> shadowStripAreas = {};
-  std::array<VkOffset2D, kShadowCascades> shadowShift = {};
-  std::array<std::array<Buffer, 2 * kShadowCascades>, kFramesInFlight> shadowScenes;
-  LightBasis shadowBasis;
-  Vec3 shadowSun;
-  bool shadowStale = true;
-  bool shadowRefresh = false;
-  Buffer shadowCounters;
-  Buffer shadowDrawLists;
-  VkPipeline shadowPipeline = VK_NULL_HANDLE;
-  VkPipeline shadowMaskedPipeline = VK_NULL_HANDLE;
-  uint32_t shadowRenderCount = 0;
-  uint32_t shadowStripCount = 0;
-  float shadowMaxMs = 0.0f;
-  // The highest world y that casts into a cascade (setLand).
-  double shadowCasterTop = 2500.0;
-  bool voxelFarShadows = true;
-  GiMode giMode = GiMode::Off;
-  // The GI probe table (gi.glsl), created on the first frame with GI on.
-  Buffer giBuffer;
-  // The ground cache records and the albedo accumulator (GiGroundBuffer).
-  Buffer giGroundBuffer;
-  // The probes' SH packed for the shading's reads (GpuGiHeader::volumeBuffer).
-  Buffer giVolumeBuffer;
-  VkPipeline giProbesPipeline = VK_NULL_HANDLE;
-  // Fresh probes with half the rays, past twice the fresh budget.
-  VkPipeline giProbesHalfPipeline = VK_NULL_HANDLE;
-  VkPipeline giGroundPipeline = VK_NULL_HANDLE;
-  VkPipeline giAlbedoScatterPipeline = VK_NULL_HANDLE;
-  VkPipeline giAlbedoResolvePipeline = VK_NULL_HANDLE;
-  // Set 2 of giAlbedoLayout: scene depth and diffuse albedo, sampled.
-  VkDescriptorSetLayout giAlbedoSetLayout = VK_NULL_HANDLE;
-  VkDescriptorPool giAlbedoPool = VK_NULL_HANDLE;
-  VkDescriptorSet giAlbedoSet = VK_NULL_HANDLE;
-  VkPipelineLayout giAlbedoLayout = VK_NULL_HANDLE;
-  bool giReset = true;
   bool moonIsMain = false; // MainLight::moon, last frame
-  // setGiFreshBudget; 0: off. giOrigins: last frame's level origins.
-  uint32_t giFreshBudget = 0;
-  // Frames over the fresh budget so far: the periodic phase is the frame
-  // index minus these, so a skipped share is deferred, not dropped.
-  uint32_t giSkippedFrames = 0;
-  uint32_t giHalfRayFrames = 0;
-  // Consecutive frames over the fresh budget (giOverBudget).
-  uint32_t giOverBudgetRun = 0;
-  std::array<std::array<int32_t, 2>, kGiLevels> giOrigins{};
-  // GiMode::Hybrid's near field (gi_screen.comp, gi_screen_filter.comp), at
-  // half the render size: raw and filtered, each a pair (bent normal + view
-  // depth; bounce + open share). The next frame's shading reads the filtered
-  // pair from the texture table at giScreenTexture and giScreenTexture + 1.
-  std::array<Image, 2> giScreenRaw;
-  std::array<Image, 2> giScreenNear;
-  uint32_t giScreenTexture = 0;
-  VkDescriptorSetLayout giScreenSetLayout = VK_NULL_HANDLE;
-  VkDescriptorPool giScreenPool = VK_NULL_HANDLE;
-  VkDescriptorSet giScreenSet = VK_NULL_HANDLE;
-  VkPipelineLayout giScreenLayout = VK_NULL_HANDLE;
-  VkPipeline giScreenTracePipeline = VK_NULL_HANDLE;
-  VkPipeline giScreenFilterPipeline = VK_NULL_HANDLE;
 
   VkCommandPool uploadPool = VK_NULL_HANDLE;
   VkCommandBuffer uploadCommandBuffer = VK_NULL_HANDLE;
@@ -321,198 +214,33 @@ struct Renderer::Impl {
   // Shared by everything that reads the scene buffer: meshes, the sky and
   // the atmosphere compute passes.
   VkPipelineLayout sceneLayout = VK_NULL_HANDLE;
-  VkPipeline meshPipeline = VK_NULL_HANDLE;
-  VkPipeline maskedMeshPipeline = VK_NULL_HANDLE;
-  VkPipeline maskedDepthPipeline = VK_NULL_HANDLE;
-  // The visibility buffer's cluster pipelines (id + depth): opaque, masked.
-  VkPipeline visibilityPipeline = VK_NULL_HANDLE;
-  VkPipeline visibilityMaskedPipeline = VK_NULL_HANDLE;
-  VkPipeline blendedMeshPipeline = VK_NULL_HANDLE;
-  VkPipelineLayout cullLayout = VK_NULL_HANDLE;
-  VkPipeline cellCullPipeline = VK_NULL_HANDLE;
-  VkPipeline cullPipeline = VK_NULL_HANDLE;
-  VkPipeline clusterTraversePipeline = VK_NULL_HANDLE;
-  VkPipeline clusterCullPipeline = VK_NULL_HANDLE;
-  VkDescriptorSetLayout cullSetLayout = VK_NULL_HANDLE;
-  // The depth pyramid, sampled through minSampler.
-  VkDescriptorSet cullSet = VK_NULL_HANDLE;
-  // Contact shadows: set 0 = depth, sun light, HDR (storage); rewritten
-  // with the swapchain's images.
-  VkDescriptorSetLayout contactSetLayout = VK_NULL_HANDLE;
-  VkDescriptorSet contactSet = VK_NULL_HANDLE;
-  VkPipelineLayout contactLayout = VK_NULL_HANDLE;
-  VkPipeline contactPipeline = VK_NULL_HANDLE;
-  // Blended instances sorted back to front each frame (reused storage).
-  std::vector<std::pair<float, uint32_t>> blendedDraws;
-
-  // GPU scene: shared geometry pools, mesh and instance tables, and the
-  // cluster draw lists the cull passes write.
+  // GPU scene: shared geometry pools and the mesh table.
   Buffer vertexPool;
   Buffer indexPool;
   uint32_t vertexCount = 0;
   uint32_t indexCount = 0;
   Buffer meshTable;
-  Buffer instanceTable;
+  Buffer instanceTable; // of the hand-placed instances
   std::vector<InstanceData> instances;
   // The instance table and the TLAS are built on the first frame and again
   // after instances change.
   bool instancesDirty = true;
-  // Top-level acceleration structure over all instances, shared by both
-  // frames in flight, and its instance records: the placed instances'
-  // (tlas_fill.comp, at setPlacement), then the hand-placed ones' (copied
-  // from FrameData::instanceBuffer at each build). Sized for placedCount +
-  // kMaxInstances records. Only with rayTracing.
+  // The traced scene (TLAS), shared by both frames in flight, and its records (buildTlas).
   AccelerationStructure tlas;
   Buffer tlasScratch;
   Buffer tlasRecords;
-  // Cluster hierarchies of every mesh, bump-allocated like the pools above.
-  Buffer clusterPool;
-  Buffer clusterVertexPool;
-  Buffer clusterTrianglePool;
-  uint32_t clusterCount = 0;
-  uint32_t clusterVertexCount = 0;
-  uint32_t clusterTriangleCount = 0;
-  // Their group BVHs and DAG levels; traversalDepths: dispatches per phase
-  // that reach the deepest leaf.
-  Buffer clusterNodePool;
-  Buffer clusterLevelPool;
-  uint32_t clusterNodeCount = 0;
-  uint32_t clusterLevelCount = 0;
-  uint32_t traversalDepths = 0;
-  // The voxel clusters' bricks (GpuVoxelBrick), voxels (PackedVoxel) and
-  // axis depth words, bump-allocated too; voxelPoolInfo holds their
-  // addresses (GpuVoxelPools, SceneData.voxelPools), rewritten when one
-  // grows.
-  Buffer voxelBrickPool;
-  Buffer voxelPool;
-  Buffer voxelAxisPool;
-  Buffer voxelPoolInfo;
-  uint32_t voxelBrickCount = 0;
-  uint32_t voxelCount = 0;
-  RasterLists raster;
-  // The indirect arguments and statistics of the raster path's culling.
-  Buffer drawCounters;
-  // Visible at the end of last frame's culling (1) or not: per instance id
-  // (kPlacedBase + placedCount + the ring's of them), then per placement
-  // cell and streamed record.
-  Buffer visibility;
-
   // Terrain (renderer_terrain.cpp): the heightfield, its normal map (both
-  // in the bindless table) and min/max pyramid (empty until setLand),
-  // the CDLOD selection's counters (TerrainCounters) and node lists: two
-  // ping-pong selection lists, then the draw list.
+  // in the bindless table) and min/max pyramid (empty until setLand).
   Image terrainHeightImage;
   Image terrainNormalImage;
   Buffer terrainPyramid;
   // Trilinear, anisotropic, mirrored repeat like the heightfield itself.
   VkSampler terrainSampler = VK_NULL_HANDLE;
-  Buffer terrainCounters;
-  Buffer terrainLists;
-  VkPipelineLayout terrainSelectLayout = VK_NULL_HANDLE;
-  VkPipeline terrainSelectPipeline = VK_NULL_HANDLE;
-  VkPipeline terrainPipeline = VK_NULL_HANDLE;
-  // The ground-cover generator (setGrass): grass_patches.comp fills
-  // grassPatches, grass.mesh draws them.
-  bool grass = false;
-  Vec3 grassAlbedo;
-  Vec3 grassFarAlbedo;
-  Buffer grassPatches;
-  VkPipelineLayout grassPatchesLayout = VK_NULL_HANDLE;
-  VkPipeline grassPatchesPipeline = VK_NULL_HANDLE;
-  VkPipeline grassPipeline = VK_NULL_HANDLE;
 
   // setLand's. The renderer only reads it, as everybody does.
   std::shared_ptr<const Land> theLand;
   void startLand(); // its tiles, for the traced scene (renderer_land.cpp)
   const Heightfield &heights() const; // none before there is a land
-  // setGeoChannels: the channels on the CPU (the Debug checks' reference)
-  // and on the GPU (a uvec2 per texel).
-  std::optional<GeoChannels> geo;
-  Buffer geoBuffer;
-  // The forest floor (TerrainMaterial::forestLayerId): setPlacement bakes
-  // that layer's density per geo texel into forestFloorImage
-  // (terrain.forestTexture).
-  uint32_t forestLayerId = 0;
-  bool forestFloorClosedOnly = false;
-  Image forestFloorImage;
-  // The sward (TerrainMaterial::swardLayerId): the same bake, 8-bit, into
-  // swardImage (terrain.swardTexture).
-  uint32_t swardLayerId = 0;
-  Image swardImage;
-  // Placement (renderer_placement.cpp): the placed table (24-bit ids from
-  // kPlacedBase) and one Cell per grid cell; empty until setPlacement.
-  Buffer placedInstances;
-  Buffer cells;
-  PlacementGrid placementGrid{};
-  // The static placed instances (ids kPlacedBase + [0, placedCount), the
-  // ones in the TLAS); the streamed ring's ids follow.
-  uint32_t placedCount = 0;
-  // Streamed placement (renderer_placement.cpp), while a layer is streamed:
-  // the placement inputs setPlacement uploaded (kept for the per-frame
-  // updates), the ring's thresholds, the records' coordinates and the cells
-  // the slots hold.
-  struct Stream {
-    Buffer heights, layers, points, picks, bounds;
-    Buffer layerTable, thresholds, coords;
-    VkPipelineLayout layout = VK_NULL_HANDLE;
-    VkPipeline pipeline = VK_NULL_HANDLE;
-    uint32_t layerCount = 0;
-    uint32_t window = 0;
-    // Ring instances per slot (the layers' pattern sizes, summed) and in all.
-    uint32_t runStride = 0;
-    uint32_t ringCount = 0;
-    // Streamed records after the grid's cells in `cells`, and the grid's.
-    uint32_t recordCount = 0;
-    uint32_t gridCells = 0;
-    uint32_t seed = 0;
-    // The cell each slot holds; INT32_MIN: none yet.
-    std::vector<std::array<int32_t, 2>> held;
-    // Debug check inputs: the streamed layers, their patterns, the
-    // prototype spheres.
-    std::vector<PlacementLayer> layerList;
-    std::vector<DitherPattern> patterns;
-    std::vector<std::array<float, 4>> spheres;
-    bool active() const { return layerCount > 0; }
-  } stream;
-  // PrototypeInfo per prototype, the mesh lists they index, and their BLAS
-  // (one per prototype, a geometry per mesh, compacted).
-  Buffer prototypeTable;
-  Buffer prototypeMeshTable;
-  std::vector<AccelerationStructure> prototypeBlas;
-  float cellDrawDistance = 0.0f;
-  float cellMargin = 0.0f;
-  // Far field (renderer_far_forest.cpp): per level the brick columns and
-  // voxel pools, FarCell per cell, the canopy top pyramid, the albedo
-  // palette and the GpuFarField pointing at them; empty unless placement
-  // has far-field layers.
-  std::array<Buffer, kFarLevels> farColumns;
-  std::array<Buffer, kFarLevels> farVoxels;
-  Buffer farCells;
-  Buffer farPyramid;
-  Buffer farPalette;
-  Buffer farFieldInfo;
-  // The far cells the cell cull appends each frame (one uint per cell).
-  Buffer farCellList;
-  // Forest patches (Renderer::setForestPatches): built at setPlacement when
-  // on; per grid cell its (first cluster, count) of the patch mesh.
-  bool forestPatches = false;
-  Buffer patchCells;
-  // The far field's clumping index at kFarClumpingZeniths (farClumpingIndex),
-  // from the loaded prototypes' bakes; 1 without a far field.
-  std::array<float, 3> farClumping = {1.0f, 1.0f, 1.0f};
-  // The far shadow map (renderer_far_shadow.cpp): two maps of 16-bit depths,
-  // the built one (index farShadowBuilt) and the one under rebuild, each
-  // with the grid it was built for; farShadowState is farShadowStep's.
-  FarShadowBox farShadowBox;
-  uint32_t farShadowCapacity = 0;
-  std::array<Buffer, 2> farShadowMaps;
-  std::array<FarShadowGrid, 2> farShadowGrids;
-  uint32_t farShadowBuilt = 0;
-  FarShadowState farShadowState;
-  FarShadowStep farShadowPending;
-  bool farShadowReady = false;
-  VkPipelineLayout farShadowLayout = VK_NULL_HANDLE;
-  VkPipeline farShadowPipeline = VK_NULL_HANDLE;
   // The terrain shadow-height map (renderer_terrain_shadow.cpp), near and
   // far window, and the sun and windows it was last built for.
   Buffer terrainShadowMap[2];
@@ -522,51 +250,14 @@ struct Renderer::Impl {
   Vec3 terrainShadowSun{};
   bool terrainShadowValid = false;
   bool terrainShadowPending[2] = {};
-  VkPipeline voxelPipeline = VK_NULL_HANDLE;
-  VkPipeline voxelInstancePipeline = VK_NULL_HANDLE;
-  VkPipeline voxelBricksPipeline = VK_NULL_HANDLE;
-  VkPipeline farShadowCasterPipeline = VK_NULL_HANDLE;
-  // Voxel clusters' quads into a cascade (voxel_instance.mesh, depth only).
-  VkPipeline voxelShadowCasterPipeline = VK_NULL_HANDLE;
-  VoxelLod voxelLod = VoxelLod::On;
-  float voxelNear = 0.0f;
-  VoxelCoverage voxelCoverage = VoxelCoverage::AreaPixelPhase;
-  uint32_t foliageSpecularAa = 1;
-  uint32_t crownFill = 1;
-  uint32_t skyReflection = 0;
-  float foliageRoughnessFloor = 0.0f;
-  float voxelSelfShadow = 0.0f;
-  float cascadeBlend = 0.15f;
-  float voxelFine = 0.0f;
-  uint32_t voxelLeafAmbient = 0;
-  bool shadeLight = false;
-  uint32_t leafLight = 1;
-  uint32_t drawnVoxelTrees = 0;
-  uint32_t drawnVoxelBricks = 0;
-  uint32_t drawnVoxelQuads = 0;
-  double drawnVoxelArea = 0.0;
-  uint32_t drawnSubpixelVoxels = 0;
-  uint32_t retestedBrickBatches = 0;
-  uint32_t droppedBrickRetests = 0;
-
   VkSampler nearestSampler = VK_NULL_HANDLE;
   VkSampler linearSampler = VK_NULL_HANDLE;
-  // Linear filtering that returns the minimum of the footprint.
-  VkSampler minSampler = VK_NULL_HANDLE;
-  VkSampler shadowSampler = VK_NULL_HANDLE; // linear depth compare, for the cascades
-  VkDescriptorSetLayout pyramidSetLayout = VK_NULL_HANDLE;
-  VkDescriptorPool pyramidPool = VK_NULL_HANDLE;
-  // pyramidSets[i] reads level i - 1 (the depth image for i = 0), writes i.
-  std::array<VkDescriptorSet, kMaxPyramidLevels> pyramidSets{};
-  VkPipelineLayout pyramidLayout = VK_NULL_HANDLE;
-  VkPipeline pyramidPipeline = VK_NULL_HANDLE;
   VkDescriptorSetLayout postSetLayout = VK_NULL_HANDLE;
   VkDescriptorPool descriptorPool = VK_NULL_HANDLE;
   VkDescriptorSet postSet = VK_NULL_HANDLE;
   VkPipelineLayout postLayout = VK_NULL_HANDLE;
   VkPipeline histogramPipeline = VK_NULL_HANDLE;
   VkPipeline exposurePipeline = VK_NULL_HANDLE;
-  VkPipeline skyPipeline = VK_NULL_HANDLE;
 
   // Atmosphere LUTs (Hillaire 2020), always in GENERAL layout: written by
   // compute passes, sampled by the sky, terrain and later passes.
@@ -819,13 +510,6 @@ struct Renderer::Impl {
   bool cloudFieldChanged = false;
 
   std::vector<GpuMesh> meshes;
-  // Per mesh, its far-field template voxels (ClusterLod::farBricks and
-  // farVoxels; empty unless it voxelizes), for buildFarField.
-  struct MeshFarVoxels {
-    std::vector<VoxelBrickRef> bricks;
-    std::vector<PackedVoxel> voxels;
-  };
-  std::vector<MeshFarVoxels> meshFarVoxels;
 
   std::shared_ptr<struct Film> film; // renderer_film.cpp
   void collectFilm(uint32_t slot);
@@ -839,7 +523,6 @@ struct Renderer::Impl {
   std::map<uint32_t, LandTileName> landTileNames() const; // by their place in the table
 
   void createSwapchain();
-  void ensureDiffuseAlbedo();
   void destroySwapchain();
   void createBloomChain();
   void createFrames();
@@ -847,7 +530,6 @@ struct Renderer::Impl {
   void createPipelines();
   void createExposureBuffers();
   void createScene();
-  void createRasterLists();
   void createAtmosphere();
   void createGrade();
   void createMaterialSystem();
@@ -887,15 +569,6 @@ struct Renderer::Impl {
   void startCloudLight(VkCommandBuffer cmd, const FrameData &frame, Vec3 sunDirection);
   static float lightWork(const GrownSeries &series);
   void workOnCloudLight(VkCommandBuffer cmd, const FrameData &frame);
-  void createGi();
-  void destroyGi();
-  void writeGiAlbedoSet();
-  void drawGiProbes(VkCommandBuffer cmd, Vec3 cameraPosition, uint32_t frameIndex);
-  void drawGiGround(VkCommandBuffer cmd);
-  void drawGiAlbedo(VkCommandBuffer cmd, VkDeviceAddress sceneBuffer);
-  void createGiScreenTargets();
-  void destroyGiScreenTargets();
-  void drawGiScreen(VkCommandBuffer cmd, VkDeviceAddress sceneBuffer);
   void placeWeatherMap(Vec3 cameraPosition);
   void drawWeatherMap(VkCommandBuffer cmd, const FrameData &frame);
   void placeCloudShadow(Vec3 cameraPosition, Vec3 sunDirection);
@@ -925,9 +598,6 @@ struct Renderer::Impl {
   // A buffer at least 1.5x larger than `pool` that holds `bytes`, or none
   // if `pool` already does.
   Buffer grownPool(const Buffer &pool, VkDeviceSize bytes, VkBufferUsageFlags usage);
-  // Shrinks every mesh pool to the bytes in use (growth leaves up to a
-  // third unused), before placement and the far field allocate.
-  void trimPools();
   Buffer uploadStorage(const void *data, VkDeviceSize bytes);
   void writeTexture(uint32_t index, VkImageView view, VkSampler sampler,
                     VkImageLayout layout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
@@ -945,54 +615,16 @@ struct Renderer::Impl {
   // (Re)creates the TLAS and its scratch and record buffers for `capacity`
   // instances.
   void createTlas(uint32_t capacity);
-  // (Re)creates the visibility buffer for the current placement, all
-  // invisible.
-  void createVisibility();
   void buildTlas(VkCommandBuffer cmd, FrameData &frame);
   // The BLAS geometry of one mesh's triangles.
   VkAccelerationStructureGeometryKHR blasGeometry(const GpuMesh &mesh, VkDeviceAddress indices,
                                                   VkTransformMatrixKHR &transform,
                                                   VkDeviceAddress transformAddress);
-  void buildPlacedTlas(std::span<const Prototype> prototypes,
-                       std::span<const PlacementLayer> layers,
-                       const std::vector<std::array<float, 4>> &bounds);
-  // The far field of the current placement: prototype templates, then the
-  // splat over the placed table (offsets: setPlacement's per (cell, layer)).
-  void buildFarField(std::span<const Prototype> prototypes,
-                     std::span<const PlacementLayer> layers,
-                     const std::vector<uint32_t> &offsets);
-  void destroyFarField();
-  // Returns the maps' bytes (0: no forest).
-  VkDeviceSize createFarShadow(const FarFieldGrid &grid, const std::vector<FarCell> &farCells);
-  void destroyFarShadow();
-  void dispatchFarShadow(VkCommandBuffer cmd, uint32_t index, uint32_t first, uint32_t count);
-  void updateFarShadow(Vec3 sun, SceneData &scene);
-  void recordFarShadow(VkCommandBuffer cmd);
-  void checkFarShadow(const FarFieldCpu &cpu);
   void updateTerrainShadow(Vec3 sun, Vec3 cameraPosition, VkDeviceAddress sceneAddress,
                            SceneData &scene);
   void recordTerrainShadow(VkCommandBuffer cmd);
   void destroyTerrainShadow();
-  // Far cells as their voxels (voxel.mesh/frag), in the early scene pass.
-  void drawFarField(VkCommandBuffer cmd);
   void uploadInstances(VkCommandBuffer cmd, FrameData &frame);
-  // Streamed placement: writes the slots whose cell changed for `camera`
-  // into frame.streamUpdates (all of them after setPlacement) and returns
-  // how many; recordStreamUpdate then places them. Debug runs the update on
-  // its own before the frame and checks it against evaluatePoint.
-  uint32_t planStreamUpdates(const Vec3 &camera, FrameData &frame);
-  void recordStreamUpdate(VkCommandBuffer cmd, const FrameData &frame, uint32_t updates);
-  void checkStreamUpdate(const FrameData &frame, uint32_t updates);
-  void destroyStreamBuffers(Stream &stream);
-  void destroyStream();
-  void resetDrawCounters(VkCommandBuffer cmd, const Buffer &counters);
-  // Writes the voxel pools' addresses into voxelPoolInfo.
-  void writeVoxelPoolInfo();
-  // Copies counters into the frame's readback slot (0: main view, 1 + i:
-  // cascade i).
-  void readBackCounters(VkCommandBuffer cmd, const FrameData &frame, const Buffer &counters,
-                        uint32_t slot);
-  void readCounters(FrameData &frame);
   // VMA's allocated blocks on the device-local heaps (VRAM), and on all
   // heaps (system memory too).
   struct MemoryUse {
@@ -1005,106 +637,25 @@ struct Renderer::Impl {
   // The largest memoryUse while models load (a growing pool's old and new
   // buffers coexist), printed with the TLAS line.
   MemoryUse loadPeak;
-  // A cascade's cull: its own scene copy and counters (null: the main view).
-  struct ShadowCull {
-    VkDeviceAddress scene;
-    const Buffer *counters;
-  };
-  CullConstants cullConstants(const FrameData &frame, uint32_t phase,
-                              const ShadowCull *shadow = nullptr) const;
-  void cullCells(VkCommandBuffer cmd, const FrameData &frame, uint32_t phase,
-                 const ShadowCull *shadow = nullptr);
-  void cullInstances(VkCommandBuffer cmd, const FrameData &frame, uint32_t phase,
-                     const ShadowCull *shadow = nullptr);
-  void traverseClusters(VkCommandBuffer cmd, const FrameData &frame, uint32_t phase,
-                        const ShadowCull *shadow = nullptr);
-  void cullClusters(VkCommandBuffer cmd, const FrameData &frame, uint32_t phase,
-                    const ShadowCull *shadow = nullptr);
-  void expandVoxelBricks(VkCommandBuffer cmd, const FrameData &frame, uint32_t phase,
-                         const ShadowCull *shadow = nullptr);
-  // Raster sun shadows (renderer_shadows.cpp). plan runs on the CPU before
-  // the scene upload and fills scene.sunShadows; record renders what plan chose.
-  void createSunShadows();
-  void createShadowMaps();
-  void destroySunShadows();
-  void planSunShadows(SceneData &scene, uint32_t frameSlot, Vec3 camera, Vec3 sunDirection);
-  void recordSunShadows(VkCommandBuffer cmd, const FrameData &frame);
-  void shiftShadowMap(VkCommandBuffer cmd, uint32_t i);
   // Debug views and the pixel pick (renderer_debug.cpp). Everything here but
   // the CPU tables exists only while debugTargetsWanted().
   DebugView debugView = DebugView::None;
   bool debugTargetsKept = false;
-  // The scene pipelines in use are the debug set (createScenePipelines).
-  bool debugPipelines = false;
-  // The other scene pipeline set (debug or normal), kept after a switch so
-  // switching back is a swap, not a ~3-5 s recompile
-  // (switchScenePipelines); destroyScenePipelines drops it too.
-  std::array<VkPipeline, 11> otherScenePipelines{};
-  bool otherScenePipelinesDebug = false;
-  bool otherScenePipelinesValid = false;
   // Loaded from and saved to pipelineCachePath() (vulkan_util.h
   // setPipelineCache).
   VkPipelineCache pipelineCache = VK_NULL_HANDLE;
   Image debugId;
-  // setVisibilityBuffer; the id target exists while it is on. The debug set
-  // stays forward, so the visibility path is active only outside it.
-  bool visibilityBuffer = false;
-  Image visibilityId;
-  bool visibilityActive() const { return visibilityBuffer && !debugPipelines; }
-  // The resolve (renderer_visibility.cpp), with the targets while on:
-  // set 2 = the id target and the stats counters (resolved, clamped pixels
-  // on every 16th frame, over the run).
-  VkDescriptorSetLayout visibilitySetLayout = VK_NULL_HANDLE;
-  VkDescriptorPool visibilityPool = VK_NULL_HANDLE;
-  VkDescriptorSet visibilitySet = VK_NULL_HANDLE;
-  VkPipelineLayout resolveLayout = VK_NULL_HANDLE;
-  VkPipeline resolvePipeline = VK_NULL_HANDLE;
-  Buffer resolveStats;
-  void createVisibilityResolve();
-  void destroyVisibilityResolve();
   // Scene attachment 3 when no diffuse albedo target exists (GI off, no RR).
   Image debugAlbedo;
   // The same for attachment 5, when neither the GI nor the upscaler made it.
   Image debugNormal;
-  // The last frame's sun cascades (0: not used), for the cascades view.
-  std::array<float, kShadowCascades> debugCascadeRadii{};
-  // Per global cluster index: its DAG level, 4 per uint (debug_view.frag).
-  Buffer debugClusterLevels;
-  // Two uvec4 per render pixel: the light split (debug_id.glsl
-  // writeDebugLight), cleared to 0 before the scene pass.
-  Buffer debugLight;
-  DebugFilter debugFilter;
   VkDescriptorSetLayout debugSetLayout = VK_NULL_HANDLE;
   VkDescriptorPool debugPool = VK_NULL_HANDLE;
   VkDescriptorSet debugSet = VK_NULL_HANDLE;
   VkPipelineLayout debugLayout = VK_NULL_HANDLE;
   VkPipeline debugPipeline = VK_NULL_HANDLE;
-  // Per plant: its meshes and moving parts (Renderer::setMovingParts).
-  struct Plant {
-    std::vector<uint32_t> meshes;
-    std::vector<MovingPart> parts;
-    float height = 0.0f;   // m above its foot
-    float leafArea = 0.0f; // m^2, one side
-    // Its triangles again, sorted by part, then mesh: per pair, a run of
-    // `indices` (without the mesh's vertexOffset).
-    struct Range {
-      uint32_t part, mesh, firstIndex, triangles;
-    };
-    std::vector<Range> ranges;
-    std::vector<uint32_t> indices;
-  };
-  std::vector<Plant> plants;
-  // Whether plants move in the ray tracing structures while path tracing,
-  // how far away part by part, and the wind's strength (RendererSettings).
   bool plantsMove = true;
-  float plantReach = 60.0f;
-  float plantWind = 1.0f;
-  bool plantsMoving = false; // the TLAS holds moving records
-  // The plants' tables (GpuMoving), their parts' BLASes, one buffer per
-  // plant, and the part records asked for by the last frames.
-  Buffer moving, movingParts, movingPlants, movingGeometries, movingIndices, movingRecords,
-      movingCounter;
-  std::vector<Buffer> partBlasBuffers;
+  float plantWind = 1.0f; // RendererSettings
   // The land near the eye, made as it is needed (renderer_land.cpp).
   std::shared_ptr<LandStream> land;
   LandSettings landSettings;
@@ -1134,41 +685,14 @@ struct Renderer::Impl {
   float plantsSway() const { return plantsMove ? plantWind : 0.0f; }
   VkDeviceAddress structureAddress(VkAccelerationStructureKHR handle) const;
   uint32_t rockMaterial = 0; // plain; the land's tiles colour it; 0: not made yet
-  std::vector<VkAccelerationStructureKHR> partBlas;
-  VkPipelineLayout movingLayout = VK_NULL_HANDLE;
-  VkPipeline movingSelect = VK_NULL_HANDLE, movingPose = VK_NULL_HANDLE;
-  // Per prototype: its plant + 1, or 0. Builds the parts' BLASes and tables.
-  std::vector<uint32_t> buildMovingPlants(std::span<const Prototype> prototypes);
-  void destroyMovingPlants();
-  // Poses the plants and rebuilds the TLAS over them, or once at rest when
-  // `move` is off.
-  void recordMovingPlants(VkCommandBuffer cmd, FrameData &frame, bool move, Vec3 camera);
-  // CPU only, filled by uploadMesh / setMeshName / setMaterialName.
-  std::vector<uint8_t> clusterLevels;
-  std::vector<uint32_t> clusterMeshes;
-  std::vector<std::string> meshNames;
   std::vector<std::string> materialNames;
   bool debugTargetsWanted() const {
-    return debugView != DebugView::None || debugTargetsKept ||
-           debugFilter.mode != DebugFilterMode::None;
+    return debugView != DebugView::None || debugTargetsKept;
   }
   void updateDebugTargets();
-  void createScenePipelines(bool debugId);
-  void destroyScenePipelines();
-  std::array<VkPipeline *, 11> scenePipelineSlots();
-  // Makes the debug (or normal) scene set current, swapping with the kept
-  // other set when it is that one, else keeping the current set and
-  // creating the other.
-  void switchScenePipelines(bool debug);
   void destroyDebugTargets();
   // Inside a rendering pass onto a swapchain-format target of `extent`.
   void drawDebugView(VkCommandBuffer cmd, DebugView view, VkExtent2D extent);
-  void selectTerrain(VkCommandBuffer cmd, const FrameData &frame);
-  void drawTerrain(VkCommandBuffer cmd);
-  void generateGrass(VkCommandBuffer cmd, const FrameData &frame);
-  void drawGrass(VkCommandBuffer cmd, const FrameData &frame);
-  void buildDepthPyramid(VkCommandBuffer cmd);
-  void createDepthPyramid();
 
   void resetExposure();
 
@@ -1177,9 +701,6 @@ struct Renderer::Impl {
 
 // IEEE half (GPU readbacks) to float.
 float halfToFloat(uint16_t h);
-
-// SceneData.debugFilter (debug_id.glsl): mode << 30 | material bit | target.
-uint32_t encodeDebugFilter(const DebugFilter &filter);
 
 // FNV-1a over bytes, for the Debug hashes of load-time GPU tables.
 inline uint64_t fnv1a(uint64_t hash, const void *data, size_t bytes) {

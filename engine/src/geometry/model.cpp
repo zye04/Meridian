@@ -343,79 +343,6 @@ UvTransform materialUvTransform(const fastgltf::Material &m) {
 constexpr float kEmissiveLuminance = 1000.0f;
 
 
-// What a voxelized model's primitives sample on the CPU: per glTF material
-// (the last entry is the default material), and the texture bytes the cache
-// key covers. Images are decoded only when the clusters are built.
-struct VoxelInputs {
-  std::vector<VoxelMaterial> materials;
-  std::vector<uint32_t> primitiveMaterial;
-  std::vector<std::vector<uint8_t>> textureBytes;
-  std::vector<CpuImage> images; // decoded textureBytes, same order
-  // Per material: indices into images for base colour, transmission colour,
-  // metallic-roughness (-1: none).
-  std::vector<std::array<int, 3>> imageOf;
-};
-
-// Voxels sample textures at this size at most (a leaf atlas texel is then a
-// few millimetres to a centimetre, finer than any voxel).
-constexpr uint32_t kVoxelTextureSize = 512;
-
-// Fills every primitive's cluster hierarchy from the cache next to the
-// glTF, building and caching them when it is missing or stale. Returns
-// whether a current cache is on disk afterwards.
-bool loadClusters(const std::filesystem::path &gltf, std::vector<MeshData> &meshes,
-                  VoxelInputs &voxels) {
-  const uint64_t key = clusterSourceKey(meshes, voxels.textureBytes, voxels.materials,
-                                        voxels.primitiveMaterial, voxels.imageOf);
-  std::filesystem::path cache = gltf;
-  cache.replace_extension(clusterCacheExtension());
-  seedVoxels(meshes);
-  auto cached = readClusterCache(cache, key);
-  bool valid = cached && cached->size() == meshes.size();
-  for (size_t i = 0; valid && i < meshes.size(); ++i) {
-    valid = validClusterLod((*cached)[i], meshes[i].vertices.size());
-  }
-  if (valid) {
-    for (size_t i = 0; i < meshes.size(); ++i) {
-      meshes[i].clusters = std::move((*cached)[i]);
-      appendClusterVertices(meshes[i]);
-    }
-    return true;
-  }
-  std::printf("Building clusters for %s\n", gltf.string().c_str());
-  for (const std::vector<uint8_t> &bytes : voxels.textureBytes) {
-    voxels.images.push_back(loadKtx2Rgba8(bytes, kVoxelTextureSize));
-  }
-  for (size_t m = 0; m < voxels.imageOf.size(); ++m) {
-    const auto image = [&](int i) { return i < 0 ? nullptr : &voxels.images[size_t(i)]; };
-    voxels.materials[m].baseColor = image(voxels.imageOf[m][0]);
-    voxels.materials[m].transmissionColorImage = image(voxels.imageOf[m][1]);
-    voxels.materials[m].metallicRoughness = image(voxels.imageOf[m][2]);
-  }
-  std::vector<ClusterLod> lods;
-  for (size_t i = 0; i < meshes.size(); ++i) {
-    const VoxelSource source{voxels.materials,
-                             voxels.primitiveMaterial.empty() ? 0 : voxels.primitiveMaterial[i]};
-    meshes[i].clusters = buildClusterLod(meshes[i], &source);
-    lods.push_back(meshes[i].clusters);
-  }
-  bakeModelAxisDepths(lods);
-  for (size_t i = 0; i < meshes.size(); ++i) {
-    meshes[i].clusters = lods[i];
-  }
-  for (MeshData &mesh : meshes) {
-    appendClusterVertices(mesh);
-  }
-  // The cache only saves time: a model still loads where it can't be written.
-  try {
-    writeClusterCache(cache, key, lods);
-  } catch (const std::exception &error) {
-    std::fprintf(stderr, "warning: %s\n", error.what());
-    return false;
-  }
-  return true;
-}
-
 // The parsed glTF, external buffers loaded.
 fastgltf::Asset parseGltf(const std::filesystem::path &path) {
   fastgltf::Parser parser(fastgltf::Extensions::KHR_texture_basisu |
@@ -435,66 +362,8 @@ fastgltf::Asset parseGltf(const std::filesystem::path &path) {
   return std::move(loaded.get());
 }
 
-// Per primitive: 1 for leaves, needles, blades.
-std::vector<uint8_t> foliageOf(const fastgltf::Asset &asset,
-                               const std::vector<MeshData> &primitives) {
-  std::vector<uint8_t> foliage;
-  for (const fastgltf::Mesh &mesh : asset.meshes) {
-    for (const fastgltf::Primitive &primitive : mesh.primitives) {
-      const fastgltf::Material *m =
-          primitive.materialIndex ? &asset.materials[*primitive.materialIndex] : nullptr;
-      // A mask cut by vertex alpha is a fade on a solid part (a trunk
-      // base), not foliage.
-      const std::vector<Vertex> &vertices = primitives[foliage.size()].vertices;
-      const bool fades = std::any_of(vertices.begin(), vertices.end(),
-                                     [](const Vertex &v) { return v.alpha < 1.0f; });
-      foliage.push_back(m && ((m->diffuseTransmission &&
-                               m->diffuseTransmission->diffuseTransmissionFactor > 0.0f) ||
-                              (m->alphaMode == fastgltf::AlphaMode::Mask && !fades)));
-    }
-  }
-  return foliage;
-}
-
-// One MovingParts per plant: all primitives as one, or each on its own.
-std::vector<MovingParts> movingParts(const std::filesystem::path &path,
-                                     std::span<const MeshData> primitives,
-                                     std::span<const uint8_t> foliage, Plants plants,
-                                     uint32_t maxParts) {
-  std::vector<MovingParts> result;
-  if (plants == Plants::None ||
-      std::none_of(foliage.begin(), foliage.end(), [](uint8_t f) { return f != 0; })) {
-    return result;
-  }
-  const size_t step = plants == Plants::Whole ? primitives.size() : 1;
-  for (size_t first = 0; first < primitives.size(); first += step) {
-    const auto meshes = primitives.subspan(first, step);
-    const auto leaves = foliage.subspan(first, step);
-    const uint64_t key = movingPartsKey(meshes, leaves, maxParts);
-    std::filesystem::path cache = path;
-    cache.replace_extension((step == 1 ? "." + std::to_string(first) : std::string()) + ".parts");
-    if (auto read = readMovingParts(cache, key)) {
-      result.push_back(std::move(*read));
-      continue;
-    }
-    std::printf("Splitting %s into moving parts\n", path.string().c_str());
-    result.push_back(splitMovingParts(meshes, leaves, maxParts));
-    try {
-      writeMovingParts(cache, key, result.back());
-    } catch (const std::exception &error) {
-      std::fprintf(stderr, "warning: %s\n", error.what());
-    }
-  }
-  return result;
-}
-
-// The asset's primitives, one per glTF primitive in order, with their
-// cluster hierarchy from the cache next to the glTF (built and written
-// when missing or stale). Needs no device.
-std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
-                                         const std::filesystem::path &path,
-                                         bool *cached = nullptr) {
-  const std::filesystem::path directory = path.parent_path();
+// The asset's primitives, one per glTF primitive in order. Needs no device.
+std::vector<MeshData> primitivesOf(const fastgltf::Asset &asset) {
   std::vector<const fastgltf::Primitive *> sources;
   for (const fastgltf::Mesh &mesh : asset.meshes) {
     for (const fastgltf::Primitive &primitive : mesh.primitives) {
@@ -510,12 +379,6 @@ std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
         material ? materialUvTransform(*material) : UvTransform{};
     primitives[i] = loadPrimitive(asset, primitive, uvTransform,
                                   material && material->normalTexture.has_value());
-    primitives[i].leaf =
-        material && keepsLeafArea(material->alphaMode == fastgltf::AlphaMode::Opaque,
-                                  material->doubleSided,
-                                  material->diffuseTransmission
-                                      ? material->diffuseTransmission->diffuseTransmissionFactor
-                                      : 0.0f);
   };
   { // on all processors: a tree has millions of vertices
     std::atomic<size_t> next = 0;
@@ -534,70 +397,6 @@ std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
     for (std::future<void> &worker : working) {
       worker.get(); // throws what it threw
     }
-  }
-  VoxelInputs voxels;
-  {
-    const std::vector<uint8_t> foliage = foliageOf(asset, primitives);
-    for (const fastgltf::Mesh &mesh : asset.meshes) {
-      for (const fastgltf::Primitive &primitive : mesh.primitives) {
-        voxels.primitiveMaterial.push_back(
-            primitive.materialIndex ? uint32_t(*primitive.materialIndex)
-                                    : uint32_t(asset.materials.size()));
-      }
-    }
-    if (voxelizesModel(primitives, foliage)) {
-      std::map<size_t, int> imageIndex;
-      const auto image = [&](const fastgltf::TextureInfo *info) {
-        if (!info || !asset.textures[info->textureIndex].basisuImageIndex) {
-          return -1;
-        }
-        const size_t source = *asset.textures[info->textureIndex].basisuImageIndex;
-        const auto [it, inserted] = imageIndex.emplace(source, int(voxels.textureBytes.size()));
-        if (inserted) {
-          voxels.textureBytes.push_back(imageBytes(asset, asset.images[source], directory));
-        }
-        return it->second;
-      };
-      for (const fastgltf::Material &m : asset.materials) {
-        VoxelMaterial v;
-        v.baseColorFactor = {m.pbrData.baseColorFactor[0], m.pbrData.baseColorFactor[1],
-                             m.pbrData.baseColorFactor[2]};
-        v.alphaMask = m.alphaMode == fastgltf::AlphaMode::Mask;
-        v.alphaCutoff = m.alphaCutoff;
-        v.roughnessFactor = m.pbrData.roughnessFactor;
-        std::array<int, 3> images = {image(textureInfo(m.pbrData.baseColorTexture)), -1,
-                                     image(textureInfo(m.pbrData.metallicRoughnessTexture))};
-        if (m.diffuseTransmission) {
-          v.diffuseTransmission = m.diffuseTransmission->diffuseTransmissionFactor;
-          const auto &color = m.diffuseTransmission->diffuseTransmissionColorFactor;
-          v.transmissionColor = {color.x(), color.y(), color.z()};
-          images[1] = image(textureInfo(m.diffuseTransmission->diffuseTransmissionColorTexture));
-        }
-        voxels.materials.push_back(v);
-        voxels.imageOf.push_back(images);
-      }
-      voxels.materials.push_back({});
-      voxels.imageOf.push_back({-1, -1, -1});
-      float lo = FLT_MAX, hi = -FLT_MAX;
-      for (const MeshData &primitive : primitives) {
-        for (const Vertex &v : primitive.vertices) {
-          lo = std::min(lo, v.position.y);
-          hi = std::max(hi, v.position.y);
-        }
-      }
-      for (size_t i = 0; i < primitives.size(); ++i) {
-        primitives[i].voxelize = true;
-        // Solid parts take the model's finest voxel; foliage keeps its own,
-        // which sets where the crown switches.
-        primitives[i].voxelModelHeight = foliage[i] ? 0.0f : hi - lo;
-      }
-    } else {
-      voxels.primitiveMaterial.clear();
-    }
-  }
-  const bool current = loadClusters(path, primitives, voxels);
-  if (cached) {
-    *cached = current;
   }
   return primitives;
 }
@@ -644,7 +443,7 @@ void applyUvTransform(MeshData &mesh, const UvTransform &t) {
   }
 }
 
-Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants plants, bool keepMeshes) {
+Model loadGltf(Renderer &renderer, const std::filesystem::path &path, bool keepMeshes) {
   fastgltf::Asset asset = parseGltf(path);
   const std::filesystem::path directory = path.parent_path();
 
@@ -714,7 +513,7 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
 
   // Each glTF mesh may hold several primitives; upload each once and
   // instance it for every node that references the mesh.
-  std::vector<MeshData> primitives = clusteredPrimitives(asset, path);
+  std::vector<MeshData> primitives = primitivesOf(asset);
   std::vector<std::vector<MeshId>> meshes(asset.meshes.size());
   size_t next = 0;
   for (size_t i = 0; i < asset.meshes.size(); ++i) {
@@ -723,25 +522,6 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
                                 ? materials[*primitive.materialIndex]
                                 : defaultMaterial;
       meshes[i].push_back(renderer.uploadMesh(primitives[next++], material));
-      renderer.setMeshName(meshes[i].back(), path.filename().string() + "/" +
-                                                 std::string(asset.meshes[i].name) + "#" +
-                                                 std::to_string(meshes[i].size() - 1));
-    }
-  }
-
-  const std::vector<uint8_t> leaves = foliageOf(asset, primitives);
-  const std::vector<MovingParts> moving =
-      movingParts(path, primitives, leaves, plants, kMaxMovingParts);
-  if (!moving.empty()) {
-    std::vector<MeshId> all;
-    for (const auto &list : meshes) {
-      all.insert(all.end(), list.begin(), list.end());
-    }
-    const size_t step = all.size() / moving.size();
-    for (size_t i = 0; i < moving.size(); ++i) {
-      renderer.setMovingParts(std::span(all).subspan(i * step, step),
-                              std::span(primitives).subspan(i * step, step),
-                              std::span(leaves).subspan(i * step, step), moving[i]);
     }
   }
 
@@ -773,7 +553,7 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
 Model readGltf(const std::filesystem::path &path) {
   const fastgltf::Asset asset = parseGltf(path);
   Model model;
-  model.meshes = clusteredPrimitives(asset, path);
+  model.meshes = primitivesOf(asset);
   model.looks = looksOf(asset, path.parent_path());
   std::vector<uint32_t> first; // of every glTF mesh, its first primitive
   for (uint32_t count = 0; const fastgltf::Mesh &mesh : asset.meshes) {
@@ -788,19 +568,6 @@ Model readGltf(const std::filesystem::path &path) {
     }
   });
   return model;
-}
-
-std::vector<MovingParts> loadMovingParts(const std::filesystem::path &path, Plants plants,
-                                         uint32_t maxParts) {
-  const fastgltf::Asset asset = parseGltf(path);
-  const std::vector<MeshData> primitives = clusteredPrimitives(asset, path);
-  return movingParts(path, primitives, foliageOf(asset, primitives), plants, maxParts);
-}
-
-bool buildClusterCache(const std::filesystem::path &path) {
-  bool cached = false;
-  clusteredPrimitives(parseGltf(path), path, &cached);
-  return cached;
 }
 
 } // namespace meridian
