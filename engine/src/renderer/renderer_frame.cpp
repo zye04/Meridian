@@ -1,4 +1,5 @@
 #include "renderer_impl.h"
+#include "renderer_records.h"
 #include "pipeline_registry.h"
 
 #include <backends/imgui_impl_glfw.h>
@@ -268,7 +269,7 @@ CullConstants Renderer::Impl::cullConstants(const FrameData &frame, uint32_t pha
   CullConstants constants;
   constants.sceneBuffer = shadow ? shadow->scene : frame.sceneBuffer.address;
   constants.workItems =
-      workItems.address + VkDeviceSize{phase} * kMaxWorkItems * 2 * sizeof(uint32_t);
+      raster.workItems.address + VkDeviceSize{phase} * kMaxWorkItems * 2 * sizeof(uint32_t);
   constants.counters = shadow ? shadow->counters->address : drawCounters.address;
   constants.visibility = visibility.address;
   constants.phase = phase;
@@ -277,9 +278,9 @@ CullConstants Renderer::Impl::cullConstants(const FrameData &frame, uint32_t pha
   constants.pyramidSize[1] = static_cast<float>(depthPyramidExtent.height);
   constants.pyramidLevels = static_cast<uint32_t>(depthPyramidLevels.size());
   constants.previousPyramid = pyramidValid ? 1 : 0;
-  constants.retest = retestClusters.address;
-  constants.chunks = chunks.address + VkDeviceSize{phase} * kMaxChunks * 2 * sizeof(uint32_t);
-  constants.nodeQueues = nodeQueues.address;
+  constants.retest = raster.retestClusters.address;
+  constants.chunks = raster.chunks.address + VkDeviceSize{phase} * kMaxChunks * 2 * sizeof(uint32_t);
+  constants.nodeQueues = raster.nodeQueues.address;
   return constants;
 }
 
@@ -340,12 +341,12 @@ void Renderer::Impl::cullInstances(VkCommandBuffer cmd, const FrameData &frame,
 // cascade, seen from the sun.
 void Renderer::Impl::expandVoxelBricks(VkCommandBuffer cmd, const FrameData &frame,
                                        uint32_t phase, const ShadowCull *shadow) {
-  if (voxelInstanceList.buffer == VK_NULL_HANDLE) {
+  if (raster.voxelInstances.buffer == VK_NULL_HANDLE) {
     return;
   }
   CullConstants constants = cullConstants(frame, phase, shadow);
   const bool brickTest = !shadow && effects.voxelBrickHiz;
-  constants.retest = retestBricks.address;
+  constants.retest = raster.retestBricks.address;
   constants.depth = brickTest ? 1 : 0;
   const Buffer &counters = shadow ? *shadow->counters : drawCounters;
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, voxelBricksPipeline);
@@ -562,8 +563,9 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
     DriverLeakScope driverLeak;
     dispatch.cmdBuildAccelerationStructuresKHR(cmd, 1, &build, &ranges);
   }
-  tracedRecords = range.primitiveCount;
-  copyRecords(cmd);
+  if (records) {
+    records->copy(*this, cmd, range.primitiveCount);
+  }
 
   barrier.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
   barrier.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
@@ -1048,28 +1050,33 @@ GpuNight nightToGpu(const Lighting &lighting, const MainLight &light) {
 
 } // namespace
 
+// Before a frame: the raster path's lists if it is to draw; and once, what loading left on the GPU.
+void Renderer::Impl::beforeFrame() {
+  if (!pathTracing) {
+    createRasterLists();
+  }
+  if (loadPrinted) {
+    return;
+  }
+  // The VRAM gate's resident figure: everything loaded, far field included.
+  loadPrinted = true;
+  const MemoryUse use = memoryUse();
+  std::printf("Loaded: resident %.0f MiB device memory allocated (all heaps %.0f MiB)\n",
+              use.deviceLocal / double(1 << 20), use.all / double(1 << 20));
+  std::string shares;
+  for (const MemoryShare &share : memory.shares()) {
+    char text[96];
+    std::snprintf(text, sizeof(text), "%s%s %.0f", shares.empty() ? "" : ", ", share.owner.c_str(), share.mib);
+    shares += text;
+  }
+  std::printf("Loaded, MiB: %s\n", shares.c_str());
+}
+
 void Renderer::draw(const Camera &camera, const Lighting &lighting,
                     float deltaSeconds) {
   impl_->cloudFrameSeconds = std::lerp(impl_->cloudFrameSeconds, std::clamp(deltaSeconds, 1e-3f, 0.1f), 0.1f);
   VkDevice dev = impl_->device.device;
-  if (!impl_->loadPrinted) {
-    // The VRAM gate's resident figure: everything loaded, far field included.
-    impl_->loadPrinted = true;
-    const Impl::MemoryUse use = impl_->memoryUse();
-    std::printf("Loaded: resident %.0f MiB device memory allocated (all heaps %.0f MiB)\n",
-                use.deviceLocal / double(1 << 20), use.all / double(1 << 20));
-    std::string shares;
-    for (const MemoryShare &share : memoryShares()) {
-      char text[96];
-      std::snprintf(text, sizeof(text), "%s%s %.0f", shares.empty() ? "" : ", ", share.owner.c_str(), share.mib);
-      shares += text;
-    }
-    std::printf("Loaded, MiB: %s\n", shares.c_str());
-  }
-
-  if (!impl_->pathTracing) {
-    impl_->createRasterLists();
-  }
+  impl_->beforeFrame();
 
   int width = 0;
   int height = 0;
@@ -1277,7 +1284,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   scene.cutoutMipBias = effects.cutoutMipBias;
   scene.giCanopyClumping =
       effects.giCanopyClumping > 0.0f ? effects.giCanopyClumping : impl_->farClumping[0];
-  scene.drawLists = impl_->drawLists.address;
+  scene.drawLists = impl_->raster.drawLists.address;
   scene.placedInstances = impl_->placedInstances.address;
   scene.cells = impl_->cells.address;
   scene.cellGrid[0] = impl_->placementGrid.firstX;
@@ -1319,9 +1326,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   }
   impl_->updateTerrainShadow(light.direction, camera.position, frame.sceneBuffer.address, scene);
   scene.voxelPools = impl_->voxelPoolInfo.address;
-  scene.voxelInstances = impl_->voxelInstanceList.address;
+  scene.voxelInstances = impl_->raster.voxelInstances.address;
   scene.drawCounters = impl_->drawCounters.address;
-  scene.voxelLod = impl_->voxelInstanceList.buffer != VK_NULL_HANDLE
+  scene.voxelLod = impl_->raster.voxelInstances.buffer != VK_NULL_HANDLE
                        ? static_cast<uint32_t>(impl_->voxelLod)
                        : 0;
   scene.voxelNear = impl_->voxelNear;
@@ -1760,7 +1767,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   // The voxel clusters' voxels (voxel_instance.mesh), one workgroup per 64;
   // the phase rides in drawList (list phase * 2; the odd lists are unused).
   auto drawVoxelTrees = [&](uint32_t phase) {
-    if (impl_->voxelInstanceList.buffer == VK_NULL_HANDLE) {
+    if (impl_->raster.voxelInstances.buffer == VK_NULL_HANDLE) {
       return;
     }
     vkCmdSetCullMode(cmd, VK_CULL_MODE_NONE);
@@ -2533,9 +2540,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     path.reset();
   }
 
-  if (impl_->recordsPath) {
-    check(vkWaitForFences(dev, 1, &frame.renderFence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
-    impl_->writeRecords();
+  if (impl_->records) {
+    impl_->records->write(*impl_, frame.renderFence);
   }
 
   if (capturing) {

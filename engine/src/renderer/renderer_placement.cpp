@@ -236,9 +236,9 @@ void Renderer::setPlacement(std::span<const Prototype> prototypes,
                             std::span<const PlacementLayer> allLayers, uint32_t seed,
                           const std::filesystem::path &patternCache) {
   Impl &r = *impl_;
-  const Heightfield &field = r.heightfield;
+  const Heightfield &field = r.heights();
   if (field.samples.empty()) {
-    throw std::runtime_error("setPlacement needs setTerrain first");
+    throw std::runtime_error("setPlacement needs setLand first");
   }
   if (allLayers.empty()) {
     throw std::runtime_error("setPlacement needs a layer");
@@ -850,7 +850,7 @@ void Renderer::Impl::recordStreamUpdate(VkCommandBuffer cmd, const FrameData &fr
       VK_PIPELINE_STAGE_2_COPY_BIT;
   memoryBarrier(cmd, kReaders, 0, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
-  const Heightfield &field = heightfield;
+  const Heightfield &field = heights();
   StreamConstants constants;
   constants.heights = s.heights.address;
   constants.layers = s.layers.address;
@@ -933,7 +933,7 @@ void Renderer::Impl::checkStreamUpdate(const FrameData &frame, uint32_t updates)
       bool recordOk = c.instanceCount <= pointCount && c.firstInstance == placedCount + start &&
                       coords[2 * (update.record + k)] == update.cellX &&
                       coords[2 * (update.record + k) + 1] == update.cellZ;
-      compareRun(heightfield, geo ? &*geo : nullptr, s.layerList[k], s.patterns[k], s.seed, update.cellX, update.cellZ,
+      compareRun(heights(), geo ? &*geo : nullptr, s.layerList[k], s.patterns[k], s.seed, update.cellX, update.cellZ,
                  k, ring + start, std::min(c.instanceCount, pointCount), tags + start, stats);
       if (recordOk) {
         const auto [minY, maxY] = instanceHeights(ring + start, c.instanceCount, s.spheres, true);
@@ -986,7 +986,7 @@ uint32_t Renderer::placedInstanceCount() const { return impl_->placedCount; }
 
 void Renderer::setGeoChannels(const GeoChannels &geo) {
   Impl &r = *impl_;
-  if (!geoMatches(geo, r.heightfield)) {
+  if (!geoMatches(geo, r.heights())) {
     throw std::runtime_error("setGeoChannels: the channels do not match the terrain");
   }
   check(vkDeviceWaitIdle(r.device.device), "vkDeviceWaitIdle");

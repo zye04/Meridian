@@ -380,7 +380,7 @@ void Renderer::Impl::buildFarField(std::span<const Prototype> prototypes,
   const PlacementGrid &pg = placementGrid;
   const FarFieldGrid grid{static_cast<float>(pg.firstX) * kCellSize,
                           static_cast<float>(pg.firstZ) * kCellSize,
-                          heightfield.minHeight - kFarBaseMargin, pg.columns, pg.rows};
+                          heights().minHeight - kFarBaseMargin, pg.columns, pg.rows};
   const uint32_t cellCount = grid.cellsX * grid.cellsZ;
 
   Buffer templateBuffer = uploadStorage(infos.data(), infos.size() * sizeof(infos[0]));

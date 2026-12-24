@@ -87,7 +87,7 @@ engine/src/renderer/         renderer internals:
                            per mesh, compacted; a hand-placed mesh's on
                            its first addInstance), texture/material/mesh
                            upload
-  renderer_terrain.cpp     setTerrain (height image, normal map, pyramid),
+  renderer_terrain.cpp     setLand (height image, normal map, pyramid),
                            CDLOD selection dispatches, terrain draw
   renderer_terrain_shadow.cpp  the terrain shadow-height map: near and far windows,
                            rebuild rule, terrain_shadow.comp dispatch

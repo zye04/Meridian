@@ -97,9 +97,11 @@ LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell);
 
 class GroundCover {
 public:
-  // `path`: the recipe. `cooked`: where to keep what takes long to work out, and find it again;
-  // without it the land takes some seconds, on all threads.
-  GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked = nullptr);
+  // `folder`: where the files are that the recipe names. `cooked`: where to keep what takes long to
+  // work out, and find it again; without it the land takes some seconds, on all threads.
+  GroundCover(const Heightfield &land, GroundRecipe recipe, const std::filesystem::path &folder, const CookStore *cooked = nullptr);
+  GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked = nullptr)
+      : GroundCover(land, loadGroundRecipe(path), path.parent_path(), cooked) {}
 
   struct Causes {
     float steepness, debris, water, stream, altitude;

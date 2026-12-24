@@ -575,7 +575,7 @@ void Renderer::setGrownClouds(std::span<const CloudFamily> families) {
     }
     first += count;
   }
-  r.clouds.ground = meanHeight(r.heightfield);
+  r.clouds.ground = meanHeight(r.heights());
   r.clouds.grownLayers = 1;
   r.grownGpu = {};
   r.lightTurn = 0;

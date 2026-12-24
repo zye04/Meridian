@@ -734,23 +734,18 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   // Real elevation (swisstopo swissALTI3D, the Napf), or procedural hills.
   const auto heightPath = options.terrainPath.value_or(
       assets() / "terrain" / "napf.height");
-  meridian::Heightfield &terrain = world.terrain;
   if (options.terrainPath || std::filesystem::exists(heightPath)) {
-    terrain = meridian::loadHeightfield(heightPath);
+    world.land = meridian::Land::load(heightPath, assets() / "cooked");
   } else {
     std::printf("Missing assets/terrain/napf.height; terrain is procedural (see "
                 "tools/fetch-sample-assets.sh)\n");
-    terrain = meridian::generateHeightfield({});
+    world.land = std::make_shared<const meridian::Land>(meridian::generateHeightfield({}));
   }
-  renderer.setTerrain(terrain);
-  // What lies on it, beside its heights. Such land is path traced and has its surfaces from there: the
-  // older terrain's 14 sets of textures (750 MiB) and the test models below are for land without.
-  const auto groundPath = std::filesystem::path(heightPath).replace_extension(".ground.json");
-  const bool described = std::filesystem::exists(groundPath);
-  if (described) {
-    renderer.setGroundCover(groundPath, assets() / "cooked");
-    renderer.setStands(groundPath);
-  }
+  const meridian::Heightfield &terrain = world.land->heights();
+  renderer.setLand(world.land);
+  // Described land is path traced and has its surfaces from its description: the older terrain's 14
+  // sets of textures (750 MiB) and the test models below are for land without.
+  const bool described = world.land->described();
   // Its geo channels (meridian-cook --geo), which the causal placement
   // layers read.
   bool geoChannels = false;

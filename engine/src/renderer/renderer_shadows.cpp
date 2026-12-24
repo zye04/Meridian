@@ -367,7 +367,7 @@ void Renderer::Impl::recordSunShadows(VkCommandBuffer cmd, const FrameData &fram
             offsetof(DrawCounters, meshTasks) + bucket * sizeof(DrawCounters::meshTasks[0][0]), 1,
             sizeof(DrawCounters::meshTasks[0][0]));
       }
-      if (voxelInstanceList.buffer != VK_NULL_HANDLE) {
+      if (raster.voxelInstances.buffer != VK_NULL_HANDLE) {
         // The voxel clusters' quads, facing the sun (list 2: phase 1's).
         PushConstants push;
         push.sceneBuffer = sceneBuffer.address;

@@ -109,12 +109,11 @@ FarShape meanOf(std::span<const FarShape> shapes) {
 
 } // namespace
 
-void Renderer::setStands(const std::filesystem::path &path) {
-  const Impl::MemoryOwner owner("stands");
+void Renderer::makeStands(const Land &land) {
+  const MemoryOwner owner("stands");
   Impl &r = *impl_;
-  r.stands.reset();
-  const std::vector<GroundStand> kinds = loadGroundRecipe(path).stands;
-  if (kinds.empty() || !r.rayTracing) {
+  const std::vector<GroundStand> &kinds = land.recipe().stands;
+  if (kinds.empty()) {
     return;
   }
   auto made = std::make_shared<LandStands>(r);
@@ -124,7 +123,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
   std::vector<GpuFarShape> fars(1); // 0: none
   std::map<std::string, Model> models;
   for (const GroundStand &kind : kinds) {
-    const std::filesystem::path file = path.parent_path() / kind.models;
+    const std::filesystem::path file = land.folder() / kind.models;
     if (!std::filesystem::exists(file)) {
       std::printf("Missing %s: it stands nowhere\n", file.c_str());
       continue;
@@ -150,7 +149,7 @@ void Renderer::setStands(const std::filesystem::path &path) {
     to.beside = kind.beside;
     if (const auto of = std::ranges::find(made->kinds, kind.by, &GroundStand::name); !kind.by.empty()) {
       if (of == made->kinds.end()) {
-        throw std::runtime_error(path.string() + ": no kind before it is named " + kind.by);
+        throw std::runtime_error(land.folder().string() + ": no kind before it is named " + kind.by);
       }
       to.stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
     }

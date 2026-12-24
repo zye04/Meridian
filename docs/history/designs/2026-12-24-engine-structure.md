@@ -91,7 +91,19 @@ Each ends in something to look at. A step that only moves code must leave the tr
 ## Where things stand
 Kept up to date with every step.
 
-| | |
-|---|---|
-| Struct `Renderer::Impl` | 1,139 lines before stage 1 |
-| `Renderer::draw` | 1,518 lines before stage 1 |
+| Step | State | Proof |
+|---|---|---|
+| Scene check, log, errors, crash record, cook store, relocatable paths | in | two runs of one build are the same to the last bit; 0.1 % less reach shows |
+| Load only what is read; memory by owner (command `memory`) | in | 3,040 to 1,883 MiB before the land, scene the same |
+| Speed: the four savings of 24 December | in | 90 to 94 and 90 to 96 fps, one run each |
+| Rough trees | measured, not in | open forest 0.6 ms, closed 1.8 ms moving (`rough_trees.md` in the research notes) |
+| 2a: the land is its own (`terrain/land.h`, library `meridian_land`, no Vulkan); one call `setLand` | in | scene and first surface the same to the last bit; one copy of the heights, not three |
+| Libraries for ECS and physics | trials running | |
+
+| The renderer's two numbers, which may only fall | before | now |
+|---|---|---|
+| Struct `Renderer::Impl`, lines | 1,139 | 1,134 |
+| `Renderer::draw`, lines | 1,518 | 1,515 |
+
+Owners that have left the struct: the memory book, the scene dump, the raster path's lists (`raster_lists.h`: what is only the
+raster path's gathers there), the land's data.

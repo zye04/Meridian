@@ -65,9 +65,9 @@ LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell) {
 
 GroundRecipe loadGroundRecipe(const std::filesystem::path &path) { return readJson<GroundRecipe>(path); }
 
-GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked) : recipe_(loadGroundRecipe(path)) {
+GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const std::filesystem::path &folder, const CookStore *cooked) : recipe_(std::move(recipe)) {
   if (recipe_.layers.empty() || recipe_.layers.size() > kMost) {
-    throw std::runtime_error(path.string() + ": needs 1 to 8 layers");
+    throw std::runtime_error(folder.string() + ": a ground needs 1 to 8 layers");
   }
   const auto step = static_cast<uint32_t>(std::max(1.0f, std::round(2.0f / land.spacing)));
   width_ = land.width / step;
@@ -95,10 +95,10 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
   });
   // Where rubble and water run is one long walk over the land: beside it, the rock and the scans.
   std::future<void> flowing = std::async(std::launch::async, [&] { flowOnce(land, heights, cooked); });
-  rock_ = landRock(land, path.parent_path() / recipe_.rock, cooked);
+  rock_ = landRock(land, folder / recipe_.rock, cooked);
   std::vector<std::future<SurfaceScan>> cleaned;
   for (const GroundLayer &layer : recipe_.layers) {
-    cleaned.push_back(std::async(std::launch::async, [&] { return cleanOnce(layer, (path.parent_path() / recipe_.rock).parent_path() / layer.surface, rock_->meanColour(), cooked); }));
+    cleaned.push_back(std::async(std::launch::async, [&] { return cleanOnce(layer, (folder / recipe_.rock).parent_path() / layer.surface, rock_->meanColour(), cooked); }));
   }
   for (size_t l = 0; l < cleaned.size(); ++l) {
     SurfaceScan scan = cleaned[l].get();

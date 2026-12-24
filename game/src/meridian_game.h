@@ -61,7 +61,7 @@ public:
   const meridian::Lighting &lighting() const override { return lighting_; }
   float horizontalFovDegrees() const override { return gradePanel_.look().fovDegrees; }
   meridian::Effects effects() const override { return gradePanel_.effects(); }
-  const meridian::Heightfield *ground() const override { return &terrain_; }
+  const meridian::Land *land() const override { return land_.get(); }
 
   void registerCommands(meridian::app::App &app) override;
   bool hasPanel(std::string_view name) const override { return name == "grade"; }
@@ -78,7 +78,7 @@ public:
 private:
   void startLook(meridian::app::App &app, const MeridianOptions &options);
 
-  meridian::Heightfield terrain_;
+  std::shared_ptr<const meridian::Land> land_;
   float valleyFloorKm_ = 0.0f;
   meridian::Lighting lighting_;
   std::optional<meridian::Vec3> moon_; // MeridianOptions::moonDirection

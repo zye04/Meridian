@@ -440,9 +440,9 @@ void Renderer::setWindSources(std::span<const WindSource> sources) {
 }
 
 Vec3 Renderer::windAt(Vec3 position) const {
-  const float ground = impl_->heightfield.samples.empty()
+  const float ground = impl_->heights().samples.empty()
                            ? 0.0f
-                           : impl_->heightfield.heightAt(position.x, position.z);
+                           : impl_->heights().heightAt(position.x, position.z);
   return impl_->windField.at(impl_->air, position, std::max(position.y - ground, 0.0f));
 }
 
@@ -506,8 +506,8 @@ void Renderer::Impl::buildWindCover(std::span<const Prototype> prototypes) {
     return;
   }
   // Cells of 8 m, or as many as 1024 a side.
-  const float extentX = float(heightfield.width - 1) * heightfield.spacing;
-  const float extentZ = float(heightfield.height - 1) * heightfield.spacing;
+  const float extentX = float(heights().width - 1) * heights().spacing;
+  const float extentZ = float(heights().height - 1) * heights().spacing;
   WindCoverConstants push;
   push.cell = std::max(8.0f, std::max(extentX, extentZ) / 1024.0f);
   push.width = uint32_t(std::ceil(extentX / push.cell));

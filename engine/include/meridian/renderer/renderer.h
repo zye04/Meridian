@@ -10,7 +10,7 @@
 #include <meridian/sky/cloud_volume.h>
 #include <meridian/sky/night.h>
 #include <meridian/sky/wind_field.h>
-#include <meridian/terrain/terrain.h>
+#include <meridian/terrain/land.h>
 #include <meridian/geometry/texture.h>
 #include <meridian/post/upscaler.h>
 #include <meridian/voxels/voxel_shape.h>
@@ -467,26 +467,22 @@ public:
 
   MaterialId createMaterial(const MaterialData &material);
 
-  // The ground: a heightfield drawn with continuous LOD (CDLOD), selected on
-  // the GPU each frame. Replaces any previous terrain. Shaded with the
-  // TerrainMaterial, or procedural colors until one is set.
-  void setTerrain(const Heightfield &field);
-  // The file that says what lies on the terrain (terrain/ground_cover.h). Read when it is
-  // first shown.
-  // `cooked`: the folder that keeps what takes long to work out (core/cook_store.h); empty: none.
-  void setGroundCover(const std::filesystem::path &path, const std::filesystem::path &cooked = {});
-  // And what stands on it, from the same file; right after it.
-  void setStands(const std::filesystem::path &path);
+  // The land, all of it in one call: its heights, and if it has a description (terrain/land.h) what
+  // lies on it and stands on it, which only path tracing shows. Replaces any land before. The
+  // renderer keeps hold of it and reads it; nobody may change it.
+  // The older raster path draws the heights with continuous LOD (CDLOD), chosen on the GPU each
+  // frame, shaded with the TerrainMaterial, or procedural colours until one is set.
+  void setLand(std::shared_ptr<const Land> land);
   LandStats landStats() const;
   void setTerrainMaterial(const TerrainMaterial &material);
 
-  // Places the layers' prototypes over the terrain (call after setTerrain)
+  // Places the layers' prototypes over the terrain (call after setLand)
   // on the GPU, deterministically: placement.h's evaluatePoint is the CPU
   // reference. The result replaces any earlier placement. Prototype indices
   // in the layers index `prototypes`. patternCache: a directory for the
   // layers' dither patterns (placement.h, cachedDitherPattern); empty = none.
   // The heightfield's geo channels (terrain_channels.h; geoMatches), for placement rules
-  // that read them: call after setTerrain and before setPlacement.
+  // that read them: call after setLand and before setPlacement.
   void setGeoChannels(const GeoChannels &geo);
   void setPlacement(std::span<const Prototype> prototypes,
                     std::span<const PlacementLayer> layers, uint32_t seed,
@@ -516,7 +512,7 @@ public:
   // On by default; off skips the cloud march and composite (for A/B).
   void setCloudsEnabled(bool enabled);
   // Clouds grown ahead of time (cloud_volume.h) in place of the noise ones, over
-  // the terrain's mean height (setTerrain first): families of skies, each place
+  // the terrain's mean height (setLand first): families of skies, each place
   // showing the one its weather's cover asks for (cloud_cover.h). A series' folder
   // plays in the order of its files' names and over again. None: the noise clouds.
   void setGrownClouds(std::span<const CloudFamily> families);
@@ -871,6 +867,9 @@ public:
   uint32_t validationErrorCount() const;
 
 private:
+  void takeHeights(const Heightfield &field); // the land's, for the GPU (renderer_terrain.cpp)
+  // What stands on the land, for the traced scene (renderer_stands.cpp).
+  void makeStands(const Land &land);
   // setPlacement's forest patch bake and upload (renderer_far_forest.cpp).
   void buildForestPatches(std::span<const Prototype> prototypes,
                           std::span<const PlacementLayer> layers,
@@ -879,6 +878,7 @@ private:
   // The core's TAA backend creates its images through Impl.
   friend class TaaUpscaler;
   friend struct LandStream;
+  friend struct SceneRecords;
   friend struct LandStands; // renderer_land.cpp
   struct Impl;
   std::unique_ptr<Impl> impl_;

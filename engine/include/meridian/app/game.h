@@ -66,8 +66,8 @@ public:
   virtual float horizontalFovDegrees() const { return 70.0f; }
   // The effects under the settings registry's, for those not in it yet.
   virtual Effects effects() const { return {}; }
-  // The ground a walking camera follows, or none.
-  virtual const Heightfield *ground() const { return nullptr; }
+  // The land a walking camera follows, or none.
+  virtual const Land *land() const { return nullptr; }
 
   // ---- Around the frame ----
   virtual void registerCommands(App &) {}

@@ -163,7 +163,7 @@ struct LandStream {
     uint64_t tick;
     std::function<void()> act;
   };
-  void prepare(std::filesystem::path path, std::filesystem::path cooked);
+  void prepare();
   void makeGpuData();
   bool ready();
   void step(VkCommandBuffer cmd, uint64_t completed, uint32_t frameSlot);
@@ -191,7 +191,7 @@ struct LandStream {
   Renderer::Impl &r;
   std::future<void> preparing;
   std::shared_ptr<const RockFace> rock;
-  std::unique_ptr<GroundCover> cover;
+  const GroundCover *cover = nullptr; // the land's own
   std::unique_ptr<LandShape> shape; // the same as the GPU makes, to check it
   std::vector<uint32_t> farColours, causes;
   std::vector<std::vector<std::array<uint32_t, 2>>> halves; // the rock's scan, then each layer's
@@ -319,7 +319,7 @@ LandStream::~LandStream() {
 }
 
 // Works out what lies where. Takes some seconds, on a thread of its own while the rest loads.
-void LandStream::prepare(std::filesystem::path path, std::filesystem::path cooked) {
+void LandStream::prepare() {
   // Three eighths of the memory the GPU has, unless less is free or a number is asked for.
   VkPhysicalDeviceMemoryProperties memory{};
   vkGetPhysicalDeviceMemoryProperties(r.device.physical_device, &memory);
@@ -338,24 +338,23 @@ void LandStream::prepare(std::filesystem::path path, std::filesystem::path cooke
   finest = cap < (VkDeviceSize{2200} << 20) ? 1 : 0;
   slotCount = std::clamp(static_cast<uint32_t>(cap >> 25), 32u, kMostSlots);
   std::printf("Land: %.0f of the GPU's %.0f MiB\n", static_cast<double>(cap) / (1 << 20), static_cast<double>(size) / (1 << 20));
-  preparing = std::async(std::launch::async, [this, path = std::move(path), cooked = std::move(cooked)] {
+  preparing = std::async(std::launch::async, [this] {
     const Clock::time_point start = Clock::now();
-    const Heightfield &land = r.heightfield;
-    const CookStore store(cooked);
-    cover = std::make_unique<GroundCover>(land, path, cooked.empty() ? nullptr : &store);
+    const Land &land = *r.theLand;
+    cover = &land.cover();
     const double known = since(start);
     rock = cover->rockFace();
-    shape = std::make_unique<LandShape>(*cover, *r.heightLevels);
-    farColours = cover->farColours(cooked.empty() ? nullptr : &store);
+    shape = std::make_unique<LandShape>(*cover, land.levels());
+    farColours = cover->farColours(land.cooked());
     causes = cover->causeTexels();
-    if (r.landSettings.check && !cooked.empty()) { // is what the store holds what this program would make?
-      const GroundCover fresh(land, path);
+    if (r.landSettings.check && land.cooked() != nullptr) { // is what the store holds what this program would make?
+      const GroundCover fresh(land.heights(), land.recipe(), land.folder());
       bool same = fresh.causeTexels() == causes && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
       for (size_t l = 0; l < fresh.made().size(); ++l) {
         same = same && surfaceHalves(fresh.made()[l].scan) == surfaceHalves(cover->made()[l].scan);
       }
       if (!same) {
-        throw std::runtime_error("the cook store holds another land than this program makes: count the version up where it changed (ground_cover.cpp, rock.cpp), or delete " + cooked.string());
+        throw std::runtime_error("the cook store holds another land than this program makes: count the version up where it changed (ground_cover.cpp, rock.cpp), or delete " + land.cooked()->directory().string());
       }
       std::printf("Land check: the cook store holds what this program makes\n");
     }
@@ -378,7 +377,7 @@ bool LandStream::ready() {
 }
 
 void LandStream::makeGpuData() {
-  const Renderer::Impl::MemoryOwner owner("land");
+  const MemoryOwner owner("land");
   const auto own = [&](Buffer buffer) {
     owned.push_back(buffer);
     return buffer;
@@ -462,7 +461,7 @@ void LandStream::makeGpuData() {
   data.beds = giveAll(beds).address;
   data.loud = giveAll(rock->loudTable()).address;
   data.heightTexture = r.terrain.heightTexture;
-  data.heightLevels = static_cast<uint32_t>(r.heightLevels->levels().size());
+  data.heightLevels = static_cast<uint32_t>(r.theLand->levels().levels().size());
   data.rockMean = rock->meanDepth();
   data.upright = recipe.upright;
   data.bands = lookData.bands;
@@ -491,11 +490,11 @@ void LandStream::makeGpuData() {
   data.causesWidth = cover->farWidth();
   data.causesHeight = cover->farHeight();
   data.causesSpacing = cover->farSpacing();
-  data.heightsWidth = r.heightfield.width;
-  data.heightsHeight = r.heightfield.height;
-  data.heightsSpacing = r.heightfield.spacing;
-  data.minHeight = r.heightfield.minHeight;
-  data.heightScale = r.heightfield.heightScale;
+  data.heightsWidth = r.heights().width;
+  data.heightsHeight = r.heights().height;
+  data.heightsSpacing = r.heights().spacing;
+  data.minHeight = r.heights().minHeight;
+  data.heightScale = r.heights().heightScale;
   data.bandBottom = lookData.bandBottom;
   data.bandStep = lookData.bandStep;
   data.bandCount = lookData.bandCount;
@@ -613,7 +612,7 @@ int32_t LandStream::newNode(float x, float y, float cell, int32_t parent) {
   node.cell = cell;
   node.parent = parent;
   node.seen = tick;
-  const Heightfield &land = r.heightfield;
+  const Heightfield &land = r.heights();
   const float size = cell * kTileCells, halfX = 0.5f * land.spacing * static_cast<float>(land.width - 8), halfY = 0.5f * land.spacing * static_cast<float>(land.height - 8);
   std::array<float, kLooks * kLooks> steep;
   for (uint32_t j = 0; j < kLooks; ++j) {
@@ -690,7 +689,7 @@ bool LandStream::visit(int32_t index) {
     }
   }
   {
-    const float x = std::clamp(ex, node->x, node->x + size), y = std::clamp(ey, node->y, node->y + size), height = r.heightfield.heightAt(x, -y);
+    const float x = std::clamp(ex, node->x, node->x + size), y = std::clamp(ey, node->y, node->y + size), height = r.heights().heightAt(x, -y);
     nearest = std::min(nearest, (x - ex) * (x - ex) + (y - ey) * (y - ey) + (height - ez) * (height - ez));
   }
   nearest = std::max(std::sqrt(nearest), 0.05f);
@@ -769,7 +768,7 @@ void LandStream::choose(uint32_t kind) {
   drawn.clear();
   open.clear();
   if (root < 0) {
-    const float widest = r.heightfield.spacing * static_cast<float>(std::max(r.heightfield.width, r.heightfield.height));
+    const float widest = r.heights().spacing * static_cast<float>(std::max(r.heights().width, r.heights().height));
     float cell = kFinest;
     while (cell * kTileCells < 0.999f * widest) {
       cell *= 2.0f;
@@ -1342,10 +1341,9 @@ void LandStream::step(VkCommandBuffer cmd, uint64_t completed, uint32_t frameSlo
 
 // ---------------------------------------------------------------- the renderer's side
 
-void Renderer::setGroundCover(const std::filesystem::path &path, const std::filesystem::path &cooked) {
-  impl_->land.reset();
-  impl_->land = std::make_shared<LandStream>(*impl_);
-  impl_->land->prepare(path, cooked);
+void Renderer::Impl::startLand() {
+  land = std::make_shared<LandStream>(*this);
+  land->prepare();
 }
 
 LandStats Renderer::landStats() const {
@@ -1443,7 +1441,7 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
   }
 }
 
-std::map<uint32_t, Renderer::Impl::LandTileName> Renderer::Impl::landTileNames() const {
+std::map<uint32_t, LandTileName> Renderer::Impl::landTileNames() const {
   std::map<uint32_t, LandTileName> names;
   if (land) {
     for (const int32_t index : land->recorded) {

@@ -7,6 +7,9 @@
 #include "vulkan_util.h"
 
 #include <unordered_map>
+#include "memory_book.h"
+#include "raster_lists.h"
+#include <meridian/terrain/land.h>
 #include <meridian/terrain/land_tiles.h>
 #include <meridian/geometry/moving_parts.h>
 #include <meridian/lighting/global_illumination.h>
@@ -29,7 +32,6 @@
 #include <map>
 #include <filesystem>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -38,6 +40,12 @@
 namespace meridian {
 
 struct LandStream; // renderer_land.cpp
+
+// A tile of the land for renderer_records.h.
+struct LandTileName {
+  float cell = 0;   // m
+  uint64_t net = 0; // of its triangles; only with land.check
+};
 
 struct Renderer::Impl {
   GLFWwindow *window = nullptr;
@@ -113,7 +121,7 @@ struct Renderer::Impl {
   // From setWeather; the history is copied to the frame's buffer in draw.
   GpuWind wind;
   GpuWind previousWind;
-  // What shapes it (setTerrain, setPlacement, setWindSources), its GPU copy
+  // What shapes it (setLand, setPlacement, setWindSources), its GPU copy
   // and last frame's.
   WindField windField;
   Air air;
@@ -260,7 +268,7 @@ struct Renderer::Impl {
   uint32_t shadowRenderCount = 0;
   uint32_t shadowStripCount = 0;
   float shadowMaxMs = 0.0f;
-  // The highest world y that casts into a cascade (setTerrain).
+  // The highest world y that casts into a cascade (setLand).
   double shadowCasterTop = 2500.0;
   bool voxelFarShadows = true;
   GiMode giMode = GiMode::Off;
@@ -374,28 +382,15 @@ struct Renderer::Impl {
   // The voxel clusters' bricks (GpuVoxelBrick), voxels (PackedVoxel) and
   // axis depth words, bump-allocated too; voxelPoolInfo holds their
   // addresses (GpuVoxelPools, SceneData.voxelPools), rewritten when one
-  // grows. voxelInstanceList: the voxel lists (createRasterLists).
+  // grows.
   Buffer voxelBrickPool;
   Buffer voxelPool;
   Buffer voxelAxisPool;
   Buffer voxelPoolInfo;
-  Buffer voxelInstanceList;
-  bool hasVoxels = false; // some mesh was uploaded with them
   uint32_t voxelBrickCount = 0;
   uint32_t voxelCount = 0;
-  // Culling output, both phases: instance chunks for the instance cull, BVH
-  // nodes for the traversal, work items for the cluster cull, cluster draw
-  // lists, and the DrawCounters (indirect arguments and statistics).
-  Buffer chunks;
-  // The BVH traversal's three node queues (see cull.glsl).
-  Buffer nodeQueues;
-  Buffer workItems;
-  Buffer drawLists;
-  // Clusters the early cull found occluded, retested by the late cull.
-  Buffer retestClusters;
-  // Voxel brick batches phase 0 hid in part, retested in phase 1
-  // (voxel_bricks.comp, Effects::voxelBrickHiz).
-  Buffer retestBricks;
+  RasterLists raster;
+  // The indirect arguments and statistics of the raster path's culling.
   Buffer drawCounters;
   // Visible at the end of last frame's culling (1) or not: per instance id
   // (kPlacedBase + placedCount + the ring's of them), then per placement
@@ -403,7 +398,7 @@ struct Renderer::Impl {
   Buffer visibility;
 
   // Terrain (renderer_terrain.cpp): the heightfield, its normal map (both
-  // in the bindless table) and min/max pyramid (empty until setTerrain),
+  // in the bindless table) and min/max pyramid (empty until setLand),
   // the CDLOD selection's counters (TerrainCounters) and node lists: two
   // ping-pong selection lists, then the draw list.
   Image terrainHeightImage;
@@ -426,9 +421,10 @@ struct Renderer::Impl {
   VkPipeline grassPatchesPipeline = VK_NULL_HANDLE;
   VkPipeline grassPipeline = VK_NULL_HANDLE;
 
-  // A copy of setTerrain's heightfield: placement reads its samples.
-  Heightfield heightfield;
-  std::unique_ptr<HeightLevels> heightLevels; // of it
+  // setLand's. The renderer only reads it, as everybody does.
+  std::shared_ptr<const Land> theLand;
+  void startLand(); // its tiles, for the traced scene (renderer_land.cpp)
+  const Heightfield &heights() const; // none before there is a land
   // setGeoChannels: the channels on the CPU (the Debug checks' reference)
   // and on the GPU (a uvec2 per texel).
   std::optional<GeoChannels> geo;
@@ -835,16 +831,7 @@ struct Renderer::Impl {
   // Per CaptureSource after Display.
   std::array<std::optional<std::filesystem::path>, kAttachmentCaptures> attachmentCapturePaths;
   bool albedoCapture = false;
-  // The traced scene written out as text (renderer_records.cpp).
-  struct LandTileName {
-    float cell = 0;   // m
-    uint64_t net = 0; // of its triangles; only with land.check
-  };
-  std::optional<std::filesystem::path> recordsPath;
-  Buffer recordsReadback;
-  uint32_t tracedRecords = 0; // that the last build read, empty ones too
-  void copyRecords(VkCommandBuffer cmd);
-  void writeRecords();
+  std::shared_ptr<struct SceneRecords> records; // renderer_records.h
   std::map<uint32_t, LandTileName> landTileNames() const; // by their place in the table
 
   void createSwapchain();
@@ -1009,22 +996,8 @@ struct Renderer::Impl {
     VkDeviceSize all = 0;
   };
   MemoryUse memoryUse() const;
-  // Whose the memory is that is taken on this thread while one of these lives; the innermost counts.
-  class MemoryOwner {
-  public:
-    explicit MemoryOwner(const char *name) : before(current) { current = name; }
-    ~MemoryOwner() { current = before; }
-    MemoryOwner(const MemoryOwner &) = delete;
-    MemoryOwner &operator=(const MemoryOwner &) = delete;
-    static thread_local const char *current;
-
-  private:
-    const char *before;
-  };
-  void countMemory(VmaAllocation allocation);   // just taken
-  void uncountMemory(VmaAllocation allocation); // about to be given back
-  std::mutex memoryLock;
-  std::map<std::string, VkDeviceSize> memoryOf; // bytes on the GPU's own heaps, by owner
+  void beforeFrame();
+  MemoryBook memory; // whose it is
   // The largest memoryUse while models load (a growing pool's old and new
   // buffers coexist), printed with the TLAS line.
   MemoryUse loadPeak;

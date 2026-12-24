@@ -523,7 +523,7 @@ void Runner::handleInput(float deltaSeconds) {
                                                  : "set renderer.path-tracing=on");
   }
   if (flying) {
-    updateFlyCamera(camera, window, deltaSeconds, walking ? game.ground() : nullptr,
+    updateFlyCamera(camera, window, deltaSeconds, walking && game.land() ? &game.land()->heights() : nullptr,
                     shellActive() ? shell_->flySpeed() : 1.0f);
   }
 }

@@ -50,8 +50,8 @@ meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &optio
   if (!clouds.empty()) {
     app.renderer.setGrownClouds(clouds);
   }
-  terrain_ = std::move(world.terrain);
-  valleyFloorKm_ = valleyFloorKm(terrain_);
+  land_ = world.land;
+  valleyFloorKm_ = valleyFloorKm(land_->heights());
   return world.start;
 }
 

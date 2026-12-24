@@ -5,7 +5,7 @@
 
 #include <meridian/core/camera.h>
 #include <meridian/renderer/renderer.h>
-#include <meridian/terrain/terrain.h>
+#include <meridian/terrain/land.h>
 
 #include <filesystem>
 #include <optional>
@@ -76,7 +76,7 @@ struct WorldOptions {
 };
 
 struct World {
-  meridian::Heightfield terrain;
+  std::shared_ptr<const meridian::Land> land;
   meridian::Camera start;
 };
 

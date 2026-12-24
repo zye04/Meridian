@@ -247,6 +247,18 @@ target_include_directories(meridian_core PUBLIC include)
 target_compile_features(meridian_core PUBLIC cxx_std_23)
 target_compile_definitions(meridian_core PRIVATE MERIDIAN_SHADER_DIR="${SHADER_DIR}")
 
+# The land: what it is, for all who ask. It doesn't link Vulkan or the renderer, and never may.
+add_library(meridian_land STATIC
+    src/terrain/ground_cover.cpp
+    src/terrain/land.cpp
+    src/terrain/land_tiles.cpp
+    src/terrain/rock.cpp
+    src/terrain/stone.cpp
+    src/terrain/surface_scan.cpp
+    src/terrain/terrain.cpp
+    src/terrain/terrain_channels.cpp)
+target_link_libraries(meridian_land PUBLIC meridian_core PRIVATE glaze::glaze)
+
 add_library(meridian STATIC
     src/cluster_lod/cluster.cpp
     src/cluster_lod/visibility_buffer.cpp
@@ -264,6 +276,7 @@ add_library(meridian STATIC
     src/renderer/renderer_cloud_volume.cpp
     src/renderer/renderer_reference.cpp src/renderer/renderer_path_tracing.cpp
     src/renderer/renderer_micromap.cpp
+    src/renderer/memory_book.cpp
     src/renderer/renderer_records.cpp
     src/renderer/renderer_stands.cpp
     src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
@@ -283,13 +296,6 @@ add_library(meridian STATIC
     src/renderer/taa_upscaler.cpp
     src/renderer/vulkan_util.cpp
     src/lighting/global_illumination.cpp
-    src/terrain/ground_cover.cpp
-    src/terrain/rock.cpp
-    src/terrain/land_tiles.cpp
-    src/terrain/surface_scan.cpp
-    src/terrain/stone.cpp
-    src/terrain/terrain.cpp
-    src/terrain/terrain_channels.cpp
     src/geometry/texture.cpp
     src/sky/cloud_cover.cpp src/sky/cloud_families.cpp src/sky/cloud_volume.cpp src/sky/heavens.cpp src/sky/night.cpp src/sky/weather.cpp src/sky/wind_field.cpp
     src/core/vulkan_memory_allocator.cpp
@@ -319,7 +325,7 @@ target_compile_definitions(meridian PRIVATE
     MERIDIAN_SHADER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     MERIDIAN_BUILD_DIR="${CMAKE_BINARY_DIR}"
     MERIDIAN_CMAKE="${CMAKE_COMMAND}")
-target_link_libraries(meridian PUBLIC meridian_core imgui)
+target_link_libraries(meridian PUBLIC meridian_core meridian_land imgui)
 target_link_libraries(meridian PRIVATE
     glfw
     Vulkan::Vulkan

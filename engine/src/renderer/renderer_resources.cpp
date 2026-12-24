@@ -31,7 +31,7 @@ Buffer Renderer::Impl::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
         "vmaCreateBufferWithAlignment");
   buffer.mapped = info.pMappedData;
   buffer.size = size;
-  countMemory(buffer.allocation);
+  memory.take(allocator, buffer.allocation);
   if (flags == 0) {
     // Past the device-local budget VMA silently falls back to system memory,
     // which every later GPU read then pays for over PCIe.
@@ -52,48 +52,10 @@ Buffer Renderer::Impl::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
   return buffer;
 }
 
-thread_local const char *Renderer::Impl::MemoryOwner::current = "other";
-
-void Renderer::Impl::countMemory(VmaAllocation allocation) {
-  VmaAllocationInfo info{};
-  vmaGetAllocationInfo(allocator, allocation, &info);
-  VkMemoryPropertyFlags properties = 0;
-  vmaGetMemoryTypeProperties(allocator, info.memoryType, &properties);
-  if ((properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0) {
-    vmaSetAllocationName(allocator, allocation, MemoryOwner::current);
-    const std::scoped_lock lock(memoryLock);
-    memoryOf[MemoryOwner::current] += info.size;
-  }
-}
-
-void Renderer::Impl::uncountMemory(VmaAllocation allocation) {
-  if (allocation == VK_NULL_HANDLE) {
-    return;
-  }
-  VmaAllocationInfo info{};
-  vmaGetAllocationInfo(allocator, allocation, &info);
-  if (info.pName != nullptr) {
-    const std::scoped_lock lock(memoryLock);
-    memoryOf[info.pName] -= info.size;
-  }
-}
-
-std::vector<MemoryShare> Renderer::memoryShares() const {
-  std::vector<MemoryShare> shares;
-  {
-    const std::scoped_lock lock(impl_->memoryLock);
-    for (const auto &[owner, bytes] : impl_->memoryOf) {
-      if (bytes > 0) {
-        shares.push_back({owner, static_cast<double>(bytes) / (1 << 20)});
-      }
-    }
-  }
-  std::ranges::sort(shares, std::ranges::greater{}, &MemoryShare::mib);
-  return shares;
-}
+std::vector<MemoryShare> Renderer::memoryShares() const { return impl_->memory.shares(); }
 
 void Renderer::Impl::destroyBuffer(Buffer &buffer) {
-  uncountMemory(buffer.allocation);
+  memory.giveBack(allocator, buffer.allocation);
   vmaDestroyBuffer(allocator, buffer.buffer, buffer.allocation);
   buffer = {};
 }
@@ -379,7 +341,7 @@ Image Renderer::Impl::createImage(VkFormat format, VkExtent3D extent,
   check(vmaCreateImage(allocator, &imageInfo, &allocInfo, &image.image,
                        &image.allocation, nullptr),
         "vmaCreateImage");
-  countMemory(image.allocation);
+  memory.take(allocator, image.allocation);
 
   VkImageViewCreateInfo viewInfo{};
   viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -411,7 +373,7 @@ Image Renderer::Impl::createDisplayImage(VkFormat format,
 
 void Renderer::Impl::destroyImage(Image &image) {
   vkDestroyImageView(device.device, image.view, nullptr);
-  uncountMemory(image.allocation);
+  memory.giveBack(allocator, image.allocation);
   vmaDestroyImage(allocator, image.image, image.allocation);
   image = {};
 }
@@ -431,7 +393,7 @@ TextureId Renderer::uploadTexture(uint64_t contentKey,
 }
 
 TextureId Renderer::uploadTexture(const TextureData &texture) {
-  const Impl::MemoryOwner owner("textures");
+  const MemoryOwner owner("textures");
   if (impl_->textures.size() == kMaxTextures) {
     throw std::runtime_error("texture table is full");
   }
@@ -951,7 +913,7 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   };
   bool grows = false;
   for (PoolUpload &upload : uploads) {
-    const Impl::MemoryOwner owner(&upload < uploads + 2 ? "models' triangles" : "raster: clusters and voxels");
+    const MemoryOwner owner(&upload < uploads + 2 ? "models' triangles" : "raster: clusters and voxels");
     upload.grown = impl_->grownPool(upload.pool, upload.offset + upload.bytes, upload.usage);
     grows |= upload.grown.buffer != VK_NULL_HANDLE;
   }
@@ -1025,7 +987,7 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
     }
     impl_->writeVoxelPoolInfo();
   }
-  impl_->hasVoxels = impl_->hasVoxels || brickCount > 0;
+  impl_->raster.hasVoxels = impl_->raster.hasVoxels || brickCount > 0;
 
   impl_->meshes.push_back(mesh);
   impl_->meshFarVoxels.push_back({lod.farBricks, lod.farVoxels});

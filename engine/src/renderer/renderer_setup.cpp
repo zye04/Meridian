@@ -1052,30 +1052,29 @@ void Renderer::Impl::createScene() {
   terrain.nodes = terrainLists.address + VkDeviceSize{2} * kMaxTerrainNodes * kNodeSize;
 }
 
-// What only the raster path writes and reads, some 400 MiB and with voxels a gigabyte more: made
-// before its first frame, never for a program that only traces paths.
+// Before the raster path's first frame (raster_lists.h).
 void Renderer::Impl::createRasterLists() {
   const MemoryOwner owner("raster: lists");
   constexpr VkBufferUsageFlags kListUsage =
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-  if (hasVoxels && voxelInstanceList.buffer == VK_NULL_HANDLE) {
-    voxelInstanceList = createBuffer(2 * (VkDeviceSize{kMaxVoxelInstances} + kMaxVoxelQuads) * 8, kListUsage, 0);
+  if (raster.hasVoxels && raster.voxelInstances.buffer == VK_NULL_HANDLE) {
+    raster.voxelInstances = createBuffer(2 * (VkDeviceSize{kMaxVoxelInstances} + kMaxVoxelQuads) * 8, kListUsage, 0);
   }
-  if (chunks.buffer != VK_NULL_HANDLE) {
+  if (raster.chunks.buffer != VK_NULL_HANDLE) {
     return;
   }
   // Two phases of work items and draw lists (see cullInstances).
-  chunks = createBuffer(VkDeviceSize{2} * kMaxChunks * 2 * sizeof(uint32_t), kListUsage, 0);
-  nodeQueues = createBuffer(VkDeviceSize{3} * kMaxTraversalNodes * 2 * sizeof(uint32_t),
+  raster.chunks = createBuffer(VkDeviceSize{2} * kMaxChunks * 2 * sizeof(uint32_t), kListUsage, 0);
+  raster.nodeQueues = createBuffer(VkDeviceSize{3} * kMaxTraversalNodes * 2 * sizeof(uint32_t),
                            kListUsage, 0);
-  workItems = createBuffer(VkDeviceSize{2} * kMaxWorkItems * 2 * sizeof(uint32_t),
+  raster.workItems = createBuffer(VkDeviceSize{2} * kMaxWorkItems * 2 * sizeof(uint32_t),
                            kListUsage, 0);
-  drawLists = createBuffer(VkDeviceSize{2 * kDrawBuckets} * kMaxDrawnClusters * 2 *
+  raster.drawLists = createBuffer(VkDeviceSize{2 * kDrawBuckets} * kMaxDrawnClusters * 2 *
                                sizeof(uint32_t),
                            kListUsage, 0);
-  retestClusters = createBuffer(VkDeviceSize{kMaxRetestClusters} * 2 * sizeof(uint32_t),
+  raster.retestClusters = createBuffer(VkDeviceSize{kMaxRetestClusters} * 2 * sizeof(uint32_t),
                                 kListUsage, 0);
-  retestBricks = createBuffer(VkDeviceSize{kMaxBrickRetests} * 4 * sizeof(uint32_t),
+  raster.retestBricks = createBuffer(VkDeviceSize{kMaxBrickRetests} * 4 * sizeof(uint32_t),
                               kListUsage, 0);
 }
 
@@ -1731,14 +1730,14 @@ Renderer::~Renderer() {
   impl_->destroyFarField();
   for (Buffer *buffer :
        {&impl_->vertexPool, &impl_->indexPool, &impl_->meshTable,
-        &impl_->instanceTable, &impl_->workItems, &impl_->drawLists, &impl_->drawCounters,
-        &impl_->retestClusters, &impl_->retestBricks,
+        &impl_->instanceTable, &impl_->raster.workItems, &impl_->raster.drawLists, &impl_->drawCounters,
+        &impl_->raster.retestClusters, &impl_->raster.retestBricks,
         &impl_->clusterPool, &impl_->clusterVertexPool, &impl_->clusterTrianglePool,
-        &impl_->clusterNodePool, &impl_->clusterLevelPool, &impl_->nodeQueues,
+        &impl_->clusterNodePool, &impl_->clusterLevelPool, &impl_->raster.nodeQueues,
         &impl_->voxelBrickPool, &impl_->voxelPool, &impl_->voxelAxisPool, &impl_->voxelPoolInfo,
-        &impl_->voxelInstanceList,
+        &impl_->raster.voxelInstances,
         &impl_->visibility, &impl_->terrainCounters, &impl_->terrainLists, &impl_->grassPatches,
-        &impl_->terrainPyramid, &impl_->geoBuffer, &impl_->placedInstances, &impl_->cells, &impl_->chunks,
+        &impl_->terrainPyramid, &impl_->geoBuffer, &impl_->placedInstances, &impl_->cells, &impl_->raster.chunks,
         &impl_->prototypeTable, &impl_->prototypeMeshTable, &impl_->tlasRecords}) {
     impl_->destroyBuffer(*buffer);
   }

@@ -1,6 +1,7 @@
 // Terrain: heightfield upload, CDLOD node selection on the GPU (one
 // dispatch per quadtree level, terrain_select.comp) and the terrain draw
 // (terrain.mesh + terrain.frag).
+#include <meridian/core/log.h>
 #include "renderer_impl.h"
 #include "pipeline_registry.h"
 
@@ -60,7 +61,7 @@ void Renderer::Impl::writeTexture(uint32_t index, VkImageView view, VkSampler sa
 // The samples as an R16_UNORM image, read exactly with texelFetch.
 void Renderer::Impl::uploadTerrainHeights(const Heightfield &field) {
   // Its levels are the land's (HeightLevels): as many as a texture of that size has them.
-  const std::vector<HeightLevels::Level> &levels = heightLevels->levels();
+  const std::vector<HeightLevels::Level> &levels = theLand->levels().levels();
   const auto count = static_cast<uint32_t>(levels.size()) + 1;
   terrainHeightImage =
       createImage(VK_FORMAT_R16_UNORM, {field.width, field.height, 1},
@@ -267,8 +268,31 @@ void Renderer::Impl::buildTerrainNormals(const Heightfield &field) {
   writeTexture(terrain.normalTexture, terrainNormalImage.view, terrainSampler);
 }
 
-void Renderer::setTerrain(const Heightfield &field) {
-  const Impl::MemoryOwner owner("heights");
+const Heightfield &Renderer::Impl::heights() const {
+  static const Heightfield none;
+  return theLand ? theLand->heights() : none;
+}
+
+void Renderer::setLand(std::shared_ptr<const Land> land) {
+  MERIDIAN_ASSERT(land != nullptr, "setLand needs a land");
+  check(vkDeviceWaitIdle(impl_->device.device), "vkDeviceWaitIdle");
+  impl_->land.reset(); // the last land's tiles, which read it
+  impl_->stands.reset();
+  impl_->theLand = std::move(land);
+  takeHeights(impl_->theLand->heights());
+  if (!impl_->theLand->described()) {
+    return;
+  }
+  impl_->startLand();
+  if (impl_->rayTracing) {
+    makeStands(*impl_->theLand);
+  } else {
+    log(LogLevel::Warning, "land", "no ray tracing: nothing stands on the land (setRayTracing comes before setLand)");
+  }
+}
+
+void Renderer::takeHeights(const Heightfield &field) {
+  const MemoryOwner owner("heights");
   impl_->giReset = true;
   impl_->terrainShadowValid = false;
   const std::vector<HeightPyramidLevel> levels = buildHeightPyramid(field);
@@ -298,8 +322,6 @@ void Renderer::setTerrain(const Heightfield &field) {
     terrain.normalTexture = terrain.heightTexture + 1;
     impl_->textures.resize(impl_->textures.size() + 2);
   }
-  impl_->heightfield = field;
-  impl_->heightLevels = std::make_unique<HeightLevels>(impl_->heightfield);
   impl_->uploadTerrainHeights(field);
   impl_->buildTerrainNormals(field);
   impl_->terrainPyramid =

@@ -2,7 +2,7 @@
 // that hangs on neither memory nor timing, with one fingerprint for each kind of thing. Path
 // traced pictures don't repeat exactly and this does, so it says whether a change that should
 // only have moved code moved anything else (tools/scene-check.sh).
-#include "renderer_impl.h"
+#include "renderer_records.h"
 #include "vulkan_util.h"
 
 #include <algorithm>
@@ -32,38 +32,43 @@ uint64_t mixed(uint64_t hash, std::string_view text) {
 
 } // namespace
 
-void Renderer::requestRecords(const std::filesystem::path &path) { impl_->recordsPath = path; }
+void Renderer::requestRecords(const std::filesystem::path &path) {
+  if (!impl_->records) {
+    impl_->records = std::make_shared<SceneRecords>();
+  }
+  impl_->records->path = path;
+}
 
-// Right after the scene is built, before another frame writes over the records.
-void Renderer::Impl::copyRecords(VkCommandBuffer cmd) {
-  if (!recordsPath || tracedRecords == 0) {
+void SceneRecords::copy(Renderer::Impl &r, VkCommandBuffer cmd, uint32_t count) {
+  count_ = count;
+  if (!path || count == 0) {
     return;
   }
-  const VkDeviceSize bytes = VkDeviceSize{tracedRecords} * sizeof(VkAccelerationStructureInstanceKHR);
-  recordsReadback = createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
+  const VkDeviceSize bytes = VkDeviceSize{count} * sizeof(VkAccelerationStructureInstanceKHR);
+  readback = r.createBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_DST_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_RANDOM_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
   const VkBufferCopy copy{0, 0, bytes};
-  vkCmdCopyBuffer(cmd, tlasRecords.buffer, recordsReadback.buffer, 1, &copy);
+  vkCmdCopyBuffer(cmd, r.tlasRecords.buffer, readback.buffer, 1, &copy);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);
 }
 
-// Once the GPU has finished that frame.
-void Renderer::Impl::writeRecords() {
-  if (!recordsPath) {
+void SceneRecords::write(Renderer::Impl &r, VkFence drawn) {
+  if (!path) {
     return;
   }
-  if (recordsReadback.buffer == VK_NULL_HANDLE) {
-    std::fprintf(stderr, "Capture failed: %s: no traced scene was built in this frame\n", recordsPath->c_str());
-    recordsPath.reset();
+  check(vkWaitForFences(r.device.device, 1, &drawn, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+  if (readback.buffer == VK_NULL_HANDLE) {
+    std::fprintf(stderr, "Capture failed: %s: no traced scene was built in this frame\n", path->c_str());
+    path.reset();
     return;
   }
-  check(vmaInvalidateAllocation(allocator, recordsReadback.allocation, 0, VK_WHOLE_SIZE), "vmaInvalidateAllocation");
-  const auto *records = static_cast<const VkAccelerationStructureInstanceKHR *>(recordsReadback.mapped);
+  check(vmaInvalidateAllocation(r.allocator, readback.allocation, 0, VK_WHOLE_SIZE), "vmaInvalidateAllocation");
+  const auto *records = static_cast<const VkAccelerationStructureInstanceKHR *>(readback.mapped);
   // A tile's number is whichever was free, so its size and its triangles stand for it.
-  const std::map<uint32_t, LandTileName> tiles = landTileNames();
+  const std::map<uint32_t, LandTileName> tiles = r.landTileNames();
   std::array<std::vector<std::string>, kKinds.size()> lines;
-  for (uint32_t i = 0; i < tracedRecords; ++i) {
+  for (uint32_t i = 0; i < count_; ++i) {
     const VkAccelerationStructureInstanceKHR &record = records[i];
     if (record.accelerationStructureReference == 0) {
       continue; // room that wasn't needed
@@ -88,7 +93,7 @@ void Renderer::Impl::writeRecords() {
     }
     lines[kind].emplace_back(text, static_cast<size_t>(at));
   }
-  std::ofstream file(*recordsPath);
+  std::ofstream file(*path);
   std::string summary;
   for (size_t kind = 0; kind < kKinds.size(); ++kind) {
     std::ranges::sort(lines[kind]);
@@ -108,11 +113,10 @@ void Renderer::Impl::writeRecords() {
   }
   file.close();
   if (!file) {
-    std::fprintf(stderr, "Capture failed: %s\n", recordsPath->c_str());
+    std::fprintf(stderr, "Capture failed: %s\n", path->c_str());
   }
-  destroyBuffer(recordsReadback);
-  recordsReadback = {};
-  recordsPath.reset();
+  r.destroyBuffer(readback);
+  path.reset();
 }
 
 } // namespace meridian
