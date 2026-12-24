@@ -259,6 +259,58 @@ TEST_CASE("land: rock is the same whenever it is asked for") {
   }
 }
 
+TEST_CASE("land: formations lie one above the other, in their own colours") {
+  SurfaceScan scan;
+  scan.size = 256;
+  scan.metres = 2.0f;
+  scan.texels.assign(size_t{256} * 256, {0.2f, 0.1f, 0.05f, 0.0f});
+  RockRecipe recipe;
+  recipe.formations = {{"low", 0.0f, 0.0f, {{{0.4f, 0.4f, 0.4f}, 1.0f}}}, {"high", 200.0f, 20.0f, {{{0.2f, 0.1f, 0.1f}, 3.0f}, {{0.4f, 0.1f, 0.1f}, 1.0f}}}};
+  const RockFace rock(recipe, wearOf(recipe, scan), -50.0f, 1200.0f);
+  const Vec3 mean = rock.meanColour();
+  const auto over = [&](float height, float half) {
+    const Vec3 tint = rock.band(height, half).tint;
+    return Vec3{mean.x * tint.x, mean.y * tint.y, mean.z * tint.z};
+  };
+  // (thin beds are a fifth darker)
+  const Vec3 low = over(60.0f, 100.0f), high = over(700.0f, 450.0f);
+  CHECK(low.x == doctest::Approx(low.z).epsilon(0.01)); // grey, and below where it begins too
+  CHECK(low.x == doctest::Approx(0.38f).epsilon(0.06));
+  CHECK(high.x / high.y == doctest::Approx(2.5f).epsilon(0.08)); // three parts of 2 and one of 4
+  CHECK(high.y == doctest::Approx(0.095f).epsilon(0.06));
+  CHECK(over(178.0f, 1.0f).x == doctest::Approx(over(178.0f, 1.0f).z).epsilon(0.01));
+}
+
+TEST_CASE("land: rubble has the colour of the rock it broke from, further up") {
+  const auto dir = writeLand("meridian_fallen_test", R"({"surface": "flat.surface", "ofBeds": 1})");
+  constexpr uint32_t kWidth = 1024, kHeight = 128;
+  std::vector<float> heights; // to the east: a long fall of 17 degrees, a slope of 30, a wall of 60 only in the southern half, a plain
+  for (uint32_t j = 0; j < kHeight; ++j) {
+    for (uint32_t i = 0; i < kWidth; ++i) {
+      const float x = 2.0f * static_cast<float>(i) - 1700.0f, slope = 0.3f * std::min(x, 0.0f) + 0.577f * std::clamp(x, 0.0f, 200.0f), wall = j < kHeight / 2 ? 0.0f : 1.732f * std::clamp(x - 200.0f, 0.0f, 60.0f);
+      heights.push_back(600.0f + slope + wall);
+    }
+  }
+  const Heightfield land = quantizeHeightfield(heights, kWidth, kHeight, 2.0f);
+  RockRecipe rock = loadRockRecipe(dir / loadGroundRecipe(dir / "land.ground.json").rock);
+  rock.dip = {0.0f, 0.0f};
+  rock.formations = {{"grey", 0.0f, 0.0f, {{{0.3f, 0.3f, 0.3f}, 1.0f}}}, {"red", 725.0f, 0.0f, {{{0.3f, 0.1f, 0.1f}, 1.0f}}}};
+  const CookStore store(dir / "cooked");
+  const GroundCover cover(land, loadGroundRecipe(dir / "land.ground.json"), rock, dir, &store), again(land, loadGroundRecipe(dir / "land.ground.json"), rock, dir, &store);
+  const auto redness = [&](float x, float z) { const Vec3 c = cover.fallen(x + 1700.0f - 1024.0f, z); return c.x / c.y; }; // x as above
+  CHECK(redness(180.0f, 64.0f) > 2.0f);                                 // under the wall: red on grey rock
+  CHECK(redness(180.0f, -64.0f) == doctest::Approx(1.0f).epsilon(0.05)); // where there is none: its own
+  CHECK(cover.fallenTexels() == again.fallenTexels());
+  uint32_t least = 255, most = 0; // where hardly a grain comes to, too
+  for (const uint32_t c : cover.fallenTexels()) {
+    least = std::min(least, c & 255u);
+    most = std::max(most, c & 255u);
+  }
+  CHECK(least > 100u); // roots: 0.3 and, of thin beds, 0.24 are 140 and 125
+  CHECK(most < 150u);
+  std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("land: a stream finds its way out of a pit") {
   const auto dir = writeLand("meridian_ground_test", R"({"surface": "flat.surface"}, {"surface": "flat.surface", "stream": [0.3, 0.5, 9, 10]})");
   // A valley that falls to the south, with a hole of 6 m in its floor and a bar behind it.

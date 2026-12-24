@@ -270,6 +270,15 @@ bool skinOpen(vec3 direction, int steps) {
     return true;
 }
 
+// The colour of a stone of the land's rock against the rock's mean: it broke from the same rock
+// further up as the rubble around it (GroundCover::fallen()).
+vec3 fellFrom(vec3 place) {
+    LandLook land = pc.scene.radiance.land;
+    uvec2 at = uvec2(clamp(place.xz / land.spacing + 0.5 * vec2(land.width, land.height), vec2(0.0), vec2(land.width, land.height) - 1.0));
+    vec3 root = unpackUnorm4x8(land.fallen.colours[at.y * land.width + at.x]).rgb;
+    return root * root / vec3(land.rockMean[0], land.rockMean[1], land.rockMean[2]);
+}
+
 // Soil and dust on a stone: it creeps up from the ground, as high as grains are thrown, and stays
 // where the stone is level. `foot`: a place of the stone that is on the ground.
 vec4 soilOn(vec3 position, vec3 normal, vec3 foot, float size) {
@@ -561,6 +570,9 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         float grain = more.x;
         uint own = rayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetEXT(query, true); // land_stands.comp
         hit.tint = tint.rgb * (1.0 + tint.a * (float(own) / 8388608.0 - 1.0));
+        if (grain > 0.0) {
+            hit.tint *= fellFrom(vec3(toWorld[3].x, toWorld[3].y, toWorld[3].z));
+        }
         float foot = mesh.boundsCenter.y - mesh.halfExtentY * (1.0 - 2.0 * more.z);
         hit.stalk = toWorld[1];
         hit.objectPosition = vec3(toWorld[3].x + toWorld[1].x * foot, objectPosition.y - foot, toWorld[3].z + toWorld[1].z * foot);

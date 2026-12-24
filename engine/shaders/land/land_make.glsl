@@ -22,7 +22,8 @@ struct GroundLayer {
     float damp;
     float low;
     float spread;
-    float spare[2];
+    float ofBeds;
+    float spare;
     float steepness[4];
     float debris[4];
     float water[4];
@@ -70,6 +71,7 @@ layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Lan
     uvec2 kinds;        // Stands, all that stands on it
     uint kindCount;
     uint spare;
+    uvec2 fallen;       // Uints: GroundCover::fallenTexels()
 };
 
 LandMake make;
@@ -456,15 +458,27 @@ float soilOver(float open_, float broad, float bare, float lobes) {
 }
 // brokenOff() in ground_cover.cpp
 float brokenOff(float loose, float bare) { return 1.1 * (1.0 - ramp(0.45, 0.95, bare)) * clamp((loose - 0.35) / 0.65, 0.0, 1.0); }
+// GroundCover::fallen()
+vec3 fallenAt(Uints fallen, vec2 p, uvec2 size, float spacing) {
+    vec2 at = clamp(p / spacing + 0.5 * vec2(size) - 0.5, vec2(0.0), vec2(size) - 1.001);
+    uvec2 corner = uvec2(at);
+    vec2 f = at - vec2(corner);
+    vec3 sum = vec3(0.0);
+    for (uint k = 0u; k < 4u; ++k) {
+        vec3 root = unpackUnorm4x8(fallen.v[(corner.y + (k >> 1u)) * size.x + corner.x + (k & 1u)]).rgb;
+        sum += root * root * ((k & 1u) == 0u ? 1.0 - f.x : f.x) * ((k >> 1u) == 0u ? 1.0 - f.y : f.y);
+    }
+    return sum;
+}
 // GroundCover::weathered()
-vec3 weathered(vec3 colour, vec2 p, float altitude, float debris, float bare) {
-    float much = 0.8 * ramp(0.02, 0.4, debris + 0.7 * bare);
+vec3 weathered(vec3 colour, vec2 p, float debris, float bare, float ofBeds) {
+    float much = max(0.8 * ramp(0.02, 0.4, debris + 0.7 * bare), 0.95 * ofBeds);
     if (much <= 0.0) {
         return colour;
     }
-    vec3 stone = bandOver(altitude - make.dip[0] * p.x - make.dip[1] * p.y + 4.0, 12.0).rgb; // (the table has the mean colour in it)
+    vec3 stone = fallenAt(Uints(make.fallen), p, uvec2(make.causesWidth, make.causesHeight), make.causesSpacing);
     const vec3 kLight = vec3(0.2126, 0.7152, 0.0722);
-    return mix(colour, stone * (dot(colour, kLight) / max(dot(stone, kLight), 1e-4)), much);
+    return mix(colour, stone * (dot(colour, kLight) / max(dot(vec3(make.mean[0], make.mean[1], make.mean[2]), kLight), 1e-4)), much);
 }
 
 // GroundCover::at()
@@ -497,7 +511,7 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     // The highest grain so far, and what stands within reach of it.
     const float kReach = 0.6;
     vec4 found[12]; // colour, height
-    vec2 rank[12];  // score, shade
+    vec3 rank[12];  // score, shade, how much it is of the beds over it
     int count = 0;
     float best = -1e9;
     // The four that have most of the place: more never matter, and memory is short here.
@@ -541,24 +555,25 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
             vec4 t = surfaceAt(make.layers[l].scan, (vec2(chance(id, 4u), chance(id, 5u)) + 4.0) * metres + vec2(d.x * co - d.y * si, d.x * si + d.y * co), cell);
             float grain = clamp((t.w - make.layers[l].low) / make.layers[l].spread, -1.0, 6.0);
             found[count] = vec4(t.rgb * wet, max(t.w - make.layers[l].low, 0.0) * make.layers[l].relief);
-            rank[count] = vec2(grain - 9.0 * (near[n].x - near[0].x) + 5.0 * log(share[l]), make.layers[l].rockColour);
+            rank[count] = vec3(grain - 9.0 * (near[n].x - near[0].x) + 5.0 * log(share[l]), make.layers[l].rockColour, make.layers[l].ofBeds);
             best = max(best, rank[count].x);
             ++count;
         }
     }
     vec4 sum = vec4(0.0);
-    float shade = 0.0, weights = 0.0;
+    float shade = 0.0, weights = 0.0, ofBeds = 0.0;
     for (int k = 0; k < count; ++k) {
         float w = max(0.0, 1.0 - (best - rank[k].x) / kReach);
         weights += w;
         sum += w * found[k];
         shade += w * rank[k].y;
+        ofBeds += w * rank[k].z;
     }
     sum /= weights;
     shade /= weights;
     float grains = sum.w, swell = 0.05 * (1.0 + layersTo(p, 0.6, 306u, 3, cell)); // low swells between the land's samples and the grains
     sum.w += swell;
-    sum.rgb = weathered(sum.rgb, p, f.land, c.y, bare);
+    sum.rgb = weathered(sum.rgb, p, c.y, bare, ofBeds / weights);
     if (bare < 0.02) {
         return GroundPoint(sum.w, sum.rgb, shade, vec2(2.0));
     }

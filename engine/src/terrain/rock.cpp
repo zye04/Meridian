@@ -32,6 +32,22 @@ float flatFaces(float x, float y, float width, float height, float slope, uint32
 
 } // namespace
 
+// What a formation is made of at one place, by the beds' shares.
+Vec3 bedColour(const RockRecipe::Formation &formation, float lucky) {
+  float all = 0.0f;
+  for (const auto &bed : formation.beds) {
+    all += bed.share;
+  }
+  float left = lucky * all;
+  for (const auto &bed : formation.beds) {
+    left -= bed.share;
+    if (left < 0.0f) {
+      return vec(bed.colour);
+    }
+  }
+  return formation.beds.empty() ? Vec3{1, 1, 1} : vec(formation.beds.back().colour);
+}
+
 RockRecipe loadRockRecipe(const std::filesystem::path &path) { return readJson<RockRecipe>(path); }
 
 RockWear wearOf(const RockRecipe &r, SurfaceScan scan) {
@@ -139,11 +155,21 @@ RockFace::RockFace(RockRecipe recipe, RockWear wear, float bottom, float top)
   float y = bottom, group = 0.0f, groupTop = y;
   bool thin = false, massive = false;
   Vec3 groupTint{1.0f, 1.0f, 1.0f};
+  const RockRecipe::Formation *formation = nullptr;
+  const auto overMean = [&](Vec3 c) { return Vec3{c.x / std::max(mean_.x, 1e-4f), c.y / std::max(mean_.y, 1e-4f), c.z / std::max(mean_.z, 1e-4f)}; };
   for (uint32_t k = 0; y < top || beds_.size() < 6; ++k) {
     const uint32_t key = mixKeys(k, 7);
     if (y > groupTop) {
       massive = chance(key, 8) < r.massiveShare;
       groupTint = r.groupTints.empty() ? Vec3{1, 1, 1} : vec(r.groupTints[mixKeys(key, 17) % r.groupTints.size()]);
+      for (const RockRecipe::Formation &f : r.formations) {
+        if (formation == nullptr || y >= f.from + f.blend * (2.0f * chance(key, 18) - 1.0f)) {
+          formation = &f;
+        }
+      }
+      if (formation != nullptr) {
+        groupTint = overMean(bedColour(*formation, chance(key, 19)));
+      }
       groupTop = y + (massive ? 3.0f : 1.5f) + 5.0f * chance(key, 9);
       group = group * 0.3f - 0.28f * chance(key, 10) + 0.10f;
     }
@@ -154,7 +180,9 @@ RockFace::RockFace(RockRecipe recipe, RockWear wear, float bottom, float top)
                                     : std::clamp(spread(r.bed, 0.65f, 2), 0.25f * r.bed, 3.5f * r.bed);
     const float back = massive ? 0.02f * chance(key, 5) : thin ? 0.04f + 0.10f * chance(key, 4) : 0.09f * chance(key, 5) * chance(key, 6);
     Vec3 tint = groupTint;
-    if (!r.bedTints.empty()) {
+    if (formation != nullptr) {
+      tint = blend(groupTint, overMean(bedColour(*formation, chance(key, 12))), 0.6f * chance(key, 11));
+    } else if (!r.bedTints.empty()) {
       const auto pick = [&](uint32_t which) { return vec(r.bedTints[mixKeys(key, which) % r.bedTints.size()]); };
       tint = times(tint, blend(pick(12), pick(13), 0.6f * chance(key, 11)));
     }

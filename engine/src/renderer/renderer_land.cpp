@@ -194,7 +194,7 @@ struct LandStream {
   std::shared_ptr<const RockFace> rock;
   const GroundCover *cover = nullptr; // the land's own
   std::unique_ptr<LandShape> shape; // the same as the GPU makes, to check it
-  std::vector<uint32_t> farColours, causes;
+  std::vector<uint32_t> farColours, causes, fallen;
   std::vector<std::vector<std::array<uint32_t, 2>>> halves; // the rock's scan, then each layer's
   std::vector<RockTexel> wearTexels;
   bool onGpu = false;
@@ -348,9 +348,10 @@ void LandStream::prepare() {
     shape = std::make_unique<LandShape>(*cover, land.levels());
     farColours = cover->farColours(land.cooked());
     causes = cover->causeTexels();
+    fallen = cover->fallenTexels();
     if (r.landSettings.check && land.cooked() != nullptr) { // is what the store holds what this program would make?
       const GroundCover fresh(land.heights(), land.recipe(), land.rock(), land.assets());
-      bool same = fresh.causeTexels() == causes && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
+      bool same = fresh.causeTexels() == causes && fresh.fallenTexels() == fallen && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
       for (size_t l = 0; l < fresh.made().size(); ++l) {
         same = same && surfaceHalves(fresh.made()[l].scan) == surfaceHalves(cover->made()[l].scan);
       }
@@ -416,6 +417,9 @@ void LandStream::makeGpuData() {
   lookData.dip[1] = rock->dip()[1];
   std::vector<std::array<float, 4>> bands;
   const Vec3 mean = rock->meanColour();
+  lookData.rockMean[0] = mean.x;
+  lookData.rockMean[1] = mean.y;
+  lookData.rockMean[2] = mean.z;
   for (uint32_t count = lookData.bandCount; count > 0; count /= 2) {
     const float step = lookData.bandStep * static_cast<float>(lookData.bandCount / count);
     for (uint32_t i = 0; i < count; ++i) {
@@ -439,6 +443,7 @@ void LandStream::makeGpuData() {
     lookData.kindCount = static_cast<uint32_t>(r.stands->kinds.size());
   }
   data.causes = lookData.causes = giveAll(causes).address;
+  data.fallen = lookData.fallen = giveAll(fallen).address;
   lookData.bands = giveAll(bands).address;
   const auto surface = [&](const SurfaceLevels &levels, const std::vector<std::array<uint32_t, 2>> &from) {
     return GpuMadeSurface{giveAll(from).address, levels.size() >> finest, levels.metres()};
@@ -512,6 +517,7 @@ void LandStream::makeGpuData() {
     to.piece = layer.recipe.piece;
     to.relief = layer.recipe.relief;
     to.rockColour = layer.recipe.rockColour;
+    to.ofBeds = layer.recipe.ofBeds;
     to.damp = layer.recipe.damp;
     to.low = layer.low;
     to.spread = layer.spread;
@@ -524,6 +530,7 @@ void LandStream::makeGpuData() {
   make = give(&data, sizeof(data));
   farColours = {};
   causes = {};
+  fallen = {};
   halves = {};
   wearTexels = {};
 

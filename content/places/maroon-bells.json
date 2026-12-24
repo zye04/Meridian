@@ -6,10 +6,10 @@
   "rockSteepness": [45, 57],
   "rest": [24, 38],
   "layers": [
-    {"surface": "rock/canyon-rocky-ground-vbolffeg.surface", "piece": 0.9, "light": 1.0, "damp": 0.8, "colour": [0.2, 0.148, 0.115]},
-    {"surface": "rock/dry-soil-ground-umsndibcw.surface", "piece": 0.95, "relief": 0.8, "damp": 0.45, "steepness": [-2, -1, 20, 31], "debris": [-2, -1, 0.25, 0.5], "altitude": [-2, -1, 1500, 1800], "colour": [0.15, 0.112, 0.076], "light": 1.0},
-    {"surface": "rock/mossy-grass-vh3ncgfg.surface", "piece": 1.2, "relief": 1.0, "light": 0.5, "damp": 0.85, "colour": [0.118, 0.11, 0.062], "steepness": [-2, -1, 30, 41], "water": [-0.06, 0.07, 9, 10], "stream": [-2, -1, 0.2, 0.45], "debris": [-2, -1, 0.2, 0.45], "altitude": [-2, -1, 1500, 1780]},
-    {"surface": "rock/rocky-ground-vjdqcba.surface", "piece": 0.8, "rockColour": 0.35, "plants": 1.0, "damp": 0.85, "debris": [0.3, 0.55, 8, 9], "steepness": [8, 16, 44, 54], "light": 1.0, "colour": [0.232, 0.188, 0.155]},
+    {"surface": "rock/canyon-rocky-ground-vbolffeg.surface", "piece": 0.9, "light": 1.0, "damp": 0.8, "ofBeds": 1.0, "colour": [0.174, 0.102, 0.070]},
+    {"surface": "rock/dry-soil-ground-umsndibcw.surface", "piece": 0.95, "relief": 0.8, "damp": 0.45, "ofBeds": 0.5, "steepness": [-2, -1, 20, 31], "debris": [-2, -1, 0.25, 0.5], "altitude": [-2, -1, 1500, 1800], "colour": [0.168, 0.105, 0.076], "light": 1.0},
+    {"surface": "rock/mossy-grass-vh3ncgfg.surface", "piece": 1.2, "relief": 1.0, "light": 0.5, "damp": 0.85, "colour": [0.080, 0.068, 0.034], "steepness": [-2, -1, 30, 41], "water": [-0.06, 0.07, 9, 10], "stream": [-2, -1, 0.2, 0.45], "debris": [-2, -1, 0.2, 0.45], "altitude": [-2, -1, 1500, 1780]},
+    {"surface": "rock/rocky-ground-vjdqcba.surface", "piece": 0.8, "ofBeds": 1.0, "plants": 1.0, "damp": 0.85, "debris": [0.3, 0.55, 8, 9], "steepness": [8, 16, 44, 54], "light": 1.0, "colour": [0.200, 0.117, 0.080]},
     {"surface": "rock/wet-sand-rldapzp0.surface", "piece": 0.3, "relief": 1.0, "light": 0.6, "damp": 0.9, "colour": [0.105, 0.08, 0.058], "steepness": [-2, -1, 28, 38], "stream": [0.18, 0.5, 9, 10]}
   ],
   "stands": [

@@ -1115,3 +1115,19 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   sky 2.1 and 2.8, under clouds 3.7 and 4.7. Contrast within the clouds 0.043 and 0.045. It is baked into the table of the grade: no cost.
 - **Tried:** 0.7: trees become black holes, dusk too dark.
 - **Before it:** `--grade tools/grades/without-depth-2026-12-24.json`. **Waiting for the owner's eye.**
+
+## The land's colours are measured (2026-12-24)
+
+- **The owner:** everything is duller than real life; asked for research on real colours, then "make it properly".
+- **Cause:** one rock and one pale pink for the whole valley, set by judgement. The real one has red beds over grey and tan ones.
+- **Sources,** of the very place: Sentinel-2 surface reflectance (Copernicus; 8 September 2023 and 4 July 2024, no clouds) for how light and what colour each
+  kind of ground is; Bryant 1979 (USGS Professional Paper 1073) for the beds, some 300 of them with colour chips and thickness; USDA NAIP photos for what
+  lies where. Aerial photos and chips alone mislead: the first are stretched towards orange, the second show clean stone and come out pink.
+- **Choice:** `RockRecipe::formations`: rocks above each other, each with its beds' colours by share. In the valley red begins at 1600 m across the beds, with 60 m
+  of both in turns. A bed is half its chip, half the dust that makes the whole the satellite's (a seventh lighter, for the shade between stones).
+  Rubble carries the colour of its rock downhill (`GroundCover::fallen()`, 16 million texels, 61 MiB).
+- **Measured,** Meridian's light from above against the satellite at spot A: grey rubble red/green 1.29 (1.25 to 1.32), blue/green 0.78 (0.76 to 0.78); red ground
+  1.73 (1.86 to 1.90) and 0.74 (0.67), haze and all; the meadow 0.45 times as light as the rubble (about 0.43). No cost: 11.64 against 11.55 ms.
+- **Judgement, not measured:** the shares of the lower beds, which the report names without thickness.
+- **Tried:** chips as they are (too light and pink); the aerial photo's proportions (orange as a desert); chips times one factor (mint green beds).
+- **Waiting for the owner's eye.**

@@ -9,7 +9,9 @@ which is the next piece of work. Remove a line in the commit that mends it.
   stops, photographs 5.4 to 7.7. In the evening's shade everything turns milky and purple (2636.5 1041.2 -1866.5, 18:18): red rock in
   blue light, which eyes and cameras get used to and ours doesn't.
 - Beyond the 8 km of the map there is no land, only haze.
-- There are no trees.
+- There are no trees. The real slope at spot A is about half green, most of it forest.
+- Spruces are too dark since `Grade::depth` (lightness 7 to 10, in photographs 12 to 30), sunlit land lighter than in photographs: the camera, next.
+- At `--fov 50` all grass was gone in one view (2636.5 1041.2 -1866.5, pitch 0.10).
 - No water: streams are dry beds.
 - No rain, snow or wet ground.
 - A dark brown band runs along the foot of the hill in the first view, as even as if drawn with a ruler.

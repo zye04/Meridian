@@ -635,8 +635,11 @@ struct GpuLandLook {
   uint32_t spare2 = 0;
   VkDeviceAddress wearHeights = 0; // surfaceHalves() of the rock's scan
   VkDeviceAddress gusts = 0;       // the wind around the eye, this frame's and the last one's
+  float rockMean[3] = {1.0f, 1.0f, 1.0f}; // RockFace::meanColour()
+  uint32_t spare3 = 0;
+  VkDeviceAddress fallen = 0; // GroundCover::fallenTexels()
 };
-static_assert(sizeof(GpuLandLook) == 184);
+static_assert(sizeof(GpuLandLook) == 208);
 // FarShape (far_shape.h) in 44 numbers. Must match farOf() in path_tracing.glsl.
 struct GpuFarShape {
   std::array<uint32_t, 4> head{};    // two halves each: radius, tall; upward, through; above, beside; thinned for either
@@ -744,7 +747,7 @@ struct GpuMadeSurface {
 };
 struct GpuGroundLayer {
   GpuMadeSurface scan;
-  float piece = 1, relief = 1, rockColour = 0, damp = 1, low = 0, spread = 1, spare[2] = {};
+  float piece = 1, relief = 1, rockColour = 0, damp = 1, low = 0, spread = 1, ofBeds = 0, spare = 0;
   float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
 };
 static_assert(sizeof(GpuGroundLayer) == 128);
@@ -767,8 +770,9 @@ struct GpuLandMake {
   GpuGroundLayer layers[8];
   VkDeviceAddress kinds = 0; // GpuStand, all that stands on it
   uint32_t kindCount = 0, spare = 0;
+  VkDeviceAddress fallen = 0; // GroundCover::fallenTexels()
 };
-static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 128 + 16);
+static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 128 + 24);
 struct GpuLandJob {
   VkDeviceAddress scratch = 0, heights = 0, corners = 0, texels = 0;
   float x = 0, y = 0, cell = 0, spare = 0;

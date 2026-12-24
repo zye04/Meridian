@@ -32,6 +32,7 @@ struct GroundLayer {
   float piece = 0.85f;      // how large the pieces it is laid in are, m
   float relief = 1.0f;      // times the scan's own
   float rockColour = 0.0f;  // 1: it is the rock's rubble and has its colour
+  float ofBeds = 0.0f;      // 1: wherever it lies, it has crumbled off the rock further up and has its colour
   float plants = 0.0f, light = 0.0f; // the share to take out of the scan (surface_scan.h)
   std::array<float, 3> colour{}; // linear, on average; none: the scan's own
   float damp = 1.0f;        // its brightness where water gathers
@@ -113,7 +114,8 @@ public:
   // The land's own surface, rock and soil as one solid: what stands higher is seen.
   GroundPoint at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   std::array<float, 2> rockSteepness() const { return recipe_.rockSteepness; }
-  Vec3 weathered(Vec3 colour, float x, float z, float altitude, float debris, float bare) const;
+  Vec3 weathered(Vec3 colour, float x, float z, float debris, float bare, float ofBeds) const;
+  Vec3 fallen(float x, float z) const; // the colour of the rubble there: of the rock it broke from, further up
 
   const std::shared_ptr<const RockFace> &rockFace() const { return rock_; }
   const RockFace &rock() const { return *rock_; }
@@ -128,6 +130,8 @@ public:
   // For land_make.glsl: steepness (of 90 degrees), debris, water and stream, 8 bits each, laid
   // out as farColours().
   std::vector<uint32_t> causeTexels() const;
+  // fallen(), square roots, 8 bits each, laid out as farColours().
+  const std::vector<uint32_t> &fallenTexels() const { return fallen_; }
   struct Layer {
     GroundLayer recipe;
     SurfaceLevels scan;
@@ -153,6 +157,7 @@ private:
   uint32_t width_ = 0, height_ = 0;
   float spacing_ = 2.0f;
   std::vector<float> steepness_, debris_, water_, stream_, altitude_;
+  std::vector<uint32_t> fallen_;
 };
 
 } // namespace meridian

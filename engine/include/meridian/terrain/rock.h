@@ -22,6 +22,17 @@ namespace meridian {
 
 // How a kind of layered rock is built. Lengths in metres, angles as slopes.
 struct RockRecipe {
+  // Rock of one age: what its beds are made of, by how much of it there is.
+  struct Formation {
+    struct Bed {
+      std::array<float, 3> colour{}; // linear reflectance, measured
+      float share = 1.0f;
+    };
+    std::string name; // for the reader
+    float from = 0.0f;  // where it begins, by the height across the beds (bedHeight())
+    float blend = 0.0f; // so far to both sides of that the two lie in turns
+    std::vector<Bed> beds;
+  };
   std::string scan; // the surface it wears, a file beside the recipe
   std::array<float, 2> dip{0.05f, 0.0f}; // how the beds rise to the east and to the south
   float bed = 0.36f, thinBed = 0.11f; // median thicknesses
@@ -36,6 +47,8 @@ struct RockRecipe {
   float weather = 1.0f;              // streaks of water and pale patches
   float upright = 0.75f;             // on a slope: 1: every bed breaks off sheer, 0: as the land slopes
   std::vector<std::array<float, 3>> bedTints{{1.0f, 1.0f, 1.0f}}, groupTints{{1.0f, 1.0f, 1.0f}};
+  // One above the other, the lowest first; it reaches down as far as there is rock. None: one rock, in the tints above.
+  std::vector<Formation> formations;
   // What is taken from the scan: relief in forms up to `plate` wide, between two depths.
   float plate = 0.2f;
   std::array<float, 2> relief{-0.03f, 0.02f};

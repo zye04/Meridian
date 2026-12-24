@@ -505,6 +505,9 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     uint spare2;
     uvec2 wearHeights; // GroundTexels: the rock's scan again, with its heights
     uvec2 gusts;       // Gusts (stand_wind.glsl)
+    float rockMean[3]; // colour of the rock over all its beds' tints
+    uint spare3;
+    LandColours fallen; // the rubble's colour, of the rock it broke from (GroundCover::fallenTexels())
 };
 // What has left the land and moves by itself, by its place in the traced scene (renderer_loose.cpp).
 struct LooseThing {

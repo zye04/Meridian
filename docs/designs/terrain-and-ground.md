@@ -242,8 +242,8 @@ Look at it with
 - **Loose ground** within 90 m has the scans' relief, in pieces turned freely; where two meet the higher
   grain wins.
 - **From afar** the land is the average of the same materials, and rock shows its beds.
-- **Colour:** the scans may be given another average. The red scan is far redder (red to green 2.4) than
-  the valley in its aerial photo (1.3, haze and all); set to 1.65 by judgement between the two.
+- **Colour:** the scans may be given another average. Since 2026-12-24 it is a measured one: docs/decisions.md, "The land's
+  colours are measured".
 
 Mean ms of the GPU, Quality, 6 s standing still:
 
@@ -511,7 +511,9 @@ Open: two ledges within one block are still rough (fine combs on thin beds); tee
 - **In the photographs** (the same formation): scree and dust have the colour of the rock they come from, soil lies thick in corners and thins out over edges, ledges carry crumbs, and the edge is ragged. Ours ended in a thick lip, beige beside red,
   with bare ledges.
 - **Soil lies on the rock's large forms** (`RockPoint::broad`: ledges and corners evened out; `soilOver()`), ever thinner the barer it is, its thickness uneven by a few centimetres. Where there is hardly any rock it lies as before.
-- **Rubble has the colour of the beds over it** (`weathered()`), by how much debris there is and how bare it is; how light and dark it is stays the soil's own. From afar (`farColours()`) the same.
+- **Rubble has the colour of the rock it broke from** (`fallen()`, `weathered()`): on its way down (`flow()`) it takes that along, so red runs down over grey
+  under a red wall. By how much debris there is and how bare it is, or everywhere for a layer that is `ofBeds`. Pale rock leaves pale rubble. From afar
+  (`farColours()`) and for loose stones (`fellFrom()`) the same.
 - **Grains are laid along the slope**, not thrown on it from above: they were drawn out up to three times on steep soil.
 - **Dust and crumbs on ledges** (`dustOn()`, ray_hit.glsl): the scan of the land's first layer, read by the place in space, in the soil's colour there. The higher grains are the last where it thins out. At every distance, by one rule, between two levels.
   It costs less than 0.1 ms.

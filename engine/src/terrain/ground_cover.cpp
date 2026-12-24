@@ -102,9 +102,9 @@ GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const Roc
       steepness_[static_cast<size_t>(j) * width_ + i] = std::atan(std::hypot(dx, dz)) * 57.29578f;
     }
   });
-  // Where rubble and water run is one long walk over the land: beside it, the rock and the scans.
-  std::future<void> flowing = std::async(std::launch::async, [&] { flowOnce(land, heights, cooked); });
+  // Where rubble and water run is one long walk over the land: beside it, the scans.
   rock_ = landRock(land, rock, scans, cooked);
+  std::future<void> flowing = std::async(std::launch::async, [&] { flowOnce(land, heights, cooked); });
   std::vector<std::future<SurfaceScan>> cleaned;
   for (const GroundLayer &layer : recipe_.layers) {
     cleaned.push_back(std::async(std::launch::async, [&] { return cleanOnce(layer, scans / layer.surface, rock_->meanColour(), cooked); }));
@@ -129,23 +129,31 @@ GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const Roc
 // flow(), or what it once made of the same land and the same recipe. Count kFlowVersion up with
 // every change to what flow() or the steepness makes: the store can't know.
 void GroundCover::flowOnce(const Heightfield &land, const std::vector<float> &heights, const CookStore *cooked) {
-  constexpr uint32_t kFlowVersion = 1;
+  constexpr uint32_t kFlowVersion = 3;
   CookKey key("land-causes", kFlowVersion);
   if (cooked != nullptr) {
     key.add(land.width).add(land.height).add(land.spacing).add(land.minHeight).add(land.heightScale).add(std::span<const uint16_t>(land.samples));
     for (const float number : {recipe_.rockSteepness[0], recipe_.rockSteepness[1], recipe_.rest[0], recipe_.rest[1], recipe_.streamFrom, recipe_.streamWidth}) {
       key.add(number);
     }
-    if (const auto found = cooked->read(key); found && found->size() == heights.size() * sizeof(uint32_t)) {
+    const std::vector<std::array<float, 8>> beds = rock_->bedTable();
+    const std::array<Vec3, 1> mean{rock_->meanColour()};
+    key.add(std::as_bytes(std::span(beds))).add(std::as_bytes(std::span(mean))).add(rock_->dip()[0]).add(rock_->dip()[1]);
+    if (const auto found = cooked->read(key); found && found->size() == 2 * heights.size() * sizeof(uint32_t)) {
       std::vector<uint32_t> texels(heights.size());
-      std::memcpy(texels.data(), found->data(), found->size());
+      const size_t half = heights.size() * sizeof(uint32_t);
+      std::memcpy(texels.data(), found->data(), half);
       takeCauses(texels);
+      fallen_.resize(heights.size());
+      std::memcpy(fallen_.data(), found->data() + half, half);
       return;
     }
   }
   flow(heights);
   if (cooked != nullptr) {
-    cooked->write(key, std::as_bytes(std::span<const uint32_t>(causeTexels())));
+    std::vector<uint32_t> both = causeTexels();
+    both.insert(both.end(), fallen_.begin(), fallen_.end());
+    cooked->write(key, std::as_bytes(std::span<const uint32_t>(both)));
   }
 }
 
@@ -201,12 +209,27 @@ void GroundCover::flow(const std::vector<float> &heights) {
   debris_.assign(heights.size(), 0.0f);
   water_.assign(heights.size(), 0.0f);
   std::vector<float> run(heights.size(), 1.0f); // all of a place's water one way, for the streams
+  // Rubble takes the colour of its rock along: `beds`, that of each place's own; `brought`, that of all that came, times how much.
+  std::vector<Vec3> beds(heights.size()), brought(heights.size()), fallen(heights.size());
+  inParallel(static_cast<int>(height_), [&](int j) {
+    const Vec3 mean = rock_->meanColour();
+    for (uint32_t i = 0; i < width_; ++i) {
+      const size_t k = static_cast<size_t>(j) * width_ + i;
+      const float x = (static_cast<float>(i) - 0.5f * static_cast<float>(width_) + 0.5f) * spacing_, z = (static_cast<float>(j) - 0.5f * static_cast<float>(height_) + 0.5f) * spacing_;
+      const Vec3 tint = rock_->band(rock_->bedHeight(x, heights[k], z) + 4.0f, 6.0f).tint;
+      beds[k] = {mean.x * tint.x, mean.y * tint.y, mean.z * tint.z};
+    }
+  });
   for (const uint32_t place : order) {
     const float steep = steepness_[place];
     const float moving = rubble[place] + smooth(recipe_.rockSteepness[0], recipe_.rockSteepness[1], steep);
     const float stays = 0.05f + 0.30f * (1.0f - smooth(recipe_.rest[0], recipe_.rest[1], steep)); // of it, in one cell
     const float kept = steep < recipe_.rockSteepness[0] ? moving * stays : 0.0f;
     debris_[place] = kept;
+    constexpr float kOwn = 0.03f; // where next to nothing came by, the ground is of the rock under it
+    const Vec3 load = brought[place] + beds[place] * (moving - rubble[place]);
+    fallen[place] = (load + beds[place] * kOwn) * (1.0f / (moving + kOwn));
+    const Vec3 goesOn = moving > 1e-6f ? load * (1.0f / moving) : beds[place]; // (it grows less by a third a cell: soon too little to divide by)
     const float slope = std::max(std::tan(steep / 57.29578f), 0.02f);
     water_[place] = std::log(water[place] * spacing_ / slope); // the topographic wetness index
     std::array<float, 8> share{}, slides{}; // of its water; of its rubble, which keeps to the steepest ways
@@ -236,13 +259,16 @@ void GroundCover::flow(const std::vector<float> &heights) {
     if (sum <= 0.0f) { // out of a pit
       water[way] += water[place];
       rubble[way] += moving - kept;
+      brought[way] = brought[way] + goesOn * (moving - kept);
       continue;
     }
     for (size_t n = 0; n < kAround.size(); ++n) {
       if (share[n] > 0.0f) {
         const uint32_t to = beside(place, n);
         water[to] += water[place] * share[n] / sum;
-        rubble[to] += (moving - kept) * slides[n] / sliding;
+        const float slid = (moving - kept) * slides[n] / sliding;
+        rubble[to] += slid;
+        brought[to] = brought[to] + goesOn * slid;
       }
     }
   }
@@ -284,6 +310,22 @@ void GroundCover::flow(const std::vector<float> &heights) {
     });
     map = std::move(out);
   };
+  fallen_.resize(heights.size());
+  inParallel(static_cast<int>(height_), [&](int j) {
+    for (int i = 0; i < static_cast<int>(width_); ++i) {
+      Vec3 sum{};
+      float weights = 0.0f;
+      for (int b = -1; b <= 1; ++b) {
+        for (int a = -1; a <= 1; ++a) {
+          const int x = std::clamp(i + a, 0, static_cast<int>(width_) - 1), y = std::clamp(j + b, 0, static_cast<int>(height_) - 1);
+          const float w = std::exp(-0.7f * static_cast<float>(a * a + b * b));
+          sum = sum + fallen[static_cast<size_t>(y) * width_ + x] * w;
+          weights += w;
+        }
+      }
+      fallen_[static_cast<size_t>(j) * width_ + i] = packRockColour(sum * (1.0f / weights), 0.0f);
+    }
+  });
   settle(debris_, 1.1f, [](float kept) { return 1.0f - std::exp(-kept / 0.35f); });
   settle(water_, 0.4f, [](float index) { return smooth(5.0f, 11.0f, index); });
   settle(stream_, 0.4f, [](float near) { return near; });
@@ -377,16 +419,30 @@ float soilOver(float open, float broad, float bare, float lobes) {
 float brokenOff(float loose, float bare) { return 1.1f * (1.0f - smooth(0.45f, 0.95f, bare)) * clamp01((loose - 0.35f) / 0.65f); }
 } // namespace
 
-// Rubble and what it crumbles to have the colour of the rock they come from, the beds over it; how
-// light and dark it is stays the soil's own. weathered() in land_make.glsl.
-Vec3 GroundCover::weathered(Vec3 colour, float x, float z, float altitude, float debris, float bare) const {
-  const float much = 0.8f * smooth(0.02f, 0.4f, debris + 0.7f * bare);
+Vec3 GroundCover::fallen(float x, float z) const {
+  const float u = std::clamp(x / spacing_ + 0.5f * static_cast<float>(width_) - 0.5f, 0.0f, static_cast<float>(width_) - 1.001f);
+  const float v = std::clamp(z / spacing_ + 0.5f * static_cast<float>(height_) - 0.5f, 0.0f, static_cast<float>(height_) - 1.001f);
+  const auto i = static_cast<size_t>(u), j = static_cast<size_t>(v);
+  const float a = u - static_cast<float>(i), b = v - static_cast<float>(j);
+  Vec3 sum{};
+  for (size_t k = 0; k < 4; ++k) {
+    const uint32_t c = fallen_[(j + (k >> 1)) * width_ + i + (k & 1)];
+    const Vec3 root{static_cast<float>(c & 255u) / 255.0f, static_cast<float>(c >> 8 & 255u) / 255.0f, static_cast<float>(c >> 16 & 255u) / 255.0f};
+    sum = sum + Vec3{root.x * root.x, root.y * root.y, root.z * root.z} * (((k & 1) == 0 ? 1.0f - a : a) * ((k >> 1) == 0 ? 1.0f - b : b));
+  }
+  return sum;
+}
+
+// Rubble and what it crumbles to have the colour of the rock they come from, further up; how
+// light and dark it is comes from both: its own colour is as it lies under rock of the mean
+// colour, and pale rock leaves pale rubble. weathered() in land_make.glsl.
+Vec3 GroundCover::weathered(Vec3 colour, float x, float z, float debris, float bare, float ofBeds) const {
+  const float much = std::max(0.8f * smooth(0.02f, 0.4f, debris + 0.7f * bare), 0.95f * ofBeds);
   if (!rock_ || much <= 0.0f) {
     return colour;
   }
-  const RockFace::Band beds = rock_->band(rock_->bedHeight(x, altitude, z) + 4.0f, 6.0f);
-  const Vec3 mean = rock_->meanColour(), stone{mean.x * beds.tint.x, mean.y * beds.tint.y, mean.z * beds.tint.z}, light{0.2126f, 0.7152f, 0.0722f};
-  return blend(colour, stone * (dot(colour, light) / std::max(dot(stone, light), 1e-4f)), much);
+  const Vec3 mean = rock_->meanColour(), stone = fallen(x, z), light{0.2126f, 0.7152f, 0.0722f};
+  return blend(colour, stone * (dot(colour, light) / std::max(dot(mean, light), 1e-4f)), much);
 }
 
 GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const {
@@ -402,7 +458,7 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
     share[l] /= 1.0f - bare;
   }
   struct Candidate {
-    float score, height, shade;
+    float score, height, shade, ofBeds;
     Vec3 colour;
   };
   std::array<Candidate, 3 * kMost> all;
@@ -452,17 +508,19 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
       out.height = std::max(t.height - layer.low, 0.0f) * layer.recipe.relief;
       out.colour = Vec3{t.r, t.g, t.b} * wet;
       out.shade = layer.recipe.rockColour;
+      out.ofBeds = layer.recipe.ofBeds;
       out.score = grain - 9.0f * (p.away - near[0].away) + 5.0f * std::log(share[l]);
       best = std::max(best, out.score);
     }
   }
   GroundPoint out;
-  float sum = 0.0f;
+  float sum = 0.0f, ofBeds = 0.0f;
   for (size_t k = 0; k < count; ++k) {
     const float w = std::max(0.0f, 1.0f - (best - all[k].score) / 0.6f);
     sum += w;
     out.height += w * all[k].height;
     out.shade += w * all[k].shade;
+    ofBeds += w * all[k].ofBeds;
     out.colour = out.colour + all[k].colour * w;
   }
   const float by = 1.0f / sum;
@@ -471,7 +529,7 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
   // Low swells between the land's samples and the grains.
   const float grains = out.height * by, swell = 0.05f * (1.0f + layersTo(x, z, 0.6f, 306, 3, cell));
   out.height = grains + swell;
-  out.colour = weathered(out.colour, x, z, c.altitude, c.debris, bare);
+  out.colour = weathered(out.colour, x, z, c.debris, bare, ofBeds * by);
   if (bare < 0.02f) {
     return out;
   }
@@ -514,7 +572,7 @@ std::vector<uint32_t> GroundCover::farColours(const CookStore *cooked) const {
   if (cooked == nullptr) {
     return farColours();
   }
-  constexpr uint32_t kFarVersion = 1;
+  constexpr uint32_t kFarVersion = 3;
   CookKey key("land-far-colours", kFarVersion);
   const std::vector<std::array<float, 8>> beds = rock_->bedTable();
   const std::array<Vec3, 1> rock{rock_->meanColour()};
@@ -523,7 +581,7 @@ std::vector<uint32_t> GroundCover::farColours(const CookStore *cooked) const {
   for (const Layer &layer : layers_) {
     key.add(layer.mean.x).add(layer.mean.y).add(layer.mean.z);
   }
-  key.add(std::span<const uint32_t>(causeTexels())).add(std::as_bytes(std::span<const float>(altitude_)));
+  key.add(std::span<const uint32_t>(causeTexels())).add(std::span<const uint32_t>(fallen_)).add(std::as_bytes(std::span<const float>(altitude_)));
   std::vector<uint32_t> out(size_t{width_} * height_);
   if (const auto found = cooked->read(key); found && found->size() == out.size() * sizeof(uint32_t)) {
     std::memcpy(out.data(), found->data(), found->size());
@@ -544,13 +602,14 @@ std::vector<uint32_t> GroundCover::farColours() const {
       const std::array<float, kMost + 1> share = shares(c, bareAt(c.steepness, x, z, spacing_), x, z, spacing_);
       constexpr float kLeast = 0.01f; // where all is rock, what would lie there: its dust has that colour
       Vec3 colour = layers_.front().mean * kLeast;
-      float sum = kLeast;
+      float sum = kLeast, ofBeds = kLeast * layers_.front().recipe.ofBeds;
       for (size_t l = 0; l < layers_.size(); ++l) {
         colour = colour + layers_[l].mean * (share[l] * std::lerp(1.0f, layers_[l].recipe.damp, c.water));
         sum += share[l];
+        ofBeds += share[l] * layers_[l].recipe.ofBeds;
       }
       const float broad = 1.0f + 0.12f * layers(x * 0.45f, z * 0.45f, 305, 3);
-      out[k] = packRockColour(weathered(colour * (broad / sum), x, z, c.altitude, c.debris, share[kMost]), 2.0f * share[kMost]);
+      out[k] = packRockColour(weathered(colour * (broad / sum), x, z, c.debris, share[kMost], ofBeds / sum), 2.0f * share[kMost]);
     }
   });
   return out;

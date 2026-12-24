@@ -459,6 +459,9 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
             float depth = many * length(f.covers * vec2(direction.y, length(direction.xz))) / (fall * level), sunward_ = many * length(f.covers * vec2(sun.y, length(sun.xz))) / (sunClimb * sunLevel);
             float hides = g.clear * (1.0 - exp(-depth)), sunny = depth / max(depth + sunward_, 1e-6) * (1.0 - exp(-depth - sunward_)) / max(1.0 - exp(-depth), 1e-6);
             vec3 look = hides * vec3(kinds.v[k].look[0], kinds.v[k].look[1], kinds.v[k].look[2]);
+            if (land.stands.tints[2u * k + 1u].x > 0.0) {
+                look *= fellFrom(position);
+            }
             g.clear -= hides;
             g.colour += look;
             g.lit += look * sunny * (grows ? farShine(f.upward, f.through, -direction, sun) : 0.6 * max(dot(ground, sun), 0.0)) + hides * sunny * (grows ? farGloss(f.upward, -direction, sun) : 0.0);
@@ -481,6 +484,9 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         uint shape = kinds.v[bestKind].firstMesh + shapeOf(kinds, bestKind, best.key) * kinds.v[bestKind].levels;
         colour = vec3(StandMeshes(land.shapes).v[shape].look[0], StandMeshes(land.shapes).v[shape].look[1], StandMeshes(land.shapes).v[shape].look[2]) *
                  (1.0 + land.stands.tints[2u * bestKind].a * (2.0 * chance(best.key, 12u) - 1.0));
+        if (land.stands.tints[2u * bestKind + 1u].x > 0.0) {
+            colour *= fellFrom(position);
+        }
         normal = best.normal;
         stoodBack = best.along / level;
         high = best.along * fall;
