@@ -743,10 +743,13 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
     terrain = meridian::generateHeightfield({});
   }
   renderer.setTerrain(terrain);
-  // What lies on it, beside its heights.
-  if (const auto ground = std::filesystem::path(heightPath).replace_extension(".ground.json"); std::filesystem::exists(ground)) {
-    renderer.setGroundCover(ground, assets() / "cooked");
-    renderer.setStands(ground);
+  // What lies on it, beside its heights. Such land is path traced and has its surfaces from there: the
+  // older terrain's 14 sets of textures (750 MiB) and the test models below are for land without.
+  const auto groundPath = std::filesystem::path(heightPath).replace_extension(".ground.json");
+  const bool described = std::filesystem::exists(groundPath);
+  if (described) {
+    renderer.setGroundCover(groundPath, assets() / "cooked");
+    renderer.setStands(groundPath);
   }
   // Its geo channels (meridian-cook --geo), which the causal placement
   // layers read.
@@ -832,7 +835,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
     }
   }
   // All read at once, then taken in turn.
-  bool layersLoaded = true;
+  bool layersLoaded = !described;
   std::vector<TerrainLayerFiles> layerFiles;
   for (const Role &role : roles) {
     for (const auto &variant : role.variants) {
@@ -867,11 +870,13 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
         start.position + start.forward() * forward + start.right() * right;
     return meridian::Vec3{p.x, terrain.heightAt(p.x, p.z), p.z};
   };
-  if (auto helmet = loadModel(renderer, "FlightHelmet/FlightHelmet.gltf")) {
-    addModel(renderer, *helmet, meridian::translation(ground(3.0f, 0.0f)));
-  }
-  if (auto alpha = loadModel(renderer, "AlphaBlendModeTest/AlphaBlendModeTest.gltf")) {
-    addModel(renderer, *alpha, meridian::translation(ground(7.0f, -3.0f)));
+  if (!described) {
+    if (auto helmet = loadModel(renderer, "FlightHelmet/FlightHelmet.gltf")) {
+      addModel(renderer, *helmet, meridian::translation(ground(3.0f, 0.0f)));
+    }
+    if (auto alpha = loadModel(renderer, "AlphaBlendModeTest/AlphaBlendModeTest.gltf")) {
+      addModel(renderer, *alpha, meridian::translation(ground(7.0f, -3.0f)));
+    }
   }
   if (options.scatter > 0) {
     scatterModels(renderer, terrain, start.position, 150.0f, options.scatter, options.trees);
