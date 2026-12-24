@@ -1,6 +1,6 @@
 # The engine's structure (2026-12-24)
 
-Status: **stage 1 under way.** The owner accepted the direction on 2026-12-24: a real engine structure, an ECS,
+Status: **stages 1 to 3 in, as far as they need no choice of the owner's** ("Where things stand"). The owner accepted the direction on 2026-12-24: a real engine structure, an ECS,
 physics, trees, water and weather as parts of one shared world, and a picture that gets significantly better.
 
 This page is what we build from. The evidence, 19 decisions and the budgets are in the research report,
@@ -120,7 +120,7 @@ Kept up to date with every step.
 | Libraries, by trial (`library_trials.md` in the research notes) | decided, the owner may object | **ECS: our own store**: 0.24 ms a frame against EnTT's 0.36, 0.3 s to compile a file against 3.2; EnTT stays as the partner it is tested against. **Physics: Jolt**, narrowly: Box3D is better at falling trunks, but has no finished walker and calls itself alpha |
 | 2c: physics (`physics/physics.h`, Jolt known to `physics.cpp` alone) and one who walks (`physics/walk.h`, `F` in the game) | in | 48 walkers, 1.65 km through meadow, cliff foot, ledges, river and scree: none fell through, none stuck; 5 to 24 microseconds a frame in the middle, 0.9 ms at most. In the game walking costs nothing that shows: runs differ by 0.3 ms among themselves, whether somebody walks or not |
 | 3, first part: the ECS (`world/store.h`), permanent keys (`world/key.h`), stones that wake, roll, strike others and rest (`world/world.h`) | in | the store against a plain list through 200,000 random changes; 0.259 ms in the trial's frame with its checks always on (EnTT 0.36); a woken stone lies where the land had it, to 1 mm; the same pushes twice give the same world to the last bit |
-| Denoiser's preset E, DLSS Balanced | measured, the owner's choice | E: grass standing in the wind flickers 0.20 instead of 0.44 (twice each), 0.17 ms dearer, not yet looked at for smearing. Balanced: 8.4 to 9.4 ms instead of 10.5 to 11.8 on the meadow route, one run |
+| Denoiser's preset E, DLSS Balanced | measured, the owner's choice | E: grass standing in the wind flickers 0.20 instead of 0.44 (twice each), 0.17 ms dearer; it is 9 % softer and keeps 70 % of slow movement. Balanced: 8.4 to 9.4 ms instead of 10.5 to 11.8 on the meadow route, one run |
 
 | The renderer's two numbers, which may only fall | before | now |
 |---|---|---|
