@@ -420,6 +420,10 @@ With `--capture-surfaces` every view also writes `NAME-depth.pfm` (metres before
 and `NAME-diffuse.pfm`, render-sized. `python3 -I tools/land-levels.py DIR VIEW...` reads them for views called
 `VIEW-1`, `VIEW-2`, `VIEW-4` with `--set land.coarser=` 1, 2, 4: how many pixels the land's surface moves where one
 level of detail is swapped for the next (99.9 % of it must stay under one).
+With `--capture-records` every view also writes `NAME-records.txt`: every record of the traced scene, sorted, under one
+line for each kind of thing (hand-placed, placed, moving part, land tile, stand) with its number and a fingerprint.
+Path traced pictures don't repeat exactly; this does, with `--set land.things=0 --set land.memory=5000 --set land.wait=on` (`land.check=on`
+adds a fingerprint of each tile's triangles). `tools/scene-check.sh` compares two builds or two runs by it.
 
 Each view starts with `Renderer::cut()`, which leaves the renderer as a
 fresh launch's first frame finds it (temporal histories: the DLSS reset

@@ -7,6 +7,7 @@
 // here knows any of them. Near, a surface is laid in pieces of its scan, each turned its
 // own way, and where two meet the higher grain wins; far away it is its average.
 
+#include <meridian/core/cook_store.h>
 #include <meridian/terrain/rock.h>
 #include <meridian/terrain/surface_scan.h>
 #include <meridian/terrain/terrain.h>
@@ -15,6 +16,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -95,8 +97,9 @@ LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell);
 
 class GroundCover {
 public:
-  // `path`: the recipe. Takes some seconds, on all threads.
-  GroundCover(const Heightfield &land, const std::filesystem::path &path);
+  // `path`: the recipe. `cooked`: where to keep what takes long to work out, and find it again;
+  // without it the land takes some seconds, on all threads.
+  GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked = nullptr);
 
   struct Causes {
     float steepness, debris, water, stream, altitude;
@@ -135,6 +138,8 @@ private:
   RockPoint rockAt(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   float bilinear(const std::vector<float> &map, float x, float z) const;
   void flow(const std::vector<float> &heights);
+  void flowOnce(const Heightfield &land, const std::vector<float> &heights, const CookStore *cooked);
+  void takeCauses(std::span<const uint32_t> texels);
 
   GroundRecipe recipe_;
   std::shared_ptr<const RockFace> rock_;

@@ -26,6 +26,7 @@
 #include <filesystem>
 #include <functional>
 #include <future>
+#include <map>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -830,6 +831,17 @@ struct Renderer::Impl {
   // Per CaptureSource after Display.
   std::array<std::optional<std::filesystem::path>, kAttachmentCaptures> attachmentCapturePaths;
   bool albedoCapture = false;
+  // The traced scene written out as text (renderer_records.cpp).
+  struct LandTileName {
+    float cell = 0;   // m
+    uint64_t net = 0; // of its triangles; only with land.check
+  };
+  std::optional<std::filesystem::path> recordsPath;
+  Buffer recordsReadback;
+  uint32_t tracedRecords = 0; // that the last build read, empty ones too
+  void copyRecords(VkCommandBuffer cmd);
+  void writeRecords();
+  std::map<uint32_t, LandTileName> landTileNames() const; // by their place in the table
 
   void createSwapchain();
   void ensureDiffuseAlbedo();

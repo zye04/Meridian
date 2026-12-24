@@ -1,3 +1,4 @@
+#include "config.h"
 #include "world.h"
 
 #include "geo_channels.h"
@@ -69,7 +70,7 @@ struct TerrainLayerFiles {
 // Nothing (after saying which file) if any is missing.
 std::optional<TerrainLayerFiles> readTerrainLayer(const char *id) {
   TerrainLayerFiles files;
-  files.directory = std::filesystem::path(MERIDIAN_ASSET_DIR) / "terrain" / id;
+  files.directory = assets() / "terrain" / id;
   const char *names[] = {"base_color.ktx2", "normal.ktx2", "arm.ktx2", "height.ktx2",
                          "albedo.txt"};
   for (const char *name : names) {
@@ -117,7 +118,7 @@ meridian::TerrainLayer loadTerrainLayer(meridian::Renderer &renderer, TerrainLay
 std::optional<meridian::Model> loadModel(meridian::Renderer &renderer,
                                          const char *relativePath,
                                          meridian::Plants plants = meridian::Plants::None) {
-  const auto path = std::filesystem::path(MERIDIAN_ASSET_DIR) / relativePath;
+  const auto path = assets() / relativePath;
   if (!std::filesystem::exists(path)) {
     std::printf("Missing %s; see tools/fetch-sample-assets.sh\n", relativePath);
     return std::nullopt;
@@ -346,7 +347,7 @@ void placeScenery(meridian::Renderer &renderer, const WorldOptions &options, boo
         return "source/megascans/" + directory + "/" + name + "/" + name + ".gltf";
       };
       const auto present = [](const std::string &relative) {
-        return std::filesystem::exists(std::filesystem::path(MERIDIAN_ASSET_DIR) / relative);
+        return std::filesystem::exists(assets() / relative);
       };
       std::string path = pathIn(species);
       // A variant the palette was not cooked for keeps its original leaves,
@@ -426,7 +427,7 @@ void placeScenery(meridian::Renderer &renderer, const WorldOptions &options, boo
   for (const auto &[tree, forestWeight, loneWeight] : megaplants) {
     std::string name = tree;
     // The Megascans-textured cook (tools/usd2gltf/texture_tree.py) when there is one.
-    if (std::filesystem::exists(std::filesystem::path(MERIDIAN_ASSET_DIR) / "source/megascans" /
+    if (std::filesystem::exists(assets() / "source/megascans" /
                                 (name + "_tex") / (name + "_tex.gltf"))) {
       name += "_tex";
     }
@@ -474,7 +475,7 @@ void placeScenery(meridian::Renderer &renderer, const WorldOptions &options, boo
       return variants;
     }
     std::string path;
-    const auto dir = std::filesystem::path(MERIDIAN_ASSET_DIR) / id;
+    const auto dir = assets() / id;
     if (std::filesystem::is_directory(dir)) {
       for (const auto &entry : std::filesystem::directory_iterator(dir)) {
         const std::string name = entry.path().filename().string();
@@ -709,7 +710,7 @@ void placeScenery(meridian::Renderer &renderer, const WorldOptions &options, boo
     return;
   }
   renderer.setPlacement(prototypes, layers, kPlacementSeed,
-                     std::filesystem::path(MERIDIAN_ASSET_DIR) / "placement-cache");
+                     assets() / "placement-cache");
 }
 
 } // namespace
@@ -732,7 +733,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
                      bladeAlbedo(grassTint) * kFarBladeShade});
   // Real elevation (swisstopo swissALTI3D, the Napf), or procedural hills.
   const auto heightPath = options.terrainPath.value_or(
-      std::filesystem::path(MERIDIAN_ASSET_DIR) / "terrain" / "napf.height");
+      assets() / "terrain" / "napf.height");
   meridian::Heightfield &terrain = world.terrain;
   if (options.terrainPath || std::filesystem::exists(heightPath)) {
     terrain = meridian::loadHeightfield(heightPath);
@@ -744,7 +745,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   renderer.setTerrain(terrain);
   // What lies on it, beside its heights.
   if (const auto ground = std::filesystem::path(heightPath).replace_extension(".ground.json"); std::filesystem::exists(ground)) {
-    renderer.setGroundCover(ground);
+    renderer.setGroundCover(ground, assets() / "cooked");
     renderer.setStands(ground);
   }
   // Its geo channels (meridian-cook --geo), which the causal placement
@@ -904,7 +905,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
 // patch, kappa 0).
 int scoreForest(const WorldOptions &options, const std::filesystem::path &truthPath) {
   const auto heightPath = options.terrainPath.value_or(
-      std::filesystem::path(MERIDIAN_ASSET_DIR) / "terrain" / "napf.height");
+      assets() / "terrain" / "napf.height");
   const meridian::Heightfield field = meridian::loadHeightfield(heightPath);
   if (!std::filesystem::exists(meridian::geoPathFor(heightPath))) {
     std::fprintf(stderr, "--score-forest needs %s (meridian-cook --geo)\n",

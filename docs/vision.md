@@ -12,7 +12,10 @@ shipping a game comes later.
 - **In scope:** image fidelity, light, materials, ground, vegetation, sky,
   motion (wind, stability, no ghosting), performance, and the editor used to
   work on them.
-- **Out of scope for now:** gameplay, physics, characters, audio.
+- **Also in scope** (owner, 2026-12-24): physics, trees, water and weather, as
+  parts of one shared world. The engine's structure comes first; they follow in
+  the order of the engine plan.
+- **Out of scope for now:** gameplay, characters, audio.
 - **Any landscape on Earth, eventually**, at the same quality and correctness.
   The first place is a test of the engine, so systems must not assume a forest,
   a climate or a data source.

@@ -1,5 +1,7 @@
 #include "pipeline_registry.h"
 
+#include <meridian/core/files.h>
+
 #include <algorithm>
 #include <fstream>
 #include <future>
@@ -56,7 +58,7 @@ Registry &registry() {
 
 // FNV-1a of the compiled file; 0 if there is none.
 uint64_t fileHash(const std::string &shader) {
-  std::ifstream file(std::string(MERIDIAN_SHADER_DIR) + "/" + shader + ".spv", std::ios::binary);
+  std::ifstream file(shaderDirectory() / (shader + ".spv"), std::ios::binary);
   const std::string bytes(std::istreambuf_iterator<char>(file), {});
   uint64_t hash = bytes.empty() ? 0 : 14695981039346656037ull;
   for (const char byte : bytes) {

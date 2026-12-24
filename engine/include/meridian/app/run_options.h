@@ -65,6 +65,7 @@ struct RunOptions {
   std::optional<std::filesystem::path> albedoCapturePath;
   std::optional<std::string> guidesCapturePrefix;
   bool captureSurfaces = false; // with every view: how far, which way and what colour it is
+  bool captureRecords = false;  // with every view: what the traced scene holds, as text
   // --reference: path traced samples per pixel after the --frames warm-up.
   uint32_t referenceSamples = 0;
   ReferenceMode referenceMode = ReferenceMode::Radiance;

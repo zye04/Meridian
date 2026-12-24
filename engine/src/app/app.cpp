@@ -9,6 +9,8 @@
 #include <meridian/control/inspector.h>
 #include <meridian/control/json_io.h>
 #include <meridian/control/renderer_settings.h>
+#include <meridian/core/files.h>
+#include <meridian/core/log.h>
 #include <meridian/lighting/shadow_cascades.h>
 #include <meridian/post/upscaler_vk.h>
 #include <meridian/terrain/terrain.h>
@@ -556,6 +558,9 @@ void Runner::requestCaptures(int runFrame) {
       renderer.requestCapture(options.captureViewsDir / (name + "-normal.pfm"), CaptureSource::NormalRoughness);
       renderer.requestCapture(options.captureViewsDir / (name + "-diffuse.pfm"), CaptureSource::DiffuseAlbedo);
     }
+    if (options.captureRecords) {
+      renderer.requestRecords(options.captureViewsDir / (name + "-records.txt"));
+    }
   }
 }
 
@@ -742,6 +747,9 @@ int Runner::run() {
     window.framebufferSize(width, height);
     camera.fovY = verticalFov(game.horizontalFovDegrees() * (std::numbers::pi_v<float> / 180.0f),
                               static_cast<float>(width) / static_cast<float>(height));
+    noteForCrash(CrashNote::Frame, "%d, %.1f s into the world", totalFrames_, clock.seconds);
+    noteForCrash(CrashNote::View, "--camera %.3f %.3f %.3f %.4f %.4f", static_cast<double>(camera.position.x), static_cast<double>(camera.position.y),
+                 static_cast<double>(camera.position.z), static_cast<double>(camera.yaw), static_cast<double>(camera.pitch));
     renderer.draw(camera, game.lighting(), frameSeconds);
     if (!interactive) {
       const std::span<const PassTime> passes = renderer.gpuPassTimes();
@@ -964,17 +972,18 @@ void App::select(uint32_t x, uint32_t y) {
 
 int runApp(int argc, char **argv, Game &game, const AppConfig &config, Shell *shell) {
   const std::vector<std::string> words(argv + 1, argv + argc);
+  keepLog(stateDirectory());
+  std::string said;
+  for (const std::string &word : words) {
+    said += word + ' ';
+  }
+  noteForCrash(CrashNote::Program, "%s", said.c_str());
   std::vector<std::string> restart;
   const int code = runOnce(words, game, config, shell, restart);
   if (restart.empty()) {
     return code;
   }
-  // The binary's path: after a rebuild the running one is "(deleted)", and
-  // the restart should pick up the new build at the same path.
-  std::string exe = std::filesystem::read_symlink("/proc/self/exe").string();
-  if (constexpr std::string_view deleted = " (deleted)"; exe.ends_with(deleted)) {
-    exe.resize(exe.size() - deleted.size());
-  }
+  std::string exe = programPath().string();
   std::printf("Restarting: %s", exe.c_str());
   std::vector<char *> pointers{exe.data()};
   for (std::string &word : restart) {

@@ -1,3 +1,4 @@
+#include "config.h"
 #include "meridian_game.h"
 
 #include <meridian/app/run_options.h>
@@ -101,7 +102,7 @@ void applyNamedLook(bool shadePick, MeridianOptions &options, app::RunOptions &r
   // assets/ (which a worktree links to another checkout, so "assets/.." would
   // leave this one).
   if (shadePick) {
-    options.gradePath = std::filesystem::path(MERIDIAN_ASSET_DIR).parent_path() / "tools" /
+    options.gradePath = assets().parent_path() / "tools" /
                         "grades" / "clearings-shade-c12-2026-12-02.json";
   }
   options.haze = Haze::Fair;
@@ -131,7 +132,7 @@ std::string treePalette(const std::string &name) {
   std::string looked;
   bool found = false;
   for (const char *species : {"blackalder", "europeanbeech", "europeanhornbeam"}) {
-    const auto dir = std::filesystem::path(MERIDIAN_ASSET_DIR) / "source/megascans" /
+    const auto dir = assets() / "source/megascans" /
                      (std::string(species) + "-" + name);
     found = found || std::filesystem::is_directory(dir);
     looked += "\n  " + dir.string();

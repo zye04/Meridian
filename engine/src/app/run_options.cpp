@@ -32,7 +32,7 @@ constexpr std::string_view kOptionHelp =
     "--report-at frame, --game-time s, --freeze-time, "
     "--debug-filter solo-instance|solo-material|hide-instance|hide-material frame, "
     "--time-scale x, --clouds on|off, --dump-weather-map file.png, "
-    "--capture file.png|file.pfm, --capture-albedo file.pfm, --capture-guides prefix, --capture-surfaces, "
+    "--capture file.png|file.pfm, --capture-albedo file.pfm, --capture-guides prefix, --capture-surfaces, --capture-records, "
     "--capture-sequence n, --capture-views file dir, --frames n";
 
 // The options a --capture-views line may set besides the game's
@@ -136,6 +136,8 @@ bool parseRunOption(Arguments &args, const Game &game, bool hasEditor, RunOption
     options.guidesCapturePrefix = args.text();
   } else if (arg == "--capture-surfaces") {
     options.captureSurfaces = true;
+  } else if (arg == "--capture-records") {
+    options.captureRecords = true;
   } else if (arg == "--capture") {
     options.capturePath = args.text();
   } else if (arg == "--capture-views") {

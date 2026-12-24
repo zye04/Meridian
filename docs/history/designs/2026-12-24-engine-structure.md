@@ -1,0 +1,97 @@
+# The engine's structure (2026-12-24)
+
+Status: **stage 1 under way.** The owner accepted the direction on 2026-12-24: a real engine structure, an ECS,
+physics, trees, water and weather as parts of one shared world, and a picture that gets significantly better.
+
+This page is what we build from. The evidence, 19 decisions and the budgets are in the research report,
+`meridian-research/reports/Meridian world layer and ECS plan.md`; what a second round of research and tonight's
+measurements changed is already worked in here and listed at the end. Where the two disagree, this page wins.
+
+## The idea in five lines
+1. **The world is not the renderer.** One description of the land and what stands on it; the renderer, physics, weather
+   and sound read it. None of them owns it.
+2. **Every solid thing has one record and one permanent key.** Small plants stay a rule, worked out where they are looked at.
+3. **The ECS holds only what moves or has changed:** hundreds to thousands of things, never the millions of plants.
+4. **Slow things are cooked:** worked out once, kept on disk under the hash of all they were made from.
+5. **One traced scene** for eye, sun and light, updated by changes.
+
+## Five kinds of data
+| Kind | Like | For | How many |
+|---|---|---|---|
+| Entity | a row in a live table | the walker, pushed stones, felled trees, wind sources | up to thousands |
+| Record | a row in a read-only table, by place | large stones, trees, bushes at rest | tens of thousands loaded |
+| Rule | a computed column | grass, grit, litter | no limit |
+| Field | a raster | height, wetness, snow, flow, wind | fixed size |
+| Service | a program with its own insides | renderer, physics, weather clock, sound | one each |
+
+A stone at rest is a record. Near something that moves it gets a collision body for as long as that lasts. Pushed, it
+becomes an entity and its record is marked hidden, never deleted. Rain on it is a field, not a change of the stone.
+
+## Modules
+`meridian_core` (log, files, cook store) uses nothing of the engine's. `land`, `cells` and `world` follow as libraries that
+don't link Vulkan, so the build itself forbids a step in the wrong direction. The renderer never learns what an entity
+is, and nothing but the renderer learns what Vulkan is. Engine code names no plant, rock or place.
+
+    files ─► cook ─► cells ─► land ─► world (ECS) ◄─► physics
+                                │        │  weather ─┘
+                                └────────┴─► one hand-over a frame ─► renderer
+
+**Dividing the renderer.** Taking the world out isn't enough: it is one struct of 1,139 lines, and one function of 1,518.
+Each feature gets an owner with its own pipelines, buffers and settings, and the same few functions: create, resize,
+forget (its history), record, memory, destroy. No plugin system, no graph, no virtual functions. One at a time, when a stage
+touches it. Every stage says which owner left the struct, and the two numbers may only fall.
+
+## Rules that are cheap now and dear later
+- **Keys**: layer number, square x, square y; random for what is placed by hand. Never the cell, never the place in a list.
+  The save keeps which layer number means which kind.
+- **Names**: each kind of plant, stone or surface has one file with a permanent readable name (`plant.bilberry`), what it is
+  made of, how it answers to rain, snow and season, and where it came from with its licence. Place files only say where it goes.
+- **Trouble** (`core/log.h`): expected, return a value; bad data, throw with file and place; a bug, `MERIDIAN_ASSERT`, on in
+  release builds too. A crash leaves a record.
+- **Clocks**: *real* (camera, tools), *world* (physics, wind; can pause), *calendar* (sun, drying, snow). Each system says which.
+- **Moving things** keep two simulated poses and are drawn between them: at 90 frames and 60 steps a second every third
+  frame has no step of its own.
+- **Events** between systems: one list a frame of plain records, sorted by key. No callbacks.
+- **Components**: one description each, read by save, undo and inspector alike.
+- **Whether a thing exists** is decided once, on the CPU, by the cook. Where exactly it leans may differ by a millimetre.
+- **Errors in the order of calls** must not be possible: one call hands the renderer a whole scene.
+
+## Stages
+Each ends in something to look at. A step that only moves code must leave the traced scene the same to the last bit
+(`tools/scene-check.sh`) and lead straight into one that shows. For speed: no slower than before, plus the stage's own line.
+
+| Stage | Built | Seen at its end |
+|---|---|---|
+| 1 | The scene check. Log, errors, crash record. Paths that work on another machine. The cook store. What isn't read isn't loaded. Tests: rough trees in the frame, libraries | Starts at once, fewer hitches; no better picture yet |
+| 2a | `land` leaves the renderer; one call for the scene | nothing: the same to the last bit |
+| 2b | Kind and place files. Cells of 256 m. Solid stones decided by the cook, records and keys | stones as they lie today, but known |
+| 2c | Physics, a walker | stones stop you, ledges carry you |
+| 2d | *If it looks better:* stones settled by physics when cooked | scree that lies as it fell |
+| 3 | The ECS in full, moving instances with their last pose, events, saves, a small editor | stones roll and stay where they come to rest |
+| 4 | Trees as records, four levels of detail, shared twigs; the raster renderer goes, if the owner agrees | forest |
+| 5a | Particles: a buffer on the GPU, drawn over the traced picture into the denoiser's own layer | rain, dust, spray |
+| 5b | Ground that remembers the weather | wet, puddled, drying ground |
+| 6 | Merged patches of meadow with the tuft's mean light | taller, denser, calmer grass |
+| 7 | Water as a field | streams and lakes |
+
+## What changed since the report
+- **Stage 2 was too much at once** (nine of nineteen decisions): four gates now, the last one optional.
+- **Settled stones and "a cell cooked alone is the same to the byte" contradict each other**: a stone rests on its neighbour,
+  across the cell's edge. Existence keeps the rule; poses don't, until a trial shows a way.
+- **Particles were hidden in the weather stage**, and assets, materials and textures were missing altogether.
+- **The even camera step is dropped.** Replayed on the recorded runs, on a screen with a fixed 240 Hz: 2.04 to 1.98 ms of
+  unevenness in the meadow, 2.09 to 2.03 at the cliff. The screen's own steps are most of it. Worth another look with
+  variable refresh, where the same change gives 0.72 to 0.59 and 0.71 to 0.52.
+- **Not all speed is in the traced scene.** Ranked experiments: `meridian-research/research_notes/Engine gaps and library
+  trials/denoiser_and_frame_time.md`, section 6. Together a likely 0.8 to 1.6 ms; the full world still needs more than that,
+  or DLSS Balanced.
+- **Without an NVIDIA card** the way is NVIDIA's own older denoiser (NRD) with FSR 3.1 behind it. It needs the light split into
+  matte and shiny before the surface's colour goes in. Not faster than what we have; a fallback.
+
+## Where things stand
+Kept up to date with every step.
+
+| | |
+|---|---|
+| Struct `Renderer::Impl` | 1,139 lines before stage 1 |
+| `Renderer::draw` | 1,518 lines before stage 1 |

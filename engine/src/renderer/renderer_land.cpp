@@ -32,6 +32,13 @@ namespace meridian {
 namespace {
 
 using Clock = std::chrono::steady_clock;
+// FNV-1a.
+uint64_t fingerprint(const void *data, size_t bytes, uint64_t hash = 14695981039346656037ull) {
+  for (size_t i = 0; i < bytes; ++i) {
+    hash = (hash ^ static_cast<const unsigned char *>(data)[i]) * 1099511628211ull;
+  }
+  return hash;
+}
 double since(Clock::time_point start) { return std::chrono::duration<double, std::milli>(Clock::now() - start).count(); }
 
 constexpr float kFinest = 0.004f;       // the smallest cell, m on the slope
@@ -134,6 +141,7 @@ struct LandStream {
     uint64_t seen = 0; // the tick it was last of use
     uint64_t noted = 0; // the last writeRecords() that met it, and by which kinds of rays
     uint32_t kinds = 0;
+    uint64_t net = 0; // land.check: a fingerprint of its triangles
     Tile tile;
   };
   struct Request {
@@ -148,13 +156,14 @@ struct LandStream {
     uint32_t vertices = 0, indices = 0;
     float base = 0, drawn = 1, off = 0;
     bool refused = false;
+    uint64_t net = 0; // as Node::net
     GpuLandJob job{};
   };
   struct Later {
     uint64_t tick;
     std::function<void()> act;
   };
-  void prepare(std::filesystem::path path);
+  void prepare(std::filesystem::path path, std::filesystem::path cooked);
   void makeGpuData();
   bool ready();
   void step(VkCommandBuffer cmd, uint64_t completed, uint32_t frameSlot);
@@ -310,7 +319,7 @@ LandStream::~LandStream() {
 }
 
 // Works out what lies where. Takes some seconds, on a thread of its own while the rest loads.
-void LandStream::prepare(std::filesystem::path path) {
+void LandStream::prepare(std::filesystem::path path, std::filesystem::path cooked) {
   // Three eighths of the memory the GPU has, unless less is free or a number is asked for.
   VkPhysicalDeviceMemoryProperties memory{};
   vkGetPhysicalDeviceMemoryProperties(r.device.physical_device, &memory);
@@ -329,10 +338,12 @@ void LandStream::prepare(std::filesystem::path path) {
   finest = cap < (VkDeviceSize{2200} << 20) ? 1 : 0;
   slotCount = std::clamp(static_cast<uint32_t>(cap >> 25), 32u, kMostSlots);
   std::printf("Land: %.0f of the GPU's %.0f MiB\n", static_cast<double>(cap) / (1 << 20), static_cast<double>(size) / (1 << 20));
-  preparing = std::async(std::launch::async, [this, path = std::move(path)] {
+  preparing = std::async(std::launch::async, [this, path = std::move(path), cooked = std::move(cooked)] {
     const Clock::time_point start = Clock::now();
     const Heightfield &land = r.heightfield;
-    cover = std::make_unique<GroundCover>(land, path);
+    const CookStore store(cooked);
+    cover = std::make_unique<GroundCover>(land, path, cooked.empty() ? nullptr : &store);
+    const double known = since(start);
     rock = cover->rockFace();
     shape = std::make_unique<LandShape>(*cover, *r.heightLevels);
     farColours = cover->farColours();
@@ -342,7 +353,7 @@ void LandStream::prepare(std::filesystem::path path) {
       halves.push_back(surfaceHalves(layer.scan, finest));
     }
     wearTexels = surfaceTexels(rock->worn(), finest);
-    std::printf("Land: what lies where, worked out in %.0f ms\n", since(start));
+    std::printf("Land: what lies where, known in %.0f ms, ready for the GPU in %.0f ms\n", known, since(start));
   });
 }
 
@@ -925,6 +936,9 @@ void LandStream::netWorker(const std::stop_token &stop) {
       slot.refused = !net.make(grid, slot.base, slot.job.cell);
       const VkDeviceSize vertexBytes = net.vertices.size() * sizeof(TileNet::Vertex), indexBytes = net.indices.size() * sizeof(uint32_t);
       slot.refused = slot.refused || vertexBytes + indexBytes > stagingPool.size / 8;
+      if (r.landSettings.check) {
+        slot.net = fingerprint(net.indices.data(), indexBytes, fingerprint(net.vertices.data(), vertexBytes));
+      }
       while (!slot.refused && !net.indices.empty()) {
         {
           const std::scoped_lock lock(stagingLock);
@@ -1046,6 +1060,7 @@ void LandStream::buildArrived(VkCommandBuffer cmd) {
     };
     node.drawn = slot.drawn;
     node.off = slot.off;
+    node.net = slot.net;
     if (slot.indices == 0) {
       node.state = State::Refused;
       release();
@@ -1315,10 +1330,10 @@ void LandStream::step(VkCommandBuffer cmd, uint64_t completed, uint32_t frameSlo
 
 // ---------------------------------------------------------------- the renderer's side
 
-void Renderer::setGroundCover(const std::filesystem::path &path) {
+void Renderer::setGroundCover(const std::filesystem::path &path, const std::filesystem::path &cooked) {
   impl_->land.reset();
   impl_->land = std::make_shared<LandStream>(*impl_);
-  impl_->land->prepare(path);
+  impl_->land->prepare(path, cooked);
 }
 
 LandStats Renderer::landStats() const {
@@ -1414,6 +1429,17 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
     vkCmdUpdateBuffer(cmd, l.look.buffer, offsetof(GpuLandLook, leafPixels), sizeof(float), &l.leafPixels);
     memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, VK_ACCESS_2_MEMORY_READ_BIT);
   }
+}
+
+std::map<uint32_t, Renderer::Impl::LandTileName> Renderer::Impl::landTileNames() const {
+  std::map<uint32_t, LandTileName> names;
+  if (land) {
+    for (const int32_t index : land->recorded) {
+      const LandStream::Node &node = land->nodes[static_cast<size_t>(index)];
+      names[node.tile.table] = {node.cell, node.net};
+    }
+  }
+  return names;
 }
 
 uint32_t Renderer::Impl::copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind) {

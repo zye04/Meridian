@@ -241,6 +241,12 @@ add_shader(terrain_shadow.comp terrain_shadow.comp)
 get_property(SHADER_OUTPUTS GLOBAL PROPERTY MERIDIAN_SHADERS)
 add_custom_target(shaders DEPENDS ${SHADER_OUTPUTS})
 
+# What everything else may use and that uses nothing of the engine's itself, Vulkan least of all.
+add_library(meridian_core STATIC src/core/cook_store.cpp src/core/files.cpp src/core/log.cpp)
+target_include_directories(meridian_core PUBLIC include)
+target_compile_features(meridian_core PUBLIC cxx_std_23)
+target_compile_definitions(meridian_core PRIVATE MERIDIAN_SHADER_DIR="${SHADER_DIR}")
+
 add_library(meridian STATIC
     src/cluster_lod/cluster.cpp
     src/cluster_lod/visibility_buffer.cpp
@@ -258,6 +264,7 @@ add_library(meridian STATIC
     src/renderer/renderer_cloud_volume.cpp
     src/renderer/renderer_reference.cpp src/renderer/renderer_path_tracing.cpp
     src/renderer/renderer_micromap.cpp
+    src/renderer/renderer_records.cpp
     src/renderer/renderer_stands.cpp
     src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
     src/renderer/renderer_global_illumination.cpp
@@ -308,12 +315,11 @@ if(MICROMAP_CHECK EQUAL 0)
   target_compile_definitions(meridian PRIVATE MERIDIAN_MICROMAPS)
 endif()
 target_compile_definitions(meridian PRIVATE
-    MERIDIAN_SHADER_DIR="${SHADER_DIR}"
     # For live shader reload (app/shader_watcher.cpp).
     MERIDIAN_SHADER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     MERIDIAN_BUILD_DIR="${CMAKE_BINARY_DIR}"
     MERIDIAN_CMAKE="${CMAKE_COMMAND}")
-target_link_libraries(meridian PUBLIC imgui)
+target_link_libraries(meridian PUBLIC meridian_core imgui)
 target_link_libraries(meridian PRIVATE
     glfw
     Vulkan::Vulkan

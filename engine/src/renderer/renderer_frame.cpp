@@ -562,6 +562,8 @@ void Renderer::Impl::buildTlas(VkCommandBuffer cmd, FrameData &frame) {
     DriverLeakScope driverLeak;
     dispatch.cmdBuildAccelerationStructuresKHR(cmd, 1, &build, &ranges);
   }
+  tracedRecords = range.primitiveCount;
+  copyRecords(cmd);
 
   barrier.srcStageMask = VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
   barrier.srcAccessMask = VK_ACCESS_2_ACCELERATION_STRUCTURE_WRITE_BIT_KHR;
@@ -2518,6 +2520,11 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     }
     impl_->destroyBuffer(capture.buffer);
     path.reset();
+  }
+
+  if (impl_->recordsPath) {
+    check(vkWaitForFences(dev, 1, &frame.renderFence, VK_TRUE, UINT64_MAX), "vkWaitForFences");
+    impl_->writeRecords();
   }
 
   if (capturing) {

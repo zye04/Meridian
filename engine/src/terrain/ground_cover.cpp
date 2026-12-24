@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <future>
 #include <numeric>
 
@@ -32,7 +33,7 @@ LandFrame landFrame(const HeightLevels &heights, float x, float z, float cell) {
 
 GroundRecipe loadGroundRecipe(const std::filesystem::path &path) { return readJson<GroundRecipe>(path); }
 
-GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &path) : recipe_(loadGroundRecipe(path)) {
+GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked) : recipe_(loadGroundRecipe(path)) {
   if (recipe_.layers.empty() || recipe_.layers.size() > kMost) {
     throw std::runtime_error(path.string() + ": needs 1 to 8 layers");
   }
@@ -61,7 +62,7 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
     }
   });
   // Where rubble and water run is one long walk over the land: beside it, the rock and the scans.
-  std::future<void> flowing = std::async(std::launch::async, [&] { flow(heights); });
+  std::future<void> flowing = std::async(std::launch::async, [&] { flowOnce(land, heights, cooked); });
   rock_ = landRock(land, path.parent_path() / recipe_.rock);
   for (const GroundLayer &layer : recipe_.layers) {
     SurfaceScan scan = loadSurfaceScan((path.parent_path() / recipe_.rock).parent_path() / layer.surface);
@@ -84,6 +85,29 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
   }
   flowing.get();
   altitude_ = std::move(heights);
+}
+
+// flow(), or what it once made of the same land and the same recipe. Count kFlowVersion up with
+// every change to what flow() or the steepness makes: the store can't know.
+void GroundCover::flowOnce(const Heightfield &land, const std::vector<float> &heights, const CookStore *cooked) {
+  constexpr uint32_t kFlowVersion = 1;
+  CookKey key("land-causes", kFlowVersion);
+  if (cooked != nullptr) {
+    key.add(land.width).add(land.height).add(land.spacing).add(land.minHeight).add(land.heightScale).add(std::span<const uint16_t>(land.samples));
+    for (const float number : {recipe_.rockSteepness[0], recipe_.rockSteepness[1], recipe_.rest[0], recipe_.rest[1], recipe_.streamFrom, recipe_.streamWidth}) {
+      key.add(number);
+    }
+    if (const auto found = cooked->read(key); found && found->size() == heights.size() * sizeof(uint32_t)) {
+      std::vector<uint32_t> texels(heights.size());
+      std::memcpy(texels.data(), found->data(), found->size());
+      takeCauses(texels);
+      return;
+    }
+  }
+  flow(heights);
+  if (cooked != nullptr) {
+    cooked->write(key, std::as_bytes(std::span<const uint32_t>(causeTexels())));
+  }
 }
 
 // Lets rubble and water run down the land, from the highest place to the lowest: each
@@ -413,6 +437,22 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
   const float stone = rock.depth - 0.8f * (1.0f - bare), soil = grains + soilOver(swell, rock.broad - 0.8f * (1.0f - bare), bare) + 0.05f * layersTo(x, z, 2.3f, 307, 5, cell), rim = std::max(0.006f, 0.5f * cell); // where it thins out it is ragged
   const float w = smooth(-rim, rim, stone - soil);
   return {std::lerp(soil, stone, w), blend(out.colour, rock.colour, w), std::lerp(out.shade, rock.shade, w)};
+}
+
+// causeTexels() the other way: the same numbers to the last bit, since flow() left them in 256 steps.
+void GroundCover::takeCauses(std::span<const uint32_t> texels) {
+  for (std::vector<float> *map : {&steepness_, &debris_, &water_, &stream_}) {
+    map->resize(texels.size());
+  }
+  inParallel(static_cast<int>(height_), [&](int j) {
+    for (size_t k = static_cast<size_t>(j) * width_; k < static_cast<size_t>(j + 1) * width_; ++k) {
+      const auto step = [&](int shift) { return static_cast<float>(texels[k] >> shift & 255u); };
+      steepness_[k] = step(0) * (90.0f / 255.0f);
+      debris_[k] = step(8) / 255.0f;
+      water_[k] = step(16) / 255.0f;
+      stream_[k] = step(24) / 255.0f;
+    }
+  });
 }
 
 std::vector<uint32_t> GroundCover::causeTexels() const {

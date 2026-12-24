@@ -2,6 +2,8 @@
 
 #include "pipeline_registry.h"
 
+#include <meridian/core/files.h>
+
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
@@ -42,9 +44,34 @@ debugCallback(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
   return VK_FALSE;
 }
 
+namespace {
+const char *nameOf(VkResult result) {
+  switch (result) {
+  case VK_NOT_READY: return "VK_NOT_READY";
+  case VK_TIMEOUT: return "VK_TIMEOUT";
+  case VK_INCOMPLETE: return "VK_INCOMPLETE";
+  case VK_ERROR_OUT_OF_HOST_MEMORY: return "VK_ERROR_OUT_OF_HOST_MEMORY";
+  case VK_ERROR_OUT_OF_DEVICE_MEMORY: return "VK_ERROR_OUT_OF_DEVICE_MEMORY: the GPU has no room left";
+  case VK_ERROR_INITIALIZATION_FAILED: return "VK_ERROR_INITIALIZATION_FAILED";
+  case VK_ERROR_DEVICE_LOST: return "VK_ERROR_DEVICE_LOST: the GPU gave up on a command";
+  case VK_ERROR_MEMORY_MAP_FAILED: return "VK_ERROR_MEMORY_MAP_FAILED";
+  case VK_ERROR_EXTENSION_NOT_PRESENT: return "VK_ERROR_EXTENSION_NOT_PRESENT";
+  case VK_ERROR_FEATURE_NOT_PRESENT: return "VK_ERROR_FEATURE_NOT_PRESENT";
+  case VK_ERROR_TOO_MANY_OBJECTS: return "VK_ERROR_TOO_MANY_OBJECTS";
+  case VK_ERROR_FORMAT_NOT_SUPPORTED: return "VK_ERROR_FORMAT_NOT_SUPPORTED";
+  case VK_ERROR_OUT_OF_POOL_MEMORY: return "VK_ERROR_OUT_OF_POOL_MEMORY";
+  case VK_ERROR_SURFACE_LOST_KHR: return "VK_ERROR_SURFACE_LOST_KHR";
+  case VK_SUBOPTIMAL_KHR: return "VK_SUBOPTIMAL_KHR";
+  case VK_ERROR_OUT_OF_DATE_KHR: return "VK_ERROR_OUT_OF_DATE_KHR";
+  default: return nullptr;
+  }
+}
+} // namespace
+
 void check(VkResult result, const char *what) {
   if (result != VK_SUCCESS) {
-    throw std::runtime_error(std::string(what) + " failed");
+    const char *name = nameOf(result);
+    throw std::runtime_error(std::string(what) + " failed: " + (name != nullptr ? name : "VkResult " + std::to_string(static_cast<int>(result))));
   }
 }
 
@@ -86,7 +113,7 @@ void memoryBarrier(VkCommandBuffer cmd, VkPipelineStageFlags2 srcStage,
 }
 
 VkShaderModule loadShader(VkDevice device, const std::string &name) {
-  std::string path = std::string(MERIDIAN_SHADER_DIR) + "/" + name + ".spv";
+  const std::string path = (shaderDirectory() / (name + ".spv")).string();
   std::ifstream file(path, std::ios::binary | std::ios::ate);
   if (!file) {
     throw std::runtime_error("cannot open shader " + path);

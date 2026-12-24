@@ -467,7 +467,8 @@ public:
   void setTerrain(const Heightfield &field);
   // The file that says what lies on the terrain (terrain/ground_cover.h). Read when it is
   // first shown.
-  void setGroundCover(const std::filesystem::path &path);
+  // `cooked`: the folder that keeps what takes long to work out (core/cook_store.h); empty: none.
+  void setGroundCover(const std::filesystem::path &path, const std::filesystem::path &cooked = {});
   // And what stands on it, from the same file; right after it.
   void setStands(const std::filesystem::path &path);
   LandStats landStats() const;
@@ -801,6 +802,10 @@ public:
   // holds its own request, so one frame can save both.
   void requestCapture(const std::filesystem::path &path,
                       CaptureSource source = CaptureSource::Display);
+  // The next drawn frame's traced scene as text: every record, sorted, and a fingerprint for each
+  // kind of thing (renderer_records.cpp). Repeats exactly, unlike a path traced picture, with
+  // land.things 0 (else the reach of plants follows the time measured) and land.wait on.
+  void requestRecords(const std::filesystem::path &path);
   // A film taken while the game runs at its own speed: room for so many pictures of half the
   // size, kept while filming is on. The file: width, height, count (uint32), the times in
   // seconds (float), then the pictures in BGRA.

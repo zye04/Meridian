@@ -289,6 +289,45 @@ TEST_CASE("land: a stream finds its way out of a pit") {
   std::filesystem::remove_all(dir);
 }
 
+TEST_CASE("land: what lies where comes back from the store to the last bit") {
+  const auto dir = writeLand("meridian_cooked_ground_test", R"({"surface": "flat.surface"}, {"surface": "flat.surface", "debris": [0.1, 0.3, 9, 10]})");
+  constexpr uint32_t kSize = 192;
+  std::vector<float> heights;
+  for (uint32_t j = 0; j < kSize; ++j) {
+    for (uint32_t i = 0; i < kSize; ++i) {
+      const float x = static_cast<float>(i), z = static_cast<float>(j);
+      heights.push_back(300.0f + 40.0f * std::sin(0.05f * x) * std::cos(0.04f * z) + 0.4f * x);
+    }
+  }
+  const Heightfield land = quantizeHeightfield(heights, kSize, kSize, 2.0f);
+  const CookStore store(dir / "cooked");
+  const auto files = [&] { return std::distance(std::filesystem::directory_iterator(dir / "cooked"), {}); };
+  const GroundCover without(land, dir / "land.ground.json"), first(land, dir / "land.ground.json", &store);
+  CHECK(files() == 1);
+  const GroundCover second(land, dir / "land.ground.json", &store);
+  CHECK(files() == 1);
+  CHECK(without.causeTexels() == first.causeTexels());
+  CHECK(without.causeTexels() == second.causeTexels());
+  CHECK(without.farColours() == second.farColours());
+  for (float z = -150.0f; z < 150.0f; z += 7.3f) {
+    const GroundCover::Causes a = without.causes(0.7f * z, z), b = second.causes(0.7f * z, z);
+    CHECK(a.steepness == b.steepness);
+    CHECK(a.debris == b.debris);
+    CHECK(a.water == b.water);
+    CHECK(a.stream == b.stream);
+    CHECK(a.altitude == b.altitude);
+  }
+  // Another land, or another recipe, is another file.
+  Heightfield other = land;
+  ++other.samples[kSize * 20 + 20];
+  const GroundCover third(other, dir / "land.ground.json", &store);
+  CHECK(files() == 2);
+  std::ofstream(dir / "land.ground.json") << R"({"rock": "rock.json", "streamFrom": 0.2, "layers": [{"surface": "flat.surface"}]})";
+  const GroundCover fourth(land, dir / "land.ground.json", &store);
+  CHECK(files() == 3);
+  std::filesystem::remove_all(dir);
+}
+
 TEST_CASE("land: stones are closed bodies that look outward") {
   SurfaceScan scan;
   scan.size = 64;
