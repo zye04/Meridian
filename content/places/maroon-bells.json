@@ -40,9 +40,9 @@
     {"layer": 13, "kind": "plant.dead-shrub", "every": 3.6, "often": 0.35, "clump": [25, 0.6], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 32, 40], "debris": [-2, -1, 0.6, 0.9], "stream": [-2, -1, 0.5, 0.7], "covers": {"dry grass": 0.7, "high dry grass": 0.4}}
   ],
   "trees": {
-    "survey": "surveys/maroon-bells.trees",
     "species": [
-      {"layer": 100, "tree": "tree.engelmann-spruce", "surveyed": "needles"}
+      {"layer": 100, "tree": "tree.engelmann-spruce"},
+      {"layer": 101, "tree": "tree.quaking-aspen"}
     ]
   }
 }

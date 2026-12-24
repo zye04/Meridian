@@ -10,6 +10,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace meridian {
@@ -42,11 +43,13 @@ public:
   // The trees of a place that has any; else none. `place`: its file, with the species in the folder
   // trees/ beside places/. Throws if something is missing or wrong.
   static std::shared_ptr<const Forest> open(std::shared_ptr<const Land> land, const std::filesystem::path &place);
-  // `species`: as the place lists them, one for each of its entries.
-  Forest(std::shared_ptr<const Land> land, std::vector<TreeSpecies> species, TreeSurvey survey);
+  // `species`: as the place lists them, one for each of its entries. `trees`: StandingTree::kind is a
+  // species' number there. What can't stand on this land is left out.
+  Forest(std::shared_ptr<const Land> land, std::vector<TreeSpecies> species, std::vector<StandingTree> trees);
 
   const std::vector<TreeSpecies> &species() const { return species_; }
-  const TreeSurvey &survey() const { return survey_; }
+  // By cells, and in each by row and column of the 1 m grid.
+  const std::vector<StandingTree> &standing() const { return trees_; }
   // Those that have trees, by row and column.
   std::vector<Cell> cells() const;
   uint32_t count(Cell cell) const; // of its trees, without working them out
@@ -57,14 +60,18 @@ public:
 private:
   struct Span {
     Cell cell;
-    uint32_t first = 0, count = 0; // in survey_.trees, which lie cell by cell here
+    uint32_t first = 0, count = 0; // in trees_
   };
   const Span *spanOf(Cell cell) const; // none: it has no trees
   std::shared_ptr<const Land> land_;
   std::vector<TreeSpecies> species_;
-  TreeSurvey survey_;
-  std::vector<int> of_; // the species of each of the survey's kinds; -1: none here
+  std::vector<StandingTree> trees_;
   std::vector<Span> spans_;
 };
+
+// A survey's trees as a place's: `species` says what the survey calls each. What has no name here is left out.
+std::vector<StandingTree> surveyedTrees(const TreeSurvey &survey, const PlaceTrees &species);
+// All trees that grow in a place by themselves. On all threads.
+std::vector<StandingTree> grownTrees(const Land &land, std::span<const TreeSpecies> species);
 
 } // namespace meridian

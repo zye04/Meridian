@@ -43,7 +43,7 @@ struct Wood : test::Meadow {
     std::uniform_real_distribution<float> place(-100, 100), tall(2, 30);
     std::set<std::pair<int, int>> taken;
     for (int k = 0; k < 4000; ++k) {
-      SurveyedTree tree;
+      StandingTree tree;
       tree.x = place(random);
       tree.z = place(random);
       tree.height = static_cast<uint16_t>(100 * tall(random));
@@ -54,7 +54,7 @@ struct Wood : test::Meadow {
       }
     }
   }
-  Forest forest() const { return {land, {species("tree.fir"), species("tree.birch")}, survey}; }
+  Forest forest() const { return {land, {species("tree.fir"), species("tree.birch")}, surveyedTrees(survey, *land->place().trees)}; }
 };
 
 } // namespace
@@ -69,7 +69,7 @@ TEST_CASE("forest: every surveyed tree of a species that grows here stands once,
     }
   }
   size_t expected = 0;
-  for (const SurveyedTree &from : wood.survey.trees) {
+  for (const StandingTree &from : wood.survey.trees) {
     if (from.kind == 2) {
       continue; // nothing here is called "dead"
     }
@@ -108,7 +108,7 @@ TEST_CASE("forest: a cell is the same to the byte whoever asks, and in whatever 
   const Forest one = wood.forest();
   Wood shuffled;
   std::ranges::shuffle(shuffled.survey.trees, std::mt19937(5));
-  const Forest other(wood.land, {species("tree.fir"), species("tree.birch")}, shuffled.survey);
+  const Forest other(wood.land, {species("tree.fir"), species("tree.birch")}, surveyedTrees(shuffled.survey, *wood.land->place().trees));
   const std::vector<Forest::Cell> cells = one.cells();
   REQUIRE(cells.size() == 4);
   std::vector<std::future<std::vector<TreeRecord>>> asked;
@@ -141,7 +141,7 @@ TEST_CASE("forest: two trees with one name, or one nobody knows, are errors") {
   CHECK_THROWS_WITH(wood.forest(), doctest::Contains("share a name"));
   Wood unknown;
   unknown.survey.kinds = {"needles", "palms"};
-  std::erase_if(unknown.survey.trees, [](const SurveyedTree &tree) { return tree.kind > 1; });
+  std::erase_if(unknown.survey.trees, [](const StandingTree &tree) { return tree.kind > 1; });
   CHECK_THROWS_WITH(unknown.forest(), doctest::Contains("leaves"));
 }
 
@@ -153,7 +153,7 @@ TEST_CASE("forest: a survey is read as it was written, and a broken file is an e
   CHECK(read.kinds == wood.survey.kinds);
   CHECK(read.source == wood.survey.source);
   REQUIRE(read.trees.size() == wood.survey.trees.size());
-  CHECK(std::memcmp(read.trees.data(), wood.survey.trees.data(), read.trees.size() * sizeof(SurveyedTree)) == 0);
+  CHECK(std::memcmp(read.trees.data(), wood.survey.trees.data(), read.trees.size() * sizeof(StandingTree)) == 0);
   CHECK(read.squares.at(0).has(0, 0));
   CHECK_FALSE(read.squares.at(0).has(0, 100));
   std::filesystem::resize_file(file, std::filesystem::file_size(file) - 1);

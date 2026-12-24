@@ -14,8 +14,9 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - **Open ground:** no longer felt (`designs/plant-cover.md`), but at 2 m still a third too even, and too little red against green: bushes and herbs with their own models, and flowers, are missing.
 - **Maroon Lake is a meadow** (dead level at 965 m, x 2344 to 2526, z -1284): it has no water, its stream runs round it in straight lines, and patches of its bed show as pale dashes. For the water session.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
-- The forest is a first stage: one spruce for all, blades for needles when one stands right before it, no aspens (a grove of some 60 belongs in front of spot A), no wind, and it ends
-  along straight lines where the survey does (`designs/forest.md`).
+- The forest grows by its own rule (`designs/forest-rule.md`), but every spruce is the same tree at another size, with blades for needles when one stands right before it; aspens have their places and no
+  model yet; no wind. Closed woods are a third to a half too rare. Avalanche tracks carry trees (left out for now, the owner's word).
+- **Clouds that come out from behind a mountain in a turn are a chessboard of blocks** for some frames (film of 24 December, forest route at 12 s).
 - The trial spruces are as bright as they should be (measured again 24 December: a stand covering 80 % and more sends back 0.40 to 0.48 of a meadow's light, by satellite 0.34
   to 0.53, and the exact tracer agrees with the played one within 3 %). The 0.12 noted before was a mistake: it had picked the shadows between the trees.
 - At `--fov 50` all grass was gone in one view (2636.5 1041.2 -1866.5, pitch 0.10).

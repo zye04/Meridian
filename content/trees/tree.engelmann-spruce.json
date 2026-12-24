@@ -4,6 +4,13 @@
   "levels": 4,
   "sunk": 0.12,
   "vary": 0.18,
+  "life": {
+    "likes": {"height": [-1300.0, 1320.0], "sun": [0.71, 0.354], "steepness": [-12.0, 64.9], "water": [-1.37, 1.17], "rubble": [-0.0252, 0.844], "rise": [10.1, 42.2]},
+    "thins": [102, 217], "strength": 3.56, "closed": 0.67, "patches": [0.41, 0.22, 0.26, 0.22], "huddle": 0.87,
+    "tall": [[-582, 26.6], [-413, 22.3], [-309, 21.0], [-224, 19.1], [-146, 19.1], [-66, 19.1], [96, 17.2]],
+    "sizes": [0.113, 0.185, 0.233, 0.302, 0.385, 0.467, 0.553, 0.647, 0.755, 0.899, 1.101],
+    "alike": 0.45, "crown": [1.422, 0.455], "crownVaries": 0.22
+  },
   "origin": {
     "from": "own",
     "name": "grown branch by branch with real needles; made by the trial of 24 December (meridian-research/trials/spruce)",

@@ -1206,3 +1206,15 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Tested on land it wasn't tuned on.** Not a copy: nothing of the real valley's plants is in it.
 - **Altitude limits of single plants are gone** where a plant belongs to a cover: cold is the cover's business.
 - **Turned down:** painting real aerial photos on the land (a copy, wrong up close, and nothing for another place); more noise on the colours (patches must be other plants, by causes).
+
+## The forest grows by itself (2026-12-24)
+
+- **The owner:** "the forest should grow by itself", an engine capability and not a tweak for this valley; avalanches left out for now.
+- **Now** (`designs/forest-rule.md`): the land's causes, each with a name; species that compete for every 4 m, open ground among them; trees out of that map, the larger first. All that is particular to a
+  species is its text file, with heights counted from the place's treeline, so it is at home on any mountain. 725,000 trees on 64 km2 in half a second, 3 s the first time.
+- **The numbers are learned, not chosen:** `tools/tree-survey/teach.py` from surveyed squares, `compare.py` holds what grew against what stands there. Four forests of one rule are judged, or luck
+  passes for a fault. The third square stays unopened until the marks are met.
+- **What made it look like a forest** was not the numbers of trees, which were right early: that stands close or stay open, that a lone seedling in grass dies, that young ones huddle.
+- **Tried:** single crowns' grain taken out of the patches (woods too open); how firmly stands close, from 2.5 to 9 (no matter: the lesson adapts).
+- **Trap:** a survey's tallest "trees" are the edges of cliffs. Taken as they were, they grew trees of 60 m.
+- **Not the list of things but their weight costs:** see "The far forest" there.

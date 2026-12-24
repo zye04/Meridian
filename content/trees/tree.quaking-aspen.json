@@ -1,0 +1,16 @@
+{
+  "id": "tree.quaking-aspen",
+  "life": {
+    "likes": {"height": [-608.0, 313.0], "sun": [1.56, 0.736], "steepness": [22.1, 18.2], "water": [-0.619, 1.18], "rubble": [-0.517, 1.15], "rise": [2.51, 30.2]},
+    "thins": [-13, 112], "strength": 3.62, "closed": 0.83, "patches": [0.33, 0.22, 0.25, 0.3], "huddle": 0.34,
+    "tall": [[-640, 28.0], [-560, 24.4], [-506, 19.6], [-435, 19.6], [-362, 19.6], [-292, 19.6], [-58, 19.3]],
+    "sizes": [0.108, 0.173, 0.202, 0.244, 0.309, 0.394, 0.519, 0.647, 0.769, 0.934, 1.066],
+    "alike": 0.78, "crown": [1.815, 0.368], "crownVaries": 0.19
+  },
+  "origin": {
+    "from": "own",
+    "name": "no model yet: its places are kept free (docs/designs/forest-rule.md)",
+    "licence": "own",
+    "note": "its life was learned from the forest at Maroon Bells, Colorado: USGS 3DEP lidar of 2020 and USDA NAIP of 2019, public domain (tools/tree-survey/teach.py)"
+  }
+}

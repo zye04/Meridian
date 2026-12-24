@@ -10,4 +10,12 @@ namespace meridian::cook {
 // 5 cm off, or one is further off than the walker's ground is fine.
 bool checkForest(const std::filesystem::path &place, const std::filesystem::path &assets);
 
+// All trees of a place as a survey's file (forest/tree_survey.h), to hold them against a real one with
+// tools/tree-survey/compare.py. Kinds: the species' ids.
+void writeTrees(const std::filesystem::path &place, const std::filesystem::path &assets, const std::filesystem::path &out);
+
+// The causes trees live by (forest/causes.h) as a file, for tools/tree-survey/teach.py, which finds the
+// numbers of a species file: "MTCS", u32 width, height, how many, f32 spacing, then the maps one after the other.
+void writeTreeCauses(const std::filesystem::path &place, const std::filesystem::path &assets, const std::filesystem::path &out);
+
 } // namespace meridian::cook

@@ -209,8 +209,11 @@ target_link_libraries(meridian_land PUBLIC meridian_core PRIVATE glaze::glaze)
 
 # The trees of a place, as records. No renderer here either.
 add_library(meridian_forest STATIC
+    src/forest/causes.cpp
     src/forest/forest.cpp
+    src/forest/growth.cpp
     src/forest/species.cpp
+    src/forest/stand_map.cpp
     src/forest/tree_survey.cpp)
 target_link_libraries(meridian_forest PUBLIC meridian_land PRIVATE glaze::glaze)
 

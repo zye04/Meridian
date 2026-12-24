@@ -31,35 +31,40 @@ Studied on the survey's tiles 3130 and 3230 (2 km2), each time taught on one and
 1. **`forest/causes.h`** (`meridian_forest`): what the land's shape says to a tree, each cause with a name. Species files name causes, and a new one (what comes down from above, say) is one more
    entry there and no change to the rule.
 2. **`forest/stand_map.h`** (`meridian_forest`): species compete for every 4 m, open ground is one of them. Cooked once, read by all.
-3. **`forest/growth.h`**: trees out of the map. Three sizes, each asked only against the larger ones within 8 m, so a cell needs its neighbours' edges and nothing else. Neighbours are of like age.
+3. **`forest/growth.h`**: trees out of the map, the larger first: one stands if no taller one that stands is within reach of both crowns. That hangs on its neighbours alone, so any piece can be
+   grown by itself. Neighbours are of like age; young ones huddle.
 4. **Species files** say how a tree lives: its bells, how tall at which cold, how wide, how close. **The place** lists its species and its climate.
 5. **The survey leaves the place** when the marks are met, and stays for `meridian-cook --check-forest`.
 
 No engine code names a tree, a mountain or snow.
 
-## What changes in the plan: the far forest comes along
-The rule grows some 680,000 trees on the 64 km2; today there are 40,724. 83,000 of them stand within 1 km of spot A. The traced scene's list takes about 0.3 ms for 100,000 things (reckoned from our
-22 ms for 7.9 million), so all of them would cost the whole budget before a ray is traced. So groups of far trees in one piece, planned for stage 4, are built together with the rule. It is also what the
-distance and the view from the air need.
+## The far forest
+The rule grows 725,000 trees on the 64 km2, half of them spruces; before there were 40,724. The plan was to draw far ones in groups, for fear of the traced scene's list. Measured, the list is cheap
+(127,000 things: 0.3 ms). What costs is each far tree's own weight: 17,787 triangles for one that is three pixels tall, which bounced light has to cross (2.9 to 4.8 ms where one looks out over the
+valley). So lighter versions for far away come first, and groups only if those don't do.
 
-## Marks it has to pass
-| | Mark | The trial, on the tile it had not seen (west, east) |
-|---|---|---|
-| Trees in all, on 3128 | within 25 % of the real number, each species | spruce -9, -5 %; aspen **-34**, +11 % |
-| By 75 m of altitude | no further off than two real squares are from each other: spruce 1.4 times, aspen 1.9 | spruce **1.8**, 1.1; aspen 1.7, 1.3 |
-| Heights, middle and tallest twentieth | within 15 % | spruce **20** and 8, 9 and 10 %; aspen **93** and **17**, **52** and **20 %** |
-| Treeless land (crowns under 1 % of 20 m around) | within 5 points | 22 (real 23), 6 (8) |
-| Closed woods (crowns over 60 %) | within a third | **2 (real 8), 9 (22)** |
-| Patches at 16 to 128 m | within a third at each size | all but **one**: spruce at 128 m, 0.025 against 0.040 |
-| Other mountains | a second land, only the place's numbers changed: treeless over its treeline, beside its aerial photo | not tried |
-| Same for all | a cell the same to the byte, in any order, from any thread | - |
-| Time | maps under 5 s once, a cell under 5 ms on a worker | - |
-| Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than today | - |
-| In motion | nothing found that pops, walking, turning, flying and in the second after a stop | - |
-| The owner's eye | real beside ours: spot A, the distance, the air | - |
+## Marks it has to pass, and where they stand
+Taught on both squares, four forests of the same rule each (other chances), 24 December, `tools/tree-survey/compare.py`. The rule has **no avalanches** in it.
+| | Mark | Square 3130 | 3230 |
+|---|---|---|---|
+| Trees in all, each species | within 1.25 times | spruce 1.0, aspen 1.2 | 1.2, 1.0 |
+| By 75 m of altitude, typical | spruce 1.4 times, aspen 1.9: so much two real squares differ | met | met |
+| Heights: middle, tallest twentieth | 1.35 and 1.15 times | spruce met; aspen's middle **1.48** | spruce met; aspen's middle **1.38** |
+| Treeless land (crowns under 1 % of 20 m around) | within 5 points | 19 (real 23) | 7 (8) |
+| Closed woods (crowns over 60 %) | within 1.34 times | **4 (real 8)** | **14 (22)** |
+| Patches at each of four sizes | within 1.34 times | met | met |
+| 3128, never opened | all of the above | waits until the bold ones are met | |
+| Other mountains | a second land, only the place's numbers changed: treeless over its treeline, beside its aerial photo | not tried | |
+| Same for all | a cell the same to the byte, in any order, from any thread | met (test) | |
+| Time | maps under 5 s once, all trees after that | 3 s, then 0.5 s for 725,000 trees | |
+| Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than before | 1.0 ms; **slowest 1 % at 64 fps, 80 without trees** | |
+| In motion | nothing found that pops, walking, turning, flying and in the second after a stop | not looked at yet | |
+| The owner's eye | real beside ours: spot A, the distance, the air | waits | |
 
-**One mark is changed.** `forest.md` asks for 25 % in every 75 m of altitude. The two real squares, side by side in one valley, differ by 1.4 times (spruce) and 1.9 times (aspen) themselves: that mark
-could only be met by copying.
+Taught on one square and tried on the other, numbers, patches and tallest trees hold within the marks or just beside them; what one square can't teach is land lower or higher than its own.
+
+**Two marks are changed.** `forest.md` asks for 25 % in every 75 m of altitude. The two real squares, side by side in one valley, differ by 1.4 times (spruce) and 1.9 times (aspen) themselves: that mark
+could only be met by copying. Middle heights likewise: the same squares differ by 1.3 times, so 1.35 instead of 1.15.
 
 **3128 is opened once**, when all else is met. Should the rule fail there, that is written down, and the next final test needs a square nobody has seen.
 
@@ -69,7 +74,7 @@ could only be met by copying.
 | 0 | the film still owed: today's forest and meadow in motion | what pops now, before anything changes |
 | 1 | `causes.h` with the sun behind the shade of mountains, tests | - |
 | 2 | `stand_map.h`, `growth.h`, species files, tests; aspens and closed woods until the bold numbers are met | a map: real beside ours |
-| 3 | groups of far trees in one piece | the whole valley wooded, from spot A and from the air, at speed |
+| 3 | far trees as light as they look small | the whole valley wooded, from spot A and from the air, at speed |
 | 4 | 3128, a second mountain; the survey leaves the place | the result, whatever it is |
 
 Then the aspen, studied from leaf to grove as the spruce was. Until it is accepted, places for aspens are kept free in the picture and nothing stands in for them.

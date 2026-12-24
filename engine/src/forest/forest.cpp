@@ -1,4 +1,5 @@
 #include <meridian/forest/forest.h>
+#include <meridian/forest/growth.h>
 
 #include "../terrain/placed_noise.h"
 
@@ -6,6 +7,7 @@
 #include <meridian/world/key.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <stdexcept>
 #include <tuple>
@@ -17,10 +19,13 @@ namespace {
 using placed::mixKeys;
 
 // The square of the 1 m grid a tree is named by.
-std::pair<int32_t, int32_t> squareOf(const SurveyedTree &tree) { return {static_cast<int32_t>(std::floor(tree.x)), static_cast<int32_t>(std::floor(tree.z))}; }
+std::pair<int32_t, int32_t> squareOf(const StandingTree &tree) { return {static_cast<int32_t>(std::floor(tree.x)), static_cast<int32_t>(std::floor(tree.z))}; }
 
 // Of the shapes that can stand for so tall a tree one by chance; if none can, the nearest.
 uint8_t shapeFor(const TreeSpecies &species, float height, uint32_t key) {
+  if (species.shapes.empty()) {
+    return 0;
+  }
   uint32_t fitting = 0;
   size_t nearest = 0;
   float off = INFINITY;
@@ -93,49 +98,84 @@ std::shared_ptr<const Forest> Forest::open(std::shared_ptr<const Land> land, con
     }
     species.push_back(found->second);
   }
-  TreeSurvey survey = readTreeSurvey(land->assets() / trees.survey);
-  auto forest = std::make_shared<const Forest>(std::move(land), std::move(species), std::move(survey));
-  size_t standing = 0;
-  for (const Span &span : forest->spans_) {
-    standing += span.count;
-  }
-  log(LogLevel::Info, "forest", "%zu trees of %zu surveyed, in %zu cells (%s)", standing, forest->survey_.trees.size(), forest->spans_.size(), forest->survey_.source.c_str());
+  const auto start = std::chrono::steady_clock::now();
+  std::vector<StandingTree> standing = trees.survey.empty() ? grownTrees(*land, species) : surveyedTrees(readTreeSurvey(land->assets() / trees.survey), trees);
+  auto forest = std::make_shared<const Forest>(std::move(land), std::move(species), std::move(standing));
+  log(LogLevel::Info, "forest", "%zu trees %s, in %zu cells, %.2f s", forest->trees_.size(), trees.survey.empty() ? "grew" : "surveyed", forest->spans_.size(),
+      std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
   return forest;
 }
 
-Forest::Forest(std::shared_ptr<const Land> land, std::vector<TreeSpecies> species, TreeSurvey survey)
-    : land_(std::move(land)), species_(std::move(species)), survey_(std::move(survey)), of_(survey_.kinds.size(), -1) {
-  const std::string &name = land_->place().name;
-  const std::vector<PlaceTree> &entries = land_->place().trees.value().species;
-  if (entries.size() != species_.size() || species_.size() > 255) {
-    throw std::runtime_error(name + ": needs a species for each of its trees, 255 at most");
+std::vector<StandingTree> surveyedTrees(const TreeSurvey &survey, const PlaceTrees &place) {
+  std::vector<int> of(survey.kinds.size(), -1);
+  for (size_t i = 0; i < place.species.size(); ++i) {
+    const std::string &name = place.species[i].surveyed;
+    const auto kind = std::ranges::find(survey.kinds, name);
+    if (kind == survey.kinds.end()) {
+      throw std::runtime_error("the survey knows no \"" + name + "\"");
+    }
+    int &one = of[static_cast<size_t>(kind - survey.kinds.begin())];
+    if (one >= 0) {
+      throw std::runtime_error("two trees for the survey's \"" + name + "\"");
+    }
+    one = static_cast<int>(i);
   }
-  for (size_t i = 0; i < entries.size(); ++i) {
-    const auto kind = std::ranges::find(survey_.kinds, entries[i].surveyed);
-    if (kind == survey_.kinds.end()) {
-      throw std::runtime_error(name + ": its survey knows no \"" + entries[i].surveyed + "\"");
+  std::vector<StandingTree> trees;
+  for (StandingTree tree : survey.trees) {
+    if (of[tree.kind] >= 0) {
+      tree.kind = static_cast<uint16_t>(of[tree.kind]);
+      trees.push_back(tree);
     }
-    int &of = of_[static_cast<size_t>(kind - survey_.kinds.begin())];
-    if (of >= 0) {
-      throw std::runtime_error(name + ": two trees for the survey's \"" + entries[i].surveyed + "\"");
+  }
+  return trees;
+}
+
+std::vector<StandingTree> grownTrees(const Land &land, std::span<const TreeSpecies> species) {
+  const PlaceTrees &place = land.place().trees.value();
+  std::vector<int> layers;
+  for (size_t s = 0; s < species.size(); ++s) {
+    if (!species[s].life) {
+      throw std::runtime_error(species[s].id + " has no \"life\": it can't grow without a survey");
     }
-    of = static_cast<int>(i);
+    layers.push_back(place.species[s].layer);
+  }
+  const TreeGrowth growth(StandMap::of(land, species, layers, place.open), land.levels(), land.place().habitat.treeline, species, layers);
+  const Heightfield &heights = land.heights();
+  const float halfX = 0.5f * heights.spacing * static_cast<float>(heights.width), halfZ = 0.5f * heights.spacing * static_cast<float>(heights.height);
+  const Forest::Cell first = Forest::cellAt(-halfX, -halfZ), last = Forest::cellAt(halfX, halfZ);
+  const int across = last.i - first.i + 1, down = last.j - first.j + 1;
+  std::vector<std::vector<StandingTree>> cells(static_cast<size_t>(across) * static_cast<size_t>(down));
+  placed::inParallel(static_cast<int>(cells.size()), [&](int k) {
+    cells[static_cast<size_t>(k)] = growth.square(static_cast<float>(first.i + k % across) * Forest::kCell, static_cast<float>(first.j + k / across) * Forest::kCell, Forest::kCell);
+  });
+  std::vector<StandingTree> all;
+  for (const std::vector<StandingTree> &cell : cells) {
+    all.insert(all.end(), cell.begin(), cell.end());
+  }
+  return all;
+}
+
+Forest::Forest(std::shared_ptr<const Land> land, std::vector<TreeSpecies> species, std::vector<StandingTree> trees)
+    : land_(std::move(land)), species_(std::move(species)), trees_(std::move(trees)) {
+  const std::string &name = land_->place().name;
+  if (land_->place().trees.value().species.size() != species_.size() || species_.size() > 255) {
+    throw std::runtime_error(name + ": needs a species for each of its trees, 255 at most");
   }
   // Only what can stand here, cell by cell.
   const Heightfield &heights = land_->heights();
   const float halfX = 0.5f * heights.spacing * static_cast<float>(heights.width) - 2.0f, halfZ = 0.5f * heights.spacing * static_cast<float>(heights.height) - 2.0f;
-  std::erase_if(survey_.trees, [&](const SurveyedTree &tree) { return of_[tree.kind] < 0 || std::abs(tree.x) > halfX || std::abs(tree.z) > halfZ || tree.height == 0; });
-  const auto order = [](const SurveyedTree &tree) {
+  std::erase_if(trees_, [&](const StandingTree &tree) { return tree.kind >= species_.size() || std::abs(tree.x) > halfX || std::abs(tree.z) > halfZ || tree.height == 0; });
+  const auto order = [](const StandingTree &tree) {
     const Cell cell = cellAt(tree.x, tree.z);
     const auto [i, j] = squareOf(tree);
     return std::tuple{cell.j, cell.i, j, i};
   };
-  std::ranges::sort(survey_.trees, {}, order);
-  if (std::ranges::adjacent_find(survey_.trees, {}, order) != survey_.trees.end()) {
-    throw std::runtime_error(name + ": two surveyed trees in one square metre: they would share a name");
+  std::ranges::sort(trees_, {}, order);
+  if (std::ranges::adjacent_find(trees_, {}, order) != trees_.end()) {
+    throw std::runtime_error(name + ": two trees in one square metre: they would share a name");
   }
-  for (uint32_t i = 0; i < survey_.trees.size(); ++i) {
-    const Cell cell = cellAt(survey_.trees[i].x, survey_.trees[i].z);
+  for (uint32_t i = 0; i < trees_.size(); ++i) {
+    const Cell cell = cellAt(trees_[i].x, trees_[i].z);
     if (spans_.empty() || spans_.back().cell != cell) {
       spans_.push_back({cell, i, 0});
     }
@@ -172,8 +212,8 @@ std::vector<TreeRecord> Forest::cell(Cell cell) const {
   trees.reserve(span->count);
   RockFace::Memory memory;
   for (uint32_t k = span->first; k < span->first + span->count; ++k) {
-    const SurveyedTree &from = survey_.trees[k];
-    const auto of = static_cast<size_t>(of_[from.kind]);
+    const StandingTree &from = trees_[k];
+    const size_t of = from.kind;
     const auto [i, j] = squareOf(from);
     const int layer = land_->place().trees->species[of].layer;
     const uint32_t key = mixKeys(static_cast<uint32_t>(i), static_cast<uint32_t>(j), static_cast<uint32_t>(layer));

@@ -714,6 +714,15 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
+  if (argc == 5 && (std::strcmp(argv[1], "--tree-causes") == 0 || std::strcmp(argv[1], "--trees") == 0)) { // place, assets, output
+    try {
+      (std::strcmp(argv[1], "--trees") == 0 ? meridian::cook::writeTrees : meridian::cook::writeTreeCauses)(argv[2], argv[3], argv[4]);
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "error: %s\n", error.what());
+      return 1;
+    }
+    return 0;
+  }
   if (argc == 9 && std::strcmp(argv[1], "--stones") == 0) { // recipe, output, seed, count, texels, cells, levels
     try {
       meridian::cook::cookStones(argv[2], argv[3], static_cast<uint32_t>(std::stoul(argv[4])), std::stoi(argv[5]), static_cast<uint32_t>(std::stoul(argv[6])), std::stoi(argv[7]), std::stoi(argv[8]));

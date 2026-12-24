@@ -1,7 +1,7 @@
 #pragma once
 
-// The real trees of a piece of land, one by one, as tools/tree-survey/tree-survey.py found them in
-// airborne laser points. The file's layout is described there.
+// The trees of a piece of land, one by one. Real ones, as tools/tree-survey/tree-survey.py found them in
+// airborne laser points (the file's layout is described there): what teaches a rule and tests it.
 
 #include <cstdint>
 #include <filesystem>
@@ -10,14 +10,15 @@
 
 namespace meridian {
 
-struct SurveyedTree {
-  float x = 0, z = 0;       // of its top, m of the place
+// Where a tree stands and how large it is; which kind, whoever has the list says.
+struct StandingTree {
+  float x = 0, z = 0;       // m of the place
   uint16_t height = 0;      // cm
   uint16_t width = 0;       // of its crown, cm
-  uint16_t kind = 0;        // in TreeSurvey::kinds
+  uint16_t kind = 0;
   uint16_t spare = 0;
 };
-static_assert(sizeof(SurveyedTree) == 16);
+static_assert(sizeof(StandingTree) == 16);
 
 struct TreeSurvey {
   struct Square {
@@ -27,7 +28,7 @@ struct TreeSurvey {
   std::vector<Square> squares;     // what was surveyed: where no tree is in them, none stands
   std::vector<std::string> kinds;  // what the survey can tell apart, such as "needles"
   std::string source;              // whose it is, and what may be done with it
-  std::vector<SurveyedTree> trees; // by row and column of a 1 m grid, no two in one square of it
+  std::vector<StandingTree> trees; // kind: in `kinds`. By row and column of a 1 m grid, no two in one square of it
 };
 
 // Throws std::runtime_error with the file and what is wrong with it.

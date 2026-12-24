@@ -34,7 +34,7 @@ TreeSurvey readTreeSurvey(const std::filesystem::path &path) {
   if (head.version != kVersion) {
     throw wrong("a tree survey of version " + std::to_string(head.version) + ", this engine reads " + std::to_string(kVersion));
   }
-  const uint64_t squares = uint64_t{head.squares} * sizeof(TreeSurvey::Square), trees = uint64_t{head.trees} * sizeof(SurveyedTree);
+  const uint64_t squares = uint64_t{head.squares} * sizeof(TreeSurvey::Square), trees = uint64_t{head.trees} * sizeof(StandingTree);
   if (bytes.size() != sizeof(head) + squares + head.text + trees) {
     throw wrong("its length doesn't fit what it says it holds");
   }
@@ -64,7 +64,7 @@ TreeSurvey readTreeSurvey(const std::filesystem::path &path) {
   if (trees > 0) {
     std::memcpy(survey.trees.data(), at, trees);
   }
-  for (const SurveyedTree &tree : survey.trees) {
+  for (const StandingTree &tree : survey.trees) {
     if (tree.kind >= survey.kinds.size()) {
       throw wrong("a tree in it is of a kind it doesn't name");
     }

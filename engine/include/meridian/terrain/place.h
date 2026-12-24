@@ -62,10 +62,11 @@ struct PlaceStand {
 struct PlaceTree {
   int layer = -1;
   std::string tree;     // content/trees
-  std::string surveyed; // what the survey calls it: "needles"
+  std::string surveyed; // only with a survey: what that calls it, such as "needles"
 };
 struct PlaceTrees {
-  std::string survey; // surveys/X.trees in the assets
+  std::string survey;  // surveys/X.trees in the assets: these trees and no others. None: they grow by what their species like (forest/stand_map.h)
+  float open = 1.0f;   // how strong open ground is against them all: a dry or grazed place has more of it
   std::vector<PlaceTree> species;
 };
 

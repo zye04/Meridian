@@ -114,7 +114,8 @@ void LandTrees::takeLoaded(bool all) {
     Vec3 low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
     float reach = 0.0f;
     for (const TreeRecord &tree : records) {
-      if (looks[tree.species][tree.shape].kind < 0) {
+      const std::vector<Look> &its = looks[tree.species];
+      if (tree.shape >= its.size() || its[tree.shape].kind < 0) { // no model yet, or none found
         continue;
       }
       to[count++] = packed(tree);

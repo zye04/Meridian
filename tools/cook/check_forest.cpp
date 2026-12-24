@@ -1,5 +1,6 @@
 #include "check_forest.h"
 
+#include <meridian/forest/causes.h>
 #include <meridian/forest/forest.h>
 #include <meridian/geometry/kind_shape.h>
 #include <meridian/terrain/solid_ground.h>
@@ -9,7 +10,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <set>
+#include <stdexcept>
 #include <thread>
 #include <vector>
 
@@ -119,6 +122,42 @@ bool checkForest(const std::filesystem::path &place, const std::filesystem::path
     std::printf("%zu trees share a key\n", trees - keys.size());
   }
   return keys.size() == trees && at(0.9) <= 5.0f && at(1.0) <= 100.0f * 1.05f * SolidGround::kCell;
+}
+
+void writeTrees(const std::filesystem::path &place, const std::filesystem::path &assets, const std::filesystem::path &out) {
+  const std::shared_ptr<const Land> land = Land::open(place, assets, assets / "cooked");
+  const std::shared_ptr<const Forest> forest = Forest::open(land, place);
+  if (!forest) {
+    throw std::runtime_error(place.string() + " has no trees");
+  }
+  TreeSurvey all;
+  const Heightfield &heights = land->heights();
+  const float x = 0.5f * heights.spacing * static_cast<float>(heights.width), z = 0.5f * heights.spacing * static_cast<float>(heights.height);
+  all.squares = {{-x, -z, x, z}};
+  for (const TreeSpecies &species : forest->species()) {
+    all.kinds.push_back(species.id);
+  }
+  all.source = "grown by Meridian";
+  all.trees = forest->standing();
+  writeTreeSurvey(all, out);
+  std::printf("%zu trees\n", all.trees.size());
+}
+
+void writeTreeCauses(const std::filesystem::path &place, const std::filesystem::path &assets, const std::filesystem::path &out) {
+  const std::shared_ptr<const Land> land = Land::open(place, assets, assets / "cooked");
+  land->cover();
+  const auto start = std::chrono::steady_clock::now();
+  const CauseMaps maps = treeCauses(*land);
+  std::printf("%u x %u causes in %.2f s\n", maps.width, maps.height, std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
+  std::ofstream file(out, std::ios::binary);
+  const std::array<uint32_t, 3> head{maps.width, maps.height, static_cast<uint32_t>(maps.of.size())};
+  file.write("MTCS", 4).write(reinterpret_cast<const char *>(head.data()), sizeof(head)).write(reinterpret_cast<const char *>(&CauseMaps::kSpacing), 4);
+  for (const std::vector<float> &map : maps.of) {
+    file.write(reinterpret_cast<const char *>(map.data()), static_cast<std::streamsize>(map.size() * sizeof(float)));
+  }
+  if (!file) {
+    throw std::runtime_error("cannot write " + out.string());
+  }
 }
 
 } // namespace meridian::cook
