@@ -716,6 +716,24 @@ void placeScenery(meridian::Renderer &renderer, const WorldOptions &options, boo
 
 } // namespace
 
+namespace {
+
+// --lone-tree: one model to look at, on the land.
+void addLoneTree(meridian::Renderer &renderer, const WorldOptions &options, const meridian::Heightfield &land) {
+  if (!options.loneTree) {
+    return;
+  }
+  const auto model = loadModel(renderer, options.loneTree->path.c_str());
+  if (!model) {
+    throw std::runtime_error("--lone-tree: no " + options.loneTree->path + " under assets/");
+  }
+  const float x = options.loneTree->x, z = options.loneTree->z, y = land.heightAt(x, z) - 0.05f;
+  addModel(renderer, *model, meridian::translation({x, y, z}));
+  std::printf("Lone tree at %.2f %.2f %.2f\n", x, y, z);
+}
+
+} // namespace
+
 World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   WorldOptions options = launch; // the clearings go without geo channels
   World world;
@@ -727,6 +745,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
       world.start.yaw = (*start)[3];
       world.start.pitch = (*start)[4];
     }
+    addLoneTree(renderer, launch, world.land->heights());
     return world;
   }
   const meridian::Vec3 grassTint = grassTintOf(options);
@@ -887,16 +906,7 @@ World buildWorld(meridian::Renderer &renderer, const WorldOptions &launch) {
   }
   // One model on the ground, unrotated at scale 1 (a single crown's
   // triangle/voxel A/B; with --placement off nothing else is near it).
-  if (options.loneTree) {
-    const auto model = loadModel(renderer, options.loneTree->path.c_str());
-    if (!model) {
-      throw std::runtime_error("--lone-tree: no " + options.loneTree->path + " under assets/");
-    }
-    const float x = options.loneTree->x, z = options.loneTree->z;
-    const float y = terrain.heightAt(x, z) - 0.05f;
-    addModel(renderer, *model, meridian::translation({x, y, z}));
-    std::printf("Lone tree at %.2f %.2f %.2f\n", x, y, z);
-  }
+  addLoneTree(renderer, options, terrain);
   if (options.placement) {
     placeScenery(renderer, options, geoChannels);
   }

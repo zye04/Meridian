@@ -284,6 +284,10 @@ add_library(meridian_physics STATIC
     src/physics/walk.cpp)
 target_link_libraries(meridian_physics PUBLIC meridian_land PRIVATE Jolt)
 
+# What moves in a place, or has been moved: things and their components. No renderer here either.
+add_library(meridian_world STATIC src/world/world.cpp)
+target_link_libraries(meridian_world PUBLIC meridian_physics)
+
 add_library(meridian STATIC
     src/cluster_lod/cluster.cpp
     src/cluster_lod/visibility_buffer.cpp
@@ -334,7 +338,7 @@ add_library(meridian STATIC
     src/app/app_commands.cpp
     src/app/arguments.cpp
     src/app/nr_panel.cpp
-    src/app/on_foot.cpp
+    src/app/live_world.cpp
     src/app/perf_overlay.cpp
     src/app/report.cpp
     src/app/run_options.cpp
@@ -351,7 +355,7 @@ target_compile_definitions(meridian PRIVATE
     MERIDIAN_SHADER_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}/shaders"
     MERIDIAN_BUILD_DIR="${CMAKE_BINARY_DIR}"
     MERIDIAN_CMAKE="${CMAKE_COMMAND}")
-target_link_libraries(meridian PUBLIC meridian_core meridian_land meridian_physics imgui)
+target_link_libraries(meridian PUBLIC meridian_core meridian_land meridian_physics meridian_world imgui)
 target_link_libraries(meridian PRIVATE
     glfw
     Vulkan::Vulkan

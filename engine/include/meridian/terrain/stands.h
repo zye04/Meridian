@@ -3,6 +3,7 @@
 // What stands where, asked on the CPU: the rule of stand_place.glsl, step for step. Whether a square
 // of a kind's grid has one hangs on the land and the kind's layer alone, never on who looks.
 
+#include <meridian/math/quat.h>
 #include <meridian/terrain/land.h>
 
 #include <cstdint>
@@ -30,6 +31,7 @@ struct Standing {
 struct StandPose {
   Vec3 foot, right, up, ahead;
   float scale = 1;
+  Quat turn() const { return turnTo(right, up, ahead); }
   Vec3 at(Vec3 place) const { return foot + (right * place.x + up * place.y + ahead * place.z) * scale; }
 };
 

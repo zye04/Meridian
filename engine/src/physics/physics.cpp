@@ -5,16 +5,18 @@
 #include <Jolt/Jolt.h>
 
 #include <Jolt/Core/Factory.h>
+#include <Jolt/Core/JobSystemThreadPool.h>
 #include <Jolt/Core/TempAllocator.h>
+#include <Jolt/Physics/Body/BodyActivationListener.h>
 #include <Jolt/Physics/Body/BodyCreationSettings.h>
 #include <Jolt/Physics/Character/CharacterVirtual.h>
 #include <Jolt/Physics/Collision/CastResult.h>
 #include <Jolt/Physics/Collision/RayCast.h>
+#include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
+#include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
-#include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
-#include <Jolt/Physics/Collision/Shape/StaticCompoundShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
 
@@ -26,6 +28,8 @@
 #include <mutex>
 #include <stdexcept>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <utility>
 
 namespace meridian {
@@ -79,6 +83,10 @@ void startLibrary() {
 
 JPH::Vec3 vec(Vec3 a) { return {a.x, a.y, a.z}; }
 JPH::RVec3 place(Vec3 a) { return {JPH::Real(a.x), JPH::Real(a.y), JPH::Real(a.z)}; }
+JPH::RVec3 place(Point a) { return {JPH::Real(a.x), JPH::Real(a.y), JPH::Real(a.z)}; }
+JPH::Quat turn(Quat a) { return JPH::Quat(a.x, a.y, a.z, a.w).Normalized(); }
+Vec3 vec(JPH::Vec3Arg a) { return {a.GetX(), a.GetY(), a.GetZ()}; }
+Point point(JPH::RVec3Arg a) { return {static_cast<double>(a.GetX()), static_cast<double>(a.GetY()), static_cast<double>(a.GetZ())}; }
 
 JPH::ShapeRefC made(const JPH::ShapeSettings &settings, const char *what) {
   const JPH::ShapeSettings::ShapeResult result = settings.Create();
@@ -109,22 +117,71 @@ JPH::ShapeRefC meshOf(const std::vector<Vec3> &places, const std::vector<uint32_
 struct Physics::Piece {
   int32_t i = 0, j = 0;
   Vec3 from;
-  JPH::ShapeRefC shape;
+  JPH::ShapeRefC ground;
+  struct Stone { // each a body of its own: one can go without the others
+    ThingKey key;
+    JPH::ShapeRefC shape;
+    Vec3 at;
+    JPH::Quat turn;
+  };
+  std::vector<Stone> stones;
 };
 
-struct Physics::Impl {
-  std::vector<std::vector<JPH::ShapeRefC>> stones; // of every kind, of every shape
+struct Physics::Impl final : JPH::ContactListener, JPH::BodyActivationListener {
+  struct Stone {
+    JPH::ShapeRefC still; // its surface as it is
+    JPH::ShapeRefC hull;  // what moves has to be convex
+    float mass = 0;       // kg, at size 1
+  };
+  std::vector<std::vector<Stone>> stones; // of every kind, of every shape
   BroadLayers broad;
   AgainstBroad againstBroad;
   AgainstOther againstOther;
   JPH::PhysicsSystem system;
-  JPH::TempAllocatorImplWithMallocFallback scratch{4u << 20};
-  std::map<std::pair<int32_t, int32_t>, JPH::BodyID> pieces;
+  JPH::TempAllocatorImplWithMallocFallback scratch{16u << 20};
+  JPH::JobSystemThreadPool jobs{JPH::cMaxPhysicsJobs, JPH::cMaxPhysicsBarriers, std::clamp(static_cast<int>(std::thread::hardware_concurrency()) / 2 - 1, 1, 6)};
+  struct Placed {
+    JPH::BodyID ground;
+    std::vector<ThingKey> stones;
+  };
+  std::map<std::pair<int32_t, int32_t>, Placed> pieces;
+  std::unordered_map<uint64_t, JPH::BodyID> still; // stones at rest, by key
   bool changed = false; // since the tree of still things was last put in order
+  std::mutex mutex; // contacts are told from several threads
+  std::vector<Push> pushes;
+  std::vector<uint64_t> woken;
 
   void order() {
     if (std::exchange(changed, false)) {
       system.OptimizeBroadPhase();
+    }
+  }
+  void dropBody(JPH::BodyID body) {
+    JPH::BodyInterface &bodies = system.GetBodyInterface();
+    bodies.RemoveBody(body);
+    bodies.DestroyBody(body);
+  }
+  const Stone &stone(const Shape &shape) const { return stones.at(shape.kind).at(shape.shape); }
+  // A name with the first bit set is the key of a stone at rest; 0: the ground.
+  static bool atRest(uint64_t name) { return name >> 63 != 0; }
+
+  void OnBodyActivated(const JPH::BodyID &, uint64_t name) override {
+    const std::lock_guard lock(mutex);
+    woken.push_back(name);
+  }
+  void OnBodyDeactivated(const JPH::BodyID &, uint64_t) override {}
+  void OnContactAdded(const JPH::Body &a, const JPH::Body &b, const JPH::ContactManifold &where, JPH::ContactSettings &) override {
+    const bool first = a.IsStatic();
+    const JPH::Body &rests = first ? a : b, &moves = first ? b : a;
+    if (!rests.IsStatic() || !moves.IsDynamic() || !atRest(rests.GetUserData())) {
+      return;
+    }
+    const JPH::RVec3 at = where.GetWorldSpaceContactPointOn1(0);
+    const JPH::Vec3 into = first ? -where.mWorldSpaceNormal : where.mWorldSpaceNormal; // the normal goes from a to b
+    const float fast = moves.GetPointVelocity(at).Dot(into);
+    if (fast > 0.0f) {
+      const std::lock_guard lock(mutex);
+      pushes.push_back({ThingKey{rests.GetUserData()}, vec(into * (fast / moves.GetMotionProperties()->GetInverseMass())), point(at), false});
     }
   }
 };
@@ -135,19 +192,31 @@ Physics::Physics(const std::vector<KindShape> &kinds) {
   for (const KindShape &kind : kinds) {
     auto &shapes = impl_->stones.emplace_back();
     for (const KindShape::Shape &shape : kind.shapes) {
-      shapes.push_back(meshOf(shape.places, shape.indices, "a stone"));
+      Impl::Stone &stone = shapes.emplace_back();
+      stone.still = meshOf(shape.places, shape.indices, "a stone");
+      JPH::Array<JPH::Vec3> corners;
+      for (const Vec3 &p : shape.places) {
+        corners.push_back(vec(p));
+      }
+      JPH::ConvexHullShapeSettings hull(corners, 0.0f);
+      hull.mHullTolerance = 0.01f * (shape.high - shape.low); // few faces: it is rock, not glass
+      hull.mDensity = 2600.0f;                                 // kg to the cubic metre: rock
+      stone.hull = made(hull, "a stone that moves");
+      stone.mass = stone.hull->GetMassProperties().mMass;
     }
   }
   constexpr JPH::uint kMostBodies = 65536, kMostPairs = 65536, kMostContacts = 32768;
   impl_->system.Init(kMostBodies, 0, kMostPairs, kMostContacts, impl_->broad, impl_->againstBroad, impl_->againstOther);
   impl_->system.SetGravity({0.0f, -9.81f, 0.0f});
+  impl_->system.SetContactListener(impl_.get());
+  impl_->system.SetBodyActivationListener(impl_.get());
 }
 
 Physics::~Physics() {
-  JPH::BodyInterface &bodies = impl_->system.GetBodyInterface();
-  for (const auto &[square, body] : impl_->pieces) {
-    bodies.RemoveBody(body);
-    bodies.DestroyBody(body);
+  JPH::BodyIDVector all;
+  impl_->system.GetBodies(all);
+  for (const JPH::BodyID body : all) {
+    impl_->dropBody(body);
   }
 }
 
@@ -156,29 +225,36 @@ std::shared_ptr<const Physics::Piece> Physics::prepare(const GroundPiece &piece)
   out->i = piece.i;
   out->j = piece.j;
   out->from = piece.from;
-  const JPH::ShapeRefC ground = meshOf(piece.places, piece.indices, "a piece of the ground");
-  if (piece.stones.empty()) {
-    out->shape = ground;
-    return out;
-  }
-  JPH::StaticCompoundShapeSettings all;
-  all.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), ground);
+  out->ground = meshOf(piece.places, piece.indices, "a piece of the ground");
   for (const GroundPiece::Stone &stone : piece.stones) {
-    const JPH::ShapeRefC shape = new JPH::ScaledShape(impl_->stones.at(stone.one.kind).at(stone.shape), JPH::Vec3::sReplicate(stone.pose.scale));
-    const JPH::Mat44 turn(JPH::Vec4(vec(stone.pose.right), 0), JPH::Vec4(vec(stone.pose.up), 0), JPH::Vec4(vec(stone.pose.ahead), 0), JPH::Vec4(0, 0, 0, 1));
-    all.AddShape(vec(stone.pose.foot - piece.from), turn.GetQuaternion().Normalized(), shape);
+    Piece::Stone &its = out->stones.emplace_back();
+    its.key = keyOf(stone.square);
+    its.shape = new JPH::ScaledShape(impl_->stones.at(stone.one.kind).at(stone.shape).still, JPH::Vec3::sReplicate(stone.pose.scale));
+    its.at = stone.pose.foot;
+    its.turn = turn(stone.pose.turn());
   }
-  out->shape = made(all, "a piece of the ground and its stones");
   return out;
 }
 
-void Physics::add(const Piece &piece) {
+void Physics::add(const Piece &piece, const std::function<bool(ThingKey)> &there) {
   remove(piece.i, piece.j);
-  JPH::BodyCreationSettings settings(piece.shape, place(piece.from), JPH::Quat::sIdentity(), JPH::EMotionType::Static, layer::kStill);
-  settings.mFriction = 0.7f;
-  const JPH::BodyID body = impl_->system.GetBodyInterface().CreateAndAddBody(settings, JPH::EActivation::DontActivate);
-  MERIDIAN_ASSERT(!body.IsInvalid(), "no room for the ground at %d, %d: %zu pieces are there", piece.i, piece.j, impl_->pieces.size());
-  impl_->pieces.emplace(std::pair{piece.i, piece.j}, body);
+  JPH::BodyInterface &bodies = impl_->system.GetBodyInterface();
+  const auto still = [&](const JPH::Shape *shape, JPH::RVec3 at, JPH::Quat turned, uint64_t name) {
+    JPH::BodyCreationSettings settings(shape, at, turned, JPH::EMotionType::Static, layer::kStill);
+    settings.mFriction = 0.7f;
+    settings.mUserData = name;
+    const JPH::BodyID body = bodies.CreateAndAddBody(settings, JPH::EActivation::DontActivate);
+    MERIDIAN_ASSERT(!body.IsInvalid(), "no room for the ground at %d, %d: %zu pieces are there", piece.i, piece.j, impl_->pieces.size());
+    return body;
+  };
+  Impl::Placed &placed = impl_->pieces[{piece.i, piece.j}];
+  placed.ground = still(piece.ground, place(piece.from), JPH::Quat::sIdentity(), 0);
+  for (const Piece::Stone &stone : piece.stones) {
+    if (there(stone.key)) {
+      placed.stones.push_back(stone.key);
+      impl_->still[stone.key.value] = still(stone.shape, place(stone.at), stone.turn, stone.key.value);
+    }
+  }
   impl_->changed = true;
 }
 
@@ -187,11 +263,101 @@ void Physics::remove(int32_t i, int32_t j) {
   if (found == impl_->pieces.end()) {
     return;
   }
-  JPH::BodyInterface &bodies = impl_->system.GetBodyInterface();
-  bodies.RemoveBody(found->second);
-  bodies.DestroyBody(found->second);
+  for (const ThingKey stone : found->second.stones) {
+    removeStone(stone);
+  }
+  impl_->dropBody(found->second.ground);
   impl_->pieces.erase(found);
   impl_->changed = true;
+}
+
+void Physics::removeStone(ThingKey stone) {
+  const auto found = impl_->still.find(stone.value);
+  if (found != impl_->still.end()) {
+    impl_->dropBody(found->second);
+    impl_->still.erase(found);
+    impl_->changed = true;
+  }
+}
+
+size_t Physics::pieces() const { return impl_->pieces.size(); }
+
+float Physics::mass(const Shape &shape) const { return impl_->stone(shape).mass * shape.scale * shape.scale * shape.scale; }
+
+Physics::Body Physics::addBody(const Shape &shape, const Motion &motion, uint64_t name) {
+  JPH::BodyCreationSettings settings(new JPH::ScaledShape(impl_->stone(shape).hull, JPH::Vec3::sReplicate(shape.scale)), place(motion.at), turn(motion.turn), JPH::EMotionType::Dynamic, layer::kMoving);
+  settings.mLinearVelocity = vec(motion.velocity);
+  settings.mAngularVelocity = vec(motion.spin);
+  settings.mUserData = name;
+  settings.mFriction = 0.7f;
+  settings.mRestitution = 0.15f;
+  settings.mAngularDamping = 0.15f; // rolls on soil, not on steel
+  // The trial of 2026-12-24 lost 30 of 2,000 rolling stones through the ground without this, none with.
+  settings.mMotionQuality = JPH::EMotionQuality::LinearCast;
+  settings.mEnhancedInternalEdgeRemoval = true;
+  const JPH::BodyID body = impl_->system.GetBodyInterface().CreateAndAddBody(settings, motion.awake ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
+  MERIDIAN_ASSERT(!body.IsInvalid(), "no room for another body: %u are there", impl_->system.GetNumBodies());
+  return body.GetIndexAndSequenceNumber();
+}
+
+void Physics::removeBody(Body body) { impl_->dropBody(JPH::BodyID(body)); }
+
+Physics::Motion Physics::motion(Body body) const {
+  const JPH::BodyID id(body);
+  const JPH::BodyInterface &bodies = impl_->system.GetBodyInterface();
+  JPH::RVec3 at;
+  JPH::Quat turned;
+  bodies.GetPositionAndRotation(id, at, turned);
+  JPH::Vec3 velocity, spin;
+  bodies.GetLinearAndAngularVelocity(id, velocity, spin);
+  return {point(at), {turned.GetX(), turned.GetY(), turned.GetZ(), turned.GetW()}, vec(velocity), vec(spin), bodies.IsActive(id)};
+}
+
+void Physics::push(Body body, Vec3 impulse, Point at) { impl_->system.GetBodyInterface().AddImpulse(JPH::BodyID(body), vec(impulse), place(at)); }
+
+void Physics::step() {
+  impl_->order();
+  const JPH::EPhysicsUpdateError error = impl_->system.Update(kStep, 1, &impl_->scratch, &impl_->jobs);
+  if (error != JPH::EPhysicsUpdateError::None) {
+    log(LogLevel::Warning, "physics", "more meets at once than there is room for (%u): some of it passes through", static_cast<unsigned>(error));
+  }
+}
+
+size_t Physics::awake() const { return impl_->system.GetNumActiveBodies(JPH::EBodyType::RigidBody); }
+
+std::vector<Physics::Push> Physics::takePushes() {
+  const std::lock_guard lock(impl_->mutex);
+  return std::exchange(impl_->pushes, {});
+}
+
+std::vector<uint64_t> Physics::takeWoken() {
+  const std::lock_guard lock(impl_->mutex);
+  std::vector<uint64_t> out = std::exchange(impl_->woken, {});
+  std::ranges::sort(out); // several threads tell of them in any order
+  return out;
+}
+
+std::optional<Physics::Hit> Physics::look(Point from, Vec3 along) const {
+  impl_->order();
+  const JPH::RRayCast ray(place(from), vec(along));
+  JPH::RayCastResult hit;
+  if (!impl_->system.GetNarrowPhaseQuery().CastRay(ray, hit)) {
+    return std::nullopt;
+  }
+  const JPH::RVec3 at = ray.GetPointOnRay(hit.mFraction);
+  Hit out;
+  out.at = point(at);
+  const JPH::BodyLockRead lock(impl_->system.GetBodyLockInterface(), hit.mBodyID);
+  if (lock.Succeeded()) {
+    out.normal = vec(lock.GetBody().GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, at));
+    if (lock.GetBody().IsDynamic()) {
+      out.name = lock.GetBody().GetUserData();
+      out.body = hit.mBodyID.GetIndexAndSequenceNumber();
+    } else if (Impl::atRest(lock.GetBody().GetUserData())) {
+      out.stone = ThingKey{lock.GetBody().GetUserData()};
+    }
+  }
+  return out;
 }
 
 std::optional<float> Physics::below(Vec3 from, float reach) const {
@@ -218,6 +384,20 @@ struct Walker::Impl final : JPH::CharacterContactListener {
       velocity = JPH::Vec3::sZero();
     }
   }
+  // Whoever walks against a stone at rest pushes it.
+  void OnContactAdded(const JPH::CharacterVirtual *, const JPH::CharacterContact &where, JPH::CharacterContactSettings &) override { pushed(where.mBodyB, where.mPosition, where.mContactNormal); }
+  void OnContactPersisted(const JPH::CharacterVirtual *, const JPH::CharacterContact &where, JPH::CharacterContactSettings &) override { pushed(where.mBodyB, where.mPosition, where.mContactNormal); }
+  void pushed(const JPH::BodyID &other, JPH::RVec3Arg at, JPH::Vec3Arg normal) {
+    // What is under the feet is stood on, not pushed.
+    if (!walks || std::abs(normal.GetY()) > 0.7f) {
+      return;
+    }
+    const uint64_t name = world.system.GetBodyInterface().GetUserData(other);
+    if (Physics::Impl::atRest(name)) {
+      const JPH::Vec3 along = JPH::Vec3(-normal.GetX(), 0.0f, -normal.GetZ()).NormalizedOr(JPH::Vec3::sZero());
+      world.pushes.push_back({ThingKey{name}, vec(along * (body.strength * Physics::kStep)), point(at), true}); // on the thread that walks: no step is under way
+    }
+  }
 };
 
 Walker::Walker(Physics &physics, Body body) : impl_(std::make_unique<Impl>(*physics.impl_, body)) {
@@ -227,6 +407,8 @@ Walker::Walker(Physics &physics, Body body) : impl_(std::make_unique<Impl>(*phys
   settings.mMaxSlopeAngle = JPH::DegreesToRadians(body.steepest);
   settings.mSupportingVolume = JPH::Plane(JPH::Vec3::sAxisY(), -body.radius);
   settings.mEnhancedInternalEdgeRemoval = true;
+  settings.mMass = body.mass;
+  settings.mMaxStrength = body.strength;
   impl_->character = new JPH::CharacterVirtual(&settings, JPH::RVec3::sZero(), JPH::Quat::sIdentity(), 0, &impl_->world.system);
   impl_->character->SetListener(impl_.get());
 }

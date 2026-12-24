@@ -37,7 +37,7 @@ struct OnStrip {
   Physics physics{{}};
   Walker walker{physics, {}};
   OnStrip(const GroundPiece &piece, Vec3 feet) {
-    physics.add(*physics.prepare(piece));
+    physics.add(*physics.prepare(piece), [](ThingKey) { return true; });
     walker.put(feet);
   }
   Vec3 go(Vec3 want, float seconds, float jump = 0.0f) {
@@ -85,34 +85,47 @@ TEST_CASE("walker: falls where there is nothing") {
   CHECK(on.go({}, 1.0f).y == doctest::Approx(0.0f).epsilon(0.05));
 }
 
+namespace {
+
+struct OnMeadow {
+  test::Meadow meadow;
+  std::shared_ptr<const SolidGround> solid = std::make_shared<const SolidGround>(test::solidGround(meadow));
+  KeptGround ground{solid};
+  Walk walk{ground};
+  void go(Vec3 want, bool wait) {
+    const KeptGround::Centre centre = walk.centre(want);
+    ground.follow({&centre, 1}, [](ThingKey) { return true; }, wait);
+    walk.move(want, 0.0f, kStep);
+  }
+};
+
+} // namespace
+
 TEST_CASE("walk: across the meadow on the ground, around its stones, the eye calm above") {
-  const test::Meadow meadow;
-  const auto ground = std::make_shared<const SolidGround>(test::solidGround(meadow));
-  Walk walk(ground);
-  walk.put(-40.0f, 3.0f);
-  walk.wait();
-  REQUIRE(walk.ready());
-  const Stands stands(meadow.land, {0.6f, 0.2f});
+  OnMeadow on;
+  on.walk.put(-40.0f, 3.0f);
+  on.go({}, true); // waits, so that this test doesn't hang on how fast threads are
+  REQUIRE(on.walk.ready());
+  const Stands stands(on.meadow.land, {0.6f, 0.2f});
   std::vector<Standing> stones;
   stands.within(0, -64, -64, 64, 64, [&](const Standing &one) { stones.push_back(one); });
-  float under = 0.0f, over = 0.0f, jerk = 0.0f, last = walk.eye().y, speed = 0.0f;
+  float under = 0.0f, over = 0.0f, jerk = 0.0f, last = on.walk.eye().y, speed = 0.0f;
   size_t inside = 0;
   for (int step = 0; step < 4000; ++step) {
-    walk.wait(); // so that this test doesn't hang on how fast threads are
     const float turn = std::sin(static_cast<float>(step) * kStep * 1.3f); // to and fro, as one goes around things
-    walk.move({1.7f, 0, 1.7f * turn}, 0.0f, kStep);
-    const Vec3 feet = walk.feet();
-    const float off = feet.y - ground->height(feet.x, feet.z), now = (walk.eye().y - last) / kStep;
+    on.go({1.7f, 0, 1.7f * turn}, true);
+    const Vec3 feet = on.walk.feet();
+    const float off = feet.y - on.solid->height(feet.x, feet.z), now = (on.walk.eye().y - last) / kStep;
     under = std::min(under, off);
     over = std::max(over, off);
     jerk = std::max(jerk, std::abs(now - speed));
-    last = walk.eye().y;
+    last = on.walk.eye().y;
     speed = now;
     for (const Standing &stone : stones) {
       inside += std::hypot(feet.x - stone.x, feet.z - stone.z) < 0.25f * stone.size ? 1 : 0;
     }
   }
-  CHECK(walk.feet().x > 0.0f);
+  CHECK(on.walk.feet().x > 0.0f);
   CHECK(under > -0.15f);
   CHECK(over < 0.6f);
   CHECK(inside == 0);
@@ -120,17 +133,14 @@ TEST_CASE("walk: across the meadow on the ground, around its stones, the eye cal
 }
 
 TEST_CASE("walk: nobody falls while the ground isn't there yet") {
-  const test::Meadow meadow;
-  const auto ground = std::make_shared<const SolidGround>(test::solidGround(meadow));
-  Walk walk(ground);
-  walk.put(10.0f, 10.0f);
+  OnMeadow on;
+  on.walk.put(10.0f, 10.0f);
+  const auto near = [&] { return std::abs(on.walk.feet().y - on.solid->height(on.walk.feet().x, on.walk.feet().z)) < 0.5f; };
   for (int step = 0; step < 5; ++step) {
-    walk.move({5, 0, 0}, 0.0f, kStep);
-    if (walk.ready()) {
-      CHECK(std::abs(walk.feet().y - ground->height(walk.feet().x, walk.feet().z)) < 0.5f);
-    }
+    on.go({5, 0, 0}, false);
+    CHECK((!on.walk.ready() || near()));
   }
-  walk.wait();
-  CHECK(walk.ready());
-  CHECK(std::abs(walk.feet().y - ground->height(walk.feet().x, walk.feet().z)) < 0.5f);
+  on.go({}, true);
+  CHECK(on.walk.ready());
+  CHECK(near());
 }

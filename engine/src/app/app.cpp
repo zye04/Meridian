@@ -1,8 +1,8 @@
 #include <meridian/app/app.h>
 
 #include "app_commands.h"
+#include "live_world.h"
 #include "nr_panel.h"
-#include "on_foot.h"
 #include "perf_overlay.h"
 #include "report.h"
 #include "shader_watcher.h"
@@ -48,8 +48,9 @@ constexpr float kJump = 3.2f; // m/s upwards: half a metre high
 constexpr float kScriptedStep = 1.0f / 60.0f;
 constexpr int kBenchmarkWarmupFrames = 60;
 
-// onFoot: the eye is carried over the ground, WASD stays horizontal.
-void updateFlyCamera(Camera &camera, const Window &window, float deltaSeconds, OnFoot *onFoot, float speedScale) {
+// Turns the camera, and flies it. On foot WASD stays horizontal and the camera where it is: returns
+// where whoever walks wants to go.
+std::optional<World::Walking> steerCamera(Camera &camera, const Window &window, float deltaSeconds, bool onFoot, float speedScale) {
   const MouseDelta mouse = window.mouseDelta();
   camera.yaw += mouse.x * kMouseSensitivity;
   camera.pitch = std::clamp(camera.pitch - mouse.y * kMouseSensitivity, -kMaxPitch, kMaxPitch);
@@ -82,10 +83,10 @@ void updateFlyCamera(Camera &camera, const Window &window, float deltaSeconds, O
   const float speed = speedScale * (onFoot ? (sprint ? kWalkSprintSpeed : kWalkSpeed) : (sprint ? kMoveSpeed * kSprintMultiplier : kMoveSpeed));
   const Vec3 velocity = length(move) > 0.0f ? normalize(move) * speed : Vec3{};
   if (onFoot) {
-    onFoot->move(camera, velocity, window.isKeyDown(Key::Space) ? kJump : 0.0f, deltaSeconds);
-  } else {
-    camera.position = camera.position + velocity * deltaSeconds;
+    return World::Walking{velocity, window.isKeyDown(Key::Space) ? kJump : 0.0f};
   }
+  camera.position = camera.position + velocity * deltaSeconds;
+  return std::nullopt;
 }
 
 // Applies a filter step to a pick (nothing to apply: off, with a message).
@@ -189,7 +190,6 @@ private:
   void startFilter(int step);
   void measureFrame(WallClock::time_point now, float frameMs);
   void handleInput(float deltaSeconds);
-  OnFoot *onFoot(); // none where there is no land
   void requestCaptures(int runFrame);
   void drawOverlay();
   void drawCrosshair();
@@ -212,7 +212,8 @@ private:
   bool inspectorOpen_ = false;
   bool panelOpen_ = false; // any panel: cursor free, camera still
   std::map<Key, bool> keyWasDown_;
-  std::unique_ptr<OnFoot> onFoot_; // from the first time somebody walks
+  std::unique_ptr<LiveWorld> live_;               // none where there is no land
+  std::optional<World::Walking> onFoot_; // this frame
   // The latest frames' passes, for printStats: some take turns over the frames.
   std::deque<std::vector<PassTime>> latestPasses_;
 
@@ -333,6 +334,9 @@ void Runner::load() {
   launchSettings_ = launch_.rendererSettings;
 
   startCamera = game.load(*this, *runGame_);
+  if (game.land()) {
+    live_ = std::make_unique<LiveWorld>(game.land());
+  }
 
   clock = {options.gameTime, options.freezeTime, options.timeScale};
   game.startView(*this, *runGame_);
@@ -465,13 +469,6 @@ void Runner::measureFrame(WallClock::time_point now, float frameMs) {
   }
 }
 
-OnFoot *Runner::onFoot() {
-  if (!onFoot_ && game.land()) {
-    onFoot_ = std::make_unique<OnFoot>(game.land());
-  }
-  return onFoot_.get();
-}
-
 void Runner::handleInput(float deltaSeconds) {
   const bool typing = ImGui::GetIO().WantTextInput;
   const auto hotkey = [&](Key key) { return pressed(key) && !typing; };
@@ -531,8 +528,9 @@ void Runner::handleInput(float deltaSeconds) {
                                                  : "set renderer.path-tracing=on");
   }
   if (flying) {
-    updateFlyCamera(camera, window, deltaSeconds, walking ? onFoot() : nullptr,
-                    shellActive() ? shell_->flySpeed() : 1.0f);
+    onFoot_ = steerCamera(camera, window, deltaSeconds, walking && live_, shellActive() ? shell_->flySpeed() : 1.0f);
+  } else if (walking && live_) {
+    onFoot_ = World::Walking{}; // stands
   }
 }
 
@@ -714,6 +712,7 @@ int Runner::run() {
       window.close();
     }
     measureFrame(now, frameMs);
+    onFoot_.reset();
     if (interactive) {
       handleInput(deltaSeconds);
     }
@@ -722,16 +721,15 @@ int Runner::run() {
                           ? std::chrono::duration<float>(now - benchmarkStart_).count()
                           : 0.0f;
       const CameraPose pose = routePose(options.route, t);
-      OnFoot *foot = options.onFoot ? onFoot() : nullptr;
-      if (foot && perf_.recording()) {
+      if (options.onFoot && live_ && perf_.recording()) {
         // Towards where the route is, no faster than one runs: what stands in the way is walked around or climbed, not passed.
         const Vec3 off{pose.position.x - camera.position.x, 0.0f, pose.position.z - camera.position.z};
         const float far = length(off);
-        foot->move(camera, far > 1e-4f ? off * (std::min(far / std::max(deltaSeconds, 1e-3f), kWalkSprintSpeed * 1.2f) / far) : Vec3{}, 0.0f, deltaSeconds);
+        onFoot_ = World::Walking{far > 1e-4f ? off * (std::min(far / std::max(deltaSeconds, 1e-3f), kWalkSprintSpeed * 1.2f) / far) : Vec3{}};
       } else {
         camera.position = pose.position;
-        if (foot) {
-          foot->move(camera, {}, 0.0f, deltaSeconds);
+        if (options.onFoot && live_) {
+          onFoot_ = World::Walking{};
         }
       }
       camera.yaw = pose.yaw;
@@ -760,6 +758,9 @@ int Runner::run() {
                                                           : kScriptedStep;
     if (!clock.frozen) {
       clock.seconds += static_cast<double>(frameSeconds) * clock.scale;
+    }
+    if (live_) {
+      live_->update(camera, clock.frozen ? 0.0f : frameSeconds * clock.scale, interactive || benchmark() ? deltaSeconds : frameSeconds, onFoot_);
     }
     game.update(*this);
     int width = 0, height = 0;

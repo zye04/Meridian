@@ -20,6 +20,21 @@ std::vector<float> radii(const std::vector<KindShape> &shapes) {
 
 SolidGround::SolidGround(std::shared_ptr<const Land> land, std::vector<KindShape> shapes) : land_(std::move(land)), shapes_(std::move(shapes)), stands_(land_, radii(shapes_)) {}
 
+GroundPiece::Stone SolidGround::posed(const Standing &one, RockFace::Memory &memory) const {
+  const std::vector<KindShape::Shape> &shapes = shapes_[one.kind].shapes;
+  const uint32_t which = one.shape(static_cast<uint32_t>(shapes.size()));
+  return {one, {land_->recipe().stands[one.kind].layer, one.i, one.j}, which, stands_.pose(one, shapes[which].low, shapes[which].high, memory)};
+}
+
+std::optional<GroundPiece::Stone> SolidGround::stone(size_t kind, int32_t i, int32_t j) const {
+  if (kind >= shapes_.size() || !land_->recipe().stands[kind].solid || shapes_[kind].shapes.empty()) {
+    return std::nullopt;
+  }
+  const std::optional<Standing> one = stands_.at(kind, i, j);
+  RockFace::Memory memory;
+  return one ? std::optional(posed(*one, memory)) : std::nullopt;
+}
+
 GroundPiece SolidGround::piece(int32_t i, int32_t j) const {
   GroundPiece piece;
   piece.i = i;
@@ -58,11 +73,7 @@ GroundPiece SolidGround::piece(int32_t i, int32_t j) const {
     if (!kinds[kind].solid || shapes_[kind].shapes.empty()) {
       continue;
     }
-    stands_.within(kind, west, north, west + kWide, south, [&](const Standing &one) {
-      const uint32_t which = one.shape(static_cast<uint32_t>(shapes_[kind].shapes.size()));
-      const KindShape::Shape &its = shapes_[kind].shapes[which];
-      piece.stones.push_back({one, which, stands_.pose(one, its.low, its.high, memory)});
-    });
+    stands_.within(kind, west, north, west + kWide, south, [&](const Standing &one) { piece.stones.push_back(posed(one, memory)); });
   }
   return piece;
 }

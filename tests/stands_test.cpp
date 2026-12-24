@@ -149,16 +149,18 @@ TEST_CASE("solid ground: every solid stone is in one piece, foot in the ground, 
   CHECK(a.indices == b.indices);
 }
 
-TEST_CASE("around: whoever walks always has what is near, and what is left behind goes once") {
+TEST_CASE("around: whoever moves always has what is near, and what is left behind goes once") {
   using Squares = Around<GroundPiece>;
   const Meadow meadow;
   const SolidGround ground = solidGround(meadow);
-  Squares around([&](Squares::Square s) { return std::make_shared<const GroundPiece>(ground.piece(s.first, s.second)); }, SolidGround::kWide, 12.0f, 3);
+  Squares around([&](Squares::Square s) { return std::make_shared<const GroundPiece>(ground.piece(s.first, s.second)); }, SolidGround::kWide, 3);
   Vec3 at{4, 0, 4};
+  std::vector<Squares::Centre> who{{at, 12.0f, at}};
   CHECK_FALSE(around.ready(at, 4));
-  around.wait(at, 12);
   std::set<Squares::Square> here;
-  const auto take = [&](const Squares::Change &change) {
+  const auto go = [&] {
+    around.wait(who);
+    const auto change = around.follow(who);
     for (const auto &square : change.gone) {
       CHECK(here.erase(square) == 1);
     }
@@ -167,28 +169,34 @@ TEST_CASE("around: whoever walks always has what is near, and what is left behin
       CHECK(piece->i == square.first);
     }
   };
-  take(around.follow(at, at));
+  go();
   CHECK(around.ready(at, 12));
   CHECK(here.size() >= 9);
   for (int step = 0; step < 60; ++step) { // to and fro
     at.x += step < 40 ? 1.0f : -1.0f;
-    around.wait(at, 3);
-    take(around.follow(at, at + Vec3{2, 0, 0}));
-    CHECK(around.ready(at, 3));
+    who[0] = {at, 12.0f, at};
+    go();
+    CHECK(around.ready(at, 12));
     CHECK(here.size() < 60);
   }
-  // A jump: nothing of before is left.
-  at = {-90, 0, -90};
-  around.wait(at, 12);
-  take(around.follow(at, at));
+  // Two of them, far apart: both have theirs, and nothing between.
+  who.push_back({{-90, 0, -90}, 5.0f, {-90, 0, -90}});
+  go();
   CHECK(around.ready(at, 12));
+  CHECK(around.ready({-90, 0, -90}, 5));
+  CHECK_FALSE(around.ready({-40, 0, -40}, 0));
+  // The first is gone: nothing of it is left.
+  who.erase(who.begin());
+  go();
   for (const auto &[i, j] : here) {
-    CHECK(std::hypot(static_cast<float>(i) * 8 + 4 - at.x, static_cast<float>(j) * 8 + 4 - at.z) < 30.0f);
+    CHECK(std::hypot(static_cast<float>(i) * 8 + 4 + 90, static_cast<float>(j) * 8 + 4 + 90) < 25.0f);
   }
 }
 
 TEST_CASE("around: what goes wrong in a thread is thrown where it is asked for") {
-  Around<int> around([](Around<int>::Square) -> std::shared_ptr<const int> { throw std::runtime_error("no such square"); }, 8.0f, 10.0f);
-  CHECK_THROWS_WITH(around.wait({}, 5), "no such square");
-  CHECK_THROWS_WITH(around.follow({}, {}), "no such square");
+  using Squares = Around<int>;
+  Squares around([](Squares::Square) -> std::shared_ptr<const int> { throw std::runtime_error("no such square"); }, 8.0f);
+  const std::vector<Squares::Centre> who{{{}, 5.0f, {}}};
+  CHECK_THROWS_WITH(around.wait(who), "no such square");
+  CHECK_THROWS_WITH(around.follow(who), "no such square");
 }
