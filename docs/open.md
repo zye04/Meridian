@@ -5,6 +5,10 @@ which is the next piece of work. Remove a line in the commit that mends it.
 
 ## In the picture
 
+- **The distance is bland** (the owner, 24 December, on the view 1500 1190 -600 at 14:00: "absolutely bland and worse"). Distant land spans 2.7 stops from dark to
+  bright, photographs of the same mountains 4.3 to 6.3; the light itself has only 2.4 there, so it is the land and not the eye, which only stopped hiding it (3.5 with the
+  camera's added contrast). Missing: dark forest; structure on slopes of rubble; shadows of clouds (with scattered clouds hardly one stands over the valley, and none
+  falls on it: chance or fault, not known yet). At 17:00, with the sun from the side, 3.8. `trials/eye/distance.py`.
 - **At dusk land seems too light** beside the sky since the eye (view 1500 1190 -600, 19:36). Dullness itself: waiting for the owner's own monitor.
 - Beyond the 8 km of the map there is no land, only haze.
 - There are no trees. The real slope at spot A is about half green, most of it forest.
