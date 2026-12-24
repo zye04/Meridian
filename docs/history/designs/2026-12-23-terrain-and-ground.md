@@ -562,11 +562,31 @@ The user finds the grass, and perhaps all of the picture, noisier than they like
   denoiser (nothing); its responsivity mask (2 %, and NVIDIA advises against it); ground 1.5 times coarser (nothing); plants painted from half as far on (3 % in the distance).
 - Taller grass must be held against this: twice as large it flickered 43 % more, measured before the mean light.
 
+## Second speed pass (2026-12-24)
+The owner: 64 fps is really bad, it must be 90 to 120. RTX 4080, 1440p, DLSS Quality, 110 degrees, both routes at the game's own speed, ms a frame (walk, run, turn, river):
+
+| | after the calm plants | now (51dc2419) |
+|---|---|---|
+| meadow | 64 fps | 10.2, 10.7, 11.2, 11.7: 92 fps, slowest 1 % 74 |
+| cliff | 71 fps | 10.5, 10.5, 11.3, 11.2: 93 fps, slowest 1 % 77 |
+
+- **The eye's rays are a ray program** (`path_trace.rgen`), gathered by what they have met before it is lit (`reorderThreadNV`). Without the extensions, or with `MERIDIAN_NO_RAY_PROGRAMS` set, the pixel shader `path_trace.frag` does the same work (4.1 against 2.9 ms in one view).
+- **A loop that runs once cost up to half of the tracing**: that over samples a pixel. Several samples are a shader of their own now (`MANY_SAMPLES`). The same with a rare case: land whose tile isn't made yet had its plants worked out one by one, and every pixel paid 0.1 to 0.3 ms for code it
+  hardly ever ran. It takes the mean of its groups now; sudden changes on a run through new land are as many as before.
+- **By the second, not by the frame**: the clouds' light (one round in two seconds; a pass may take up to 256 frames), the light memory's paths (as 30 whole frames a second), new land (`land.budget` is for 60 frames a second). A faster machine no longer does more of the same work.
+- **The wind among plants is a table around the eye** (`land_gusts.comp`), this frame's and the last one's: 0.3 ms in the meadow.
+- **Smaller ones:** the sky's picture by eighths; 5 samples of haze, not 8 (0.21 and 0.17 of 255 from 64 samples, 0.18 and 0.13 before); a kind of plant that hardly shades anything does so by its mean.
+- Checked: stills at three places, flicker and sudden changes in motion, the sky after 40 s against light 8 times a second (0.29 of 255 mean, 3.0 in the worst patch), Vulkan's validation with synchronisation on both tracing paths (only the two known findings inside DLSS).
+
+Tried and dropped: bounces and light memory as ray programs; sorting a second time before the sun's rays (0.7 ms worse); finer or coarser groups (nothing); looking up a plant's share when it is needed and not all at once (0.1 ms worse).
+
+**Where the meadow's 10.9 ms go now:** tracing 3.3, DLSS 2.4, clouds and bounced light 2.3, new land 0.9, traced scene 0.8, the rest 1.2. Turns and the river are still under 90. 120 fps (8.3 ms) needs 2.6 ms more, and DLSS alone is 2.4.
+
 ## Risks
 - The last centimetres: nobody we found has published them path traced at this fineness.
 - Grown land can be right and still dull. Many previews and one pair of eyes are the answer.
 - Stage 3 took its authors some 20 minutes for 256 m at 6 cm on a slower card.
-- 90 fps needs savings elsewhere before the ground adds anything; 120 needs about 4 ms of them.
+- 90 fps is reached on average (2026-12-24), not in every moment; 120 needs about 2.6 ms more. Taller grass and trees will cost some of it again.
 - A stream needs water that looks right, which is a later topic. Until then its bed is dry or
   nearly so.
 - The pinned benchmark flies over the Napf: a new route is needed, and both run once to compare.
