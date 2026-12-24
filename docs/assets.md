@@ -1,12 +1,26 @@
-# How trees get into `assets/`
+# Assets
 
-Nothing here is needed to play. It is what we know about the two ways a tree model becomes one the engine reads (glTF with KTX2
-textures): from Unreal's Megascans packs (`tools/unreal/`), and from USD files (`tools/usd2gltf/`). Which trees we use is not
-decided yet; the packs' licences may allow them in Unreal only, to be checked first. Models already cooked this way lie in
-`assets/source/megascans/`.
+`assets/` holds what the game loads and nothing else, and is not in git. Everything unused was deleted on 24 December 2026, the
+old trees and their downloads too; new ones are chosen one by one and must earn their place.
 
-`assets/` is not in git. Stones, plants and scans of the valley: where each came from, and its licence, stands in its file in
-`content/kinds/` and `content/places/`.
+| Folder | What |
+|---|---|
+| `terrain/` | the valley's heights |
+| `rock/` | scanned surfaces: cliff, scree, soil, sand, moss |
+| `stones/` | stones of the cliff's rock, and river stones |
+| `bilberry_*`, `dead_shrubs_*`, `tundra_grass_*`, `wild_grass_*` | plants. `*_nonUE.gltf` is the whole scan, the others are cut from it |
+| `clouds/` | links to the grown clouds in `~/.cache/meridian-clouds` (`tools/clouds/README.md`) |
+| `cooked/` | what the game made from all this to start faster; may be deleted, it is made again |
+| `scale-test/` | a figure of 1.80 m, to judge sizes: `--lone-tree scale-test/person.gltf X Z` |
+
+Where each came from, and its licence, stands in its file in `content/kinds/` and `content/places/`. An asset that no file there
+names doesn't belong here.
+
+# How trees get in
+
+There are none at the moment. This is what we know about the two ways a tree model becomes one the engine reads (glTF with KTX2
+textures): from Unreal's Megascans packs (`tools/unreal/`), and from USD files (`tools/usd2gltf/`). The packs' licences may allow
+them in Unreal only: check first.
 
 ```bash
 tools/usd2gltf/setup.sh && tools/usd2gltf/.venv/bin/python -I tools/usd2gltf/usd2gltf.py in.usd out.gltf
@@ -21,20 +35,9 @@ python3 -I tools/usd2gltf/texture_tree.py _usd/<tree>.gltf _textured/<tree>_tex.
 ./build/tools/cook/meridian-cook --tree _textured/<tree>_tex.gltf <tree>_tex --triangles 4000000
 ```
 
-(paths under `assets/source/megascans/`). The fetch script does this for
-the beech when `unidentified_tree_leaves_pecjv2_4k.zip` and
-`beech_bark_thspcaes_4k_ue_high.zip` are in the downloads directory; the
-game loads `<tree>_tex` instead of `<tree>` whenever that directory
-exists. Each leaf piece is fitted onto one leaf of the atlas (petiole
+(paths under `assets/source/megascans/`). Each leaf piece is fitted onto one leaf of the atlas (petiole
 down, `--atlas-leaves` picks atlas leaves, 0 = largest), UVs welded per
-position; the wood gets the bark's B/N/ORM. Atlases on hand (Megascans
-`*_4k.zip`): `unidentified_tree_leaves_pecjv2` (ovate, beech/hornbeam),
-`assorted_leaves_ojioj2` (0, 1: palmate maple), `oak_leaves_qgkpd2`
-(small serrated), `oak_leaves_rgijqka2` (lobed oak sprigs, drying),
-`oak_leaves_sedlecvh2` (spotted, dead), `assorted_leaves_ojiok2`; barks
-`beech_bark_thspcaes` (olive-grey), `wmohcgfn` (smooth, light),
-`vmhkcdsg` (fissured). Maple and oak are not textured: see decisions.md
-"Textured beech from Megascans scans".
+position; the wood gets the bark's B/N/ORM. Leaf atlases and barks are Megascans downloads (`*_4k.zip`).
 
 ## Textured Megaplants trees from Unreal
 
@@ -76,11 +79,7 @@ Cook (the glTF is meters, Y up; one mesh or an unflattened assembly):
 ```
 
 `--bark-texture` is only needed when the wood material has no texture of
-its own. Then view it with `--trees` (and `--scatter N`, after adding the
-name to the Megaplants list in `scatterModels`, world.cpp), or, without
-touching the game, through a copy of `assets/` in which
-`source/megascans/<an existing tree>` links to the new cook (the game
-reads the assets directory at compile time: `MERIDIAN_ASSET_DIR`).
+its own.
 
 If glTF export fails, `usd2gltf.py` also reads a USD export with
 textures (UsdPreviewSurface inputs connected to UsdUVTexture files); FBX
@@ -108,8 +107,7 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    ```
 
    `<species>` is the lower-case pack name (`blackalder`,
-   `europeanbeech`, `europeanhornbeam`): the game looks for
-   `assets/source/megascans/<species>/SM_<Pack>_<Kind>_NN/`. Output in
+   `europeanbeech`, `europeanhornbeam`). Output in
    `~/Downloads/unreal-export/<species>/`: one glTF per mesh (geometry,
    meters, Y up; material baking does nothing headless, so it is off),
    `textures/*.png` (the Summer set of the pack's own textures: the PNG
@@ -118,18 +116,8 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    Impostor slot are skipped), `manifest.json` (slots per mesh with their
    textures), `inventory.json` (material parameters, texture settings
    including Unreal's colour adjustments).
-2. Staging layout: since 2026-12-03 `cook_ready.py` packs bark as a glTF
-   ORM (occlusion from the Mask's G, roughness from its R, plus an
-   occlusionTexture); before, bark took the Mask as is (G, the AO, read as
-   roughness). It skips a `*_orm.png` that exists, so the layout of a
-   staging directory is the one it was first written with. The staging in
-   `_unreal/<species>` (2026-11-21) is the OLD layout, and every palette
-   cooked from it (the originals, light1, chlorophyll1, light1-bark1,
-   light1-energy1) keeps it; only `_unreal/<species>.orm1` (bark at 4096,
-   2026-12-03) is the new one. To move a palette to the new layout, cook
-   it from a new staging directory; never restage `_unreal/<species>` in
-   place (that would change light1's bytes on its next recook). A fresh staging directory, or one
-   with its `textures/*_orm.png` deleted, is written in the new layout.
+2. `cook_ready.py` packs bark as a glTF ORM (occlusion from the Mask's G, roughness from its R). It skips a `*_orm.png` that
+   exists: delete those to have them written again.
 3. Cook-ready glTFs, then the tree cook (texture encodings are cached in
    `assets/source/megascans/<species>/.ktx2-cache`, so a pack's variants
    share them; the first tree takes ~90 s, the rest ~20 s):
@@ -144,14 +132,13 @@ these; `PivotPainter/*_PP` are the same meshes with wind pivots),
    the leaf cards' alpha into opaque leaf geometry (`Traced leaf
    material` lines; decisions.md "Tree leaves as opaque geometry"); the
    decoration cards transmit nothing and stay alpha-tested cards (glTF
-   MASK at the source cutoff; decisions.md "Trace only cards that
-   transmit"). Kept variants and budgets (`--triangles`), 30 trees, 28.7M
+   MASK at the source cutoff). Kept variants and budgets (`--triangles`), 30 trees, 28.7M
    triangles: Forest 1.2M (beech 1.5M), Field 1.2M (beech Field_01 4M,
    alder Field_02 2M), Sapling 0.3M; alder Forest 01 03 04 06 08, Field
    01 02 04, Sapling 02 05 06; beech Forest 01 03 05 06 08, Field 01,
    Sapling 01 02 04; hornbeam Forest 01 02 05 08 10, Field 01 03, Sapling
    01 03 05.
-3. Look at one: `./play.sh --lone-tree source/megascans/<species>/SM_<Pack>_Forest_01/SM_<Pack>_Forest_01.gltf X Z`.
+4. Look at one: `./play.sh --lone-tree source/megascans/<species>/SM_<Pack>_Forest_01/SM_<Pack>_Forest_01.gltf X Z`.
 
 What the export holds (verified on Black Alder and European Beech):
 

@@ -822,9 +822,7 @@ largest 5-frame step 5.6 (main 8.4): no pumping.
   angles. Both fail on the old constant.
 - Source: Shultis, J. K. and Myneni, R. B. (1988), "Radiative transfer in vegetation
   canopies with anisotropic scattering", JQSRT 39(2), 115-129. Found by an outside code read
-  (2026-11-28) and verified by Monte Carlo
-  (`.superpowers/fable-review/reviewers/bug-candidates-verify-2026-11-28.md` in the main
-  checkout).
+  (2026-11-28) and verified by Monte Carlo.
 
 ## Haze profile against the aerial reference (2026-11-28)
 
@@ -996,8 +994,7 @@ path; the frame gates are unchanged.
   panels too.
 - Measured (RTX 4080, the user's start view with `--look clearings`,
   2560x1440, 1 pass): `eval=7.68 ms`, `flow_gpu=1.51 ms`; before against
-  after 9.34/255 mean. Frames in the main checkout,
-  `.superpowers/fable-review/reports/dlssnr-2026-12-02/`.
+  after 9.34/255 mean.
 - The game's `N` panel (`game/src/nr_panel.cpp`, `--overlay nr`) changes
   the helper's settings at runtime through its `dlssnr-shmctl` tool: the
   in-game equivalent of OptiScaler's menu. Game side only; the engine
@@ -1080,4 +1077,7 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   pixel. 190 MiB less memory before the land. Mesh shaders, fragment interlock and min-reduction sampling are no longer asked of
   the graphics card.
 - **Gone with it, to be made anew when trees come:** plants that bend branch by branch (3 ms for 19 trees).
+- **Assets** (owner, the same day: "delete all teh assets and keep only the currently used ones we will get new ones"): 91 GB of
+  files down to 1.4. What is used was not guessed: every file the game and the editor opened was recorded over all six weathers,
+  day and night; without the rest the scene is the same to the bit. Not in git, so they can't be brought back.
 - **Size:** 44,100 lines less in code and tests, some 20,000 in documents. All of it: tag `before-cleanup-2026-12-24`.
