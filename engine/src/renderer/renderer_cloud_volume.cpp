@@ -278,7 +278,7 @@ void Renderer::Impl::placeClouds(uint32_t which, double seconds, bool wait) {
   series.drawable = here;
 }
 
-void Renderer::Impl::placeGrownClouds(const Weather &weather, Vec3 camera) {
+void Renderer::Impl::placeGrownClouds(const Weather &weather, Vec3 camera, Vec3 sunDirection) {
   if (grownFamilies.empty()) {
     return;
   }
@@ -286,6 +286,15 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather, Vec3 camera) {
   cloudSeconds = weather.time();
   const Vec3 aloft = windVelocityAt(weather.current().wind, kCloudWindAltitude);
   const float speed = std::max(length(aloft), 1e-6f);
+  // Mountains in the sun draw heaped clouds over them, the more the higher they stand out.
+  float peaks = 0.0f, landReach = 0.0f;
+  if (theLand != nullptr) {
+    const Heightfield &land = heights();
+    const float relief = 65535.0f * land.heightScale, day = std::clamp((sunDirection.y - 0.05f) / 0.35f, 0.0f, 1.0f);
+    peaks = cloudSettings.peaks * std::clamp((relief - 200.0f) / 600.0f, 0.0f, 1.0f) * day * std::clamp(weather.current().type, 0.0f, 1.0f);
+    landReach = 0.5f * land.spacing * static_cast<float>(std::max(land.width, land.height));
+  }
+  const auto drawn = [&](Vec3 at) { return peaks * std::clamp(2.0f - std::max(std::abs(at.x), std::abs(at.z)) / std::max(landReach, 1.0f), 0.0f, 1.0f); };
   std::array<bool, kMaxCloudSkies> asked{};
   std::array<float, kMaxCloudSkies> shades{};
   float open = 1.0f;
@@ -308,7 +317,7 @@ void Renderer::Impl::placeGrownClouds(const Weather &weather, Vec3 camera) {
           return family.everywhere ? 1.0f : weather.stateAt(at).cover[static_cast<size_t>(family.height)];
         },
         {cloudSettings.spread, cloudSettings.spreadSize, cloudSettings.kinds, cloudSettings.change},
-        weather.time(), ready);
+        weather.time(), ready, family.height == CloudHeight::Low ? CloudCover::Drawn(drawn) : CloudCover::Drawn{});
     const uint32_t shown = family.cover.shown();
     for (uint32_t i = 0; i < family.count; ++i) {
       const uint32_t sky = family.first + i;

@@ -2,6 +2,7 @@
 
 #include <meridian/sky/cloud_cover.h>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <filesystem>
@@ -55,6 +56,26 @@ TEST_CASE("cloud cover: as much lies over the land as the weather asks for") {
       CHECK(meanCover(settled(asked, spread)) == doctest::Approx(asked).epsilon(0.12));
     }
   }
+}
+
+TEST_CASE("cloud cover: over land that draws them clouds never leave a gap") {
+  CloudSpread spread;
+  float least = 1.0f, leastByChance = 1.0f;
+  for (uint32_t seed = 1; seed <= 12; ++seed) {
+    CAPTURE(seed);
+    CloudCover cover(seed, kBlock, kCovers, 0);
+    const auto over = [](Vec3 at) { return std::hypot(at.x, at.z) < 12000.0f ? 1.0f : 0.0f; };
+    cover.update({}, [](Vec3) { return 0.35f; }, spread, 0.0, 0, over);
+    const std::vector<float> values(kCovers.begin(), kCovers.end());
+    const float here = cover.mean({}, values, 6000.0f);
+    CHECK(here > 0.25f);
+    CloudCover chance(seed, kBlock, kCovers, 0);
+    chance.update({}, [](Vec3) { return 0.35f; }, spread, 0.0, 0);
+    least = std::min(least, here);
+    leastByChance = std::min(leastByChance, chance.mean({}, values, 6000.0f));
+  }
+  CHECK(leastByChance < 0.15f); // the gap there may be otherwise
+  CHECK(least > 2.0f * leastByChance);
 }
 
 TEST_CASE("cloud cover: a few kinds of sky still make up the cover asked for") {

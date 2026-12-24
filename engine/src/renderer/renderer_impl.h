@@ -561,7 +561,7 @@ struct Renderer::Impl {
   static void readCloudMoment(const GrownSeries &series, CloudMoment &moment, int index);
   CloudMoment &cloudMoment(GrownSeries &series, int index, int now);
   // Which skies lie where, and between which of their moments; loads and drops them.
-  void placeGrownClouds(const Weather &weather, Vec3 camera);
+  void placeGrownClouds(const Weather &weather, Vec3 camera, Vec3 sunDirection);
   void placeClouds(uint32_t sky, double seconds, bool wait);
   void placeCloudShade(Vec3 sun, Vec3 camera);
   void drawCloudShade(VkCommandBuffer cmd, const FrameData &frame, Vec3 sun);

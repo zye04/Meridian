@@ -71,12 +71,15 @@ public:
   };
   // The cover (0-1) the weather asks for at a world position.
   using Wanted = std::function<float(Vec3)>;
+  // How strongly the land there draws clouds over it (0-1), as high ground in the sun does: by
+  // day the first and the most stand over the peaks, and it is never a clear stretch that lies there.
+  using Drawn = std::function<float(Vec3)>;
 
   // Moves on to `seconds`. The first call after a restart settles everything;
   // later ones look at a part of the corners each, and only skies in `ready`
   // (bits) take a tile over.
   void update(const Place &place, const Wanted &wanted, const CloudSpread &spread, double seconds,
-              uint32_t ready);
+              uint32_t ready, const Drawn &drawn = {});
 
   // Lays every sky with this point of its block (0-1 along x, z) on a tile's corner,
   // give or take a little, instead of anyhow: clouds nearly as wide as a tile stay
@@ -103,7 +106,7 @@ private:
     float uneven = 0.0f; // standard normal, alike nearby
   };
   void scatter(float size);
-  float amount(const Corner &corner, float cover, float strength) const;
+  float amount(const Corner &corner, float cover, float strength, float drawn) const;
   uint8_t choose(const Corner &corner, float amount, uint32_t among) const;
   void chooseKinds(int most);
   Vec3 position(const Place &place, uint32_t index) const;

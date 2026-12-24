@@ -89,12 +89,13 @@ void CloudCover::scatter(float size) {
 
 // None stays none and full stays full; between, the mean over the plane stays
 // about `cover` (a normal logit's mean, MacKay 1992).
-float CloudCover::amount(const Corner &corner, float cover, float strength) const {
+float CloudCover::amount(const Corner &corner, float cover, float strength, float drawn) const {
   if (cover <= 0.0f || cover >= 1.0f) {
     return std::clamp(cover, 0.0f, 1.0f);
   }
   const float middle = logit(cover) * std::sqrt(1.0f + std::numbers::pi_v<float> * strength * strength / 8.0f);
-  return 1.0f / (1.0f + std::exp(-middle - strength * corner.uneven));
+  constexpr float kOverPeaks = 0.6f; // of the unevenness: a thick stretch, not the thickest
+  return 1.0f / (1.0f + std::exp(-middle - std::lerp(strength * corner.uneven, kOverPeaks, std::clamp(drawn, 0.0f, 1.0f))));
 }
 
 // Between two skies' covers, each takes its share of the tiles. `among`: bits.
@@ -233,7 +234,8 @@ void CloudCover::measureClear() {
 }
 
 void CloudCover::update(const Place &place, const Wanted &wanted, const CloudSpread &spread,
-                        double seconds, uint32_t ready) {
+                        double seconds, uint32_t ready, const Drawn &drawn) {
+  const auto pull = [&](Vec3 at) { return drawn ? drawn(at) : 0.0f; };
   if (spread.size != size_) {
     scatter(spread.size);
   }
@@ -247,7 +249,7 @@ void CloudCover::update(const Place &place, const Wanted &wanted, const CloudSpr
     kinds_ = next_ = 0;
     for (uint32_t i = 0; i < kCorners; ++i) {
       const Vec3 at = position(place, i);
-      amounts[i] = amount(corners_[i], wanted(at), spread.strength);
+      amounts[i] = amount(corners_[i], wanted(at), spread.strength, pull(at));
       if (near(at)) {
         asked_.push_back(amounts[i]);
       }
@@ -271,7 +273,7 @@ void CloudCover::update(const Place &place, const Wanted &wanted, const CloudSpr
   for (uint32_t i = kCorners * next_ / kRound; i < until; ++i) {
     Corner &corner = corners_[i];
     const Vec3 at = position(place, i);
-    const float a = amount(corner, wanted(at), spread.strength);
+    const float a = amount(corner, wanted(at), spread.strength, pull(at));
     if (near(at)) {
       asked_.push_back(a);
     }

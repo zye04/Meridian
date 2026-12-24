@@ -215,6 +215,11 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0.0f, 4.0f}},
       &S::cloudSettings, &CloudSettings::spread);
   add(r,
+      {.key = "sky.cloud-peaks",
+       .doc = "How much high land draws heaped clouds over it by day. 0: they lie as it happens.",
+       .range = Range{0.0f, 1.0f}},
+      &S::cloudSettings, &CloudSettings::peaks);
+  add(r,
       {.key = "sky.cloud-spread-size",
        .doc = "How far apart (m) thick and clear stretches of sky are, about.",
        .range = Range{5000.0f, 400000.0f}},

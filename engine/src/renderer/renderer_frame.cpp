@@ -588,7 +588,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     impl_->collectFilm(frameSlot);
   }
   if (impl_->weatherNow) {
-    impl_->placeGrownClouds(*impl_->weatherNow, camera.position);
+    impl_->placeGrownClouds(*impl_->weatherNow, camera.position, lighting.sunDirection);
   }
 
   // Once each slot has been submitted, the fence guarantees its previous

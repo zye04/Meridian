@@ -231,6 +231,8 @@ struct CloudSettings {
   // How the skies the weather asks for lie over the land (CloudSpread).
   float spread = 1.0f;
   float spreadSize = 60000.0f;
+  // How much high land draws heaped clouds over it by day.
+  float peaks = 1.0f;
   int kinds = 3;
   float change = 300.0f;
 
