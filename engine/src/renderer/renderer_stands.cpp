@@ -101,6 +101,133 @@ FarShape meanOf(std::span<const FarShape> shapes) {
 
 } // namespace
 
+// Takes a kind in, with its shapes from `model` and all their levels: false if none of the model's
+// meshes is one of it.
+bool StandTable::add(Renderer::Impl &r, const GroundStand &kind, const Model &model, const std::string &file) {
+  GpuStand to;
+  to.layer = static_cast<uint32_t>(kind.layer);
+  to.every = kind.every;
+  to.often = kind.often;
+  to.low = kind.size[0];
+  to.high = std::max(kind.size[1], kind.size[0] * 1.001f);
+  to.sunk = kind.sunk;
+  to.upright = kind.upright;
+  to.tilt = kind.tilt / 57.29578f;
+  to.clump = kind.clump[0];
+  to.clumped = kind.clump[1];
+  to.firstMesh = static_cast<uint32_t>(meshes.size());
+  to.levels = static_cast<uint32_t>(std::max(kind.levels, 1));
+  to.uneven = kind.uneven;
+  to.sway = kind.sway;
+  to.beside = kind.beside;
+  std::ranges::copy(kind.steepness, to.steepness);
+  std::ranges::copy(kind.debris, to.debris);
+  std::ranges::copy(kind.water, to.water);
+  std::ranges::copy(kind.stream, to.stream);
+  std::ranges::copy(kind.altitude, to.altitude);
+  std::vector<Vec3> finest;
+  std::vector<FarShape> shapes;
+  float extent = 0.0f, texel = 0.0f, blades = 0.0f;
+  for (size_t i = 0; i < model.drawItems.size(); ++i) {
+    if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
+      continue;
+    }
+    const DrawItem &item = model.drawItems[i];
+    GpuMesh &mesh = r.meshes.at(item.mesh.index);
+    if (mesh.blas.handle == VK_NULL_HANDLE) {
+      mesh.blas = r.buildBlas(std::span(&item.mesh.index, 1));
+    }
+    GpuStandMesh &one = meshes.emplace_back();
+    const Mat4 &m = item.transform;
+    for (size_t row = 0; row < 3; ++row) {
+      for (size_t column = 0; column < 4; ++column) {
+        one.rows[row][column] = m.m[column][row];
+      }
+    }
+    // Files lay their shapes out side by side: that is no part of the shape.
+    one.rows[0][3] = one.rows[2][3] = 0.0f;
+    const float middle = one.rows[1][0] * mesh.boundsCenter.x + one.rows[1][1] * mesh.boundsCenter.y + one.rows[1][2] * mesh.boundsCenter.z + one.rows[1][3];
+    const float half = std::abs(one.rows[1][0]) * mesh.halfExtent.x + std::abs(one.rows[1][1]) * mesh.halfExtent.y + std::abs(one.rows[1][2]) * mesh.halfExtent.z;
+    one.low = middle - half;
+    one.high = middle + half;
+    one.structure = mesh.blas.address;
+    const uint32_t mask = mesh.alphaMode == AlphaMode::Blend ? kNonCasterMask : kShadowCasterMask | kWholeMask;
+    if (item.mesh.index >= kStandMeshes) {
+      throw std::runtime_error("too many meshes for what stands on the land");
+    }
+    one.customIndex = (kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index) | mask << 24;
+    // How far it strays from the finest one of its shape, both as they stand.
+    const auto standing = [&](const MeshData &data) { return asItStands(data, item.transform); };
+    const MeshData &data = model.meshes.at(item.mesh.index - model.firstMesh);
+    if (mesh.micromap != VK_NULL_HANDLE) {
+      one.leaf = opacityCell(mesh.micromapUsage.subdivisionLevel, standing(data), data.indices);
+    }
+    if (to.meshCount % to.levels == 0) {
+      finest = standing(data);
+      if (kind.uneven > 0.0f || kind.sway > 0.0f) {
+        blades += leafWidth(data, finest, model.looks.at(item.mesh.index - model.firstMesh));
+      }
+      Vec3 least = finest.empty() ? Vec3{} : finest[0], most = least;
+      for (const Vec3 &v : finest) {
+        least = {std::min(least.x, v.x), std::min(least.y, v.y), std::min(least.z, v.z)};
+        most = {std::max(most.x, v.x), std::max(most.y, v.y), std::max(most.z, v.z)};
+      }
+      // From afar: what stands over the ground.
+      std::vector<Vec3> over = finest;
+      for (Vec3 &v : over) {
+        v.y -= least.y + kind.sunk * (most.y - least.y);
+      }
+      if (const std::optional<TextureId> &picture = r.materials.at(mesh.materialIndex).baseColorTexture) {
+        texel = std::max(texel, texelOf(data, finest, r.textureWidths.at(picture->index)));
+      }
+      shapes.push_back(farShape(data, over, model.looks.at(item.mesh.index - model.firstMesh)));
+      fars.push_back(packed(shapes.back()));
+      extent += std::max({most.x - least.x, (most.y - least.y) * (1.0f - kind.sunk), most.z - least.z});
+    } else {
+      one.stray = std::max(strayFrom(finest, standing(data), data.indices), meshes[meshes.size() - 2].stray); // never less than the one before
+    }
+    one.far = static_cast<uint32_t>(fars.size() - 1) * (sizeof(GpuFarShape) / 4);
+    ++to.meshCount;
+  }
+  if (to.meshCount % to.levels != 0) {
+    throw std::runtime_error(file + ": its shapes don't all have " + std::to_string(to.levels) + " levels");
+  }
+  if (to.meshCount == 0) {
+    return false;
+  }
+  to.extent = extent / static_cast<float>(to.meshCount / to.levels);
+  to.blade = blades / static_cast<float>(to.meshCount / to.levels);
+  extents.push_back(to.extent);
+  const FarShape mean = meanOf(shapes);
+  to.far = static_cast<uint32_t>(fars.size()) * (sizeof(GpuFarShape) / 4);
+  fars.push_back(packed(mean));
+  to.wide = mean.radius;
+  for (int i = 0; i < 64; ++i) { // standIn() in stand_place.glsl: most are small
+    const float size = to.low * std::pow(to.high / to.low, std::pow((static_cast<float>(i) + 0.5f) / 64.0f, 2.2f));
+    to.squares += (size * size - to.squares) / static_cast<float>(i + 1);
+  }
+  const auto look = [&](const FarShape &s, float *look_) { // its colour from afar, where it is painted as a whole
+    for (size_t c = 0; c < 3; ++c) {
+      float sum = 0.0f;
+      for (const auto &layer : s.colour) {
+        sum += layer[c] / static_cast<float>(s.colour.size());
+      }
+      look_[c] = sum * kind.tint[c];
+    }
+  };
+  look(mean, to.look);
+  for (uint32_t i = 0; i < to.meshCount; ++i) {
+    look(shapes[i / to.levels], meshes[to.firstMesh + i].look);
+  }
+  std::printf("  %s: %.2f m wide, %.2f m tall, covers %.3f m2 from above, %.3f from beside, leaves %.2f upward, %.2f of the light through, colour %.3f %.3f %.3f\n", kind.models.c_str(), 2.0f * mean.radius,
+              mean.tall, mean.above, mean.beside, mean.upward, mean.through, to.look[0], to.look[1], to.look[2]);
+  stands.push_back(to);
+  tints.push_back({kind.tint[0], kind.tint[1], kind.tint[2], kind.vary});
+  constexpr float kSharp = 4.0f; // texels: made, filtered and scaled, a picture is soft below that
+  tints.push_back({kind.ofRock ? kSharp * texel : 0.0f, kind.uneven, kind.sunk, kind.sway});
+  return true;
+}
+
 void Renderer::makeStands(const Land &land) {
   const MemoryOwner owner("stands");
   Impl &r = *impl_;
@@ -109,10 +236,7 @@ void Renderer::makeStands(const Land &land) {
     return;
   }
   auto made = std::make_shared<LandStands>(r);
-  std::vector<GpuStand> stands;
-  std::vector<GpuStandMesh> meshes;
-  std::vector<std::array<float, 4>> tints;
-  std::vector<GpuFarShape> fars(1); // 0: none
+  StandTable table;
   std::map<std::string, Model> models;
   for (const GroundStand &kind : kinds) {
     const std::filesystem::path file = land.assets() / kind.models;
@@ -123,136 +247,18 @@ void Renderer::makeStands(const Land &land) {
     if (!models.contains(kind.models)) {
       models.emplace(kind.models, loadGltf(*this, file, true));
     }
-    const Model &model = models.at(kind.models);
-    GpuStand to;
-    to.layer = static_cast<uint32_t>(kind.layer);
-    to.every = kind.every;
-    to.often = kind.often;
-    to.low = kind.size[0];
-    to.high = std::max(kind.size[1], kind.size[0] * 1.001f);
-    to.sunk = kind.sunk;
-    to.upright = kind.upright;
-    to.tilt = kind.tilt / 57.29578f;
-    to.clump = kind.clump[0];
-    to.clumped = kind.clump[1];
-    to.firstMesh = static_cast<uint32_t>(meshes.size());
-    to.levels = static_cast<uint32_t>(std::max(kind.levels, 1));
-    to.uneven = kind.uneven;
-    to.sway = kind.sway;
-    to.beside = kind.beside;
+    if (!table.add(r, kind, models.at(kind.models), file.string())) {
+      continue;
+    }
     if (const auto of = std::ranges::find(made->kinds, kind.by, &GroundStand::name); !kind.by.empty()) {
       if (of == made->kinds.end()) {
         throw std::runtime_error(land.place().name + ": " + kind.name + " stands by " + kind.by + ", which has to come before it");
       }
-      to.stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
+      table.stands.back().stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
     }
-    std::ranges::copy(kind.steepness, to.steepness);
-    std::ranges::copy(kind.debris, to.debris);
-    std::ranges::copy(kind.water, to.water);
-    std::ranges::copy(kind.stream, to.stream);
-    std::ranges::copy(kind.altitude, to.altitude);
-    std::vector<Vec3> finest;
-    std::vector<FarShape> shapes;
-    float extent = 0.0f, texel = 0.0f, blades = 0.0f;
-    for (size_t i = 0; i < model.drawItems.size(); ++i) {
-      if (!kind.only.empty() && std::ranges::find(kind.only, static_cast<int>(i)) == kind.only.end()) {
-        continue;
-      }
-      const DrawItem &item = model.drawItems[i];
-      GpuMesh &mesh = r.meshes.at(item.mesh.index);
-      if (mesh.blas.handle == VK_NULL_HANDLE) {
-        mesh.blas = r.buildBlas(std::span(&item.mesh.index, 1));
-      }
-      GpuStandMesh &one = meshes.emplace_back();
-      const Mat4 &m = item.transform;
-      for (size_t row = 0; row < 3; ++row) {
-        for (size_t column = 0; column < 4; ++column) {
-          one.rows[row][column] = m.m[column][row];
-        }
-      }
-      // Files lay their shapes out side by side: that is no part of the shape.
-      one.rows[0][3] = one.rows[2][3] = 0.0f;
-      const float middle = one.rows[1][0] * mesh.boundsCenter.x + one.rows[1][1] * mesh.boundsCenter.y + one.rows[1][2] * mesh.boundsCenter.z + one.rows[1][3];
-      const float half = std::abs(one.rows[1][0]) * mesh.halfExtent.x + std::abs(one.rows[1][1]) * mesh.halfExtent.y + std::abs(one.rows[1][2]) * mesh.halfExtent.z;
-      one.low = middle - half;
-      one.high = middle + half;
-      one.structure = mesh.blas.address;
-      const uint32_t mask = mesh.alphaMode == AlphaMode::Blend ? kNonCasterMask : kShadowCasterMask | kWholeMask;
-      if (item.mesh.index >= kStandMeshes) {
-        throw std::runtime_error("too many meshes for what stands on the land");
-      }
-      one.customIndex = (kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index) | mask << 24;
-      // How far it strays from the finest one of its shape, both as they stand.
-      const auto standing = [&](const MeshData &data) { return asItStands(data, item.transform); };
-      const MeshData &data = model.meshes.at(item.mesh.index - model.firstMesh);
-      if (mesh.micromap != VK_NULL_HANDLE) {
-        one.leaf = opacityCell(mesh.micromapUsage.subdivisionLevel, standing(data), data.indices);
-      }
-      if (to.meshCount % to.levels == 0) {
-        finest = standing(data);
-        if (kind.uneven > 0.0f || kind.sway > 0.0f) {
-          blades += leafWidth(data, finest, model.looks.at(item.mesh.index - model.firstMesh));
-        }
-        Vec3 least = finest.empty() ? Vec3{} : finest[0], most = least;
-        for (const Vec3 &v : finest) {
-          least = {std::min(least.x, v.x), std::min(least.y, v.y), std::min(least.z, v.z)};
-          most = {std::max(most.x, v.x), std::max(most.y, v.y), std::max(most.z, v.z)};
-        }
-        // From afar: what stands over the ground.
-        std::vector<Vec3> over = finest;
-        for (Vec3 &v : over) {
-          v.y -= least.y + kind.sunk * (most.y - least.y);
-        }
-        if (const std::optional<TextureId> &picture = r.materials.at(mesh.materialIndex).baseColorTexture) {
-          texel = std::max(texel, texelOf(data, finest, r.textureWidths.at(picture->index)));
-        }
-        shapes.push_back(farShape(data, over, model.looks.at(item.mesh.index - model.firstMesh)));
-        fars.push_back(packed(shapes.back()));
-        extent += std::max({most.x - least.x, (most.y - least.y) * (1.0f - kind.sunk), most.z - least.z});
-      } else {
-        one.stray = std::max(strayFrom(finest, standing(data), data.indices), meshes[meshes.size() - 2].stray); // never less than the one before
-      }
-      one.far = static_cast<uint32_t>(fars.size() - 1) * (sizeof(GpuFarShape) / 4);
-      ++to.meshCount;
-    }
-    if (to.meshCount % to.levels != 0) {
-      throw std::runtime_error(file.string() + ": its shapes don't all have " + std::to_string(to.levels) + " levels");
-    }
-    if (to.meshCount > 0) {
-      to.extent = extent / static_cast<float>(to.meshCount / to.levels);
-      to.blade = blades / static_cast<float>(to.meshCount / to.levels);
-      made->extents.push_back(to.extent);
-      const FarShape mean = meanOf(shapes);
-      to.far = static_cast<uint32_t>(fars.size()) * (sizeof(GpuFarShape) / 4);
-      fars.push_back(packed(mean));
-      to.wide = mean.radius;
-      for (int i = 0; i < 64; ++i) { // standIn() in stand_place.glsl: most are small
-        const float size = to.low * std::pow(to.high / to.low, std::pow((static_cast<float>(i) + 0.5f) / 64.0f, 2.2f));
-        to.squares += (size * size - to.squares) / static_cast<float>(i + 1);
-      }
-      const auto look = [&](const FarShape &s, float *look_) { // its colour from afar, where it is painted as a whole
-        for (size_t c = 0; c < 3; ++c) {
-          float sum = 0.0f;
-          for (const auto &layer : s.colour) {
-            sum += layer[c] / static_cast<float>(s.colour.size());
-          }
-          look_[c] = sum * kind.tint[c];
-        }
-      };
-      look(mean, to.look);
-      for (uint32_t i = 0; i < to.meshCount; ++i) {
-        look(shapes[i / to.levels], meshes[to.firstMesh + i].look);
-      }
-      std::printf("  %s: %.2f m wide, %.2f m tall, covers %.3f m2 from above, %.3f from beside, leaves %.2f upward, %.2f of the light through, colour %.3f %.3f %.3f\n", kind.models.c_str(), 2.0f * mean.radius,
-                  mean.tall, mean.above, mean.beside, mean.upward, mean.through, to.look[0], to.look[1], to.look[2]);
-      stands.push_back(to);
-      tints.push_back({kind.tint[0], kind.tint[1], kind.tint[2], kind.vary});
-      constexpr float kSharp = 4.0f; // texels: made, filtered and scaled, a picture is soft below that
-      tints.push_back({kind.ofRock ? kSharp * texel : 0.0f, kind.uneven, kind.sunk, kind.sway});
-      made->kinds.push_back(kind);
-    }
+    made->kinds.push_back(kind);
   }
-  if (stands.empty()) {
+  if (table.stands.empty()) {
     return;
   }
   constexpr VkBufferUsageFlags kStorage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
@@ -263,10 +269,10 @@ void Renderer::makeStands(const Land &land) {
     check(vmaFlushAllocation(r.allocator, buffer.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
     return buffer;
   };
-  made->stands = give(stands);
-  made->meshes = give(meshes);
-  made->tints = give(tints);
-  made->fars = give(fars);
+  made->stands = give(table.stands);
+  made->meshes = give(table.meshes);
+  made->tints = give(table.tints);
+  made->fars = give(table.fars);
   made->gusts = r.createBuffer(kGustBytes, kStorage | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
   r.submitNow([&](VkCommandBuffer cmd) { vkCmdFillBuffer(cmd, made->gusts.buffer, 0, VK_WHOLE_SIZE, 0); });
   made->counter = r.createBuffer(sizeof(GpuStandView), kStorage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
@@ -292,8 +298,9 @@ void Renderer::makeStands(const Land &land) {
     size = (memory.memoryHeaps[heap].flags & VK_MEMORY_HEAP_DEVICE_LOCAL_BIT) != 0 ? std::max(size, memory.memoryHeaps[heap].size) : size;
   }
   made->most = size >= VkDeviceSize{11} << 30 ? 1u << 19 : size >= VkDeviceSize{5} << 30 ? 1u << 18 : 1u << 17;
-  made->table = std::move(stands);
-  made->shapes = std::move(meshes);
+  made->table = std::move(table.stands);
+  made->shapes = std::move(table.meshes);
+  made->extents = std::move(table.extents);
   made->makeLooseFrames();
   std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", made->table.size(), made->shapes.size());
   r.stands = std::move(made);

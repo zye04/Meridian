@@ -5,11 +5,25 @@
 
 #include "renderer_impl.h"
 
+#include <meridian/geometry/model.h>
+
 #include <array>
+#include <string>
 #include <utility>
 #include <vector>
 
 namespace meridian {
+
+// All kinds of things that stand on the land, as the GPU reads them: the rule's (GroundStand) first,
+// then those that records say (LandTrees). A kind's place here is its number in the traced scene.
+struct StandTable {
+  std::vector<GpuStand> stands;
+  std::vector<GpuStandMesh> meshes;
+  std::vector<std::array<float, 4>> tints; // two each
+  std::vector<GpuFarShape> fars = std::vector<GpuFarShape>(1); // 0: none
+  std::vector<float> extents; // m at size 1
+  bool add(Renderer::Impl &r, const GroundStand &kind, const Model &model, const std::string &file);
+};
 
 struct LandStands {
   explicit LandStands(Renderer::Impl &renderer) : r(renderer) {}

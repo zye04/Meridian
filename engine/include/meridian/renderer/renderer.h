@@ -487,6 +487,8 @@ private:
   friend class TaaUpscaler;
   friend struct LandStream;
   friend struct SceneRecords;
+  friend struct StandTable;
+  friend struct LandTrees;
   friend struct LandStands; // renderer_land.cpp
   struct Impl;
   std::unique_ptr<Impl> impl_;
