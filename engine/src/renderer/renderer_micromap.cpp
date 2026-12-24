@@ -22,6 +22,7 @@ struct MicromapPush { // must match micromap.comp
 } // namespace
 
 bool Renderer::Impl::attachMicromap(uint32_t meshIndex, VkAccelerationStructureTrianglesOpacityMicromapEXT &link) {
+  const MemoryOwner owner("ray structures of models");
   GpuMesh &mesh = meshes.at(meshIndex);
   const MaterialData &material = materials.at(mesh.materialIndex);
   if (!micromaps || mesh.alphaMode != AlphaMode::Mask || !material.baseColorTexture) {

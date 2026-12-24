@@ -41,6 +41,7 @@ void Renderer::Impl::ensureDiffuseAlbedo() {
 // Created on the first frame with GI on: the probe table and the ground
 // cache start zeroed (valid = 0, never lit), so everything is traced fresh.
 void Renderer::Impl::createGi() {
+  const MemoryOwner owner("raster: bounced light");
   VkDevice dev = device.device;
   constexpr VkDeviceSize kProbes =
       VkDeviceSize{kGiLevels} * kGiColumns * kGiColumns * kGiSlices;

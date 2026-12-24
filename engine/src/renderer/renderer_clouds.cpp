@@ -51,6 +51,7 @@ VkExtent2D cloudTargetExtent(VkExtent2D screen, uint32_t resolution) {
 } // namespace
 
 void Renderer::Impl::createClouds() {
+  const MemoryOwner owner("clouds");
   VkDevice dev = device.device;
   constexpr VkFormat kNoiseFormat = VK_FORMAT_R8G8B8A8_UNORM;
   constexpr VkImageUsageFlags kNoiseUsage =
@@ -397,6 +398,7 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
 // Called with the swapchain (the targets follow the render size) and once the
 // march sets exist; the device is idle either way.
 void Renderer::Impl::createCloudTargets() {
+  const MemoryOwner owner("clouds");
   if (cloudMarchSets[0] == VK_NULL_HANDLE) {
     return;
   }

@@ -765,6 +765,7 @@ bool Renderer::Impl::roomForClouds(const GrownSeries &series) const {
 // A series' images and buffers, about a gigabyte: on a thread of its own while others
 // are drawn, or the frame that asks for them takes as long as twenty.
 void Renderer::Impl::makeCloudSeries(GrownSeries &series) {
+  const MemoryOwner owner("clouds");
   const VkExtent3D wind{std::max(series.head.windAcross, 1u), std::max(series.head.windAcross, 1u),
                         std::max(series.head.windUp, 1u)};
   constexpr VkImageUsageFlags kLoaded = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;

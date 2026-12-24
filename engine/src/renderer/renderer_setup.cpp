@@ -20,6 +20,7 @@
 namespace meridian {
 
 void Renderer::Impl::createSwapchain() {
+  const MemoryOwner owner("pictures");
   int width = 0;
   int height = 0;
   windowSize->framebufferSize(width, height);
@@ -222,6 +223,7 @@ void Renderer::Impl::createSwapchain() {
 }
 
 void Renderer::Impl::createDepthPyramid() {
+  const MemoryOwner owner("raster: culling");
   pyramidValid = false;
   depthPyramidExtent = {std::bit_floor(renderExtent.width),
                         std::bit_floor(renderExtent.height)};
@@ -409,6 +411,7 @@ void Renderer::Impl::destroySwapchain() {
 }
 
 void Renderer::Impl::createFrames() {
+  const MemoryOwner owner("frames and tables");
   VkDevice dev = device.device;
 
   VkCommandPoolCreateInfo poolInfo{};
@@ -497,6 +500,7 @@ void Renderer::Impl::createFrames() {
 
 // Sized for `capacity` instances once, so rebuilds never allocate.
 void Renderer::Impl::createTlas(uint32_t capacity) {
+  const MemoryOwner owner("traced scene");
   destroyAccelerationStructure(tlas);
   destroyBuffer(tlasScratch);
   destroyBuffer(tlasRecords);
@@ -998,6 +1002,7 @@ void Renderer::Impl::computeDfgLut() {
 }
 
 void Renderer::Impl::createScene() {
+  const MemoryOwner owner("frames and tables");
   vertexPool = createBuffer(kMinPoolBytes, kVertexPoolUsage, 0);
   indexPool = createBuffer(kMinPoolBytes, kIndexPoolUsage, 0);
   clusterPool = createBuffer(kMinPoolBytes, kPoolUsage, 0);
@@ -1022,21 +1027,8 @@ void Renderer::Impl::createScene() {
   instanceTable =
       createBuffer(kMaxInstances * sizeof(InstanceData), kTableUsage, 0);
 
-  // Two phases of work items and draw lists (see cullInstances).
   constexpr VkBufferUsageFlags kListUsage =
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
-  chunks = createBuffer(VkDeviceSize{2} * kMaxChunks * 2 * sizeof(uint32_t), kListUsage, 0);
-  nodeQueues = createBuffer(VkDeviceSize{3} * kMaxTraversalNodes * 2 * sizeof(uint32_t),
-                           kListUsage, 0);
-  workItems = createBuffer(VkDeviceSize{2} * kMaxWorkItems * 2 * sizeof(uint32_t),
-                           kListUsage, 0);
-  drawLists = createBuffer(VkDeviceSize{2 * kDrawBuckets} * kMaxDrawnClusters * 2 *
-                               sizeof(uint32_t),
-                           kListUsage, 0);
-  retestClusters = createBuffer(VkDeviceSize{kMaxRetestClusters} * 2 * sizeof(uint32_t),
-                                kListUsage, 0);
-  retestBricks = createBuffer(VkDeviceSize{kMaxBrickRetests} * 4 * sizeof(uint32_t),
-                              kListUsage, 0);
   drawCounters = createBuffer(
       sizeof(DrawCounters),
       VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT |
@@ -1058,6 +1050,33 @@ void Renderer::Impl::createScene() {
   constexpr VkDeviceSize kNodeSize = 2 * sizeof(uint32_t);
   terrainLists = createBuffer(VkDeviceSize{3} * kMaxTerrainNodes * kNodeSize, kListUsage, 0);
   terrain.nodes = terrainLists.address + VkDeviceSize{2} * kMaxTerrainNodes * kNodeSize;
+}
+
+// What only the raster path writes and reads, some 400 MiB and with voxels a gigabyte more: made
+// before its first frame, never for a program that only traces paths.
+void Renderer::Impl::createRasterLists() {
+  const MemoryOwner owner("raster: lists");
+  constexpr VkBufferUsageFlags kListUsage =
+      VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
+  if (hasVoxels && voxelInstanceList.buffer == VK_NULL_HANDLE) {
+    voxelInstanceList = createBuffer(2 * (VkDeviceSize{kMaxVoxelInstances} + kMaxVoxelQuads) * 8, kListUsage, 0);
+  }
+  if (chunks.buffer != VK_NULL_HANDLE) {
+    return;
+  }
+  // Two phases of work items and draw lists (see cullInstances).
+  chunks = createBuffer(VkDeviceSize{2} * kMaxChunks * 2 * sizeof(uint32_t), kListUsage, 0);
+  nodeQueues = createBuffer(VkDeviceSize{3} * kMaxTraversalNodes * 2 * sizeof(uint32_t),
+                           kListUsage, 0);
+  workItems = createBuffer(VkDeviceSize{2} * kMaxWorkItems * 2 * sizeof(uint32_t),
+                           kListUsage, 0);
+  drawLists = createBuffer(VkDeviceSize{2 * kDrawBuckets} * kMaxDrawnClusters * 2 *
+                               sizeof(uint32_t),
+                           kListUsage, 0);
+  retestClusters = createBuffer(VkDeviceSize{kMaxRetestClusters} * 2 * sizeof(uint32_t),
+                                kListUsage, 0);
+  retestBricks = createBuffer(VkDeviceSize{kMaxBrickRetests} * 4 * sizeof(uint32_t),
+                              kListUsage, 0);
 }
 
 // The pipelines that draw into the scene attachments; with debugId, the set

@@ -162,6 +162,12 @@ enum class VoxelLod { Off, On };
 // frame left it (render-sized .pfm): the diffuse albedo (needs
 // enableAlbedoCapture), motion (r, g), specular albedo and normal +
 // roughness (only when the upscaler wants guides), the sun light.
+// What a part of the renderer holds of the GPU's memory.
+struct MemoryShare {
+  std::string owner;
+  double mib = 0;
+};
+
 enum class CaptureSource { Display, DiffuseAlbedo, Motion, SpecularAlbedo, NormalRoughness, SunLight, Depth };
 constexpr size_t kAttachmentCaptures = 6;
 
@@ -802,6 +808,8 @@ public:
   // holds its own request, so one frame can save both.
   void requestCapture(const std::filesystem::path &path,
                       CaptureSource source = CaptureSource::Display);
+  // Whose the GPU's memory is, the largest first. The driver's and DLSS's own isn't in it.
+  std::vector<MemoryShare> memoryShares() const;
   // The next drawn frame's traced scene as text: every record, sorted, and a fingerprint for each
   // kind of thing (renderer_records.cpp). Repeats exactly, unlike a path traced picture, with
   // land.things 0 (else the reach of plants follows the time measured) and land.wait on.

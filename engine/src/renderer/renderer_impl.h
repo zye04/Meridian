@@ -29,6 +29,7 @@
 #include <map>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -373,12 +374,13 @@ struct Renderer::Impl {
   // The voxel clusters' bricks (GpuVoxelBrick), voxels (PackedVoxel) and
   // axis depth words, bump-allocated too; voxelPoolInfo holds their
   // addresses (GpuVoxelPools, SceneData.voxelPools), rewritten when one
-  // grows. voxelInstanceList: the voxel lists, made with the first voxels.
+  // grows. voxelInstanceList: the voxel lists (createRasterLists).
   Buffer voxelBrickPool;
   Buffer voxelPool;
   Buffer voxelAxisPool;
   Buffer voxelPoolInfo;
   Buffer voxelInstanceList;
+  bool hasVoxels = false; // some mesh was uploaded with them
   uint32_t voxelBrickCount = 0;
   uint32_t voxelCount = 0;
   // Culling output, both phases: instance chunks for the instance cull, BVH
@@ -852,6 +854,7 @@ struct Renderer::Impl {
   void createPipelines();
   void createExposureBuffers();
   void createScene();
+  void createRasterLists();
   void createAtmosphere();
   void createGrade();
   void createMaterialSystem();
@@ -1004,6 +1007,22 @@ struct Renderer::Impl {
     VkDeviceSize all = 0;
   };
   MemoryUse memoryUse() const;
+  // Whose the memory is that is taken on this thread while one of these lives; the innermost counts.
+  class MemoryOwner {
+  public:
+    explicit MemoryOwner(const char *name) : before(current) { current = name; }
+    ~MemoryOwner() { current = before; }
+    MemoryOwner(const MemoryOwner &) = delete;
+    MemoryOwner &operator=(const MemoryOwner &) = delete;
+    static thread_local const char *current;
+
+  private:
+    const char *before;
+  };
+  void countMemory(VmaAllocation allocation);   // just taken
+  void uncountMemory(VmaAllocation allocation); // about to be given back
+  std::mutex memoryLock;
+  std::map<std::string, VkDeviceSize> memoryOf; // bytes on the GPU's own heaps, by owner
   // The largest memoryUse while models load (a growing pool's old and new
   // buffers coexist), printed with the TLAS line.
   MemoryUse loadPeak;

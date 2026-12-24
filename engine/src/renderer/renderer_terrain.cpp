@@ -268,6 +268,7 @@ void Renderer::Impl::buildTerrainNormals(const Heightfield &field) {
 }
 
 void Renderer::setTerrain(const Heightfield &field) {
+  const Impl::MemoryOwner owner("heights");
   impl_->giReset = true;
   impl_->terrainShadowValid = false;
   const std::vector<HeightPyramidLevel> levels = buildHeightPyramid(field);

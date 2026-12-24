@@ -378,6 +378,7 @@ bool LandStream::ready() {
 }
 
 void LandStream::makeGpuData() {
+  const Renderer::Impl::MemoryOwner owner("land");
   const auto own = [&](Buffer buffer) {
     owned.push_back(buffer);
     return buffer;

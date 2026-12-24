@@ -110,6 +110,7 @@ FarShape meanOf(std::span<const FarShape> shapes) {
 } // namespace
 
 void Renderer::setStands(const std::filesystem::path &path) {
+  const Impl::MemoryOwner owner("stands");
   Impl &r = *impl_;
   r.stands.reset();
   const std::vector<GroundStand> kinds = loadGroundRecipe(path).stands;

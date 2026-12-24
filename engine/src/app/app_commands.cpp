@@ -166,6 +166,19 @@ void addAppCommands(App &app) {
                 }});
   commands.add({"time", "[SECONDS | freeze | run]", "the game clock (wind, clouds, weather)",
                 [&app](Args args) { return timeCommand(app, args); }});
+  commands.add({"memory", "", "whose the GPU's memory is, in MiB", [&app](Args) {
+                  std::string text;
+                  double sum = 0;
+                  for (const MemoryShare &share : app.renderer.memoryShares()) {
+                    char line[96];
+                    std::snprintf(line, sizeof(line), "%8.0f  %s\n", share.mib, share.owner.c_str());
+                    text += line;
+                    sum += share.mib;
+                  }
+                  char line[48];
+                  std::snprintf(line, sizeof(line), "%8.0f  in all", sum);
+                  return Result{true, text + line};
+                }});
   commands.add({"reload-shaders", "",
                 "compiles and swaps in edited shaders (happens on every save by itself)",
                 [&app](Args) {

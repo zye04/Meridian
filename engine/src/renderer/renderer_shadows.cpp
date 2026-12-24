@@ -68,6 +68,7 @@ void Renderer::setCascadeLadder(bool ladder) {
 // A map for every cascade of the layout that has none yet (the ladder's
 // extra three only once it is turned on: 48 MiB).
 void Renderer::Impl::createShadowMaps() {
+  const MemoryOwner owner("raster: shadows");
   for (uint32_t i = 0; i < cascadeLayout.count; ++i) {
     if (shadowMaps[i].image != VK_NULL_HANDLE) {
       continue;

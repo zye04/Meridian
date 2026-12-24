@@ -31,6 +31,7 @@ Buffer Renderer::Impl::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
         "vmaCreateBufferWithAlignment");
   buffer.mapped = info.pMappedData;
   buffer.size = size;
+  countMemory(buffer.allocation);
   if (flags == 0) {
     // Past the device-local budget VMA silently falls back to system memory,
     // which every later GPU read then pays for over PCIe.
@@ -51,7 +52,48 @@ Buffer Renderer::Impl::createBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
   return buffer;
 }
 
+thread_local const char *Renderer::Impl::MemoryOwner::current = "other";
+
+void Renderer::Impl::countMemory(VmaAllocation allocation) {
+  VmaAllocationInfo info{};
+  vmaGetAllocationInfo(allocator, allocation, &info);
+  VkMemoryPropertyFlags properties = 0;
+  vmaGetMemoryTypeProperties(allocator, info.memoryType, &properties);
+  if ((properties & VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT) != 0) {
+    vmaSetAllocationName(allocator, allocation, MemoryOwner::current);
+    const std::scoped_lock lock(memoryLock);
+    memoryOf[MemoryOwner::current] += info.size;
+  }
+}
+
+void Renderer::Impl::uncountMemory(VmaAllocation allocation) {
+  if (allocation == VK_NULL_HANDLE) {
+    return;
+  }
+  VmaAllocationInfo info{};
+  vmaGetAllocationInfo(allocator, allocation, &info);
+  if (info.pName != nullptr) {
+    const std::scoped_lock lock(memoryLock);
+    memoryOf[info.pName] -= info.size;
+  }
+}
+
+std::vector<MemoryShare> Renderer::memoryShares() const {
+  std::vector<MemoryShare> shares;
+  {
+    const std::scoped_lock lock(impl_->memoryLock);
+    for (const auto &[owner, bytes] : impl_->memoryOf) {
+      if (bytes > 0) {
+        shares.push_back({owner, static_cast<double>(bytes) / (1 << 20)});
+      }
+    }
+  }
+  std::ranges::sort(shares, std::ranges::greater{}, &MemoryShare::mib);
+  return shares;
+}
+
 void Renderer::Impl::destroyBuffer(Buffer &buffer) {
+  uncountMemory(buffer.allocation);
   vmaDestroyBuffer(allocator, buffer.buffer, buffer.allocation);
   buffer = {};
 }
@@ -105,6 +147,7 @@ void Renderer::Impl::trimPools() {
   // memory (2.2 GB of voxel and cluster pools, forest edge 25 -> 42 ms).
   for (Trim &t : trims) {
     const VkDeviceSize bytes = std::max(t.used, kMinPoolBytes);
+    const MemoryOwner owner(&t < trims + 2 ? "models' triangles" : "raster: clusters and voxels");
     if (bytes >= t.pool.size) {
       continue;
     }
@@ -193,6 +236,7 @@ Renderer::Impl::blasGeometry(const GpuMesh &mesh, VkDeviceAddress indices,
 
 AccelerationStructure Renderer::Impl::buildBlas(std::span<const uint32_t> meshIndices,
                                                 VkDeviceSize *builtBytes) {
+  const MemoryOwner owner("ray structures of models");
   std::vector<VkAccelerationStructureGeometryKHR> geometries;
   std::vector<VkAccelerationStructureBuildRangeInfoKHR> ranges;
   std::vector<uint32_t> triangleCounts;
@@ -335,6 +379,7 @@ Image Renderer::Impl::createImage(VkFormat format, VkExtent3D extent,
   check(vmaCreateImage(allocator, &imageInfo, &allocInfo, &image.image,
                        &image.allocation, nullptr),
         "vmaCreateImage");
+  countMemory(image.allocation);
 
   VkImageViewCreateInfo viewInfo{};
   viewInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
@@ -366,6 +411,7 @@ Image Renderer::Impl::createDisplayImage(VkFormat format,
 
 void Renderer::Impl::destroyImage(Image &image) {
   vkDestroyImageView(device.device, image.view, nullptr);
+  uncountMemory(image.allocation);
   vmaDestroyImage(allocator, image.image, image.allocation);
   image = {};
 }
@@ -385,6 +431,7 @@ TextureId Renderer::uploadTexture(uint64_t contentKey,
 }
 
 TextureId Renderer::uploadTexture(const TextureData &texture) {
+  const Impl::MemoryOwner owner("textures");
   if (impl_->textures.size() == kMaxTextures) {
     throw std::runtime_error("texture table is full");
   }
@@ -904,6 +951,7 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
   };
   bool grows = false;
   for (PoolUpload &upload : uploads) {
+    const Impl::MemoryOwner owner(&upload < uploads + 2 ? "models' triangles" : "raster: clusters and voxels");
     upload.grown = impl_->grownPool(upload.pool, upload.offset + upload.bytes, upload.usage);
     grows |= upload.grown.buffer != VK_NULL_HANDLE;
   }
@@ -977,13 +1025,7 @@ MeshId Renderer::uploadMesh(const MeshData &data, MaterialId material) {
     }
     impl_->writeVoxelPoolInfo();
   }
-  if (brickCount > 0 && impl_->voxelInstanceList.buffer == VK_NULL_HANDLE) {
-    impl_->voxelInstanceList =
-        impl_->createBuffer(2 * (VkDeviceSize{kMaxVoxelInstances} + kMaxVoxelQuads) * 8,
-                            VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
-                                VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                            0);
-  }
+  impl_->hasVoxels = impl_->hasVoxels || brickCount > 0;
 
   impl_->meshes.push_back(mesh);
   impl_->meshFarVoxels.push_back({lod.farBricks, lod.farVoxels});

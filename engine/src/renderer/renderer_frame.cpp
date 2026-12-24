@@ -1058,6 +1058,17 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     const Impl::MemoryUse use = impl_->memoryUse();
     std::printf("Loaded: resident %.0f MiB device memory allocated (all heaps %.0f MiB)\n",
                 use.deviceLocal / double(1 << 20), use.all / double(1 << 20));
+    std::string shares;
+    for (const MemoryShare &share : memoryShares()) {
+      char text[96];
+      std::snprintf(text, sizeof(text), "%s%s %.0f", shares.empty() ? "" : ", ", share.owner.c_str(), share.mib);
+      shares += text;
+    }
+    std::printf("Loaded, MiB: %s\n", shares.c_str());
+  }
+
+  if (!impl_->pathTracing) {
+    impl_->createRasterLists();
   }
 
   int width = 0;
