@@ -14,6 +14,7 @@ constexpr float kAttended = 30.0f;     // and where somebody looks on, m
 constexpr float kAhead = 0.6f;         // and as far as it gets in so many seconds
 constexpr float kWakes = 0.35f;        // a blow that would give a stone at rest so many m/s sets it loose
 constexpr float kPassedOn = 0.8f;      // so much of the blow goes on with it
+constexpr float kFastestPush = 6.0f;   // m/s: what one push gives at most
 constexpr float kFriction = 0.7f;      // between a stone and the ground: who is stronger pushes it on
 constexpr size_t kMostWoken = 16;      // a step: a rockfall spreads over some frames instead of stopping one
 constexpr float kMostSeconds = 0.1f;   // of the world's time in a frame; after a long one it is late, not violent
@@ -78,16 +79,18 @@ bool World::push(Point from, Vec3 along, float impulse) {
   if (!hit || (!hit->stone && !hit->name)) {
     return false;
   }
-  const Vec3 blow = normalize(along) * impulse;
+  Entity thing = things_.find(hit->stone);
   if (hit->stone) {
-    const Entity thing = wake(hit->stone);
-    if (!things_.alive(thing)) {
-      return false;
-    }
-    ground_.physics().push(things_.get<InPhysics>(thing).body, blow, hit->at);
-  } else {
-    ground_.physics().push(hit->body, blow, hit->at);
+    thing = wake(hit->stone);
+  } else if (hit->name) {
+    thing = {static_cast<uint32_t>(*hit->name), static_cast<uint32_t>(*hit->name >> 32)};
   }
+  if (!things_.has<InPhysics>(thing)) {
+    return false;
+  }
+  // Nobody shoves a small stone away like a bullet, however strong.
+  const float most = kFastestPush * ground_.physics().mass(things_.get<StoneOf>(thing).shape);
+  ground_.physics().push(things_.get<InPhysics>(thing).body, normalize(along) * std::min(impulse, most), hit->at);
   return true;
 }
 

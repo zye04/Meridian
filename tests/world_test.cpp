@@ -159,7 +159,9 @@ TEST_CASE("world: a stone that is struck hard comes loose, and one struck softly
     place.world.updateAndWait(kFrame, std::nullopt);
     const Vec3 way = normalize(place.stones[b].pose.at({0, 0.3f, 0}) - place.stones[a].pose.at({0, 0.3f, 0}));
     const float mass = 2600.0f * 0.17f * std::pow(place.stones[a].one.size, 3.0f);
-    CHECK(place.world.push(Point(place.stones[a].pose.at({0, 0.3f, 0}) - way * 4.0f), way * 8.0f, speed * mass));
+    for (float left = speed; left > 0.0f; left -= 5.0f) { // one push gives no more
+      CHECK(place.world.push(Point(place.stones[a].pose.at({0, 0.3f, 0}) - way * 4.0f), way * 8.0f, std::min(left, 5.0f) * mass));
+    }
     for (int k = 0; k < 270; ++k) {
       place.world.updateAndWait(kFrame, std::nullopt);
     }
@@ -169,6 +171,19 @@ TEST_CASE("world: a stone that is struck hard comes loose, and one struck softly
     loose += woken ? 1 : 0;
   }
   CHECK(loose >= 2); // some of them fly past
+}
+
+TEST_CASE("world: however hard the push, a stone isn't shot away") {
+  Here place;
+  const GroundPiece::Stone &stone = place.stones[4];
+  const Entity thing = place.world.wake(keyOf(stone.square));
+  place.world.updateAndWait(kFrame, std::nullopt);
+  CHECK(place.world.push(Point(stone.pose.at({0, 0.4f, 0}) + Vec3{0, 0, 6}), {0, 0, -12}, 1e9f));
+  const Point from = place.world.things().get<Pose>(thing).at;
+  for (int k = 0; k < 9; ++k) {
+    place.world.updateAndWait(kFrame, std::nullopt);
+  }
+  CHECK(length(place.world.things().get<Pose>(thing).at - from) < 1.5f);
 }
 
 TEST_CASE("world: a stone that has left doesn't come back with its piece of the ground") {
