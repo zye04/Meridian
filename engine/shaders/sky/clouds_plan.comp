@@ -13,6 +13,7 @@ layout(local_size_x = 8, local_size_y = 8) in;
 
 layout(set = 2, binding = 2, r32f) uniform readonly image2D cloudDepth;
 layout(set = 2, binding = 0) uniform sampler2D sceneDepth;
+layout(set = 2, binding = 4) uniform sampler2D historyDepth; // of last frame's clouds; less than 0 where a surface hid them
 layout(set = 2, binding = 11, r32ui) uniform uimage2D blockState;
 
 // Whether the sky shows anywhere around a block of the far clouds' picture: they are
@@ -23,6 +24,29 @@ bool skyAround(ivec2 block, ivec2 size) {
     vec2 to = vec2((block + 1) * int(pc.block)) / vec2(size) + kAround;
     for (int i = 0; i < 25; ++i) {
         if (textureLod(sceneDepth, mix(from, to, vec2(i % 5, i / 5) / 4.0), 0.0).r == 0.0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether any pixel of a block shows sky that a tree or a mountain hid a frame ago. What such a block
+// holds was looked at against that surface: it says "no cloud" where there may be one, and until its
+// turn came, clouds had holes in a grid behind everything that passed before them.
+bool uncovered(ivec2 block, ivec2 size) {
+    vec2 at = (vec2(block) + 0.5) * float(pc.block) / vec2(size);
+    vec4 before = cloudPreviousClip(cloudRay(at), 0.0);
+    if (before.w <= 0.0) {
+        return false;
+    }
+    vec2 moved = before.xy / before.w * 0.5 + 0.5 - at;
+    for (int i = 0; i < int(pc.block * pc.block); ++i) {
+        ivec2 pixel = block * int(pc.block) + ivec2(i % int(pc.block), i / int(pc.block));
+        if (any(greaterThanEqual(pixel, size)) || texelFetch(sceneDepth, pixel, 0).r != 0.0) {
+            continue;
+        }
+        vec2 was = (vec2(pixel) + 0.5) / vec2(size) + moved;
+        if (all(equal(clamp(was, vec2(0.0), vec2(1.0)), was)) && textureLod(historyDepth, was, 0.0).r < 0.0) {
             return true;
         }
     }
@@ -54,6 +78,8 @@ void main() {
             vec4 before = cloudPreviousClip(cloudRay(at), 0.0);
             now = (state & kCloudBlockHidden) != 0u ||
                   any(greaterThan(abs(before.xy), vec2(before.w)));
+        } else if (pc.historyValid != 0u && pc.block > 1u) {
+            now = uncovered(block, imageSize(cloudDepth));
         }
         if (open && (now || cloudBlockDue(state, cloudBlockOrder(block)))) {
             due[atomicAdd(found, 1u)] = uint(block.x) | uint(block.y) << 16u;

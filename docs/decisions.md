@@ -1226,3 +1226,10 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Now** `tools/trees/far-levels.py`, for any tree: clumps that cover as much as the tree, each level with its own material for its light. Seven levels, down to 40 triangles.
 - **Small trees change level in one step** (`putThing(apart)`): 177,000 things in the wide turn became 134,000.
 - **Measured** on the forest route: 90 fps and 64 (slowest 1 %) before, 92 and 71 now, 99 and 80 without trees.
+
+## Clouds came out from behind things as a chessboard (2026-12-24)
+
+- **Seen** in the film of the forest route's turn: a cloud beside a mountain in blocks for some ten frames, and dots in the clouds behind every tree that had just passed. Old, but with a forest it is everywhere.
+- **Cause:** clouds are looked at block by block, each in its turn. A block last looked at while a surface hid the sky holds "no cloud", and was used as sky as soon as the surface had moved on.
+- **Choice:** a block with a pixel that was hidden last frame and shows sky now has its turn at once (`uncovered()` in `clouds_plan.comp`, as the high clouds already had it); and what was looked at against a
+  surface no longer counts as sky (`clouds_resolve.comp`). No cost: 92 fps and 71 before and after.

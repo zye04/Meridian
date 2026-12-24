@@ -127,7 +127,8 @@ void main() {
         aroundDepth[i] = imageLoad(cloudDepth, p).r;
         aroundState[i] = imageLoad(blockState, p).r;
         aroundTurn[i] = cloudTurn(cloudBlockTurn(aroundState[i]));
-        aroundSky[i] = skyAt(min(p * block + aroundTurn[i], size - 1));
+        // A block that rests may have been looked at when something still stood there.
+        aroundSky[i] = skyAt(min(p * block + aroundTurn[i], size - 1)) && aroundDepth[i] >= 0.0;
         if (aroundColor[i] != vec4(0.0, 0.0, 0.0, 1.0)) {
             atomicOr(cloudy, 1u);
         }
