@@ -233,7 +233,7 @@ Save writes the value the file was loaded with.
 | `sky.cloud-far` | on, off | `on` | live |  | High clouds seen from far below have a picture of their own, looked at less often. Off: they are marched with the others. |
 | `sky.cloud-far-looks` | 0.5 .. 240 | `2` | live |  | Times a second each pixel of that picture is looked at. |
 | `sky.cloud-loop-fade` | 0.1 .. 600 | `20` | load: read when the clouds load |  | Seconds the end of a cloud series takes to dissolve into its start. |
-| `sky.cloud-ray-steps` | 0 .. 256 | `8` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |
+| `sky.cloud-ray-steps` | 0 .. 256 | `5` | live |  | Samples a pixel of the shadows grown clouds cast through the haze, and so of the beams between them. 0: none. |
 | `sky.cloud-skylight` | 0 .. 8 | `1` | live |  | Times the sky's light in grown clouds: 1 is what the atmosphere gives, more turns their shade toward the sky's color. |
 | `sky.cloud-spread` | 0 .. 4 | `1` | live |  | How unevenly clouds lie over tens of kilometers, around what the weather asks for: 0 is the same amount all over. |
 | `sky.cloud-spread-size` | 5000 .. 400000 | `60000` | live |  | How far apart (m) thick and clear stretches of sky are, about. |
@@ -249,7 +249,7 @@ Save writes the value the file was loaded with.
 | `land.grey` | on, off | `off` | live |  | The terrain in plain grey, to judge its shape. |
 | `land.wait` | on, off | `off` | live |  | Each frame waits until all of the land near the eye is made: for pictures, not for playing. |
 | `land.check` | on, off | `off` | live |  | Compares the land the GPU makes with what the CPU makes of the same recipe, and prints how far they are apart when the terrain is let go. Slow. |
-| `land.budget` | 0.2 .. 20 | `1` | live |  | GPU milliseconds a frame for making land that is newly near; three times as many while much of what is in view is missing. |
+| `land.budget` | 0.2 .. 20 | `1` | live |  | GPU milliseconds a frame, at 60 a second, for making land that is newly near; three times as many while much of what is in view is missing. |
 | `land.memory` | 0 .. 32768 | `0` | live |  | MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for longest goes; if all is needed, everything gets a little coarser. 0: three eighths of what the GPU has. Read when a terrain is loaded. |
 | `land.coarser` | 0.25 .. 64 | `1` | live |  | All tiles of the land so many times coarser than the picture asks for: to hold one level of detail against the next (tools/land-levels.py). |
 | `wind.plants` | on, off | `on` | live |  | Plants move in the wind while path tracing. |

@@ -511,6 +511,13 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         if ((walked & (1u << k)) == 0u) {
             continue;
         }
+        // Where a kind stands so thinly that it hardly shades anything, its mean shade does.
+        Far whole_ = farOf(kinds.v[k].far);
+        float thin_ = shares[k] * kinds.v[k].squares / (kinds.v[k].every * kinds.v[k].every) * length(whole_.covers * vec2(sun.y, length(sun.xz))) / (sunClimb * sunLevel);
+        if (thin_ < 0.03) {
+            depth += thin_;
+            continue;
+        }
         StandMesh first_ = StandMeshes(land.shapes).v[kinds.v[k].firstMesh];
         float tall = (first_.high - first_.low) * (1.0 - kinds.v[k].sunk) * kinds.v[k].high;
         const int kSteps = 3;

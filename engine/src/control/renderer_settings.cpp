@@ -149,7 +149,7 @@ void registerRendererSettings(Registry &r) {
       &S::land, &LandSettings::check);
   add(r,
       {.key = "land.budget",
-       .doc = "GPU milliseconds a frame for making land that is newly near; three times as many while "
+       .doc = "GPU milliseconds a frame, at 60 a second, for making land that is newly near; three times as many while "
               "much of what is in view is missing.",
        .range = Range{0.2, 20}},
       &S::land, &LandSettings::budgetMs);

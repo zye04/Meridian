@@ -319,7 +319,7 @@ struct CloudSettings {
   float farLooks = 2.0f;
   int steps = 768; // most along one view ray
   float stride = 1.0f; // times how far apart they are in cloud
-  int raySteps = 8; // along one, for their shadows through the haze; 0: none
+  int raySteps = 5; // along one, for their shadows through the haze; 0: none
   // While the clouds change: how often a second their light is gone over, and how
   // many times it remembers. More follows faster and costs more, whatever the
   // frame rate; fewer remembered, more noise.

@@ -1381,7 +1381,9 @@ void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const C
     // As many squares as fit the time there is for them, more time the softer the picture is. By
     // what the last ones took: a square of rock costs three times as much as one of meadow, and
     // the first few most of all.
-    const float budget = landSettings.budgetMs * (l.bare > 0 ? 3.0f : std::clamp(l.worst / 1.3f, 1.0f, 3.0f)); // the coarsest kind of rays is 1.3 times off by design
+    // As much land a second at any frame rate over 60: the eye moves by the second.
+    const float budget = landSettings.budgetMs * std::min(60.0f * cloudFrameSeconds, 1.0f) *
+                         (l.bare > 0 ? 3.0f : std::clamp(l.worst / 1.3f, 1.0f, 3.0f)); // the coarsest kind of rays is 1.3 times off by design
     for (uint32_t i = 0; i < passTimeCount; ++i) {
       const uint32_t asked = l.askedIn[(l.tick + 1) % kFramesInFlight];
       if (std::strcmp(passTimes[i].name, "land") == 0 && asked > 0) {

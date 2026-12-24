@@ -387,8 +387,8 @@ void Renderer::Impl::drawSkyCapture(VkCommandBuffer cmd, const FrameData &frame)
   vkCmdPushConstants(cmd, cloudMarchLayout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE,
                clouds.grownLayers > 0 ? skyCaptureGrownPipeline : skyCapturePipeline);
-  const uint32_t texels = partial ? kSkyCaptureResolution / 2 : kSkyCaptureResolution;
-  vkCmdDispatch(cmd, texels / 8, texels / 8, 1);
+  constexpr uint32_t kGroups = kSkyCaptureResolution / 8;
+  vkCmdDispatch(cmd, partial ? kGroups / 2 : kGroups, partial ? kGroups / 4 : kGroups, 1);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_SAMPLED_READ_BIT);
