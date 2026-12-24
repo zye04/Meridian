@@ -52,6 +52,10 @@ enum class Plants { None, Whole, PerItem };
 Model loadGltf(Renderer &renderer, const std::filesystem::path &path,
                Plants plants = Plants::None, bool keepMeshes = false);
 
+// The same file's shapes and how they look, without a renderer: for whoever measures or stands on
+// them. The draw items' meshes count from 0.
+Model readGltf(const std::filesystem::path &path);
+
 // Parts per plant, at most.
 constexpr uint32_t kMaxMovingParts = 256;
 

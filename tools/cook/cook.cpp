@@ -7,6 +7,7 @@
 // normal maps keep unit-length normals in every mip.
 
 #include "carve.h"
+#include "check_stands.h"
 #include "coverage.h"
 #include "geo.h"
 #include "ktx2.h"
@@ -713,6 +714,14 @@ int main(int argc, char **argv) {
       }
     }
     return failed == 0 ? 0 : 1;
+  }
+  if (argc == 8 && std::strcmp(argv[1], "--check-stands") == 0) { // place, assets, records, the eye's x, y and z
+    try {
+      return meridian::cook::checkStands(argv[2], argv[3], argv[4], {std::stof(argv[5]), std::stof(argv[6]), std::stof(argv[7])}) ? 0 : 1;
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "error: %s\n", error.what());
+      return 1;
+    }
   }
   if (argc == 9 && std::strcmp(argv[1], "--stones") == 0) { // recipe, output, seed, count, texels, cells, levels
     try {

@@ -602,6 +602,33 @@ std::vector<MeshData> clusteredPrimitives(const fastgltf::Asset &asset,
   return primitives;
 }
 
+// What every primitive's surface looks like, in order.
+std::vector<MeshLook> looksOf(const fastgltf::Asset &asset, const std::filesystem::path &directory) {
+  std::vector<MeshLook> looks;
+  std::map<size_t, std::shared_ptr<const CpuImage>> pictures;
+  for (const fastgltf::Mesh &mesh : asset.meshes) {
+    for (const fastgltf::Primitive &primitive : mesh.primitives) {
+      MeshLook &look = looks.emplace_back();
+      if (!primitive.materialIndex) {
+        continue;
+      }
+      const fastgltf::Material &m = asset.materials[*primitive.materialIndex];
+      look.colour = {m.pbrData.baseColorFactor[0], m.pbrData.baseColorFactor[1], m.pbrData.baseColorFactor[2]};
+      look.cutoff = m.alphaMode == fastgltf::AlphaMode::Mask ? static_cast<float>(m.alphaCutoff) : m.alphaMode == fastgltf::AlphaMode::Blend ? 0.5f : 0.0f;
+      look.through = m.diffuseTransmission ? static_cast<float>(m.diffuseTransmission->diffuseTransmissionFactor) : 0.0f;
+      if (m.pbrData.baseColorTexture && asset.textures[m.pbrData.baseColorTexture->textureIndex].basisuImageIndex) {
+        const size_t image = *asset.textures[m.pbrData.baseColorTexture->textureIndex].basisuImageIndex;
+        auto &picture = pictures[image];
+        if (!picture) {
+          picture = std::make_shared<const CpuImage>(loadKtx2Rgba8(imageBytes(asset, asset.images[image], directory), 1024));
+        }
+        look.picture = picture;
+      }
+    }
+  }
+  return looks;
+}
+
 } // namespace
 
 // The rotation sign follows the extension's worked example (and three.js);
@@ -738,28 +765,28 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, Plants pla
       }
     }
     model.meshes = std::move(primitives);
-    std::map<size_t, std::shared_ptr<const CpuImage>> pictures;
-    for (const fastgltf::Mesh &mesh : asset.meshes) {
-      for (const fastgltf::Primitive &primitive : mesh.primitives) {
-        MeshLook &look = model.looks.emplace_back();
-        if (!primitive.materialIndex) {
-          continue;
-        }
-        const fastgltf::Material &m = asset.materials[*primitive.materialIndex];
-        look.colour = {m.pbrData.baseColorFactor[0], m.pbrData.baseColorFactor[1], m.pbrData.baseColorFactor[2]};
-        look.cutoff = m.alphaMode == fastgltf::AlphaMode::Mask ? static_cast<float>(m.alphaCutoff) : m.alphaMode == fastgltf::AlphaMode::Blend ? 0.5f : 0.0f;
-        look.through = m.diffuseTransmission ? static_cast<float>(m.diffuseTransmission->diffuseTransmissionFactor) : 0.0f;
-        if (m.pbrData.baseColorTexture && asset.textures[m.pbrData.baseColorTexture->textureIndex].basisuImageIndex) {
-          const size_t image = *asset.textures[m.pbrData.baseColorTexture->textureIndex].basisuImageIndex;
-          auto &picture = pictures[image];
-          if (!picture) {
-            picture = std::make_shared<const CpuImage>(loadKtx2Rgba8(imageBytes(asset, asset.images[image], directory), 1024));
-          }
-          look.picture = picture;
-        }
+    model.looks = looksOf(asset, directory);
+  }
+  return model;
+}
+
+Model readGltf(const std::filesystem::path &path) {
+  const fastgltf::Asset asset = parseGltf(path);
+  Model model;
+  model.meshes = clusteredPrimitives(asset, path);
+  model.looks = looksOf(asset, path.parent_path());
+  std::vector<uint32_t> first; // of every glTF mesh, its first primitive
+  for (uint32_t count = 0; const fastgltf::Mesh &mesh : asset.meshes) {
+    first.push_back(count);
+    count += static_cast<uint32_t>(mesh.primitives.size());
+  }
+  fastgltf::iterateSceneNodes(asset, asset.defaultScene.value_or(0), fastgltf::math::fmat4x4(), [&](const fastgltf::Node &node, const fastgltf::math::fmat4x4 &transform) {
+    if (node.meshIndex) {
+      for (uint32_t i = 0; i < asset.meshes[*node.meshIndex].primitives.size(); ++i) {
+        model.drawItems.push_back({MeshId{first[*node.meshIndex] + i}, toMat4(transform)});
       }
     }
-  }
+  });
   return model;
 }
 

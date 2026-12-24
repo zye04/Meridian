@@ -254,6 +254,7 @@ add_library(meridian_land STATIC
     src/terrain/land_tiles.cpp
     src/terrain/place.cpp
     src/terrain/rock.cpp
+    src/terrain/stands.cpp
     src/terrain/stone.cpp
     src/terrain/surface_scan.cpp
     src/terrain/terrain.cpp
@@ -269,7 +270,7 @@ add_library(meridian STATIC
     src/voxels/voxelize.cpp
     src/far_forest/forest_patch.cpp
     src/post/grade.cpp
-    src/geometry/model.cpp src/geometry/moving_parts.cpp src/geometry/stray.cpp src/geometry/far_shape.cpp src/geometry/leaf_width.cpp
+    src/geometry/model.cpp src/geometry/moving_parts.cpp src/geometry/stray.cpp src/geometry/far_shape.cpp src/geometry/kind_shape.cpp src/geometry/leaf_width.cpp
     src/placement/placement.cpp
     src/lighting/shadow_cascades.cpp
     src/renderer/pipeline_registry.cpp

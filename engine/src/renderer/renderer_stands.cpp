@@ -7,6 +7,7 @@
 #include "vulkan_util.h"
 
 #include <meridian/geometry/far_shape.h>
+#include <meridian/geometry/kind_shape.h>
 #include <meridian/geometry/leaf_width.h>
 #include <meridian/geometry/model.h>
 #include <meridian/geometry/stray.h>
@@ -191,15 +192,7 @@ void Renderer::makeStands(const Land &land) {
       }
       one.customIndex = (kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index) | mask << 24;
       // How far it strays from the finest one of its shape, both as they stand.
-      const auto standing = [&](const MeshData &data) {
-        std::vector<Vec3> places;
-        places.reserve(data.vertices.size());
-        for (const Vertex &v : data.vertices) {
-          const auto along = [&](size_t row) { return one.rows[row][0] * v.position.x + one.rows[row][1] * v.position.y + one.rows[row][2] * v.position.z + one.rows[row][3]; };
-          places.push_back({along(0), along(1), along(2)});
-        }
-        return places;
-      };
+      const auto standing = [&](const MeshData &data) { return asItStands(data, item.transform); };
       const MeshData &data = model.meshes.at(item.mesh.index - model.firstMesh);
       if (mesh.micromap != VK_NULL_HANDLE) {
         one.leaf = opacityCell(mesh.micromapUsage.subdivisionLevel, standing(data), data.indices);

@@ -76,6 +76,10 @@ Each ends in something to look at. A step that only moves code must leave the tr
 
 ## What changed since the report
 - **Stage 2 was too much at once** (nine of nineteen decisions): four gates now, the last one optional.
+- **Solid stones are not stored.** What stands in a 256 m cell is worked out in about 35 ms on one thread, and 2 to 4
+  microseconds more for how each stands: a worker does that when the cell comes near. Only what was moved or taken away will be
+  written down (stage 3), by layer and square. Until then the graphics card still decides for itself what it draws, by the
+  same rule; when things can be moved it has to be told.
 - **Settled stones and "a cell cooked alone is the same to the byte" contradict each other**: a stone rests on its neighbour,
   across the cell's edge. Existence keeps the rule; poses don't, until a trial shows a way.
 - **Particles were hidden in the weather stage**, and assets, materials and textures were missing altogether.
@@ -99,6 +103,7 @@ Kept up to date with every step.
 | Rough trees | measured, not in | open forest 0.6 ms, closed 1.8 ms moving (`rough_trees.md` in the research notes) |
 | 2a: the land is its own (`terrain/land.h`, library `meridian_land`, no Vulkan); one call `setLand` | in | scene and first surface the same to the last bit; one copy of the heights, not three |
 | 2b, first part: places, kinds and rocks as text in the repository (`content/`, `terrain/place.h`), `--place`, permanent layer numbers | in | scene the same to the last bit; with the list shuffled and a new kind in its middle, all 270,000 things in four views stand as before |
+| 2b, second part: the processor knows what stands where and how (`terrain/stands.h`), without a renderer | in | thing by thing against the traced scene (`meridian-cook --check-stands`): all solid stones there, 0.0 to 0.13 mm off in the middle, 8.5 mm at most; of all else one river cobble in four views differs |
 | Libraries for ECS and physics | trials running | |
 
 | The renderer's two numbers, which may only fall | before | now |
