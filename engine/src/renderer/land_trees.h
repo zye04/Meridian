@@ -1,0 +1,66 @@
+#pragma once
+
+// The forest in the traced scene (renderer_trees.cpp): holds its records on the GPU, cell by cell, and
+// every frame writes those that matter. Which tree stands where is the forest's alone to say.
+
+#include "renderer_impl.h"
+
+#include <meridian/forest/forest.h>
+
+#include <atomic>
+#include <exception>
+#include <memory>
+#include <mutex>
+#include <thread>
+#include <utility>
+#include <vector>
+
+namespace meridian {
+
+struct StandTable;
+
+struct LandTrees {
+  // Where a species' shape is among the kinds of things, and what its model measures.
+  struct Look {
+    int32_t kind = -1;            // -1: its model is missing, and it stands nowhere
+    float tall = 1.0f, wide = 1.0f; // m
+    float low = 0.0f;             // its foot over the model's zero, m
+  };
+  LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest, std::vector<std::vector<Look>> looks);
+  ~LandTrees();
+
+  // Into the traced scene, beside what the rule puts there: the same records, the same counter.
+  // Between its caller's barriers.
+  void record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye);
+
+  Renderer::Impl &r;
+  std::shared_ptr<const Forest> forest;
+
+private:
+  struct Cell {
+    Forest::Cell cell;
+    uint32_t first = 0, count = 0; // in `trees`
+    Vec3 middle;                   // of the trees in it
+    float radius = 0.0f;           // up to their tops, m
+    bool there = false;
+  };
+  void startLoading(Vec3 eye);
+  void takeLoaded(bool all);
+  GpuTree packed(const TreeRecord &tree) const;
+
+  std::vector<std::vector<Look>> looks; // by species and shape
+  std::vector<Cell> cells;
+  Buffer trees; // GpuTree, room for all cells
+  VkPipelineLayout layout = VK_NULL_HANDLE;
+  VkPipeline place = VK_NULL_HANDLE;
+
+  std::vector<uint32_t> order; // of `cells`: the nearest first
+  std::atomic<uint32_t> next = 0;
+  std::mutex mutex;
+  std::vector<std::pair<uint32_t, std::vector<TreeRecord>>> loaded;
+  std::exception_ptr failure; // of a thread, thrown where the frame takes over what they did
+  uint32_t missing = 0; // cells that aren't there yet
+  std::vector<std::jthread> threads; // last: they use all of the above
+};
+
+} // namespace meridian

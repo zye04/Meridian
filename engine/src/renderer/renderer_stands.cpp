@@ -3,6 +3,7 @@
 // traced scene for each thing it finds there. Large things are seen from afar and small ones
 // from near, so that there are about as many everywhere.
 #include "land_stands.h"
+#include "land_trees.h"
 #include "pipeline_registry.h"
 #include "vulkan_util.h"
 
@@ -21,7 +22,10 @@
 
 namespace meridian {
 
+LandStands::LandStands(Renderer::Impl &renderer) : r(renderer) {}
+
 LandStands::~LandStands() {
+  trees.reset();
   for (Buffer *buffer : {&stands, &meshes, &tints, &fars, &counter, &gusts, &counted[0], &counted[1]}) {
     r.destroyBuffer(*buffer);
   }
@@ -228,11 +232,11 @@ bool StandTable::add(Renderer::Impl &r, const GroundStand &kind, const Model &mo
   return true;
 }
 
-void Renderer::makeStands(const Land &land) {
+void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest) {
   const MemoryOwner owner("stands");
   Impl &r = *impl_;
   const std::vector<GroundStand> &kinds = land.recipe().stands;
-  if (kinds.empty()) {
+  if (kinds.empty() && !forest) {
     return;
   }
   auto made = std::make_shared<LandStands>(r);
@@ -257,6 +261,36 @@ void Renderer::makeStands(const Land &land) {
       table.stands.back().stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
     }
     made->kinds.push_back(kind);
+  }
+  // The forest's shapes, each a kind of its own.
+  std::vector<std::vector<LandTrees::Look>> looks;
+  for (size_t of = 0; forest && of < forest->species().size(); ++of) {
+    const TreeSpecies &species = forest->species()[of];
+    auto &its = looks.emplace_back(species.shapes.size());
+    for (size_t shape = 0; shape < species.shapes.size(); ++shape) {
+      const std::filesystem::path file = land.assets() / species.shapes[shape].model;
+      if (!std::filesystem::exists(file)) {
+        std::printf("Missing %s: %s stands nowhere\n", file.c_str(), species.id.c_str());
+        continue;
+      }
+      GroundStand kind;
+      kind.layer = land.place().trees->species[of].layer;
+      kind.name = species.id;
+      kind.models = species.shapes[shape].model;
+      kind.levels = species.levels;
+      kind.upright = 1.0f;
+      kind.tint = species.tint;
+      kind.vary = species.vary;
+      kind.sway = 0.0f; // no wind in the trees yet (docs/designs/forest.md)
+      if (table.add(r, kind, loadGltf(*this, file, true), file.string())) {
+        const GpuStand &made_ = table.stands.back();
+        const GpuStandMesh &finest = table.meshes[made_.firstMesh];
+        if (made_.meshCount != made_.levels) {
+          throw std::runtime_error(file.string() + ": a tree's model holds one shape, in " + std::to_string(species.levels) + " levels");
+        }
+        its[shape] = {static_cast<int32_t>(table.stands.size() - 1), finest.high - finest.low, 2.0f * made_.wide, finest.low};
+      }
+    }
   }
   if (table.stands.empty()) {
     return;
@@ -302,6 +336,9 @@ void Renderer::makeStands(const Land &land) {
   made->shapes = std::move(table.meshes);
   made->extents = std::move(table.extents);
   made->makeLooseFrames();
+  if (forest) {
+    made->trees = std::make_unique<LandTrees>(r, std::move(forest), std::move(looks));
+  }
   std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", made->table.size(), made->shapes.size());
   r.stands = std::move(made);
 }
@@ -432,6 +469,9 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
     push.most = read;
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, (across + 7) / 8, (along + 7) / 8, 1);
+  }
+  if (trees && r.landSettings.trees) {
+    trees->record(cmd, r.tlasRecords.address + behind * kRecord, read, eye);
   }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);

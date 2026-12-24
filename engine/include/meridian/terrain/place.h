@@ -71,6 +71,7 @@ struct PlaceTrees {
 struct Place {
   std::string name;
   std::string heights;                        // X.height
+  float aboveSea = 0.0f;                      // so high the heights' zero lies above the sea, m: how thin the air is
   std::optional<std::array<float, 5>> start;  // where one stands at first: x, y, z, yaw, pitch
   std::string rock;                           // content/rocks
   std::array<float, 2> rockSteepness{45.0f, 57.0f}, rest{24.0f, 38.0f}; // as in GroundRecipe, like the rest

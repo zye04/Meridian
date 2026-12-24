@@ -12,6 +12,7 @@
 #include <meridian/sky/cloud_volume.h>
 #include <meridian/sky/night.h>
 #include <meridian/sky/wind_field.h>
+#include <meridian/forest/forest.h>
 #include <meridian/terrain/land.h>
 #include <meridian/geometry/texture.h>
 #include <meridian/post/upscaler.h>
@@ -127,7 +128,12 @@ struct Atmosphere {
   // Forward-scattering of haze around the sun, in [0, 1).
   float miePhaseG = 0.8f;
   Vec3 ozoneAbsorption = {0.000650f, 0.001881f, 0.000085f};
+  float ozonePeak = 25.0f; // km up, where it is densest
   Vec3 groundAlbedo = {0.3f, 0.3f, 0.3f};
+
+  // The same air for a world whose zero lies so many km above the sea: what was at a height h + km
+  // is at h. High places have thin air, and clear: haze thins out much faster than the air does.
+  Atmosphere raised(float km) const;
 
   bool operator==(const Atmosphere &) const = default;
 };
@@ -312,7 +318,8 @@ public:
   // The land, all of it in one call: its heights, and if it has a description (terrain/land.h) what
   // lies on it and stands on it. Replaces any land before. The renderer keeps hold of it and reads
   // it; nobody may change it.
-  void setLand(std::shared_ptr<const Land> land);
+  // `forest`: its trees, if it has any.
+  void setLand(std::shared_ptr<const Land> land, std::shared_ptr<const Forest> forest = {});
 
   // What has left the land's rule and moves by itself. `things`: all that are elsewhere than a frame
   // ago; the rest stay where they are. `left`: squares of the land where nothing stands any more.
@@ -482,7 +489,7 @@ public:
 private:
   void takeHeights(const Heightfield &field); // the land's, for the GPU (renderer_terrain.cpp)
   // What stands on the land, for the traced scene (renderer_stands.cpp).
-  void makeStands(const Land &land);
+  void makeStands(const Land &land, std::shared_ptr<const Forest> forest);
   // The core's TAA backend creates its images through Impl.
   friend class TaaUpscaler;
   friend struct LandStream;
@@ -504,6 +511,8 @@ struct LandSettings {
   float leafPixels = 1.0f; // blades and leaves thinner than so many have the light of their whole tuft; 0: each its own
   bool relief = true; // what is seen and what lies in shadow is as fine as the texels, not as the triangles
   bool stands = true; // the stones and plants on it
+  bool trees = true;  // the forest
+  float treesPixels = 1.0f; // so many of the picture's a tree has to be large, or it isn't there
   float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
   float standsSeen = 1.0f; // how far they are there and not painted, times as far as they are a few pixels large
   uint32_t memoryMb = 0; // of the GPU; 0: three eighths of what it has, if so much is free

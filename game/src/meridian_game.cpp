@@ -53,6 +53,7 @@ meridian::Camera MeridianGame::load(app::App &app, const app::GameOptions &optio
   }
   land_ = world.land;
   valleyFloorKm_ = valleyFloorKm(land_->heights());
+  aboveSeaKm_ = land_->described() ? 0.001f * land_->place().aboveSea : 0.0f;
   return world.start;
 }
 
@@ -110,7 +111,7 @@ void MeridianGame::startLook(app::App &app, const MeridianOptions &options) {
   }
   moon_ = options.moonDirection;
   placeMoon();
-  lighting_.atmosphere = atmosphereFor(look.haze, valleyFloorKm_);
+  lighting_.atmosphere = atmosphereFor(look.haze, valleyFloorKm_, aboveSeaKm_);
   app.renderer.setBloom(look.bloom);
   app.renderer.setGrade(look.grade);
 
@@ -265,7 +266,7 @@ void MeridianGame::drawPanels(app::App &app) {
     lighting_.sunDirection = sunDirection(gradePanel_.look().sunAzimuthDegrees,
                                           gradePanel_.look().sunElevationDegrees);
     placeMoon();
-    lighting_.atmosphere = atmosphereFor(gradePanel_.look().haze, valleyFloorKm_);
+    lighting_.atmosphere = atmosphereFor(gradePanel_.look().haze, valleyFloorKm_, aboveSeaKm_);
   }
   if (changes.effects) {
     app.settingsChanged();

@@ -138,7 +138,7 @@ foreach(source
     clouds_plan.comp clouds_march.comp clouds_resolve.comp clouds_composite.comp stars.comp
     cloud_rays.comp cloud_shadow.comp cloud_shadow_blur.comp sky_capture.comp reference.comp
     path_trace.vert path_trace.frag path_depth.frag radiance_cache_resolve.comp land_tile.comp
-    land_stands.comp land_gusts.comp land_press.comp micromap.comp debug_view.frag)
+    land_stands.comp land_trees.comp land_gusts.comp land_press.comp micromap.comp debug_view.frag)
   add_shader(${source} ${source})
 endforeach()
 add_shader(local_light.comp local_light_blur.comp LOCAL_LIGHT_BLUR)
@@ -237,6 +237,7 @@ add_library(meridian STATIC
     src/renderer/renderer_records.cpp
     src/renderer/renderer_loose.cpp
     src/renderer/renderer_stands.cpp
+    src/renderer/renderer_trees.cpp
     src/renderer/renderer_debug.cpp src/renderer/renderer_film.cpp
     src/renderer/renderer_wind.cpp
     src/renderer/renderer_land.cpp
@@ -248,7 +249,7 @@ add_library(meridian STATIC
     src/renderer/taa_upscaler.cpp
     src/renderer/vulkan_util.cpp
     src/geometry/texture.cpp
-    src/sky/cloud_cover.cpp src/sky/cloud_families.cpp src/sky/cloud_volume.cpp src/sky/heavens.cpp src/sky/night.cpp src/sky/weather.cpp src/sky/wind_field.cpp
+    src/sky/atmosphere.cpp src/sky/cloud_cover.cpp src/sky/cloud_families.cpp src/sky/cloud_volume.cpp src/sky/heavens.cpp src/sky/night.cpp src/sky/weather.cpp src/sky/wind_field.cpp
     src/core/vulkan_memory_allocator.cpp
     src/core/window.cpp
     src/control/settings.cpp

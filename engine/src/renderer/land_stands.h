@@ -26,7 +26,7 @@ struct StandTable {
 };
 
 struct LandStands {
-  explicit LandStands(Renderer::Impl &renderer) : r(renderer) {}
+  explicit LandStands(Renderer::Impl &renderer);
   ~LandStands();
 
   // Into the traced scene's records from `behind` on; how many of them to read.
@@ -35,7 +35,8 @@ struct LandStands {
   uint32_t room() const { return most + Renderer::kMostLoose; } // of records in the traced scene
 
   Renderer::Impl &r;
-  std::vector<GroundStand> kinds;
+  std::vector<GroundStand> kinds; // the rule's; the forest's come after them in the tables
+  std::unique_ptr<struct LandTrees> trees; // none: a place without
   std::vector<float> extents; // of each kind, m at size 1
   std::vector<GpuStand> table; // as `stands` and `meshes` have them
   std::vector<GpuStandMesh> shapes;

@@ -75,6 +75,7 @@ private:
 
   std::shared_ptr<const meridian::Land> land_;
   float valleyFloorKm_ = 0.0f;
+  float aboveSeaKm_ = 0.0f; // the zero of the world's heights
   meridian::Lighting lighting_;
   std::optional<meridian::Vec3> moon_; // MeridianOptions::moonDirection
   void placeMoon();

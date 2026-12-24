@@ -87,6 +87,12 @@ void registerRendererSettings(Registry &r) {
               "longer, they are painted from nearer on. 0: whatever it takes.",
        .range = Range{0, 20}},
       &S::land, &LandSettings::standsMs);
+  add(r, {.key = "land.trees", .doc = "The forest."}, &S::land, &LandSettings::trees);
+  add(r,
+      {.key = "land.trees-pixels",
+       .doc = "So many pixels of the picture a tree has to be large, or it isn't there.",
+       .range = Range{0.1, 20}},
+      &S::land, &LandSettings::treesPixels);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
   add(r,
       {.key = "land.wait",

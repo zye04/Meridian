@@ -152,11 +152,21 @@ std::vector<Forest::Cell> Forest::cells() const {
   return cells;
 }
 
-std::vector<TreeRecord> Forest::cell(Cell cell) const {
+const Forest::Span *Forest::spanOf(Cell cell) const {
   const auto row = [](Cell c) { return std::pair{c.j, c.i}; };
   const auto span = std::ranges::lower_bound(spans_, row(cell), {}, [&](const Span &s) { return row(s.cell); });
+  return span == spans_.end() || span->cell != cell ? nullptr : &*span;
+}
+
+uint32_t Forest::count(Cell cell) const {
+  const Span *const span = spanOf(cell);
+  return span != nullptr ? span->count : 0;
+}
+
+std::vector<TreeRecord> Forest::cell(Cell cell) const {
   std::vector<TreeRecord> trees;
-  if (span == spans_.end() || span->cell != cell) {
+  const Span *const span = spanOf(cell);
+  if (span == nullptr) {
     return trees;
   }
   trees.reserve(span->count);

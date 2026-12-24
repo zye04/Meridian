@@ -271,7 +271,7 @@ const Heightfield &Renderer::Impl::heights() const {
   return theLand ? theLand->heights() : none;
 }
 
-void Renderer::setLand(std::shared_ptr<const Land> land) {
+void Renderer::setLand(std::shared_ptr<const Land> land, std::shared_ptr<const Forest> forest) {
   MERIDIAN_ASSERT(land != nullptr, "setLand needs a land");
   check(vkDeviceWaitIdle(impl_->device.device), "vkDeviceWaitIdle");
   impl_->land.reset(); // the last land's tiles, which read it
@@ -282,7 +282,7 @@ void Renderer::setLand(std::shared_ptr<const Land> land) {
     return;
   }
   impl_->startLand();
-  makeStands(*impl_->theLand);
+  makeStands(*impl_->theLand, std::move(forest));
 }
 
 void Renderer::takeHeights(const Heightfield &field) {

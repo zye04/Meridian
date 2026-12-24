@@ -49,6 +49,7 @@ public:
   const TreeSurvey &survey() const { return survey_; }
   // Those that have trees, by row and column.
   std::vector<Cell> cells() const;
+  uint32_t count(Cell cell) const; // of its trees, without working them out
   // All trees of one, by row and column of the 1 m grid. It is the same to the byte whoever asks,
   // in whatever order, from any thread.
   std::vector<TreeRecord> cell(Cell cell) const;
@@ -58,6 +59,7 @@ private:
     Cell cell;
     uint32_t first = 0, count = 0; // in survey_.trees, which lie cell by cell here
   };
+  const Span *spanOf(Cell cell) const; // none: it has no trees
   std::shared_ptr<const Land> land_;
   std::vector<TreeSpecies> species_;
   TreeSurvey survey_;

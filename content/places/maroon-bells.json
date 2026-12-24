@@ -1,6 +1,7 @@
 {
   "name": "maroon-bells",
   "heights": "terrain/maroon-bells-2.height",
+  "aboveSea": 1954.6,
   "start": [298.567, 1122.236, 299.6, 2.07, -0.12],
   "rock": "red-beds.json",
   "rockSteepness": [45, 57],

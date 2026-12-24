@@ -4,6 +4,7 @@
 
 #include <meridian/core/camera.h>
 #include <meridian/renderer/renderer.h>
+#include <meridian/forest/forest.h>
 #include <meridian/terrain/land.h>
 
 #include <filesystem>
@@ -24,6 +25,7 @@ struct WorldOptions {
 
 struct World {
   std::shared_ptr<const meridian::Land> land;
+  std::shared_ptr<const meridian::Forest> forest; // none: a place without trees
   meridian::Camera start;
 };
 

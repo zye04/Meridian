@@ -1,0 +1,171 @@
+// The forest's records in the traced scene. Threads work out the cells once, the nearest first; what
+// is done goes to the GPU and stays there. Every frame land_trees.comp goes through the cells that the
+// eye, a shadow in its view or the light around it can meet.
+#include "land_trees.h"
+#include "land_stands.h"
+#include "pipeline_registry.h"
+#include "vulkan_util.h"
+
+#include <meridian/math/half.h>
+
+#include <algorithm>
+#include <cmath>
+
+namespace meridian {
+
+LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest_, std::vector<std::vector<Look>> looks_) : r(renderer), forest(std::move(forest_)), looks(std::move(looks_)) {
+  uint32_t all = 0;
+  for (const Forest::Cell cell : forest->cells()) {
+    Cell &one = cells.emplace_back();
+    one.cell = cell;
+    one.first = all;
+    one.count = forest->count(cell);
+    all += one.count;
+  }
+  missing = static_cast<uint32_t>(cells.size());
+  trees = r.createBuffer(std::max<VkDeviceSize>(all, 1) * sizeof(GpuTree), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                         VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT, 16);
+  const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GpuTreePush)};
+  VkPipelineLayoutCreateInfo info{};
+  info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+  info.setLayoutCount = 1;
+  info.pSetLayouts = &r.materialSetLayout;
+  info.pushConstantRangeCount = 1;
+  info.pPushConstantRanges = &push;
+  check(vkCreatePipelineLayout(r.device.device, &info, nullptr, &layout), "vkCreatePipelineLayout");
+  place = createComputePipeline(r.device.device, "land_trees.comp", layout);
+}
+
+LandTrees::~LandTrees() {
+  for (std::jthread &thread : threads) {
+    thread.request_stop();
+  }
+  threads.clear();
+  r.destroyBuffer(trees);
+  destroyPipeline(r.device.device, place);
+  vkDestroyPipelineLayout(r.device.device, layout, nullptr);
+}
+
+void LandTrees::startLoading(Vec3 eye) {
+  const auto far = [&](uint32_t k) {
+    const Forest::Cell cell = cells[k].cell;
+    return std::hypot((static_cast<float>(cell.i) + 0.5f) * Forest::kCell - eye.x, (static_cast<float>(cell.j) + 0.5f) * Forest::kCell - eye.z);
+  };
+  order.resize(cells.size());
+  for (uint32_t k = 0; k < order.size(); ++k) {
+    order[k] = k;
+  }
+  std::ranges::sort(order, {}, far);
+  for (unsigned t = 0; t < std::clamp(std::thread::hardware_concurrency() / 4, 1u, 4u); ++t) {
+    threads.emplace_back([this](const std::stop_token &stop) {
+      for (uint32_t k = next++; k < order.size() && !stop.stop_requested(); k = next++) {
+        try {
+          std::vector<TreeRecord> here = forest->cell(cells[order[k]].cell);
+          const std::lock_guard lock(mutex);
+          loaded.emplace_back(order[k], std::move(here));
+        } catch (...) {
+          const std::lock_guard lock(mutex);
+          failure = std::current_exception();
+          return;
+        }
+      }
+    });
+  }
+}
+
+GpuTree LandTrees::packed(const TreeRecord &tree) const {
+  const TreeSpecies &species = forest->species()[tree.species];
+  const Look &look = looks[tree.species][tree.shape];
+  const float up = 0.01f * static_cast<float>(tree.height) / look.tall;
+  const float aside = up * std::clamp(0.01f * static_cast<float>(tree.width) / (look.wide * up), species.stretch[0], species.stretch[1]);
+  GpuTree to;
+  to.at[0] = tree.x;
+  to.at[1] = tree.y - look.low * up - species.sunk;
+  to.at[2] = tree.z;
+  to.scale = uint32_t{floatToHalf(aside)} | uint32_t{floatToHalf(up)} << 16;
+  to.kindTurn = static_cast<uint32_t>(look.kind) | uint32_t{tree.turn} << 16;
+  to.key = static_cast<uint32_t>(tree.key * 0x9E3779B97F4A7C15u >> 32); // chance() hashes it again
+  return to;
+}
+
+// Takes over what the threads have done. `all`: waits for the rest.
+void LandTrees::takeLoaded(bool all) {
+  if (missing == 0) {
+    return;
+  }
+  if (all) {
+    for (std::jthread &thread : threads) {
+      thread.join(); // not clear(): that would tell them to stop before they are done
+    }
+    threads.clear();
+  }
+  std::vector<std::pair<uint32_t, std::vector<TreeRecord>>> done;
+  {
+    const std::lock_guard lock(mutex);
+    if (failure) {
+      std::rethrow_exception(failure);
+    }
+    done.swap(loaded);
+  }
+  for (const auto &[k, records] : done) {
+    Cell &cell = cells[k];
+    auto *const to = static_cast<GpuTree *>(trees.mapped) + cell.first;
+    uint32_t count = 0;
+    Vec3 low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
+    float reach = 0.0f;
+    for (const TreeRecord &tree : records) {
+      if (looks[tree.species][tree.shape].kind < 0) {
+        continue;
+      }
+      to[count++] = packed(tree);
+      low = {std::min(low.x, tree.x), std::min(low.y, tree.y), std::min(low.z, tree.z)};
+      high = {std::max(high.x, tree.x), std::max(high.y, tree.y), std::max(high.z, tree.z)};
+      reach = std::max(reach, 0.01f * static_cast<float>(std::max(tree.height, tree.width)));
+    }
+    cell.count = count;
+    cell.middle = (low + high) * 0.5f;
+    cell.radius = count > 0 ? 0.5f * length(high - low) + reach : 0.0f;
+    cell.there = true;
+    // No frame has read this part yet: it wasn't there.
+    check(vmaFlushAllocation(r.allocator, trees.allocation, cell.first * sizeof(GpuTree), count * sizeof(GpuTree)), "vmaFlushAllocation");
+    --missing;
+  }
+}
+
+void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye) {
+  if (order.empty() && !cells.empty()) {
+    startLoading(eye);
+  }
+  takeLoaded(r.landSettings.wait);
+  GpuTreePush push;
+  push.stands = r.stands->stands.address;
+  push.meshes = r.stands->meshes.address;
+  push.records = records;
+  push.counter = r.stands->counter.address;
+  push.pixel = r.landView.sidePixel;
+  push.most = most;
+  push.eye[0] = eye.x;
+  push.eye[1] = eye.y;
+  push.eye[2] = eye.z;
+  push.pixels = r.landSettings.treesPixels;
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, place);
+  vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &r.materialSet, 0, nullptr);
+  for (const Cell &cell : cells) {
+    if (!cell.there || cell.count == 0) {
+      continue;
+    }
+    // As matters() in stand_record.glsl has it for a single one, for all of them together.
+    const Vec3 off = cell.middle - eye;
+    const float around = cell.radius * (1.5f + r.landView.shadow);
+    const bool seen = std::ranges::all_of(r.landView.sides, [&](const auto &side) { return off.x * side[0] + off.y * side[1] + off.z * side[2] >= -around; });
+    if (!seen && length(off) > 14.0f + 21.0f * cell.radius) {
+      continue;
+    }
+    push.trees = trees.address + cell.first * sizeof(GpuTree);
+    push.count = cell.count;
+    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    vkCmdDispatch(cmd, (cell.count + 63) / 64, 1, 1);
+  }
+}
+
+} // namespace meridian

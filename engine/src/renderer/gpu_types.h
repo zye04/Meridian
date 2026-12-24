@@ -139,8 +139,7 @@ struct GpuAtmosphere {
   float mieLayerHigh = 2e9f;
   float mieBackground = 0.0f;
   float mieBackgroundExpScale = 0.0f;
-  // Earth's ozone: densest at 25 km, none 15 km above and below.
-  float ozonePeak = 25.0f;
+  float ozonePeak = 25.0f; // km; none ozoneHalfWidth above and below
   float ozoneHalfWidth = 15.0f;
   // Effects::aerialDistanceScale (lighting.glsl applyAerialPerspective).
   float aerialDistanceScale = 1.0f;
@@ -168,6 +167,7 @@ inline GpuAtmosphere toGpu(const Atmosphere &a) {
   for (size_t i = 0; i < kOzoneSpectrum.size(); ++i) {
     g.absorptionExtinction[i] = kOzoneSpectrum[i] * a.ozoneAbsorption.y / kOzoneGreen;
   }
+  g.ozonePeak = a.ozonePeak;
   g.groundAlbedo = a.groundAlbedo;
   return g;
 }
@@ -687,6 +687,23 @@ struct GpuStandPush {
   VkDeviceAddress gusts = 0;
   uint32_t turn = 0; // whose frame of them
   float time = 0;    // the wind's
+};
+// A tree of the forest and what goes through a cell of them. Must match land_trees.comp.
+struct GpuTree {
+  float at[3] = {};      // where its model has its zero
+  uint32_t scale = 0;    // sideways and up, times its model's own (half floats)
+  uint32_t kindTurn = 0; // which of `stands`, and from bit 16 on which way it looks
+  uint32_t key = 0;      // all of its chances come from it
+};
+static_assert(sizeof(GpuTree) == 24);
+struct GpuTreePush {
+  VkDeviceAddress stands = 0, meshes = 0, records = 0, counter = 0, trees = 0;
+  float pixel = 0;   // its width over its distance
+  uint32_t most = 0; // records there is room for
+  float eye[3] = {};
+  uint32_t count = 0;
+  float pixels = 1; // so many a tree has to be tall, or it isn't there
+  uint32_t pad = 0;
 };
 // Must match land_gusts.comp and stand_wind.glsl.
 constexpr uint32_t kGustCells = 256;

@@ -1,0 +1,58 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+// The trees of one cell of the forest (renderer_trees.cpp), into the traced scene. Where each stands
+// and how it looks was decided on the CPU (forest/forest.h): here only which of its levels is seen.
+layout(set = 0, binding = 1) uniform sampler2D textures[];
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "land_make.glsl"
+#include "stand_record.glsl"
+
+layout(local_size_x = 64) in;
+
+struct Tree { // must match GpuTree
+    float x, y, z;   // where its model has its zero
+    uint scale;      // sideways and up, times its model's own (half floats)
+    uint kindTurn;   // which kind of thing it is, and from bit 16 on which way it looks
+    uint key;        // all of its chances come from it
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Trees { Tree v[]; };
+
+layout(push_constant) uniform Push { // must match GpuTreePush
+    Stands stands;
+    StandMeshes meshes;
+    Records records;
+    Counter counter;
+    Trees trees; // the cell's
+    float pixel;
+    uint most;
+    vec3 eye;
+    uint count;
+    float pixels; // so many of the finished picture's a tree has to be tall, or it isn't there
+} push;
+
+void main() {
+    if (gl_GlobalInvocationID.x >= push.count) {
+        return;
+    }
+    scene_ = StandScene(push.meshes, push.records, push.counter, push.most, push.pixel);
+    Tree tree = push.trees.v[gl_GlobalInvocationID.x];
+    Stand kind = push.stands.v[tree.kindTurn & 0xFFFFu];
+    vec2 scale = unpackHalf2x16(tree.scale);
+    float larger = max(scale.x, scale.y), extent = kind.extent * larger;
+    vec3 foot = vec3(tree.x, tree.y, tree.z), off = foot - push.eye;
+    if (!matters(off, extent)) {
+        return;
+    }
+    float far = length(off);
+    uint seen = seenBy(tree.key, far * push.pixels * push.pixel / extent);
+    if (seen == 0u) {
+        return;
+    }
+    float yaw = 6.2831853 * float(tree.kindTurn >> 16u) / 65536.0;
+    mat3 turn = mat3(scale.x * vec3(cos(yaw), 0.0, -sin(yaw)), vec3(0.0, scale.y, 0.0), scale.x * vec3(sin(yaw), 0.0, cos(yaw)));
+    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn);
+}

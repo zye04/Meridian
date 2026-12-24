@@ -72,7 +72,8 @@ constexpr float kClearLayerAod = 0.01f;
 
 } // namespace
 
-meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
+// The presets are Earth's air by its height above the sea.
+static meridian::Atmosphere fromTheSea(Haze haze, float valleyFloorKm) {
   switch (haze) {
   case Haze::Summer:
     return summerLayerHaze(valleyFloorKm, kSummerLayerAod);
@@ -86,6 +87,10 @@ meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm) {
     break;
   }
   return {};
+}
+
+meridian::Atmosphere atmosphereFor(Haze haze, float valleyFloorKm, float aboveSeaKm) {
+  return fromTheSea(haze, valleyFloorKm + aboveSeaKm).raised(aboveSeaKm);
 }
 
 float valleyFloorKm(const meridian::Heightfield &terrain) {

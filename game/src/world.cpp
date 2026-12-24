@@ -26,7 +26,8 @@ void addLoneTree(meridian::Renderer &renderer, const WorldOptions::LoneTree &tre
 World buildWorld(meridian::Renderer &renderer, const WorldOptions &options) {
   World world;
   world.land = meridian::Land::open(options.placePath, assets(), assets() / "cooked");
-  renderer.setLand(world.land);
+  world.forest = meridian::Forest::open(world.land, options.placePath);
+  renderer.setLand(world.land, world.forest);
   if (const auto &start = world.land->place().start) {
     world.start.position = {(*start)[0], (*start)[1], (*start)[2]};
     world.start.yaw = (*start)[3];
