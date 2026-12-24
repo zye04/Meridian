@@ -31,6 +31,7 @@ layout(buffer_reference, std430) readonly buffer GradeBuffer {
     vec4 bands[3];
     float straight; // 0: AgX, else cameraDisplay's knee
     float hueHold;
+    float depth;
 };
 
 layout(push_constant) uniform GradeConstants {
@@ -82,6 +83,8 @@ const float kHighlightChromaMaxScale = 4.0;
 const float kHueHoldBleach = 8.0;
 const float kCameraLeak = 0.06;
 const float kDegrees = 180.0 / kPi;
+// grade.h kDepthTop, kDepthLow.
+const vec2 kDepthTop = vec2(0.2, 2.0), kDepthLow = vec2(-5.5, -2.5);
 
 vec3 agxContrast(vec3 x) {
     vec3 x2 = x * x;
@@ -184,6 +187,14 @@ vec3 restoreHighlightChroma(vec3 display709, vec3 graded2020, float amount) {
     return kRec2020ToRec709 * oklabToRec2020(vec3(lab.x, lab.yz * low));
 }
 
+// grade.cpp depthStops.
+float depthGone(float t) { return t * t * t * (1.0 - 0.5 * t); }
+float depthStops(float stops) {
+    float top = kDepthTop.y - kDepthTop.x, low = kDepthLow.y - kDepthLow.x;
+    float a = clamp((stops - kDepthTop.x) / top, 0.0, 1.0), b = clamp((stops - kDepthLow.x) / low, 0.0, 1.0);
+    return top * (0.5 - a + depthGone(a)) + max(kDepthTop.x - max(stops, kDepthLow.y), 0.0) + low * (0.5 - depthGone(b));
+}
+
 vec3 gradeColor(vec3 rec2020) {
     vec3 c = vec3(dot(grade.whiteBalance[0].xyz, rec2020),
                   dot(grade.whiteBalance[1].xyz, rec2020),
@@ -193,6 +204,9 @@ vec3 gradeColor(vec3 rec2020) {
     c = pow(max(c, 0.0), grade.power.xyz);
     c = 0.18 * pow(c / 0.18, vec3(grade.contrast));
     float luminance = dot(c, vec3(0.2627, 0.6780, 0.0593));
+    float gain = exp2(-grade.depth * depthStops(log2(max(luminance, 1e-7) / 0.18)));
+    c *= gain;
+    luminance *= gain;
     c = luminance + (c - luminance) * grade.saturation;
 
     return oklabToRec2020(applyBands(rec2020ToOklab(c)));

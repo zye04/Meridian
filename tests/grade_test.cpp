@@ -137,6 +137,27 @@ TEST_CASE("held hue keeps a bright orange orange and leaves greys alone") {
   CHECK(meridian::gradeFromJson(meridian::gradeToJson(grade), {}).hueHold == doctest::Approx(0.6f));
 }
 
+TEST_CASE("depth darkens below the middle, leaves bright things alone and keeps colours") {
+  CHECK(meridian::depthStops(2.0f) == doctest::Approx(0.0f));
+  CHECK(meridian::depthStops(5.0f) == doctest::Approx(0.0f));
+  float last = 0.0f; // the darker, the more; smooth, and never faster than a stop a stop
+  for (float stops = 2.0f; stops > -9.0f; stops -= 0.05f) {
+    const float taken = meridian::depthStops(stops);
+    CHECK(taken >= last - 1e-5f);
+    CHECK(taken <= last + 0.0501f);
+    last = taken;
+  }
+  CHECK(meridian::depthStops(-6.0f) == doctest::Approx(meridian::depthStops(-9.0f)));
+  meridian::Grade grade;
+  grade.depth = 0.5f;
+  const Vec3 bright{0.9f, 0.8f, 0.75f}, dark{0.02f, 0.03f, 0.01f};
+  CHECK(near(meridian::gradeColor(grade, bright), bright, 1e-4f));
+  const Vec3 deeper = meridian::gradeColor(grade, dark);
+  CHECK(deeper.y < 0.7f * dark.y);
+  CHECK(deeper.x / deeper.y == doctest::Approx(dark.x / dark.y).epsilon(0.01));
+  CHECK(meridian::gradeFromJson(meridian::gradeToJson(grade), {}).depth == doctest::Approx(0.5f));
+}
+
 TEST_CASE("a camera's curve is straight, then rolls off to white") {
   for (float x : {0.0f, 0.1f, 0.5f, 0.6f}) {
     CHECK(near(meridian::cameraDisplay({x, x, x}, 0.65f), {x, x, x}, 1e-6f));

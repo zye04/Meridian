@@ -179,6 +179,16 @@ std::array<float, 9> whiteBalanceMatrix(float kelvin, float tint) {
   return result;
 }
 
+float depthStops(float stops) {
+  // The slope is 1 between kDepthLow and kDepthTop and eases to 0 beyond either: this is its
+  // integral from `stops` up. `gone`: of a smoothstep's area from 0 to t.
+  const auto gone = [](float t) { return t * t * t * (1.0f - 0.5f * t); };
+  const float top = kDepthTop[1] - kDepthTop[0], low = kDepthLow[1] - kDepthLow[0];
+  const float a = std::clamp((stops - kDepthTop[0]) / top, 0.0f, 1.0f);
+  const float b = std::clamp((stops - kDepthLow[0]) / low, 0.0f, 1.0f);
+  return top * (0.5f - a + gone(a)) + std::max(kDepthTop[0] - std::max(stops, kDepthLow[1]), 0.0f) + low * (0.5f - gone(b));
+}
+
 Vec3 gradeColor(const Grade &grade, Vec3 rec2020) {
   std::array<float, 9> wb =
       whiteBalanceMatrix(grade.temperatureKelvin, grade.tint);
@@ -193,6 +203,11 @@ Vec3 gradeColor(const Grade &grade, Vec3 rec2020) {
   c = componentwise(
       c, [&](float x) { return 0.18f * std::pow(x / 0.18f, grade.contrast); });
   float luminance = dot(c, {0.2627f, 0.6780f, 0.0593f});
+  if (grade.depth != 0.0f) {
+    const float gain = std::exp2(-grade.depth * depthStops(std::log2(std::max(luminance, 1e-7f) / 0.18f)));
+    c = c * gain;
+    luminance *= gain;
+  }
   c = Vec3{luminance, luminance, luminance} +
       (c - Vec3{luminance, luminance, luminance}) * grade.saturation;
 
@@ -514,6 +529,8 @@ std::string gradeToJson(const Grade &g) {
   appendField(out, "highlightChroma", g.highlightChroma);
   out += "  \"straight\": ";
   appendNumber(out, g.straight);
+  out += ",\n  \"depth\": ";
+  appendNumber(out, g.depth);
   out += ",\n  \"hueHold\": ";
   appendNumber(out, g.hueHold);
   out += "\n";
@@ -536,6 +553,7 @@ Grade gradeFromJson(std::string_view json, const Grade &base) {
   readBand(json, "browns", g.browns);
   readNumber(json, "highlightChroma", g.highlightChroma);
   readNumber(json, "straight", g.straight);
+  readNumber(json, "depth", g.depth);
   readNumber(json, "hueHold", g.hueHold);
   return g;
 }

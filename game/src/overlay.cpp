@@ -166,6 +166,7 @@ GradePanel::Changes GradePanel::draw(DayClock &day) {
   slider3("offset", g.offset, -0.1f, 0.1f);
   slider3("power", g.power, 0.2f, 3.0f);
   ImGui::SeparatorText("Contrast and saturation");
+  slider("depth", g.depth, 0.0f, 1.0f, changes.grade);
   slider("contrast", g.contrast, 0.5f, 2.5f, changes.grade);
   slider("saturation", g.saturation, 0.0f, 2.5f, changes.grade);
   slider("highlight chroma", g.highlightChroma, 0.0f, 1.0f, changes.grade);

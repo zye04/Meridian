@@ -89,6 +89,7 @@ GpuGrade toGpu(const Grade &grade) {
   gpu.highlightChroma = grade.highlightChroma;
   gpu.straight = grade.straight;
   gpu.hueHold = grade.hueHold;
+  gpu.depth = grade.depth;
   const std::pair<const HueBand *, float> bands[] = {
       {&grade.greens, kGreensHue},
       {&grade.blues, kBluesHue},

@@ -909,7 +909,8 @@ struct GpuGrade {
   float bands[3][4] = {};
   float straight = 0.0f; // Grade::straight
   float hueHold = 0.0f;
-  float pad[2] = {};
+  float depth = 0.0f;
+  float pad = 0.0f;
 };
 static_assert(sizeof(GpuGrade) == 176);
 

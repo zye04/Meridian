@@ -34,6 +34,11 @@ struct Grade {
   float exposureEv = 0.0f;
   Vec3 slope{1, 1, 1}, offset{0, 0, 0}, power{1, 1, 1};
   float contrast = 1.0f;
+  // How much faster the picture falls off below its middle, in stops a stop: the
+  // contrast a camera adds. Bright things stay where they are (clouds keep their
+  // shading), the last darks aren't crushed, and it goes by brightness, so no
+  // colour grows stronger.
+  float depth = 0.0f;
   float saturation = 1.0f;
   HueBand greens{}, blues{}, browns{};
   // Display chroma brought back toward the graded colour's own saturation
@@ -51,6 +56,11 @@ struct Grade {
   // Light far over white still bleaches.
   float hueHold = 0.0f;
 };
+
+// Where Grade::depth begins (stops over grey, easing in downwards) and where it
+// lets go of the darks.
+constexpr float kDepthTop[2] = {0.2f, 2.0f};
+constexpr float kDepthLow[2] = {-5.5f, -2.5f};
 
 // Display OKLab lightness and chroma over which highlightChroma fades in
 // (below that chroma a near-white's hue is mostly AgX's rounding), and the
@@ -73,6 +83,9 @@ Vec3 rec709ToOklab(Vec3 rec709);
 std::array<float, 9> whiteBalanceMatrix(float kelvin, float tint);
 
 Vec3 gradeColor(const Grade &grade, Vec3 rec2020);
+
+// Stops Grade::depth 1 takes from a brightness `stops` over grey (0.18).
+float depthStops(float stops);
 
 // grade_lut.comp's agxDisplay(): scene-linear Rec.709 in, display-linear
 // Rec.709 out (not clamped).

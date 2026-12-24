@@ -1,0 +1,28 @@
+{
+  "temperatureKelvin": 6504,
+  "exposureEv": 0.0,
+  "offset": [
+    -0.008,
+    -0.008,
+    -0.008
+  ],
+  "contrast": 1.0,
+  "saturation": 1.2,
+  "greens": {
+    "hueShiftDegrees": 0,
+    "saturation": 1
+  },
+  "blues": {
+    "hueShiftDegrees": -10,
+    "saturation": 1
+  },
+  "highlightChroma": 0,
+  "straight": 0.65,
+  "slope": [
+    1.008,
+    1.008,
+    1.008
+  ],
+  "depth": 0.0,
+  "hueHold": 0.6
+}

@@ -1101,3 +1101,17 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   ground. The picture's mean moves by 0.1 of 255.
 - **Also:** the memory's first ray fell through tiles that only some kinds of rays see. It meets the same land as the rest now.
 - **Wrong first guess:** gaps in the clouds' shade. Pictures after a jump in time mislead: the memory starts empty there.
+
+## A camera adds depth (2026-12-24)
+
+- **The owner:** everything in Meridian looks duller than it should, path tracing or not; not to be patched in single things.
+- **Cause:** half of it the scene, which had no dark things (with trees spot A spans 7 stops of light and dark, without 3.3; photographs
+  5.4 to 7.7), half of it the camera: `Grade::straight` passes light on in a straight line below 0.65 of white. It came in for the
+  clouds, which AgX had squashed into one white.
+- **Choice:** `Grade::depth` 0.35: below the middle the picture falls off faster, easing in under 2 stops over grey and letting go
+  of the last darks. By brightness, so colours don't grow stronger (a contrast for each channel turned the sky turquoise). The
+  exposure rises by 0.15 to keep the middle.
+- **Measured**, before and after, from dark to bright on the land: spot A with trees 7.0 and 8.5 stops, evening 4.8 and 6.3, dull
+  sky 2.1 and 2.8, under clouds 3.7 and 4.7. Contrast within the clouds 0.043 and 0.045. It is baked into the table of the grade: no cost.
+- **Tried:** 0.7: trees become black holes, dusk too dark.
+- **Before it:** `--grade tools/grades/without-depth-2026-12-24.json`. **Waiting for the owner's eye.**

@@ -19,11 +19,14 @@ namespace {
 // The game's look: a camera's curve, so clouds keep their shading (AgX brought
 // them all close to one white), the blacks pulled down to where AgX had them in
 // the forest, and the sky's blue turned back from violet, which the curve leaves
-// it at. docs/designs/sky-from-physics.md has the numbers;
-// tools/grades/camera-2026-12-22.json is the same as a file.
+// it at. docs/designs/sky-from-physics.md has the numbers. The depth is what a
+// camera adds to the light: without it land was duller than any photograph
+// (docs/decisions.md, "A camera adds depth").
 const meridian::Grade kStartingGrade{
+    .exposureEv = 0.15f,
     .slope = {1.008f, 1.008f, 1.008f},
     .offset = {-0.008f, -0.008f, -0.008f},
+    .depth = 0.35f,
     .saturation = 1.2f,
     .blues = {.hueShiftDegrees = -10.0f, .saturation = 1.0f},
     .straight = 0.65f,
