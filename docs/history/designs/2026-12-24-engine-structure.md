@@ -122,6 +122,14 @@ Kept up to date with every step.
 | 3, first part: the ECS (`world/store.h`), permanent keys (`world/key.h`), stones that wake, roll, strike others and rest (`world/world.h`) | in | the store against a plain list through 200,000 random changes; 0.259 ms in the trial's frame with its checks always on (EnTT 0.36); a woken stone lies where the land had it, to 1 mm; the same pushes twice give the same world to the last bit |
 | Denoiser's preset E, DLSS Balanced | measured, the owner's choice | E: grass standing in the wind flickers 0.20 instead of 0.44 (twice each), 0.17 ms dearer; it is 9 % softer and keeps 70 % of slow movement. Balanced: 8.4 to 9.4 ms instead of 10.5 to 11.8 on the meadow route, one run |
 
+**Not in yet, of the stages counted as in** (24 December, noon)
+- Stage 1: a limit on what new land may cost a frame, so the slowest 1 % is 68 to 85 fps where the plan wants 78; timers for the
+  parts of the light's cost.
+- Stage 2: the graphics card still decides for itself which solid stones stand, by the same rule, instead of being told. Cells
+  of 256 m aren't there: nothing needed them yet, trees will. 2d, settled stones, waits for the owner's eye.
+- Stage 3: saves, a small editor, the list of events. What has been moved is forgotten when the program ends.
+- Stages 4 to 7 haven't begun: trees, particles, ground that remembers the weather, the denser meadow, water.
+
 | The renderer's two numbers, which may only fall | before | now |
 |---|---|---|
 | Struct `Renderer::Impl`, lines | 1,139 | 1,123 |
