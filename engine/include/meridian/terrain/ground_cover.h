@@ -115,6 +115,7 @@ public:
   // The land from afar: square roots of the colour of all that isn't rock (unorm8), and
   // the share of bare rock last. Row by row from the north-west, texels `farSpacing()` apart.
   std::vector<uint32_t> farColours() const;
+  std::vector<uint32_t> farColours(const CookStore *cooked) const; // or what it once made
   uint32_t farWidth() const { return width_; }
   uint32_t farHeight() const { return height_; }
   float farSpacing() const { return spacing_; }

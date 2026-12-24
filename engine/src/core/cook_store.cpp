@@ -2,6 +2,7 @@
 #include <meridian/core/log.h>
 
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cstdio>
 #include <cstring>
@@ -113,7 +114,8 @@ std::optional<std::vector<std::byte>> CookStore::read(const CookKey &key) const 
 bool CookStore::write(const CookKey &key, std::span<const std::byte> data) const {
   std::error_code error;
   std::filesystem::create_directories(directory_, error);
-  const std::filesystem::path path = pathOf(key), part = path.string() + "." + std::to_string(getpid()) + ".part";
+  static std::atomic<uint32_t> parts = 0; // two threads may write the same
+  const std::filesystem::path path = pathOf(key), part = path.string() + "." + std::to_string(getpid()) + "-" + std::to_string(++parts) + ".part";
   bool whole = false;
   {
     const File to(part, "wb");

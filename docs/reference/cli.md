@@ -248,7 +248,7 @@ Save writes the value the file was loaded with.
 | `land.things` | 0 .. 20 | `2.5` | live |  | GPU milliseconds a frame for putting stones and plants into the traced scene; if it takes longer, they are painted from nearer on. 0: whatever it takes. |
 | `land.grey` | on, off | `off` | live |  | The terrain in plain grey, to judge its shape. |
 | `land.wait` | on, off | `off` | live |  | Each frame waits until all of the land near the eye is made: for pictures, not for playing. |
-| `land.check` | on, off | `off` | live |  | Compares the land the GPU makes with what the CPU makes of the same recipe, and prints how far they are apart when the terrain is let go. Slow. |
+| `land.check` | on, off | `off` | live |  | Compares the land the GPU makes with what the CPU makes of the same recipe, and prints how far they are apart when the terrain is let go; and what the cook store holds with what would be made anew. Slow. |
 | `land.budget` | 0.2 .. 20 | `1` | live |  | GPU milliseconds a frame, at 60 a second, for making land that is newly near; three times as many while much of what is in view is missing. |
 | `land.memory` | 0 .. 32768 | `0` | live |  | MiB of GPU memory for the land near the eye. When it is full, what hasn't been of use for longest goes; if all is needed, everything gets a little coarser. 0: three eighths of what the GPU has. Read when a terrain is loaded. |
 | `land.coarser` | 0.25 .. 64 | `1` | live |  | All tiles of the land so many times coarser than the picture asks for: to hold one level of detail against the next (tools/land-levels.py). |

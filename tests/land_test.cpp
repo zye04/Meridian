@@ -242,7 +242,7 @@ TEST_CASE("land: rock is the same whenever it is asked for") {
   scan.size = 256;
   scan.metres = 2.0f;
   scan.texels.assign(size_t{256} * 256, {0.2f, 0.1f, 0.05f, 0.0f});
-  const RockFace rock(RockRecipe{}, scan, 0.0f, 40.0f);
+  const RockFace rock(RockRecipe{}, wearOf(RockRecipe{}, scan), 0.0f, 40.0f);
   RockFace::Memory one, other;
   for (int i = 0; i < 400; ++i) {
     const float x = 0.37f * static_cast<float>(i) - 60.0f, y = 5.0f + 0.07f * static_cast<float>(i);
@@ -303,9 +303,15 @@ TEST_CASE("land: what lies where comes back from the store to the last bit") {
   const CookStore store(dir / "cooked");
   const auto files = [&] { return std::distance(std::filesystem::directory_iterator(dir / "cooked"), {}); };
   const GroundCover without(land, dir / "land.ground.json"), first(land, dir / "land.ground.json", &store);
-  CHECK(files() == 1);
+  CHECK(first.farColours(&store) == without.farColours());
+  CHECK(files() == 4); // causes, the rock's wear, one cleaned scan for both layers, far colours
   const GroundCover second(land, dir / "land.ground.json", &store);
-  CHECK(files() == 1);
+  CHECK(second.farColours(&store) == without.farColours());
+  CHECK(files() == 4);
+  CHECK(surfaceHalves(second.rock().worn()) == surfaceHalves(without.rock().worn()));
+  CHECK(second.rock().loudTable() == without.rock().loudTable());
+  CHECK(second.rock().bedTable() == without.rock().bedTable());
+  CHECK(surfaceHalves(second.made()[1].scan) == surfaceHalves(without.made()[1].scan));
   CHECK(without.causeTexels() == first.causeTexels());
   CHECK(without.causeTexels() == second.causeTexels());
   CHECK(without.farColours() == second.farColours());
@@ -321,10 +327,10 @@ TEST_CASE("land: what lies where comes back from the store to the last bit") {
   Heightfield other = land;
   ++other.samples[kSize * 20 + 20];
   const GroundCover third(other, dir / "land.ground.json", &store);
-  CHECK(files() == 2);
+  CHECK(files() == 5);
   std::ofstream(dir / "land.ground.json") << R"({"rock": "rock.json", "streamFrom": 0.2, "layers": [{"surface": "flat.surface"}]})";
   const GroundCover fourth(land, dir / "land.ground.json", &store);
-  CHECK(files() == 3);
+  CHECK(files() == 6);
   std::filesystem::remove_all(dir);
 }
 
@@ -333,7 +339,7 @@ TEST_CASE("land: stones are closed bodies that look outward") {
   scan.size = 64;
   scan.metres = 1.0f;
   scan.texels.assign(size_t{64} * 64, {0.2f, 0.1f, 0.05f, 0.0f});
-  const RockFace rock(RockRecipe{}, scan, 0.0f, 5.0f);
+  const RockFace rock(RockRecipe{}, wearOf(RockRecipe{}, scan), 0.0f, 5.0f);
   const StoneSet set = makeStones(rock, 3, 30, 768, 28, 2);
   REQUIRE(set.stones.size() == 60);
   CHECK(set.stones[0].indices.size() > 2 * set.stones[1].indices.size());

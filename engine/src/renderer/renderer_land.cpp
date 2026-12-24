@@ -346,8 +346,19 @@ void LandStream::prepare(std::filesystem::path path, std::filesystem::path cooke
     const double known = since(start);
     rock = cover->rockFace();
     shape = std::make_unique<LandShape>(*cover, *r.heightLevels);
-    farColours = cover->farColours();
+    farColours = cover->farColours(cooked.empty() ? nullptr : &store);
     causes = cover->causeTexels();
+    if (r.landSettings.check && !cooked.empty()) { // is what the store holds what this program would make?
+      const GroundCover fresh(land, path);
+      bool same = fresh.causeTexels() == causes && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
+      for (size_t l = 0; l < fresh.made().size(); ++l) {
+        same = same && surfaceHalves(fresh.made()[l].scan) == surfaceHalves(cover->made()[l].scan);
+      }
+      if (!same) {
+        throw std::runtime_error("the cook store holds another land than this program makes: count the version up where it changed (ground_cover.cpp, rock.cpp), or delete " + cooked.string());
+      }
+      std::printf("Land check: the cook store holds what this program makes\n");
+    }
     halves.push_back(surfaceHalves(rock->worn(), finest));
     for (const GroundCover::Layer &layer : cover->made()) {
       halves.push_back(surfaceHalves(layer.scan, finest));

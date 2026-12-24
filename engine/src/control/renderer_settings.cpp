@@ -145,7 +145,8 @@ void registerRendererSettings(Registry &r) {
   add(r,
       {.key = "land.check",
        .doc = "Compares the land the GPU makes with what the CPU makes of the same recipe, and prints "
-              "how far they are apart when the terrain is let go. Slow."},
+              "how far they are apart when the terrain is let go; and what the cook store holds with "
+              "what would be made anew. Slow."},
       &S::land, &LandSettings::check);
   add(r,
       {.key = "land.budget",

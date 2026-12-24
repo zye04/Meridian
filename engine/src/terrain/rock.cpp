@@ -34,20 +34,19 @@ float flatFaces(float x, float y, float width, float height, float slope, uint32
 
 RockRecipe loadRockRecipe(const std::filesystem::path &path) { return readJson<RockRecipe>(path); }
 
-RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, float top)
-    : recipe_(std::move(recipe)), size_(scan.size), metres_(scan.metres) {
-  const RockRecipe &r = recipe_;
-  const int size = static_cast<int>(size_);
-  const auto texelsIn = [&](float metres) { return std::max(1, static_cast<int>(metres / metres_ * static_cast<float>(size))); };
-  SurfaceScan bare = scan;
-  takePlantsOut(bare, r.plants);
+RockWear wearOf(const RockRecipe &r, SurfaceScan scan) {
+  RockWear wear{std::move(scan), {}, {}};
+  const int size = static_cast<int>(wear.surface.size);
+  const float metres = wear.surface.metres;
+  const auto texelsIn = [&](float wide) { return std::max(1, static_cast<int>(wide / metres * static_cast<float>(size))); };
+  takePlantsOut(wear.surface, r.plants);
   if (r.colour[1] > 0.0f) {
-    takeColour(bare, vec(r.colour));
+    takeColour(wear.surface, vec(r.colour));
   }
-  std::vector<SurfaceTexel> texels = std::move(bare.texels);
+  std::vector<SurfaceTexel> &texels = wear.surface.texels;
   const size_t count = texels.size();
-  mean_ = meridian::meanColour(texels);
-  const std::array<float, 3> mean{mean_.x, mean_.y, mean_.z};
+  wear.mean = meanColour(texels);
+  const std::array<float, 3> mean{wear.mean.x, wear.mean.y, wear.mean.z};
 
   // The scan's broad forms, their edges kept sharp; what is left over is its fine surface.
   std::vector<float> broad(count);
@@ -88,7 +87,7 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
   }
   // What catches the eye (ledges, stains, flecks) is worn seldom.
   std::vector<float> odd(count);
-  const float spacing = metres_ / static_cast<float>(size);
+  const float spacing = metres / static_cast<float>(size);
   inParallel(size, [&](int y) {
     for (int x = 0; x < size; ++x) {
       const size_t i = static_cast<size_t>(y) * size + x;
@@ -108,14 +107,14 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
                0.4f * std::min(std::abs(t.height) / 0.01f, 1.0f);
     }
   });
-  constexpr size_t kSide = 2 * size_t{kLoud} + 1;
-  loud_.assign(kSide * kSide, 0.0f);
-  const size_t each = std::max(size_ / kLoud, 1u);
+  constexpr size_t kLoud = RockFace::loudSize(), kSide = 2 * kLoud + 1;
+  wear.loud.assign(RockFace::loudCount(), 0.0f);
+  const size_t wide = wear.surface.size, each = std::max(wide / kLoud, size_t{1});
   const auto coarse = [&](size_t x, size_t y) {
     float sum = 0.0f;
     for (size_t b = 0; b < each; ++b) {
       for (size_t a = 0; a < each; ++a) {
-        sum += odd[(y % kLoud * each + b) % size_ * size_ + (x % kLoud * each + a) % size_]; // a scan may be smaller than the table
+        sum += odd[(y % kLoud * each + b) % wide * wide + (x % kLoud * each + a) % wide]; // a scan may be smaller than the table
       }
     }
     return sum / static_cast<float>(each * each);
@@ -126,11 +125,16 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
     for (size_t x = 0; x + 1 < kSide; ++x) {
       row += coarse(x, y);
       above[x + 1] += row;
-      loud_[(y + 1) * kSide + x + 1] = static_cast<float>(above[x + 1]);
+      wear.loud[(y + 1) * kSide + x + 1] = static_cast<float>(above[x + 1]);
     }
   }
-  worn_ = SurfaceLevels(std::move(texels), size_, metres_);
+  return wear;
+}
 
+RockFace::RockFace(RockRecipe recipe, RockWear wear, float bottom, float top)
+    : recipe_(std::move(recipe)), size_(wear.surface.size), metres_(wear.surface.metres), mean_(wear.mean),
+      worn_(std::move(wear.surface.texels), wear.surface.size, wear.surface.metres), loud_(std::move(wear.loud)) {
+  const RockRecipe &r = recipe_;
   // The beds, in groups that are massive or thin, set forward or back together.
   float y = bottom, group = 0.0f, groupTop = y;
   bool thin = false, massive = false;
@@ -175,11 +179,37 @@ RockFace::RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, flo
   meanDepth_ = static_cast<float>(depth / kLooks);
 }
 
-std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &path) {
+namespace {
+
+// wearOf(), or what it once made of the same scan and the same recipe. Count kWearVersion up with
+// every change to what it makes.
+RockWear wearOnce(const RockRecipe &recipe, SurfaceScan scan, const CookStore *cooked) {
+  if (cooked == nullptr) {
+    return wearOf(recipe, std::move(scan));
+  }
+  constexpr uint32_t kWearVersion = 1;
+  CookKey key("rock-wear", kWearVersion);
+  key.add(asJson(recipe)).add(scan.size).add(scan.metres).add(std::as_bytes(std::span<const SurfaceTexel>(scan.texels)));
+  if (auto found = cooked->read(key)) {
+    Packed packed(std::move(*found));
+    RockWear wear{std::move(scan), {}, std::vector<float>(RockFace::loudCount())};
+    if (packed.take(std::span<Vec3>(&wear.mean, 1)) && packed.take(std::span<float>(wear.loud)) && packed.take(std::span<SurfaceTexel>(wear.surface.texels)) && packed.allTaken()) {
+      return wear;
+    }
+    throw std::runtime_error(key.name() + " in the cook store is not what this program writes; delete it");
+  }
+  const RockWear wear = wearOf(recipe, std::move(scan));
+  cooked->write(key, Packed().put(std::span<const Vec3>(&wear.mean, 1)).put(std::span<const float>(wear.loud)).put(std::span<const SurfaceTexel>(wear.surface.texels)).bytes());
+  return wear;
+}
+
+} // namespace
+
+std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &path, const CookStore *cooked) {
   RockRecipe recipe = loadRockRecipe(path);
-  const SurfaceScan scan = loadSurfaceScan(path.parent_path() / recipe.scan);
+  RockWear wear = wearOnce(recipe, loadSurfaceScan(path.parent_path() / recipe.scan), cooked);
   const float tilted = 0.5f * land.spacing * (static_cast<float>(land.width) * std::abs(recipe.dip[0]) + static_cast<float>(land.height) * std::abs(recipe.dip[1]));
-  return std::make_unique<RockFace>(std::move(recipe), scan, land.minHeight - tilted - 5.0f, land.minHeight + 65535.0f * land.heightScale + tilted + 5.0f);
+  return std::make_unique<RockFace>(std::move(recipe), std::move(wear), land.minHeight - tilted - 5.0f, land.minHeight + 65535.0f * land.heightScale + tilted + 5.0f);
 }
 
 RockFace::Band RockFace::band(float bedHeight, float half) const {

@@ -5,12 +5,16 @@
 // finds nothing, and the thing is made again. Nothing here is precious. The whole folder may be
 // deleted at any time and costs only the time to make it again.
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
+#include <utility>
 #include <vector>
 
 namespace meridian {
@@ -39,6 +43,37 @@ public:
 private:
   std::string maker_;
   uint64_t a_, b_;
+};
+
+// Lists of plain numbers one after the other, as a cooked file holds them.
+class Packed {
+public:
+  Packed() = default;
+  explicit Packed(std::vector<std::byte> bytes) : bytes_(std::move(bytes)) {}
+  template <typename T>
+    requires std::is_trivially_copyable_v<T>
+  Packed &put(std::span<const T> list) {
+    const auto data = std::as_bytes(list);
+    bytes_.insert(bytes_.end(), data.begin(), data.end());
+    return *this;
+  }
+  // Fills `list` with what comes next; false, and nothing, if there isn't so much.
+  template <typename T>
+    requires std::is_trivially_copyable_v<T>
+  bool take(std::span<T> list) {
+    if (bytes_.size() - at_ < list.size_bytes()) {
+      return false;
+    }
+    std::memcpy(list.data(), bytes_.data() + at_, list.size_bytes());
+    at_ += list.size_bytes();
+    return true;
+  }
+  bool allTaken() const { return at_ == bytes_.size(); }
+  std::span<const std::byte> bytes() const { return bytes_; }
+
+private:
+  std::vector<std::byte> bytes_;
+  size_t at_ = 0;
 };
 
 class CookStore {

@@ -15,6 +15,38 @@ using namespace placed;
 
 namespace {
 
+// A layer's scan without its plants and its light, in the colour it is to have.
+SurfaceScan cleanOf(const GroundLayer &layer, SurfaceScan scan, Vec3 rockColour) {
+  takePlantsOut(scan, layer.plants);
+  takeLightOut(scan, layer.light);
+  const Vec3 own = layer.colour[1] > 0.0f ? vec(layer.colour) : meanColour(scan.texels);
+  if (layer.colour[1] > 0.0f || layer.rockColour > 0.0f) {
+    takeColour(scan, blend(own, rockColour, layer.rockColour));
+  }
+  return scan;
+}
+
+// Or what that once made. Count kCleanVersion up with every change to what it makes.
+SurfaceScan cleanOnce(const GroundLayer &layer, const std::filesystem::path &path, Vec3 rockColour, const CookStore *cooked) {
+  SurfaceScan scan = loadSurfaceScan(path);
+  if (cooked == nullptr) {
+    return cleanOf(layer, std::move(scan), rockColour);
+  }
+  constexpr uint32_t kCleanVersion = 1;
+  CookKey key("ground-layer", kCleanVersion);
+  for (const float number : {layer.plants, layer.light, layer.rockColour, layer.colour[0], layer.colour[1], layer.colour[2], rockColour.x, rockColour.y, rockColour.z, scan.metres}) {
+    key.add(number);
+  }
+  key.add(scan.size).add(std::as_bytes(std::span<const SurfaceTexel>(scan.texels)));
+  if (const auto found = cooked->read(key); found && found->size() == scan.texels.size() * sizeof(SurfaceTexel)) {
+    std::memcpy(scan.texels.data(), found->data(), found->size());
+    return scan;
+  }
+  scan = cleanOf(layer, std::move(scan), rockColour);
+  cooked->write(key, std::as_bytes(std::span<const SurfaceTexel>(scan.texels)));
+  return scan;
+}
+
 float within(const CauseRange &range, float value) { return smooth(range[0], range[1], value) * (1.0f - smooth(range[2], range[3], value)); }
 
 } // namespace
@@ -63,16 +95,14 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
   });
   // Where rubble and water run is one long walk over the land: beside it, the rock and the scans.
   std::future<void> flowing = std::async(std::launch::async, [&] { flowOnce(land, heights, cooked); });
-  rock_ = landRock(land, path.parent_path() / recipe_.rock);
+  rock_ = landRock(land, path.parent_path() / recipe_.rock, cooked);
+  std::vector<std::future<SurfaceScan>> cleaned;
   for (const GroundLayer &layer : recipe_.layers) {
-    SurfaceScan scan = loadSurfaceScan((path.parent_path() / recipe_.rock).parent_path() / layer.surface);
-    takePlantsOut(scan, layer.plants);
-    takeLightOut(scan, layer.light);
-    const Vec3 own = layer.colour[1] > 0.0f ? vec(layer.colour) : meanColour(scan.texels);
-    if (layer.colour[1] > 0.0f || layer.rockColour > 0.0f) {
-      takeColour(scan, blend(own, rock_->meanColour(), layer.rockColour));
-    }
-    Layer made{layer, {}, meanColour(scan.texels), 0.0f, 1.0f};
+    cleaned.push_back(std::async(std::launch::async, [&] { return cleanOnce(layer, (path.parent_path() / recipe_.rock).parent_path() / layer.surface, rock_->meanColour(), cooked); }));
+  }
+  for (size_t l = 0; l < cleaned.size(); ++l) {
+    SurfaceScan scan = cleaned[l].get();
+    Layer made{recipe_.layers[l], {}, meanColour(scan.texels), 0.0f, 1.0f};
     std::vector<float> sorted;
     for (size_t i = 0; i < scan.texels.size(); i += 61) {
       sorted.push_back(scan.texels[i].height);
@@ -457,10 +487,37 @@ void GroundCover::takeCauses(std::span<const uint32_t> texels) {
 
 std::vector<uint32_t> GroundCover::causeTexels() const {
   std::vector<uint32_t> out(steepness_.size());
-  for (size_t k = 0; k < out.size(); ++k) {
-    const auto pack = [](float v, float most) { return static_cast<uint32_t>(std::lround(clamp01(v) * most)); };
-    out[k] = pack(steepness_[k] / 90.0f, 255.0f) | pack(debris_[k], 255.0f) << 8 | pack(water_[k], 255.0f) << 16 | pack(stream_[k], 255.0f) << 24;
+  inParallel(static_cast<int>(height_), [&](int j) {
+    for (size_t k = static_cast<size_t>(j) * width_; k < static_cast<size_t>(j + 1) * width_; ++k) {
+      const auto pack = [](float v, float most) { return static_cast<uint32_t>(std::lround(clamp01(v) * most)); };
+      out[k] = pack(steepness_[k] / 90.0f, 255.0f) | pack(debris_[k], 255.0f) << 8 | pack(water_[k], 255.0f) << 16 | pack(stream_[k], 255.0f) << 24;
+    }
+  });
+  return out;
+}
+
+// Count kFarVersion up with every change to what farColours() makes.
+std::vector<uint32_t> GroundCover::farColours(const CookStore *cooked) const {
+  if (cooked == nullptr) {
+    return farColours();
   }
+  constexpr uint32_t kFarVersion = 1;
+  CookKey key("land-far-colours", kFarVersion);
+  const std::vector<std::array<float, 8>> beds = rock_->bedTable();
+  const std::array<Vec3, 1> rock{rock_->meanColour()};
+  key.add(width_).add(height_).add(spacing_).add(asJson(recipe_.layers)).add(asJson(recipe_.rockSteepness)).add(asJson(rock_->recipe()));
+  key.add(std::as_bytes(std::span(beds))).add(std::as_bytes(std::span(rock))).add(rock_->meanDepth());
+  for (const Layer &layer : layers_) {
+    key.add(layer.mean.x).add(layer.mean.y).add(layer.mean.z);
+  }
+  key.add(std::span<const uint32_t>(causeTexels())).add(std::as_bytes(std::span<const float>(altitude_)));
+  std::vector<uint32_t> out(size_t{width_} * height_);
+  if (const auto found = cooked->read(key); found && found->size() == out.size() * sizeof(uint32_t)) {
+    std::memcpy(out.data(), found->data(), found->size());
+    return out;
+  }
+  out = farColours();
+  cooked->write(key, std::as_bytes(std::span<const uint32_t>(out)));
   return out;
 }
 

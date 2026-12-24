@@ -6,6 +6,7 @@
 // data; nothing here knows any of them. Everything depends on place alone: any part
 // can be made at any time and at any fineness, and comes out the same.
 
+#include <meridian/core/cook_store.h>
 #include <meridian/math/vec3.h>
 #include <meridian/terrain/surface_scan.h>
 #include <meridian/terrain/terrain.h>
@@ -52,11 +53,19 @@ struct RockPoint {
   float broad = 0.0f; // its large forms alone, with ledges and corners evened out: what soil lies on
 };
 
+// What a rock takes from its scan: the fine surface alone, its broad forms and patches gone.
+struct RockWear {
+  SurfaceScan surface;
+  Vec3 mean;               // its colour
+  std::vector<float> loud; // what catches the eye in it, summed over a table of 2 x 2 squares
+};
+RockWear wearOf(const RockRecipe &recipe, SurfaceScan scan); // some seconds, on all threads
+
 // A face of rock as deep as its place says: x along it, y up, both in metres.
 class RockFace {
 public:
   // Beds are made from `bottom` to `top`: altitudes, before they are tilted.
-  RockFace(RockRecipe recipe, const SurfaceScan &scan, float bottom, float top);
+  RockFace(RockRecipe recipe, RockWear wear, float bottom, float top);
 
   // The last block's piece of the scan, kept between neighbouring points. One a thread.
   struct Memory {
@@ -85,6 +94,7 @@ public:
   std::vector<std::array<float, 8>> bedTable() const;
   const std::vector<float> &loudTable() const { return loud_; }
   static constexpr uint32_t loudSize() { return kLoud; }
+  static constexpr size_t loudCount() { return (2 * size_t{kLoud} + 1) * (2 * size_t{kLoud} + 1); }
   float bottom() const { return beds_.front().bottom; }
   float top() const { return beds_.back().bottom + beds_.back().thickness; }
   Vec3 meanColour() const { return mean_; }
@@ -108,12 +118,13 @@ private:
   float meanDepth_ = 0.0f;
   SurfaceLevels worn_;
   static constexpr uint32_t kLoud = 256;
-  std::vector<float> loud_; // what catches the eye in it, summed over a table of 2 x 2 squares
+  std::vector<float> loud_; // RockWear's
   std::vector<Bed> beds_;
   std::vector<std::array<double, 4>> bandSums_; // up to each bed's bottom: thickness times tint, times back
 };
 
 // A recipe's rock with beds through the whole land: the same wherever it is asked for.
-std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &recipe);
+// `cooked`: where its wear is kept.
+std::unique_ptr<RockFace> landRock(const Heightfield &land, const std::filesystem::path &recipe, const CookStore *cooked = nullptr);
 
 } // namespace meridian
