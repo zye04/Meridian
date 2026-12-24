@@ -3,6 +3,15 @@
 Agreed with the owner on 2026-12-21. The owner corrects this page; agents work
 from it. Where another document disagrees with it, this page wins.
 
+## The one sentence
+
+> "I want to feel like the monitor is almost like a window, the quality of our game and engine has to be so absurdly
+> convincing that the player thinks it's real life. For that we need to convince the player's eyes and brain."
+> (the owner, 24 December 2026)
+
+Work that doesn't bring the picture closer to this waits. The world is seen **on foot**; there is no flying in the game for now.
+**One small spot of 100 to 200 m is finished first**, then it spreads to the valley.
+
 ## What Meridian is
 
 An engine for natural places that look real **while you move through them**, not
