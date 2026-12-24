@@ -8,6 +8,7 @@
 // own way, and where two meet the higher grain wins; far away it is its average.
 
 #include <meridian/core/cook_store.h>
+#include <meridian/terrain/plant_cover.h>
 #include <meridian/terrain/rock.h>
 #include <meridian/terrain/surface_scan.h>
 #include <meridian/terrain/terrain.h>
@@ -41,6 +42,7 @@ struct GroundLayer {
   CauseRange water = kAnyCause;     // 0 to 1
   CauseRange stream = kAnyCause;    // 1 in a stream's middle, two thirds at its edge, 0 half its width further
   CauseRange altitude = kAnyCause;  // m
+  CoverShares covers;               // the plant covers it belongs to: it lies where they grow, and has their tint
 };
 
 // Something that stands on the ground: stones, plants. One at most in every square of a grid;
@@ -67,6 +69,7 @@ struct GroundStand {
   bool solid = false;       // stops who walks into it
   bool ofRock = false;      // it is of the land's rock: what is finer than its own picture shows comes from the rock's scan
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
+  CoverShares covers; // as a layer's
 };
 
 struct GroundRecipe {
@@ -77,6 +80,8 @@ struct GroundRecipe {
   float streamWidth = 2.4f;                  // and is so wide where one does, m
   std::vector<GroundLayer> layers;           // each lies on those before it; the first is everywhere
   std::vector<GroundStand> stands;
+  Habitat habitat;
+  std::vector<PlantCover> covers; // none: nothing competes, and causes alone decide
 };
 GroundRecipe loadGroundRecipe(const std::filesystem::path &path);
 
@@ -114,6 +119,7 @@ public:
   // The land's own surface, rock and soil as one solid: what stands higher is seen.
   GroundPoint at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   std::array<float, 2> rockSteepness() const { return recipe_.rockSteepness; }
+  const PlantCoverMap &plants() const { return plants_; }
   Vec3 weathered(Vec3 colour, float x, float z, float debris, float bare, float ofBeds) const;
   Vec3 fallen(float x, float z) const; // the colour of the rubble there: of the rock it broke from, further up
 
@@ -137,13 +143,15 @@ public:
     SurfaceLevels scan;
     Vec3 mean;
     float low, spread; // of its heights, m
+    std::array<float, PlantCoverMap::kMost> covers{}; // GroundLayer::covers by their number; all 0: none named
+    bool grows() const { return !recipe.covers.empty(); }
   };
   const std::vector<Layer> &made() const { return layers_; }
 
 private:
   static constexpr size_t kMost = 8;
   // How much of the ground each layer has where rock is `bare`; that last. Sums to 1.
-  std::array<float, kMost + 1> shares(const Causes &causes, float bare, float x, float z, float cell) const;
+  std::array<float, kMost + 1> shares(const Causes &causes, const PlantCoverMap::Here &plants, float bare, float x, float z, float cell) const;
   float bareAt(float steepness, float x, float z, float cell) const; // degrees, over some metres
   RockPoint rockAt(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   float bilinear(const std::vector<float> &map, float x, float z) const;
@@ -158,6 +166,7 @@ private:
   float spacing_ = 2.0f;
   std::vector<float> steepness_, debris_, water_, stream_, altitude_;
   std::vector<uint32_t> fallen_;
+  PlantCoverMap plants_;
 };
 
 } // namespace meridian

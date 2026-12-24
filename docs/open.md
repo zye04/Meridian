@@ -11,10 +11,8 @@ which is the next piece of work. Remove a line in the commit that mends it.
   far as it really does, which didn't change that number: missing are dark woods of broad leaves above
   all, then meadow that changes from lush to dry (decisions.md, "Mountain air, and why the distance is dull"). At 17:00, with the sun from the side, 3.8. `trials/eye/distance.py`.
 - **At dusk land seems too light** beside the sky since the eye (view 1500 1190 -600, 19:36). Dullness itself: waiting for the owner's own monitor.
-- **Open ground is as smooth as felt**, and that is most of what says "not real" from afar (the owner, 24 December: "this doesn't look photorealistic AT ALL"). Seen from above, an
-  open alpine meadow changes by 0.11 to 0.14 stops over 2 to 32 m, ours in the same place by 0.03: three to four times too even, and from one 32 m to the next 0.13 against 0.27. Where our
-  trees stand it already matches (0.26 against 0.17 to 0.23). Missing: bushes,
-  lush hollows and dry streaks, bare patches, changing kinds of plants. `trials/distance/carpet2.py`, `meadow.py`.
+- **Open ground:** no longer felt (`designs/plant-cover.md`), but at 2 m still a third too even, and too little red against green: bushes and herbs with their own models, and flowers, are missing.
+- **Maroon Lake is a meadow** (dead level at 965 m, x 2344 to 2526, z -1284): it has no water, its stream runs round it in straight lines, and patches of its bed show as pale dashes. For the water session.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
 - The forest is a first stage: one spruce for all, blades for needles when one stands right before it, no aspens (a grove of some 60 belongs in front of spot A), no wind, and it ends
   along straight lines where the survey does (`designs/forest.md`).

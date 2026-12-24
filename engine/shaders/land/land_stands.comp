@@ -90,7 +90,7 @@ void main() {
     }
     float altitude = land;
     vec4 causes = raggedCauses(p, causesAt(p), altitude, 0.0);
-    float share = standShare(push.stands, kind, p, causes, altitude, true, 0.0);
+    float share = standShare(push.stands, kind, p, causes, plantsAt(p), altitude, true, 0.0);
     if (one.luck >= share * (1.0 + s.beside)) {
         return;
     }

@@ -351,7 +351,7 @@ void LandStream::prepare() {
     fallen = cover->fallenTexels();
     if (r.landSettings.check && land.cooked() != nullptr) { // is what the store holds what this program would make?
       const GroundCover fresh(land.heights(), land.recipe(), land.rock(), land.assets());
-      bool same = fresh.causeTexels() == causes && fresh.fallenTexels() == fallen && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
+      bool same = fresh.causeTexels() == causes && fresh.fallenTexels() == fallen && fresh.plants().texels() == cover->plants().texels() && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
       for (size_t l = 0; l < fresh.made().size(); ++l) {
         same = same && surfaceHalves(fresh.made()[l].scan) == surfaceHalves(cover->made()[l].scan);
       }
@@ -444,6 +444,14 @@ void LandStream::makeGpuData() {
   }
   data.causes = lookData.causes = giveAll(causes).address;
   data.fallen = lookData.fallen = giveAll(fallen).address;
+  if (const PlantCoverMap &plants = cover->plants()) {
+    std::vector<std::array<float, 4>> tints;
+    for (const PlantCover &one : plants.covers()) {
+      tints.push_back({one.tint[0], one.tint[1], one.tint[2], 0.0f});
+    }
+    data.cover = lookData.cover = giveAll(plants.texels()).address;
+    data.coverTints = lookData.coverTints = giveAll(tints).address;
+  }
   lookData.bands = giveAll(bands).address;
   const auto surface = [&](const SurfaceLevels &levels, const std::vector<std::array<uint32_t, 2>> &from) {
     return GpuMadeSurface{giveAll(from).address, levels.size() >> finest, levels.metres()};
@@ -478,7 +486,7 @@ void LandStream::makeGpuData() {
   data.bands = lookData.bands;
   data.kinds = lookData.kinds;
   data.kindCount = lookData.kindCount;
-  tileBytes = alignUp(kTexelBytes + VkDeviceSize{33 * 33} * ((data.kindCount + 3) / 4 + 1) * 4, 16); // kStandsFrom, stand_place.glsl
+  tileBytes = alignUp(kTexelBytes + VkDeviceSize{33 * 33} * ((data.kindCount + 3) / 4 + 2) * 4, 16); // kStandsFrom and standWords(), stand_place.glsl
   data.bedCount = static_cast<uint32_t>(beds.size());
   data.loudSize = RockFace::loudSize();
   data.massiveBed = recipe.massiveBed[0];
@@ -526,6 +534,7 @@ void LandStream::makeGpuData() {
     std::ranges::copy(layer.recipe.water, to.water);
     std::ranges::copy(layer.recipe.stream, to.stream);
     std::ranges::copy(layer.recipe.altitude, to.altitude);
+    to.covers = PlantCoverMap::packed(layer.covers);
   }
   make = give(&data, sizeof(data));
   farColours = {};

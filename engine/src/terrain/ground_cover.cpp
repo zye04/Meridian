@@ -124,6 +124,10 @@ GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const Roc
   }
   flowing.get();
   altitude_ = std::move(heights);
+  plants_ = PlantCoverMap(recipe_.covers, recipe_.habitat, land, water_, width_, height_, spacing_, cooked);
+  for (Layer &layer : layers_) {
+    layer.covers = plants_.sharesOf(layer.recipe.covers, layer.recipe.surface);
+  }
 }
 
 // flow(), or what it once made of the same land and the same recipe. Count kFlowVersion up with
@@ -359,7 +363,7 @@ float GroundCover::bareAt(float steepness, float x, float z, float cell) const {
   return smooth(recipe_.rockSteepness[0], recipe_.rockSteepness[1], steepness + 3.0f * layersTo(x, z, 0.17f, 302, 3, cell)); // its own relief makes the rim
 }
 
-std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, float bare, float x, float z, float cell) const {
+std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, const PlantCoverMap::Here &plants, float bare, float x, float z, float cell) const {
   // Nothing on land ends along a line: tongues, then patches, then a ragged rim.
   const float tongues = layersTo(x, z, 0.026f, 301, 3, cell), patches = layersTo(x, z, 0.17f, 302, 3, cell), rim = layersTo(x, z, 1.3f, 303, 2, cell);
   const float steepness = c.steepness + 3.0f * patches + 1.5f * rim, debris = c.debris + 0.14f * tongues + 0.12f * patches + 0.05f * rim;
@@ -370,7 +374,7 @@ std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, f
   left -= bare;
   for (size_t i = layers_.size(); i-- > 0;) {
     const GroundLayer &r = layers_[i].recipe;
-    const float share = i == 0 ? 1.0f : within(r.steepness, steepness) * within(r.debris, debris) * within(r.water, water) * within(r.stream, stream) * within(r.altitude, altitude);
+    const float share = i == 0 ? 1.0f : within(r.steepness, steepness) * within(r.debris, debris) * within(r.water, water) * within(r.stream, stream) * within(r.altitude, altitude) * (layers_[i].grows() ? plants.times(layers_[i].covers) : 1.0f);
     out[i] = left * share;
     left -= out[i];
   }
@@ -449,7 +453,8 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
   Causes c = causes(x, z);
   c.altitude = frame.land;
   const float bare = bareAt(0.3f * c.steepness + 0.7f * std::atan(std::hypot(frame.broadX, frame.broadZ)) * 57.29578f, x, z, cell);
-  std::array<float, kMost + 1> share = shares(c, bare, x, z, cell);
+  const PlantCoverMap::Here plants = plants_.at(x, z);
+  std::array<float, kMost + 1> share = shares(c, plants, bare, x, z, cell);
   if (bare > 0.98f) { // nothing else shows
     const RockPoint rock = rockAt(x, z, heights, frame, cell, memory);
     return {rock.depth, rock.colour, rock.shade};
@@ -507,6 +512,9 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
       const float grain = std::clamp((t.height - layer.low) / layer.spread, -1.0f, 6.0f);
       out.height = std::max(t.height - layer.low, 0.0f) * layer.recipe.relief;
       out.colour = Vec3{t.r, t.g, t.b} * wet;
+      if (layer.grows()) {
+        out.colour = times(out.colour, plants.tint);
+      }
       out.shade = layer.recipe.rockColour;
       out.ofBeds = layer.recipe.ofBeds;
       out.score = grain - 9.0f * (p.away - near[0].away) + 5.0f * std::log(share[l]);
@@ -582,6 +590,12 @@ std::vector<uint32_t> GroundCover::farColours(const CookStore *cooked) const {
     key.add(layer.mean.x).add(layer.mean.y).add(layer.mean.z);
   }
   key.add(std::span<const uint32_t>(causeTexels())).add(std::span<const uint32_t>(fallen_)).add(std::as_bytes(std::span<const float>(altitude_)));
+  if (plants_) {
+    key.add(std::span<const uint32_t>(plants_.texels()));
+    for (const PlantCover &cover : plants_.covers()) {
+      key.add(cover.name).add(cover.tint[0]).add(cover.tint[1]).add(cover.tint[2]);
+    }
+  }
   std::vector<uint32_t> out(size_t{width_} * height_);
   if (const auto found = cooked->read(key); found && found->size() == out.size() * sizeof(uint32_t)) {
     std::memcpy(out.data(), found->data(), found->size());
@@ -599,12 +613,14 @@ std::vector<uint32_t> GroundCover::farColours() const {
       const size_t k = static_cast<size_t>(j) * width_ + i;
       const float x = (static_cast<float>(i) - 0.5f * static_cast<float>(width_) + 0.5f) * spacing_, z = (static_cast<float>(j) - 0.5f * static_cast<float>(height_) + 0.5f) * spacing_;
       const Causes c{steepness_[k], debris_[k], water_[k], stream_[k], altitude_[k]};
-      const std::array<float, kMost + 1> share = shares(c, bareAt(c.steepness, x, z, spacing_), x, z, spacing_);
+      const PlantCoverMap::Here plants = plants_.at(x, z);
+      const std::array<float, kMost + 1> share = shares(c, plants, bareAt(c.steepness, x, z, spacing_), x, z, spacing_);
       constexpr float kLeast = 0.01f; // where all is rock, what would lie there: its dust has that colour
       Vec3 colour = layers_.front().mean * kLeast;
       float sum = kLeast, ofBeds = kLeast * layers_.front().recipe.ofBeds;
       for (size_t l = 0; l < layers_.size(); ++l) {
-        colour = colour + layers_[l].mean * (share[l] * std::lerp(1.0f, layers_[l].recipe.damp, c.water));
+        const Vec3 mean = layers_[l].grows() ? times(layers_[l].mean, plants.tint) : layers_[l].mean;
+        colour = colour + mean * (share[l] * std::lerp(1.0f, layers_[l].recipe.damp, c.water));
         sum += share[l];
         ofBeds += share[l] * layers_[l].recipe.ofBeds;
       }

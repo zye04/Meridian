@@ -638,8 +638,9 @@ struct GpuLandLook {
   float rockMean[3] = {1.0f, 1.0f, 1.0f}; // RockFace::meanColour()
   uint32_t spare3 = 0;
   VkDeviceAddress fallen = 0; // GroundCover::fallenTexels()
+  VkDeviceAddress cover = 0, coverTints = 0; // PlantCoverMap::texels(), four floats a cover; 0: none
 };
-static_assert(sizeof(GpuLandLook) == 208);
+static_assert(sizeof(GpuLandLook) == 224);
 // FarShape (far_shape.h) in 44 numbers. Must match farOf() in path_tracing.glsl.
 struct GpuFarShape {
   std::array<uint32_t, 4> head{};    // two halves each: radius, tall; upward, through; above, beside; thinned for either
@@ -661,8 +662,9 @@ struct GpuStand {
   float squares = 1;  // the mean of their sizes squared
   float blade = 0;    // how wide its blades and leaves are, m at size 1 (leafWidth())
   uint32_t layer = 0; // GroundStand::layer
+  std::array<uint32_t, 2> covers{}; // PlantCoverMap::packed(); all 0: they don't matter to it
 };
-static_assert(sizeof(GpuStand) == 184);
+static_assert(sizeof(GpuStand) == 192);
 struct GpuStandMesh {
   std::array<std::array<float, 4>, 3> rows{};
   VkDeviceAddress structure = 0;
@@ -766,8 +768,9 @@ struct GpuGroundLayer {
   GpuMadeSurface scan;
   float piece = 1, relief = 1, rockColour = 0, damp = 1, low = 0, spread = 1, ofBeds = 0, spare = 0;
   float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
+  std::array<uint32_t, 2> covers{}; // as GpuStand's
 };
-static_assert(sizeof(GpuGroundLayer) == 128);
+static_assert(sizeof(GpuGroundLayer) == 136);
 struct GpuLandMake {
   VkDeviceAddress beds = 0, loud = 0, causes = 0;
   uint32_t heightTexture = 0, heightLevels = 0;
@@ -788,8 +791,9 @@ struct GpuLandMake {
   VkDeviceAddress kinds = 0; // GpuStand, all that stands on it
   uint32_t kindCount = 0, spare = 0;
   VkDeviceAddress fallen = 0; // GroundCover::fallenTexels()
+  VkDeviceAddress cover = 0, coverTints = 0; // as GpuLandLook's
 };
-static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 128 + 24);
+static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 136 + 40);
 struct GpuLandJob {
   VkDeviceAddress scratch = 0, heights = 0, corners = 0, texels = 0;
   float x = 0, y = 0, cell = 0, spare = 0;

@@ -1,6 +1,6 @@
 # What grows where: plant cover (2026-12-24)
 
-Status: **design; trial done outside the engine; being built.** The owner, on the valley from afar: "this doesn't look photorealistic AT ALL"; on this plan: "once again should be a engine
+Status: **in, a first version** ("Where things stand"). The owner, on the valley from afar: "this doesn't look photorealistic AT ALL"; on this plan: "once again should be a engine
 capability and not a hard coded tweak for the game". What is judgement and not measured says so.
 
 ## The fault
@@ -41,6 +41,22 @@ No engine code names a plant, a cover, a place or a climate. A steppe, a moor or
 | Speed | no slower than 0.3 ms on the meadow route |
 | Loading | the map cooked in under 5 s once, then read |
 | The owner's eye | real beside ours, from afar and from above |
+
+## Where things stand (24 December, night)
+`terrain/plant_cover.h` (library `meridian_land`), `coverAt()` in `stand_place.glsl`, the lists in `content/places/`. Six tests.
+| Mark | Result |
+|---|---|
+| A place without covers | every thing in the traced scene the same in five views; of the first surface's 1.6 million pixels 33 at most differ, by a tenth of a millimetre: the compiler rounds in another order |
+| Processor and graphics card | no plant in the scene that the processor doesn't know, in two views of tens of thousands |
+| Evenness, 4 to 32 m | 0.08 to 0.09 stops on the meadow it was tuned on (real 0.08 to 0.10), 0.08 to 0.12 on the other (real 0.09 to 0.13). **At 2 m still too even**: 0.065 and 0.058 against 0.100 and 0.083 |
+| 10 to 90 % | 1.15 stops (real 1.12); on the other 1.47 (real 1.30) |
+| Red against green | 4.5 and 5.6 (today's before: near 0; real 8.6 and 8.9): bushes, flowers and woods are missing |
+| Speed, forest route on foot, one run each | 10.29 ms with it, 10.26 without |
+| Loading | made in 1.8 s for 64 km2, once; 64 MB |
+| The owner's eye | waiting |
+
+Judged by eye, not measured: the tints, and which plant belongs to which cover. The weights of the axes were found on one alpine valley: another climate may want others, and then they become the
+place's data too.
 
 ## Not in it
 Bushes and herbs with their own models (the communities will want them); streams' banks; snow that lies late as snow; animals' paths and burrows; the seasons, which would be another tint.

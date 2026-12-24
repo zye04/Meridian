@@ -123,12 +123,13 @@ void main() {
     float wide = job.cell, altitude = landRise(vec2(job.x + float(c.x) * 2.0 * wide, -(job.y + float(c.y) * 2.0 * wide)), wide).x, ragged = altitude;
     vec2 xz = vec2(job.x + float(c.x) * 2.0 * wide, -(job.y + float(c.y) * 2.0 * wide));
     vec4 causes = raggedCauses(xz, causesAt(xz), ragged, wide);
+    Cover plants = plantsAt(xz);
     Stands kinds = Stands(make.kinds);
     uint words = standWords(make.kindCount), to = kStandsFrom + (c.y * kStandCorners + c.x) * words, stonesOf = 0u;
     vec2 stones = vec2(0.0);
     vec4 four = vec4(0.0);
     [[dont_unroll]] for (uint k = 0u; k < make.kindCount; ++k) {
-        float share = standShare(kinds, k, xz, causes, ragged, true, wide);
+        float share = standShare(kinds, k, xz, causes, plants, ragged, true, wide);
         if (share > 0.0 && kinds.v[k].stones > 0u) {
             if (stonesOf != kinds.v[k].stones) { // mostly the same ones for all
                 stonesOf = kinds.v[k].stones;
@@ -142,7 +143,8 @@ void main() {
             four = vec4(0.0);
         }
     }
-    Texels(job.texels).v[to + words - 1u] = packSnorm2x16(grownDrift(xz, wide) / kDriftMost);
+    Texels(job.texels).v[to + words - 2u] = packSnorm2x16(grownDrift(xz, wide) / kDriftMost);
+    Texels(job.texels).v[to + words - 1u] = packUnorm4x8(vec4(0.5 * plants.tint, 0.0));
 }
 #else
 float slope(float before, float here, float after, float cell, bool plain) {

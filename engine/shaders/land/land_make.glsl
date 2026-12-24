@@ -29,6 +29,7 @@ struct GroundLayer {
     float water[4];
     float stream[4];
     float altitude[4];
+    uint covers[2]; // as a Stand's
 };
 layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer LandMake {
     uvec2 beds;    // Floats, 8 a bed: bottom, thickness, back, thin, tint (3), 0
@@ -72,6 +73,8 @@ layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Lan
     uint kindCount;
     uint spare;
     uvec2 fallen;       // Uints: GroundCover::fallenTexels()
+    uvec2 cover;        // CoverTexels: PlantCoverMap::texels(), laid out as the causes; 0: none
+    uvec2 coverTints;
 };
 
 LandMake make;
@@ -341,6 +344,8 @@ vec4 causesAt(vec2 xz) { // steepness in degrees, debris, water, stream
     return sum;
 }
 
+Cover plantsAt(vec2 xz) { return coverAt(make.cover, make.coverTints, uvec2(make.causesWidth, make.causesHeight), make.causesSpacing, xz); }
+
 vec4 splineWeights(float t) {
     float a = 1.0 - t;
     return vec4(a * a * a, 3.0 * t * t * t - 6.0 * t * t + 4.0, 3.0 * a * a * a - 6.0 * a * a + 4.0, t * t * t) / 6.0;
@@ -496,11 +501,13 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
             return GroundPoint(rock.depth, rock.colour, rock.shade, seam);
         }
     }
+    Cover plants = plantsAt(p);
     float rest = 1.0;
     float share[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = int(make.layerCount) - 1; i >= 0; --i) {
         float s = i == 0 ? 1.0 : within(make.layers[i].steepness, steepness) * within(make.layers[i].debris, debris) *
-                                 within(make.layers[i].water, water) * within(make.layers[i].stream, stream) * within(make.layers[i].altitude, altitude);
+                                 within(make.layers[i].water, water) * within(make.layers[i].stream, stream) * within(make.layers[i].altitude, altitude) *
+                                 coverTimes(plants, make.layers[i].covers[0], make.layers[i].covers[1]);
         share[i] = rest * s;
         rest -= share[i];
     }
@@ -543,7 +550,8 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
                 }
             }
         }
-        float wet = mix(1.0, make.layers[l].damp, c.z) * broad, metres = make.layers[l].scan.metres;
+        float metres = make.layers[l].scan.metres;
+        vec3 wet = mix(1.0, make.layers[l].damp, c.z) * broad * ((make.layers[l].covers[0] | make.layers[l].covers[1]) == 0u ? vec3(1.0) : plants.tint);
         for (int n = 0; n < 3; ++n) {
             if (near[n].x > near[0].x + 0.45) {
                 break;

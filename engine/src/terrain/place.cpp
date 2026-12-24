@@ -68,6 +68,8 @@ GroundRecipe groundOf(const Place &place, const std::map<std::string, Kind> &kin
   recipe.streamFrom = place.streamFrom;
   recipe.streamWidth = place.streamWidth;
   recipe.layers = place.layers;
+  recipe.habitat = place.habitat;
+  recipe.covers = place.covers;
   for (const PlaceStand &where : place.stands) {
     const Kind &what = find(where.kind);
     GroundStand &stand = recipe.stands.emplace_back();
@@ -96,6 +98,7 @@ GroundRecipe groundOf(const Place &place, const std::map<std::string, Kind> &kin
     stand.water = where.water;
     stand.stream = where.stream;
     stand.altitude = where.altitude;
+    stand.covers = where.covers;
   }
   checkLayers(recipe.stands, place.name, place.trees);
   return recipe;

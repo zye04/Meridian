@@ -1195,3 +1195,14 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   leaves into the picture alone brings 0.32 and 6.0. They send back 0.035 of the light, bare rock 0.10 to 0.16, and real meadow without trees is only 5 % of that land. Ours is one khaki
   meadow of 0.09 that hardly changes (0.25 stops). So: broadleaved woods by the forest's rule first, then meadow from lush and dark to dry and light.
 - **Not to be hidden** with contrast in the eye, as before.
+
+## Plants compete for the ground (2026-12-24)
+
+- **The owner**, on the valley from afar: "this doesn't look photorealistic AT ALL"; on the plan: "once again should be a engine capability and not a hard coded tweak for the game".
+- **Found by laying ours over the real land:** open ground was three to four times too even at 2 to 32 m. A plant asked only whether its causes were met; nothing competed, and the side to the
+  sun was no cause at all.
+- **Now** (`designs/plant-cover.md`): moisture and exposure from the land's shape, the sun of the place's latitude and its treeline; communities compete on them, with patches as wide as measured;
+  one cooked map says who won, and near, far, processor and graphics card read it. Surfaces and plants name the covers they belong to. The engine knows none of them.
+- **Tested on land it wasn't tuned on.** Not a copy: nothing of the real valley's plants is in it.
+- **Altitude limits of single plants are gone** where a plant belongs to a cover: cold is the cover's business.
+- **Turned down:** painting real aerial photos on the land (a copy, wrong up close, and nothing for another place); more noise on the colours (patches must be other plants, by causes).

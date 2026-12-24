@@ -7,6 +7,11 @@
 #define LEAF_RAY_FLAGS gl_RayFlagsNoneEXT
 #endif
 #include "stand_place.glsl"
+
+Cover plantsAt(vec2 p) {
+    LandLook land = pc.scene.radiance.land;
+    return coverAt(land.cover, land.coverTints, uvec2(land.width, land.height), land.spacing, p);
+}
 #include "land_relief.glsl"
 
 struct RayHit {
@@ -590,6 +595,10 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         }
         if (more.y > 0.0) {
             hit.tint *= grownTint(toWorld[3].xz, 0.0, more.y);
+        }
+        Stands kinds = Stands(pc.scene.radiance.land.kinds);
+        if ((kinds.v[kind].covers[0] | kinds.v[kind].covers[1]) != 0u) {
+            hit.tint *= plantsAt(toWorld[3].xz).tint;
         }
         if (grain > 0.0 && groundFinest > 0.0) { // only what the camera sees is looked at so closely
             float size = length(linear[0]);

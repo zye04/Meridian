@@ -56,6 +56,7 @@ private:
   std::shared_ptr<const Land> land_;
   const GroundCover &cover_;
   std::vector<float> wide_;
+  std::vector<std::array<float, PlantCoverMap::kMost>> covers_; // of each kind, GroundStand::covers by their number
   std::vector<size_t> by_; // of each kind the large stones that matter to it, or none
   float halfX_, halfZ_;
 };

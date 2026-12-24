@@ -55,6 +55,7 @@ struct PlaceStand {
   std::string by; // the kind of large stones that is in its way
   float beside = 0.0f;
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
+  CoverShares covers; // the plant covers it belongs to
 };
 
 // Which trees a place has (forest/forest.h). Their layers are numbers of the place's like all others.
@@ -76,6 +77,8 @@ struct Place {
   std::string rock;                           // content/rocks
   std::array<float, 2> rockSteepness{45.0f, 57.0f}, rest{24.0f, 38.0f}; // as in GroundRecipe, like the rest
   float streamFrom = 0.4f, streamWidth = 2.4f;
+  Habitat habitat;                // the climate, for its plants
+  std::vector<PlantCover> covers; // the communities they live in (plant_cover.h)
   std::vector<GroundLayer> layers;
   std::vector<PlaceStand> stands;
   std::optional<PlaceTrees> trees;

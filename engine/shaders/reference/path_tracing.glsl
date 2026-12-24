@@ -384,8 +384,9 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
     vec2 p = position.xz;
     float altitude = position.y;
     vec4 causes = vec4(0.0);
+    Cover plants = kNoCover;
     bool known = false;
-    vec3 grown = vec3(1.0);
+    vec3 grown = vec3(1.0), covered = vec3(1.0); // in drifts; by what covers the ground here
     Stands kinds = Stands(land.kinds);
     uint walked = 0u;
     float shares[24];
@@ -396,7 +397,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         uint words = standWords(land.kindCount);
         vec4 weights = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
         uvec4 from_ = kStandsFrom + ((i.y + uvec4(0u, 0u, 1u, 1u)) * kStandCorners + i.x + uvec4(0u, 1u, 0u, 1u)) * words;
-        [[dont_unroll]] for (uint n = 0u; n < min(words - 1u, 6u); ++n) {
+        [[dont_unroll]] for (uint n = 0u; n < min(words - 2u, 6u); ++n) {
             vec4 four = weights.x * unpackUnorm4x8(tile.texels.v[from_.x + n]) + weights.y * unpackUnorm4x8(tile.texels.v[from_.y + n]) +
                         weights.z * unpackUnorm4x8(tile.texels.v[from_.z + n]) + weights.w * unpackUnorm4x8(tile.texels.v[from_.w + n]);
             four *= four;
@@ -405,7 +406,9 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
             shares[4u * n + 2u] = four.z;
             shares[4u * n + 3u] = four.w;
         }
-        uint last = words - 1u;
+        uint last = words - 2u, tint = words - 1u;
+        covered = 2.0 * (weights.x * unpackUnorm4x8(tile.texels.v[from_.x + tint]).rgb + weights.y * unpackUnorm4x8(tile.texels.v[from_.y + tint]).rgb +
+                         weights.z * unpackUnorm4x8(tile.texels.v[from_.z + tint]).rgb + weights.w * unpackUnorm4x8(tile.texels.v[from_.w + tint]).rgb);
         grown = driftTint(kDriftMost * (weights.x * unpackSnorm2x16(tile.texels.v[from_.x + last]) + weights.y * unpackSnorm2x16(tile.texels.v[from_.y + last]) +
                                         weights.z * unpackSnorm2x16(tile.texels.v[from_.z + last]) + weights.w * unpackSnorm2x16(tile.texels.v[from_.w + last])), 1.0);
         known = true;
@@ -428,10 +431,12 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
         if (!known) {
             known = true;
             causes = standCauses(p);
+            plants = plantsAt(p);
+            covered = plants.tint;
         }
         // One by one while they are not much smaller than a pixel, then the share of the ground they cover.
         bool apart = kept && k < 24u && dice >= smoothstep(1.0, 2.2, wide / kinds.v[k].every);
-        float share = kept ? shares[k] : standShare(kinds, k, p, causes, altitude, false, wide); // (not made yet, or bounced light: the mean of its groups)
+        float share = kept ? shares[k] : standShare(kinds, k, p, causes, plants, altitude, false, wide); // (not made yet, or bounced light: the mean of its groups)
         if (share <= 0.0) {
             continue;
         }
@@ -469,7 +474,7 @@ vec3 paintStands(vec3 position, vec3 direction, float flat_, float wide, vec3 co
             sunDepth += sunward_;
         }
         if (grows) { // greener and drier in drifts
-            vec3 drift = mix(vec3(1.0), grown, kinds.v[k].uneven);
+            vec3 drift = mix(vec3(1.0), grown, kinds.v[k].uneven) * ((kinds.v[k].covers[0] | kinds.v[k].covers[1]) == 0u ? vec3(1.0) : covered);
             g.colour = before + (g.colour - before) * drift;
             g.lit = litBefore + (g.lit - litBefore) * drift;
         }

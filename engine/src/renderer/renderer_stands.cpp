@@ -260,6 +260,7 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
       }
       table.stands.back().stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
     }
+    table.stands.back().covers = PlantCoverMap::packed(PlantCoverMap::sharesOf(land.recipe().covers, kind.covers, kind.name));
     made->kinds.push_back(kind);
   }
   // The forest's shapes, each a kind of its own.
