@@ -363,14 +363,18 @@ RockPoint GroundCover::rockAt(float x, float z, const HeightLevels &heights, con
 }
 
 // Soil lies on the rock's large forms, ever thinner the barer it is: it fills corners, and leaves
-// edges. Where there is hardly any rock it lies as it would by itself (`open`). soilOver() in land_make.glsl.
+// edges. Where there is hardly any rock it lies as it would by itself (`open`). It ends within a few
+// metres and in lobes (`lobes`, about -1 to 1): sinking slowly it would leave the edge of every
+// bed standing out of it as a long thin tongue, one over the other like a comb. As in land_make.glsl.
 namespace {
-float soilOver(float open, float broad, float bare) {
-  const float on = broad + 2.2f * (1.0f - smooth(0.0f, 0.45f, bare)) + 0.30f * (1.0f - smooth(0.35f, 0.85f, bare)) - 0.30f * smooth(0.75f, 1.0f, bare);
+float soilOver(float open, float broad, float bare, float lobes) {
+  const float on = broad + 2.2f * (1.0f - smooth(0.0f, 0.45f, bare)) + 0.35f - 1.25f * smooth(0.40f, 0.95f, bare) + 0.9f * lobes * smooth(0.05f, 0.30f, bare) * (1.0f - smooth(0.60f, 0.95f, bare));
   constexpr float kRound = 0.25f;
   const float h = std::clamp(0.5f + 0.5f * (on - open) / kRound, 0.0f, 1.0f);
   return std::lerp(on, open, h) - kRound * h * (1.0f - h);
 }
+// Rock breaks at its cracks: towards where it goes under, ever more of its blocks have fallen. m
+float brokenOff(float loose, float bare) { return 1.1f * (1.0f - smooth(0.45f, 0.95f, bare)) * clamp01((loose - 0.35f) / 0.65f); }
 } // namespace
 
 // Rubble and what it crumbles to have the colour of the rock they come from, the beds over it; how
@@ -473,7 +477,7 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
   }
   // Rock comes out of the soil block by block, and soil lies in its joints as long as there is any.
   const RockPoint rock = rockAt(x, z, heights, frame, cell, memory);
-  const float stone = rock.depth - 0.8f * (1.0f - bare), soil = grains + soilOver(swell, rock.broad - 0.8f * (1.0f - bare), bare) + 0.05f * layersTo(x, z, 2.3f, 307, 5, cell), rim = std::max(0.006f, 0.5f * cell); // where it thins out it is ragged
+  const float stone = rock.depth - 0.8f * (1.0f - bare) - brokenOff(rock.loose, bare), soil = grains + soilOver(swell, rock.broad - 0.8f * (1.0f - bare), bare, layersTo(x, z, 0.11f, 308, 3, cell)) + 0.05f * layersTo(x, z, 2.3f, 307, 5, cell), rim = std::max(0.006f, 0.5f * cell); // where it thins out it is ragged
   const float w = smooth(-rim, rim, stone - soil);
   return {std::lerp(soil, stone, w), blend(out.colour, rock.colour, w), std::lerp(out.shade, rock.shade, w)};
 }

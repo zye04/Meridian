@@ -429,7 +429,7 @@ RockPoint RockFace::at(float x, float y, Tilt tilt, float cell, Memory &memory) 
   const float across = x - blockX, u = chance(id, 20) < 0.5f ? -across : across + 0.2f, v = bed.bottom + bed.thickness + 0.05f - s;
   const float turn = 0.05f * (chance(id, 24) - 0.5f);
   const SurfaceTexel t = worn_.at(memory.u + u + turn * v, memory.v + v - turn * u, cell);
-  return {z + t.height, times({t.r, t.g, t.b}, tint), dot(tint, {0.2126f, 0.7152f, 0.0722f}), broad};
+  return {z + t.height, times({t.r, t.g, t.b}, tint), dot(tint, {0.2126f, 0.7152f, 0.0722f}), broad, chance(id, 18)};
 }
 
 } // namespace meridian

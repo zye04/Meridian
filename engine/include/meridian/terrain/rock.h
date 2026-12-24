@@ -51,6 +51,7 @@ struct RockPoint {
   Vec3 colour;        // linear reflectance
   float shade = 1.0f; // of that the rock's own part, without the scan's: its brightness
   float broad = 0.0f; // its large forms alone, with ledges and corners evened out: what soil lies on
+  float loose = 0.0f; // 0 to 1, of its whole block: where rock ends, the loosest have gone first
 };
 
 // What a rock takes from its scan: the fine surface alone, its broad forms and patches gone.

@@ -135,6 +135,7 @@ struct RockPoint {
     vec3 colour;
     float shade;
     float broad; // its large forms alone, with ledges and corners evened out: what soil lies on
+    float loose; // 0 to 1, of its whole block: where rock ends, the loosest have gone first
     vec4 seams; // how far its bed goes on down and up, and its block to either side, m
 };
 
@@ -319,7 +320,7 @@ RockPoint rockAt(float x, float y, vec3 tilt, float cell) {
     float across = x - blockX, u = chance(id, 20u) < 0.5 ? -across : across + 0.2, v = bed.bottom + bed.thickness + 0.05 - s;
     float turn = 0.05 * (chance(id, 24u) - 0.5);
     vec4 t = surfaceAt(make.worn, piece + vec2(u + turn * v, v - turn * u), cell);
-    return RockPoint(z + t.w, t.rgb * tint, dot(tint, vec3(0.2126, 0.7152, 0.0722)), broad, vec4(fromBottom, toTop, toLeft, toRight));
+    return RockPoint(z + t.w, t.rgb * tint, dot(tint, vec3(0.2126, 0.7152, 0.0722)), broad, chance(id, 18u), vec4(fromBottom, toTop, toLeft, toRight));
 }
 
 float within(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
@@ -447,12 +448,14 @@ struct GroundPoint {
 };
 
 // soilOver() in ground_cover.cpp
-float soilOver(float open_, float broad, float bare) {
-    float on = broad + 2.2 * (1.0 - ramp(0.0, 0.45, bare)) + 0.30 * (1.0 - ramp(0.35, 0.85, bare)) - 0.30 * ramp(0.75, 1.0, bare);
+float soilOver(float open_, float broad, float bare, float lobes) {
+    float on = broad + 2.2 * (1.0 - ramp(0.0, 0.45, bare)) + 0.35 - 1.25 * ramp(0.40, 0.95, bare) + 0.9 * lobes * ramp(0.05, 0.30, bare) * (1.0 - ramp(0.60, 0.95, bare));
     const float kRound = 0.25;
     float h = clamp(0.5 + 0.5 * (on - open_) / kRound, 0.0, 1.0);
     return mix(on, open_, h) - kRound * h * (1.0 - h);
 }
+// brokenOff() in ground_cover.cpp
+float brokenOff(float loose, float bare) { return 1.1 * (1.0 - ramp(0.45, 0.95, bare)) * clamp((loose - 0.35) / 0.65, 0.0, 1.0); }
 // GroundCover::weathered()
 vec3 weathered(vec3 colour, vec2 p, float altitude, float debris, float bare) {
     float much = 0.8 * ramp(0.02, 0.4, debris + 0.7 * bare);
@@ -560,7 +563,7 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
         return GroundPoint(sum.w, sum.rgb, shade, vec2(2.0));
     }
     // Rock comes out of the soil block by block, and soil lies in its joints as long as there is any.
-    float stone = rock.depth - 0.8 * (1.0 - bare), soil = grains + soilOver(swell, rock.broad - 0.8 * (1.0 - bare), bare) + 0.05 * layersTo(p, 2.3, 307u, 5, cell), rim = max(0.006, 0.5 * cell); // where it thins out it is ragged
+    float stone = rock.depth - 0.8 * (1.0 - bare) - brokenOff(rock.loose, bare), soil = grains + soilOver(swell, rock.broad - 0.8 * (1.0 - bare), bare, layersTo(p, 0.11, 308u, 3, cell)) + 0.05 * layersTo(p, 2.3, 307u, 5, cell), rim = max(0.006, 0.5 * cell); // where it thins out it is ragged
     float w = ramp(-rim, rim, stone - soil);
     return GroundPoint(mix(soil, stone, w), mix(sum.rgb, rock.colour, w), mix(shade, rock.shade, w), seam);
 }
