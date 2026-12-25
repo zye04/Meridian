@@ -17,7 +17,7 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
 - The forest grows by its own rule (`designs/forest-rule.md`), but aspens have their places and no model yet, and there is no wind in the trees. Closed woods are a third to a half too rare. Avalanche tracks
   carry trees (left out for now, the owner's word).
-- **The grass is too fine to be drawn** (the owner, 25 December: "quite noisy"): blades of 1 mm, pixels of 3 mm at one's feet. Other plants are chosen; the engine must also make any grass simpler with distance.
+- **The grass is too fine to be drawn** (the owner, 25 December: "quite noisy"): blades of some 2 mm, pixels of 3 mm at one's feet and 8 mm at 5 m. Other plants are chosen, with blades of 3.6 mm; the engine must also make any grass simpler with distance.
 - **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed: 88 fps, slowest 1 % 74.
 - **The ground doesn't know of the trees** (the owner, 25 December: "not as detailed as i would want", "noisy"): under spruces lie the same moss and tufts as in the open. Missing: needles, twigs, cones and
   fallen wood, less grass in the shade.

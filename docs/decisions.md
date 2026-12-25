@@ -1267,6 +1267,6 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   - a scanned bark isn't closed around: the tiles are, now, cut where the two sides differ least (`tools/trees/pictures.py`), and lie as large as the tree is thick;
   - dead boughs were six-sided tubes cut off blunt. After photographs: thin to the end, with yearly knots and kinks and side twigs, splinters where they broke; the wood grey and split, not bark painted white;
   - needles narrowed from the middle on, like grass, and their pale bands were a texel wide.
-- **Asked: supersampling?** Rays at full resolution (DLAA) take 19.9 ms instead of 10.8 and look the same on the ground. What is grainy there is what lies there, not how it is sampled: half of the grass's blades are 1 mm wide or less, a rendered
-  pixel is 3.3 mm wide at 2 m. The grass goes, for one with broad blades.
+- **Asked: supersampling?** Rays at full resolution (DLAA) take 19.9 ms instead of 10.8 and look the same on the ground. What is grainy there is what lies there, not how it is sampled: where a ray hits the grass its blades are 2.0 to 2.4 mm wide
+  (median), a rendered pixel is 3.3 mm wide at 2 m and 8.4 mm at 5 m. The grass goes, for one with broad blades.
 - **Trap:** a mistake that made the boughs into barrels also made every measured mark better. Marks don't replace looking.
