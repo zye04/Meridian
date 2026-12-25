@@ -64,7 +64,7 @@ Taught on both squares, four forests of the same rule each (other chances), 24 D
 | Closed woods (crowns over 60 %) | within 1.34 times | **4 (real 8)** | **14 (22)** |
 | Patches at each of four sizes | within 1.34 times | met | met |
 | 3128, never opened | all of the above | waits until the bold ones are met | |
-| Other mountains | a second land, only the place's numbers changed: treeless over its treeline, beside its aerial photo | not tried | |
+| Other mountains | a second land, only the place's numbers changed: treeless over its treeline, beside its aerial photo | Many Glacier, Montana (latitude 48.8, treeline 2,100 m): 1,062,453 trees, dense below and none over the treeline; by eye, not yet beside its photo | |
 | Same for all | a cell the same to the byte, in any order, from any thread | met (test) | |
 | Time | maps under 5 s once, all trees after that | 3 s, then 0.5 s for 725,000 trees | |
 | Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than before | 0.75 ms (92 fps; 99 without trees); **slowest 1 % at 71 fps, 80 without trees** | |

@@ -12,6 +12,7 @@ which is the next piece of work. Remove a line in the commit that mends it.
   all, then meadow that changes from lush to dry (decisions.md, "Mountain air, and why the distance is dull"). At 17:00, with the sun from the side, 3.8. `trials/eye/distance.py`.
 - **At dusk land seems too light** beside the sky since the eye (view 1500 1190 -600, 19:36). Dullness itself: waiting for the owner's own monitor.
 - **Open ground:** no longer felt (`designs/plant-cover.md`), but at 2 m still a third too even, and too little red against green: bushes and herbs with their own models, and flowers, are missing.
+- **Dead level ground has pale dashes all over and streams like drawn with a ruler**, worst on the lake beds of a second place (Many Glacier, tried on 24 December).
 - **Maroon Lake is a meadow** (dead level at 965 m, x 2344 to 2526, z -1284): it has no water, its stream runs round it in straight lines, and patches of its bed show as pale dashes. For the water session.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
 - The forest grows by its own rule (`designs/forest-rule.md`), but every spruce is the same tree at another size, with blades for needles when one stands right before it; aspens have their places and no
