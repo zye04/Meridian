@@ -141,14 +141,14 @@ std::vector<basisu::image> coverageMips(const basisu::image &image, Usage usage,
 }
 
 std::vector<uint8_t> encodeKtx2(const basisu::image &image, Usage usage,
-                                basisu::job_pool &jobPool, int coverageChannel) {
+                                basisu::job_pool &jobPool, int coverageChannel, bool smaller) {
   basisu::basis_compressor_params params;
   params.m_source_images.push_back(image);
   params.set_format_mode(basist::basis_tex_format::cUASTC_LDR_4x4);
   params.m_pack_uastc_ldr_4x4_flags = basisu::cPackUASTCLevelSlower;
   params.m_create_ktx2_file = true;
   params.m_ktx2_uastc_supercompression = basist::KTX2_SS_ZSTANDARD;
-  params.m_mip_gen = coverageChannel < 0;
+  params.m_mip_gen = smaller && coverageChannel < 0;
   if (coverageChannel >= 0) {
     basisu::vector<basisu::image> mips;
     for (basisu::image &mip : coverageMips(image, usage, coverageChannel)) {

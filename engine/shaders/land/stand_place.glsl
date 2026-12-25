@@ -44,7 +44,7 @@ struct Stand { // must match GpuStand
     float blade;     // how wide its blades and leaves are, m at size 1
     uint layer;      // its permanent number: what stands where hangs on it, not on its place in the list
     uint covers[2];  // how much it belongs to each plant cover, 8 bits each; all 0: they don't matter to it
-    uint parts;      // one more than the kind that holds its parts, for right before the eye; 0: none
+    uint parts;      // one more than its place among the TreeShapes (land_trees.comp); 0: it is no tree
     uint spare[3];
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };

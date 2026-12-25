@@ -26,7 +26,8 @@ struct TreeRecord {
   uint8_t species = 0;    // in Forest::species()
   uint8_t shape = 0;      // of the species
   TreeState state = TreeState::Alive;
-  uint8_t spare[3] = {};
+  uint8_t crowded = 0;    // how closed the wood is around it, of 255
+  uint8_t spare[2] = {};
   bool operator==(const TreeRecord &) const = default;
 };
 static_assert(sizeof(TreeRecord) == 32);

@@ -350,6 +350,8 @@ public:
 
   // Copies the mesh into GPU-only memory. The data can be freed afterwards.
   MeshId uploadMesh(const MeshData &mesh, MaterialId material);
+  // The same for many, in a few loads: each load is waited for.
+  std::vector<MeshId> uploadMeshes(std::span<const MeshData> meshes, std::span<const MaterialId> materials);
 
   // Places a mesh in the world, for good.
   InstanceId addInstance(MeshId mesh, const Mat4 &transform);
@@ -496,6 +498,7 @@ private:
   friend struct SceneRecords;
   friend struct StandTable;
   friend struct LandTrees;
+  friend struct TreePieces;
   friend struct LandHorizon;
   friend struct LandStands; // renderer_land.cpp
   struct Impl;
@@ -514,9 +517,10 @@ struct LandSettings {
   bool stands = true; // the stones and plants on it
   bool trees = true;  // the forest
   float treesPixels = 1.0f; // so many of the picture's a tree has to be large, or it isn't there
-  int treesBounce = 1;      // the finest level of a tree that bounced light meets. Coarser ones cover as much from outside, but light leaks through them from within: the darkest places under trees were 1.5 to 2 times too light
+  int treesBounce = 1;       // the finest level of a tree that bounced light meets. Clumps cover as much from outside, but light leaks through them from within: the darkest places under trees were 1.5 to 2 times too light
   bool horizon = true;      // what the land hides of the forest is left out
-  float treesNear = 5.5f;   // nearer than this a tree is drawn with all its needles or leaves, m: from there on what stands for several is as thin as a pixel
+  float treesNear = 14.0f;    // nearer than this a bough is drawn with all its needles or leaves, m; further off its branches are small pictures of themselves
+  float treesPieces = 28.0f; // nearer than this a tree is drawn bough by bough, m
   float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
   float standsSeen = 1.0f; // how far they are there and not painted, times as far as they are a few pixels large
   uint32_t memoryMb = 0; // of the GPU; 0: three eighths of what it has, if so much is free

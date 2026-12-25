@@ -13,11 +13,14 @@
 
 namespace meridian {
 
-// One way it can look. Its model is as tall and wide as the tree it was made for.
+// One way it can look, and which trees do. A tree takes one of those that suit it best, by chance.
 struct TreeShape {
-  std::string model;                          // a glTF; its meshes are one shape, ever simpler
+  std::string name;                           // in the species' model (geometry/tree_model.h)
   std::array<float, 2> heights{0.0f, 200.0f}; // of the trees it can stand for, m
-  std::string parts;                          // the same tree for right before one, with all its needles: a glTF whose nodes set a few branches many times. None: `model` alone
+  std::array<float, 2> crowded{0.0f, 1.0f};   // how closed the wood is around them: the share of the ground under crowns
+  std::array<float, 2> cold{-1e9f, 1e9f};     // how high over the place's treeline they stand, m
+  bool dead = false;
+  float often = 1.0f;                         // against the others that suit a tree as well
 };
 
 // How it lives: what a forest of it grows from (forest/stand_map.h, growth.h). tools/tree-survey/teach.py finds
@@ -35,14 +38,15 @@ struct TreeLife {
   float huddle = 0.0f;                    // how much more they stand together in groups of some metres than chance would have it
   std::array<float, 2> crown{1.5f, 0.45f}; // its width: the first times the height to the power of the second, m
   float crownVaries = 0.2f;               // from one to the next
+  std::array<float, 2> dead{0.0f, 0.0f};  // the share of its trees that stand dead: alone, and in the most closed wood
 };
 
 struct TreeSpecies {
   std::string id;               // for ever: "tree.engelmann-spruce"
   std::vector<std::string> was; // earlier names, still understood
-  std::vector<TreeShape> shapes; // none yet: it stands there and has its place, but isn't seen
+  std::string model;             // X.tree in the assets. None yet: it stands there and has its place, but isn't seen
+  std::vector<TreeShape> shapes;
   std::optional<TreeLife> life;  // none: it stands only where a survey says so
-  int levels = 1;                            // so many meshes every shape has
   std::array<float, 2> stretch{0.75f, 1.35f}; // how much wider than its model one may be drawn, for its height
   float sunk = 0.1f;                         // its foot is so deep in the ground, m
   std::array<float, 3> tint{1.0f, 1.0f, 1.0f};

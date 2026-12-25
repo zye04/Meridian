@@ -15,8 +15,12 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - **Dead level ground has pale dashes all over and streams like drawn with a ruler**, worst on the lake beds of a second place (Many Glacier, tried on 24 December).
 - **Maroon Lake is a meadow** (dead level at 965 m, x 2344 to 2526, z -1284): it has no water, its stream runs round it in straight lines, and patches of its bed show as pale dashes. For the water session.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
-- The forest grows by its own rule (`designs/forest-rule.md`), but every spruce is the same tree at another size; aspens have their places and no
-  model yet; no wind. Closed woods are a third to a half too rare. Avalanche tracks carry trees (left out for now, the owner's word).
+- The forest grows by its own rule (`designs/forest-rule.md`), but aspens have their places and no model yet, and there is no wind in the trees. Closed woods are a third to a half too rare. Avalanche tracks
+  carry trees (left out for now, the owner's word).
+- **The grass is too fine to be drawn** (the owner, 25 December: "quite noisy"): blades of 1 mm, pixels of 3 mm at one's feet. Other plants are chosen; the engine must also make any grass simpler with distance.
+- **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed: 88 fps, slowest 1 % 74.
+- **The ground doesn't know of the trees** (the owner, 25 December: "not as detailed as i would want", "noisy"): under spruces lie the same moss and tufts as in the open. Missing: needles, twigs, cones and
+  fallen wood, less grass in the shade.
 - The trial spruces are as bright as they should be (measured again 24 December: a stand covering 80 % and more sends back 0.40 to 0.48 of a meadow's light, by satellite 0.34
   to 0.53, and the exact tracer agrees with the played one within 3 %). The 0.12 noted before was a mistake: it had picked the shadows between the trees.
 - At `--fov 50` all grass was gone in one view (2636.5 1041.2 -1866.5, pitch 0.10).

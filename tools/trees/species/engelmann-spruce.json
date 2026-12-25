@@ -1,0 +1,62 @@
+{
+ "name": "engelmann-spruce",
+ "bark": {
+  "scan": "~/Projects/dev/meridian-research/materials/spruce/spruce_bark_vmchebfg_2k/Spruce_Bark_vmchebfg_2K_",
+  "times": [0.56, 0.47, 0.4]
+ },
+ "branches": {
+  "sizes": [
+   [2, 0.058],
+   [3, 0.06],
+   [5, 0.056],
+   [7, 0.058],
+   [10, 0.058]
+  ],
+  "each": 3,
+  "dead": [
+   [3, 0.05],
+   [4, 0.06],
+   [5, 0.062],
+   [6, 0.066],
+   [7, 0.07],
+   [8, 0.072]
+  ],
+  "needles": {
+   "needle": 0.0178,
+   "each_cm": 28.5,
+   "off": [46, 52, 48],
+   "below": 0.7,
+   "curl": 12,
+   "up": 4,
+   "thin": 0.86,
+   "reflect": [0.074, 0.102, 0.034],
+   "through": [0.034, 0.043, 0.018]
+  }
+ },
+ "atlas": 2048,
+ "cards": 9,
+ "clumps": [12000, 1800, 260, 40],
+ "shapes": [
+  {"name": "little", "height": 2.6, "crown": 1.55, "trunk": 0.03, "dense": 1.25, "seed": 11},
+  {"name": "young", "height": 5.2, "crown": 2.9, "trunk": 0.065, "dense": 1.1, "seed": 12},
+  {"name": "young in the wood", "height": 6.0, "crown": 2.2, "trunk": 0.055, "green": 0.75, "seed": 13},
+  {"name": "spire", "height": 12, "crown": 4.6, "trunk": 0.125, "seed": 4},
+  {"name": "spire, another", "height": 10.5, "crown": 4.5, "trunk": 0.115, "lean": 2, "bent": 0.4, "seed": 15},
+  {"name": "slim in the wood", "height": 12, "crown": 3.5, "trunk": 0.105, "green": 0.62, "seed": 16},
+  {"name": "slim, another", "height": 13.5, "crown": 3.7, "trunk": 0.115, "green": 0.54, "lean": 1.5, "seed": 17},
+  {"name": "old", "height": 18, "crown": 5.9, "trunk": 0.21, "seed": 18},
+  {"name": "old in the wood", "height": 19, "crown": 4.7, "trunk": 0.19, "green": 0.58, "seed": 19},
+  {"name": "old, another", "height": 17, "crown": 4.5, "trunk": 0.18, "green": 0.48, "lean": 2, "bent": 0.5, "seed": 20},
+  {"name": "two tops", "height": 14, "crown": 5.2, "trunk": 0.165, "tops": 2, "seed": 21},
+  {"name": "broken", "height": 15, "crown": 4.9, "trunk": 0.17, "broken": 0.3, "seed": 22},
+  {"name": "bent by the wind", "height": 4.0, "crown": 3.0, "trunk": 0.075, "lee": 0.9, "lean": 24, "bent": 0.8, "skirt": 0.95, "dense": 1.35, "seed": 23},
+  {"name": "dead", "height": 14, "crown": 4.8, "trunk": 0.14, "dead": 1, "green": 0.8, "seed": 24},
+  {"name": "snag", "height": 15, "crown": 4.4, "trunk": 0.165, "dead": 2, "broken": 0.28, "lean": 3, "seed": 25},
+  {"name": "mat with tops", "height": 3.4, "crown": 2.9, "trunk": 0.06, "tops": 4, "skirt": 1.25, "lee": 0.25, "lean": 4, "dense": 1.5, "seed": 26},
+  {"name": "young, another", "height": 4.6, "crown": 2.5, "trunk": 0.06, "dense": 1.0, "lean": 2, "seed": 27},
+  {"name": "slim, a third", "height": 10.5, "crown": 3.1, "trunk": 0.09, "green": 0.7, "seed": 28},
+  {"name": "old, a third", "height": 16, "crown": 5.3, "trunk": 0.19, "green": 0.92, "lean": 1.5, "bent": 0.3, "seed": 29},
+  {"name": "dead, small", "height": 8.5, "crown": 3.0, "trunk": 0.085, "dead": 1, "green": 0.75, "lean": 4, "bent": 0.4, "seed": 30},
+  {"name": "stub", "height": 14, "crown": 4.0, "trunk": 0.17, "dead": 2, "broken": 0.62, "seed": 31}
+ ]
+}

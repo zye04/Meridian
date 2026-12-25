@@ -31,7 +31,8 @@ float srgb8ToLinear(uint8_t value);
 // Multiplies an sRGB image's colour by `scale` in linear light, clamped at 1,
 // alpha kept. Returns the share of colour channels that clamped.
 double scaleLinearColor(basisu::image &image, float scale);
+// `smaller`: with ever smaller copies of the picture behind it.
 std::vector<uint8_t> encodeKtx2(const basisu::image &image, Usage usage,
-                                basisu::job_pool &jobPool, int coverageChannel = -1);
+                                basisu::job_pool &jobPool, int coverageChannel = -1, bool smaller = true);
 
 } // namespace meridian::cook

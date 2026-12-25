@@ -16,7 +16,8 @@ struct StandingTree {
   uint16_t height = 0;      // cm
   uint16_t width = 0;       // of its crown, cm
   uint16_t kind = 0;
-  uint16_t spare = 0;
+  uint8_t crowded = 0; // how closed the wood is around it, of 255; what was surveyed doesn't say
+  uint8_t dead = 0;    // 1: it stands dead
 };
 static_assert(sizeof(StandingTree) == 16);
 

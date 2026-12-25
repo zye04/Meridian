@@ -21,13 +21,17 @@ std::map<std::string, TreeSpecies> readSpecies(const std::filesystem::path &fold
     if (one.id.empty() || one.shapes.size() > 256) {
       throw wrong("a tree needs an \"id\" and at most 256 \"shapes\"");
     }
+    if (one.model.empty() != one.shapes.empty()) {
+      throw wrong("a \"model\" and \"shapes\" go together");
+    }
     for (const TreeShape &shape : one.shapes) {
-      if (shape.model.empty() || !(shape.heights[0] < shape.heights[1])) {
-        throw wrong("each of its shapes needs a \"model\", and \"heights\" from low to high");
+      const auto upwards = [](const std::array<float, 2> &range) { return range[0] < range[1]; };
+      if (shape.name.empty() || !upwards(shape.heights) || !upwards(shape.crowded) || !upwards(shape.cold) || !(shape.often > 0.0f)) {
+        throw wrong("each of its shapes needs a \"name\", ranges from low to high, and \"often\" over 0");
       }
     }
-    if (one.levels < 1 || !(one.stretch[0] > 0.0f && one.stretch[0] <= one.stretch[1])) {
-      throw wrong("\"levels\" is 1 or more, and \"stretch\" from low to high");
+    if (!(one.stretch[0] > 0.0f && one.stretch[0] <= one.stretch[1])) {
+      throw wrong("\"stretch\" goes from low to high");
     }
     if (one.life) {
       const TreeLife &life = *one.life;

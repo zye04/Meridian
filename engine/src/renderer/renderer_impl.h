@@ -616,6 +616,11 @@ struct Renderer::Impl {
   // `meshIndices`), compacted. builtBytes: the size before compaction.
   AccelerationStructure buildBlas(std::span<const uint32_t> meshIndices,
                                   VkDeviceSize *builtBytes = nullptr);
+  // A structure of its own (GpuMesh::blas) for each of these meshes that has none yet.
+  void buildBlases(std::span<const uint32_t> meshIndices);
+  // One for each group, all in the same two submits.
+  std::vector<AccelerationStructure> buildTogether(std::span<const std::span<const uint32_t>> groups, VkDeviceSize *builtBytes = nullptr);
+  void uploadTogether(std::span<const MeshData> list, std::span<const MaterialId> of, std::vector<MeshId> &made);
   // (Re)creates the TLAS and its scratch and record buffers for `capacity`
   // instances.
   void createTlas(uint32_t capacity);
@@ -686,7 +691,8 @@ struct Renderer::Impl {
   bool micromaps = false;
   VkPipelineLayout micromapLayout = VK_NULL_HANDLE;
   VkPipeline micromapPipeline = VK_NULL_HANDLE;
-  bool attachMicromap(uint32_t meshIndex, VkAccelerationStructureTrianglesOpacityMicromapEXT &link);
+  void makeMicromaps(std::span<const uint32_t> meshIndices); // where they need one and have none
+  bool attachMicromap(uint32_t meshIndex, VkAccelerationStructureTrianglesOpacityMicromapEXT &link) const;
   void destroyMicromaps();
   float plantsSway() const { return plantsMove ? plantWind : 0.0f; }
   VkDeviceAddress structureAddress(VkAccelerationStructureKHR handle) const;

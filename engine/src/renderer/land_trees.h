@@ -17,7 +17,22 @@
 
 namespace meridian {
 
+struct Model;
 struct StandTable;
+struct TreeModel;
+
+// What the shapes of all species are set together from right before the eye: pieces that move as one.
+struct TreePieces {
+  struct Shape {
+    uint32_t firstPiece = 0, firstBit = 0;
+    uint32_t far = 0, all = 0; // bits: as seen from some metres off; and with those for right before the eye behind them
+  };
+  std::vector<GpuTreePiece> pieces;
+  std::vector<GpuTreeBit> bits;
+  std::vector<Shape> shapes;
+  // Of shape `shape` of a species, drawn as kind `kind` of things. `model`: its meshes, one a draw item. Its place in `shapes`.
+  uint32_t add(Renderer::Impl &r, const TreeModel &tree, uint32_t shape, const Model &model, uint32_t kind);
+};
 
 struct LandTrees {
   // Where a species' shape is among the kinds of things, and what its model measures.
@@ -25,9 +40,9 @@ struct LandTrees {
     int32_t kind = -1;            // -1: its model is missing, and it stands nowhere
     float tall = 1.0f, wide = 1.0f; // m
     float low = 0.0f;             // its foot over the model's zero, m
-    uint32_t parts = 0;           // so many parts it is set together from right before the eye; 0: it isn't
+    uint32_t pieces = 0;          // in TreePieces::shapes
   };
-  LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest, std::vector<std::vector<Look>> looks);
+  LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest, std::vector<std::vector<Look>> looks, TreePieces pieces);
   ~LandTrees();
 
   // Before its caller's first barrier, which is for what is copied.
@@ -55,6 +70,8 @@ private:
 
   std::vector<std::vector<Look>> looks; // by species and shape
   std::vector<Cell> cells;
+  TreePieces pieces;
+  Buffer pieceBuffer, bitBuffer, shapeBuffer; // the same, for the shader
   Buffer trees; // GpuTree, room for all cells
   Buffer patches; // GpuTreePatch: of each cell as many as there may be, those that aren't empty
   Buffer found;   // which of them matter in this frame, behind a dispatch of as many groups
@@ -62,7 +79,8 @@ private:
   struct Known { // of each tree, for the processor: reading `trees` is slow
     float x = 0, z = 0;
     float larger = 1; // times its model's size
-    uint32_t parts = 0; // Look::parts
+    uint32_t pieces = 0; // Look::pieces
+    float wide = 0;      // of its crown, times `larger` by its model, m
   };
   std::vector<Known> known;
   VkPipelineLayout layout = VK_NULL_HANDLE;

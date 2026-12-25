@@ -21,32 +21,30 @@ using placed::mixKeys;
 // The square of the 1 m grid a tree is named by.
 std::pair<int32_t, int32_t> squareOf(const StandingTree &tree) { return {static_cast<int32_t>(std::floor(tree.x)), static_cast<int32_t>(std::floor(tree.z))}; }
 
-// Of the shapes that can stand for so tall a tree one by chance; if none can, the nearest.
-uint8_t shapeFor(const TreeSpecies &species, float height, uint32_t key) {
-  if (species.shapes.empty()) {
-    return 0;
+// How far a value lies outside a range.
+float outside(const std::array<float, 2> &range, float value) { return std::max({range[0] - value, value - range[1], 0.0f}); }
+
+// One of the shapes that suit a tree best, by chance.
+uint8_t shapeFor(const TreeSpecies &species, float height, float crowded, float cold, bool dead, uint32_t key) {
+  constexpr float kAsWell = 1e-4f;
+  const bool some = std::ranges::any_of(species.shapes, [&](const TreeShape &shape) { return shape.dead == dead; });
+  std::vector<float> off;
+  for (const TreeShape &shape : species.shapes) {
+    // Height first: a tree stretched to twice its size is worse than one from another wood.
+    off.push_back(some && shape.dead != dead ? INFINITY : 4.0f * outside(shape.heights, height) / std::max(height, 0.5f) + outside(shape.crowded, crowded) + 0.01f * outside(shape.cold, cold));
   }
-  uint32_t fitting = 0;
-  size_t nearest = 0;
-  float off = INFINITY;
-  for (size_t i = 0; i < species.shapes.size(); ++i) {
-    const auto [low, high] = species.shapes[i].heights;
-    fitting += height >= low && height < high ? 1 : 0;
-    if (const float d = std::max(low - height, height - high); d < off) {
-      off = d;
-      nearest = i;
-    }
+  const float best = off.empty() ? 0.0f : std::ranges::min(off);
+  float sum = 0.0f;
+  for (size_t i = 0; i < off.size(); ++i) {
+    sum += off[i] <= best + kAsWell ? species.shapes[i].often : 0.0f;
   }
-  if (fitting == 0) {
-    return static_cast<uint8_t>(nearest);
-  }
-  uint32_t which = mixKeys(key, 2) % fitting;
-  for (size_t i = 0;; ++i) {
-    const auto [low, high] = species.shapes[i].heights;
-    if (height >= low && height < high && which-- == 0) {
+  float pick = placed::chance(key, 2) * sum;
+  for (size_t i = 0; i < off.size(); ++i) {
+    if (off[i] <= best + kAsWell && (pick -= species.shapes[i].often) <= 0.0f) {
       return static_cast<uint8_t>(i);
     }
   }
+  return 0;
 }
 
 // The place on the finest ground nearest to straight over or under (x, z). The land's surface stands
@@ -227,7 +225,9 @@ std::vector<TreeRecord> Forest::cell(Cell cell) const {
     tree.width = from.width;
     tree.turn = static_cast<uint16_t>(mixKeys(key, 1));
     tree.species = static_cast<uint8_t>(of);
-    tree.shape = shapeFor(species_[of], 0.01f * static_cast<float>(from.height), key);
+    tree.state = from.dead != 0 ? TreeState::Dead : TreeState::Alive;
+    tree.crowded = from.crowded;
+    tree.shape = shapeFor(species_[of], 0.01f * static_cast<float>(from.height), static_cast<float>(from.crowded) / 255.0f, foot.y - land_->place().habitat.treeline, from.dead != 0, key);
   }
   return trees;
 }

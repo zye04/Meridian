@@ -23,7 +23,8 @@ namespace {
 TreeSpecies species(const std::string &id) {
   TreeSpecies one;
   one.id = id;
-  one.shapes = {{"young.gltf", {0, 8}}, {"old.gltf", {8, 40}}, {"old-too.gltf", {8, 40}}};
+  one.model = "firs.tree";
+  one.shapes = {{.name = "young", .heights = {0, 8}}, {.name = "old", .heights = {8, 40}}, {.name = "old too", .heights = {8, 40}}};
   return one;
 }
 
@@ -134,6 +135,37 @@ TEST_CASE("forest: old trees of one size don't all look alike") {
   CHECK(std::abs(shapes[1] - shapes[2]) < shapes[1] / 2);
 }
 
+TEST_CASE("forest: a tree looks as its height, its wood, its cold and its death would have it") {
+  Wood wood;
+  TreeSpecies fir = species("tree.fir");
+  fir.shapes = {{.name = "alone", .crowded = {0, 0.4f}}, {.name = "in company", .crowded = {0.4f, 1}}, {.name = "small in company", .heights = {0, 8}, .crowded = {0.4f, 1}}, {.name = "dead", .dead = true}, {.name = "at the treeline", .cold = {1e6f, 2e6f}}};
+  std::mt19937 random(3);
+  for (StandingTree &tree : wood.survey.trees) {
+    tree.crowded = static_cast<uint8_t>(random() % 256);
+    tree.dead = random() % 10 == 0 ? 1 : 0;
+  }
+  const Forest forest(wood.land, {fir, species("tree.birch")}, surveyedTrees(wood.survey, *wood.land->place().trees));
+  int dead = 0;
+  for (const TreeRecord &tree : forest.cell({0, 0})) {
+    if (tree.species != 0) {
+      CHECK(tree.shape < 3); // its species has none that is dead: it stands as a living one
+      continue;
+    }
+    CHECK((tree.state == TreeState::Dead) == (tree.shape == 3));
+    dead += tree.shape == 3 ? 1 : 0;
+    if (tree.shape != 3 && std::abs(static_cast<float>(tree.crowded) / 255.0f - 0.4f) > 0.04f) {
+      CHECK((tree.shape == 0) == (tree.crowded < 102));
+      CHECK((tree.shape != 2 || tree.height < 900));
+    }
+  }
+  CHECK(dead > 10);
+  // One a thousand kilometres above any treeline.
+  fir.shapes[4].cold = {-2e6f, 1e6f};
+  fir.shapes[0].cold = fir.shapes[1].cold = fir.shapes[2].cold = {1e6f, 2e6f};
+  const Forest cold(wood.land, {fir, species("tree.birch")}, surveyedTrees(wood.survey, *wood.land->place().trees));
+  CHECK(std::ranges::all_of(cold.cell({0, 0}), [](const TreeRecord &tree) { return tree.species != 0 || tree.shape >= 3; }));
+}
+
 TEST_CASE("forest: two trees with one name, or one nobody knows, are errors") {
   Wood wood;
   wood.survey.trees.push_back(wood.survey.trees.front());
@@ -168,7 +200,7 @@ TEST_CASE("forest: opened from a place with its species' files; mistakes name th
   const std::filesystem::path place = wood.root / "content/places/wood.json";
   std::filesystem::create_directories(wood.root / "content/trees");
   const auto tree = [&](const std::string &id, const std::string &more) {
-    wood.write("content/trees/" + id + ".json", R"({"id": ")" + id + R"(", "shapes": [{"model": "a.gltf"}], )" + more + R"("origin": {"from": "own", "licence": "own"}})");
+    wood.write("content/trees/" + id + ".json", R"({"id": ")" + id + R"(", "model": "a.tree", "shapes": [{"name": "one"}], )" + more + R"("origin": {"from": "own", "licence": "own"}})");
   };
   tree("tree.fir", "");
   CHECK_THROWS_WITH(Forest::open(wood.land, place), doctest::Contains("tree.birch"));
@@ -177,7 +209,7 @@ TEST_CASE("forest: opened from a place with its species' files; mistakes name th
   const auto forest = Forest::open(wood.land, place);
   REQUIRE(forest);
   CHECK(forest->species().at(1).id == "tree.silver-birch");
-  tree("tree.fir", R"("levels": 0, )");
+  tree("tree.fir", R"("stretch": [2, 1], )");
   CHECK_THROWS_WITH(Forest::open(wood.land, place), doctest::Contains("tree.fir.json"));
   // A tree's number is one of the place's: a stone can't have it too.
   std::string clash = R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}],

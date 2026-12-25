@@ -8,11 +8,14 @@
 #include "pipeline_registry.h"
 #include "vulkan_util.h"
 
+#include <meridian/core/log.h>
+#include <chrono>
 #include <meridian/geometry/far_shape.h>
 #include <meridian/geometry/kind_shape.h>
 #include <meridian/geometry/leaf_width.h>
 #include <meridian/geometry/model.h>
 #include <meridian/geometry/stray.h>
+#include <meridian/geometry/tree_model.h>
 #include <meridian/math/half.h>
 #include <meridian/terrain/ground_cover.h>
 
@@ -234,40 +237,6 @@ bool StandTable::add(Renderer::Impl &r, const GroundStand &kind, const Model &mo
   return true;
 }
 
-uint32_t StandTable::addParts(Renderer::Impl &r, size_t of, const Model &model, const std::string &file) {
-  GpuStand to;
-  to.layer = stands[of].layer;
-  to.firstMesh = static_cast<uint32_t>(meshes.size());
-  for (const DrawItem &item : model.drawItems) {
-    GpuMesh &mesh = r.meshes.at(item.mesh.index);
-    if (mesh.blas.handle == VK_NULL_HANDLE) {
-      mesh.blas = r.buildBlas(std::span(&item.mesh.index, 1));
-    }
-    if (item.mesh.index >= kStandMeshes || stands.size() >= 255) {
-      throw std::runtime_error(file + ": too many meshes or kinds for what stands on the land");
-    }
-    GpuStandMesh &one = meshes.emplace_back();
-    for (size_t row = 0; row < 3; ++row) {
-      for (size_t column = 0; column < 4; ++column) {
-        one.rows[row][column] = item.transform.m[column][row];
-      }
-    }
-    one.structure = mesh.blas.address;
-    one.customIndex = kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index;
-    ++to.meshCount;
-  }
-  if (to.meshCount == 0) {
-    throw std::runtime_error(file + ": a tree's parts, but there is nothing in it");
-  }
-  stands[of].parts = static_cast<uint32_t>(stands.size()) + 1;
-  stands.push_back(to);
-  tints.push_back(tints[2 * of]);
-  tints.push_back(tints[2 * of + 1]);
-  extents.push_back(extents[of]);
-  std::printf("  %s: %u parts of %zu shapes, for right before the eye\n", file.c_str(), to.meshCount, model.meshes.size());
-  return to.meshCount;
-}
-
 void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest) {
   const MemoryOwner owner("stands");
   Impl &r = *impl_;
@@ -301,40 +270,72 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
   }
   // The forest's shapes, each a kind of its own.
   std::vector<std::vector<LandTrees::Look>> looks;
+  TreePieces pieces;
   for (size_t of = 0; forest && of < forest->species().size(); ++of) {
     const TreeSpecies &species = forest->species()[of];
     auto &its = looks.emplace_back(species.shapes.size());
-    for (size_t shape = 0; shape < species.shapes.size(); ++shape) {
-      const std::filesystem::path file = land.assets() / species.shapes[shape].model;
-      if (!std::filesystem::exists(file)) {
-        std::printf("Missing %s: %s stands nowhere\n", file.c_str(), species.id.c_str());
-        continue;
-      }
-      GroundStand kind;
-      kind.layer = land.place().trees->species[of].layer;
-      kind.name = species.id;
-      kind.models = species.shapes[shape].model;
-      kind.levels = species.levels;
-      kind.upright = 1.0f;
-      kind.tint = species.tint;
-      kind.vary = species.vary;
-      kind.sway = 0.0f; // no wind in the trees yet (docs/designs/forest.md)
-      if (table.add(r, kind, loadGltf(*this, file, true), file.string())) {
-        const GpuStand &made_ = table.stands.back();
-        const GpuStandMesh &finest = table.meshes[made_.firstMesh];
-        if (made_.meshCount != made_.levels) {
-          throw std::runtime_error(file.string() + ": a tree's model holds one shape, in " + std::to_string(species.levels) + " levels");
+    const std::filesystem::path file = land.assets() / species.model;
+    if (species.model.empty()) {
+      continue;
+    }
+    if (!std::filesystem::exists(file)) {
+      std::printf("Missing %s: %s stands nowhere\n", file.c_str(), species.id.c_str());
+      continue;
+    }
+    const auto began = std::chrono::steady_clock::now();
+    const auto since = [&] { return std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count(); };
+    const TreeModel tree = readTreeModel(file);
+    const Model model = loadGltf(*this, std::filesystem::path(file).replace_extension(".gltf"), true);
+    const double loaded = since();
+    { // all its ray structures at once: there are thousands of small ones
+      std::vector<uint32_t> needed;
+      const auto need = [&](uint32_t mesh) { needed.push_back(model.drawItems.at(mesh).mesh.index); };
+      for (const TreeShape &shape : species.shapes) {
+        const int one = tree.find(shape.name);
+        for (uint32_t level = 0; one >= 0 && level < tree.shapes[static_cast<size_t>(one)].levels; ++level) {
+          need(tree.shapes[static_cast<size_t>(one)].firstLevel + level);
         }
-        its[shape] = {static_cast<int32_t>(table.stands.size() - 1), finest.high - finest.low, 2.0f * made_.wide, finest.low};
-        if (const std::filesystem::path parts = land.assets() / species.shapes[shape].parts; !species.shapes[shape].parts.empty()) {
-          if (std::filesystem::exists(parts)) {
-            its[shape].parts = table.addParts(r, table.stands.size() - 1, loadGltf(*this, parts, true), parts.string());
-          } else {
-            std::printf("Missing %s: %s is coarse right before the eye\n", parts.c_str(), species.id.c_str());
+        for (uint32_t k = 0; one >= 0 && k < tree.shapes[static_cast<size_t>(one)].pieces; ++k) {
+          const TreeModel::Piece &piece = tree.pieces[tree.shapes[static_cast<size_t>(one)].firstPiece + k];
+          need(piece.mesh);
+          if (piece.wood != TreeModel::kNone) {
+            need(piece.wood);
+          }
+          for (uint32_t i = 0; i < piece.parts; ++i) {
+            need(tree.parts[piece.firstPart + i].mesh);
           }
         }
       }
+      r.buildBlases(needed);
     }
+    const double built = since();
+    for (size_t shape = 0; shape < species.shapes.size(); ++shape) {
+      const int one = tree.find(species.shapes[shape].name);
+      if (one < 0) {
+        throw std::runtime_error(species.id + ": " + file.string() + " has no shape called \"" + species.shapes[shape].name + "\"");
+      }
+      const TreeModel::Shape &made_ = tree.shapes[static_cast<size_t>(one)];
+      GroundStand kind;
+      kind.layer = land.place().trees->species[of].layer;
+      kind.name = species.id;
+      kind.models = species.model + ", " + species.shapes[shape].name;
+      for (uint32_t level = 0; level < made_.levels; ++level) {
+        kind.only.push_back(static_cast<int>(made_.firstLevel + level));
+      }
+      kind.levels = static_cast<int>(made_.levels);
+      kind.upright = 1.0f;
+      kind.tint = species.tint;
+      kind.vary = species.vary;
+      kind.sway = 0.0f; // no wind in the trees yet (docs/designs/forest-alive.md)
+      if (!table.add(r, kind, model, file.string())) {
+        throw std::runtime_error(file.string() + ": its meshes aren't in the glTF beside it");
+      }
+      const auto number = static_cast<uint32_t>(table.stands.size() - 1);
+      const uint32_t set = pieces.add(r, tree, static_cast<uint32_t>(one), model, number);
+      table.stands.back().parts = set + 1;
+      its[shape] = {static_cast<int32_t>(number), made_.tall, made_.wide, made_.low, set};
+    }
+    log(LogLevel::Info, "forest", "%s: %zu meshes loaded in %.2f s, their ray structures in %.2f s, its shapes in %.2f s", species.id.c_str(), model.drawItems.size(), loaded, built - loaded, since() - built);
   }
   if (table.stands.empty()) {
     return;
@@ -381,7 +382,7 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
   made->extents = std::move(table.extents);
   made->makeLooseFrames();
   if (forest) {
-    made->trees = std::make_unique<LandTrees>(r, std::move(forest), std::move(looks));
+    made->trees = std::make_unique<LandTrees>(r, std::move(forest), std::move(looks), std::move(pieces));
     made->horizon = std::make_unique<LandHorizon>(r);
   }
   std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", made->table.size(), made->shapes.size());

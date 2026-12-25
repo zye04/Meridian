@@ -96,9 +96,14 @@ void registerRendererSettings(Registry &r) {
       &S::land, &LandSettings::treesPixels);
   add(r,
       {.key = "land.trees-near",
-       .doc = "Nearer than this, a tree of its model's size is drawn with all its needles or leaves, m; 0: none is.",
+       .doc = "Nearer than this, a bough of a tree of its model's size is drawn with all its needles or leaves, m; 0: none is.",
        .range = Range{0, 40}},
       &S::land, &LandSettings::treesNear);
+  add(r,
+      {.key = "land.trees-pieces",
+       .doc = "Nearer than this, a tree of its model's size is drawn bough by bough, m; 0: none is.",
+       .range = Range{0, 60}},
+      &S::land, &LandSettings::treesPieces);
   add(r,
       {.key = "land.trees-bounce",
        .doc = "The finest level of a tree that bounced light meets, 0 the finest there is.",

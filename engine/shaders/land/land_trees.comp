@@ -6,7 +6,7 @@
 // The forest's trees (renderer_trees.cpp), into the traced scene. Where each stands and how it looks was
 // decided on the CPU (forest/forest.h): here only which of its levels is seen. They come in patches of 64 at
 // most; with PATCHES this says which of those can matter at all, and only their trees are asked one by one.
-// With PARTS: one tree right before the eye, all its needles there, as the branches it is set together from.
+// With PARTS: one tree near the eye, bough by bough; and right before it, a bough's own branches with all their needles.
 layout(set = 0, binding = 1) uniform sampler2D textures[];
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #include "common.glsl"
@@ -36,6 +36,26 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer Found { // t
     uint v[];
 };
 
+struct TreePiece { // must match GpuTreePiece
+    float at[3];
+    float long_;
+    float along[3];
+    uint trunk;
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer TreePieces { TreePiece v[]; };
+struct TreeBit { // must match GpuTreeBit
+    float rows[12];
+    uvec2 structure;
+    uint customIndex;
+    uint piece; // and from bit 16 on StandMesh::leaf, a half float
+};
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer TreeBits { TreeBit v[]; };
+struct TreeShape { // must match GpuTreeShape
+    uvec2 pieces, bits;
+    uint far, all;
+};
+layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer TreeShapes { TreeShape v[]; };
+
 layout(push_constant) uniform Push { // must match GpuTreePush
     Stands stands;
     StandMeshes meshes;
@@ -49,21 +69,24 @@ layout(push_constant) uniform Push { // must match GpuTreePush
     vec3 eye;
     uint count;   // of the patches; PARTS: of the tree's parts
     float pixels; // so many of the finished picture's a tree has to be tall, or it isn't there
-    float near;   // so near a tree of its model's size is seen as its parts, m; 0: never
+    float near;   // so near a bough of a tree of its model's size is seen with all its needles, m; 0: never
     uvec2 horizon; // Horizon; 0: what the land hides isn't left out
+    TreeShapes shapes;
     uint bounces;  // the finest level that bounced light meets
+    float pieces;  // so near a tree is seen bough by bough, m; 0: never
 } push;
 
-// The kinds of rays that see a tree as its parts: each from its own distance on, none all at once.
-// `off`: from the eye to its foot. Beside it, or over and under it: how far it is to where it stands.
-uint partsSeen(uint key, vec3 off, float tall, float scale) {
-    float beside = length(vec3(off.x, max(max(-off.y - tall, off.y), 0.0), off.z));
+// The kinds of rays for which something `away` is nearer than `reach`: each changes at a distance of its own,
+// none all at once.
+uint kindsNear(uint key, float away, float reach) {
     uint kinds = 0u;
     for (uint k = 0u; k < 4u; ++k) {
-        kinds |= beside < push.near * scale * exp2(0.2 * (float(k) - 1.5) + 0.3 * (chance(key, 13u) - 0.5)) ? 0x10u << k : 0u;
+        kinds |= away < reach * exp2(0.2 * (float(k) - 1.5) + 0.3 * (chance(key, 13u) - 0.5)) ? 0x10u << k : 0u;
     }
     return kinds;
 }
+// How far the eye is from where a tree stands: beside it, or over and under it. `off`: from the eye to its foot.
+float besideTree(vec3 off, float tall) { return length(vec3(off.x, max(max(-off.y - tall, off.y), 0.0), off.z)); }
 
 #ifdef PATCHES
 void main() {
@@ -129,10 +152,26 @@ void main() {
     }
     float yaw = 6.2831853 * float(tree.kindTurn >> 16u) / 65536.0;
     mat3 turn = mat3(scale.x * vec3(cos(yaw), 0.0, -sin(yaw)), vec3(0.0, scale.y, 0.0), scale.x * vec3(sin(yaw), 0.0, cos(yaw)));
-    uint near = push.near > 0.0 && kind.parts != 0u ? partsSeen(tree.key, off, extent, larger) : 0u;
+    uint near = push.pieces > 0.0 && kind.parts != 0u ? kindsNear(tree.key, besideTree(off, extent), push.pieces * larger) : 0u;
 #ifdef PARTS
-    if (near != 0u) {
-        putMesh(push.meshes.v[push.stands.v[kind.parts - 1u].firstMesh + gl_GlobalInvocationID.x], near, tree.key, far, larger, foot, turn);
+    TreeShape shape = push.shapes.v[kind.parts - 1u];
+    TreeBit bit = TreeBits(shape.bits).v[gl_GlobalInvocationID.x];
+    uint own = bit.piece & 0xFFFFu;
+    TreePiece piece = TreePieces(shape.pieces).v[own];
+    // How near the eye comes to any of the bough.
+    vec3 from = turn * vec3(piece.at[0], piece.at[1], piece.at[2]) + off, way = turn * vec3(piece.along[0], piece.along[1], piece.along[2]) * piece.long_;
+    vec3 nearest = from + way * clamp(-dot(from, way) / max(dot(way, way), 1e-6), 0.0, 1.0);
+    uint full = near & kindsNear(tree.key + own * 7919u, length(nearest), push.near * larger);
+    uint sees = gl_GlobalInvocationID.x < shape.far ? near & ~full : full;
+    if (sees != 0u) {
+        StandMesh mesh;
+        mesh.rows[0] = vec4(bit.rows[0], bit.rows[1], bit.rows[2], bit.rows[3]);
+        mesh.rows[1] = vec4(bit.rows[4], bit.rows[5], bit.rows[6], bit.rows[7]);
+        mesh.rows[2] = vec4(bit.rows[8], bit.rows[9], bit.rows[10], bit.rows[11]);
+        mesh.structure = bit.structure;
+        mesh.customIndex = bit.customIndex;
+        mesh.leaf = unpackHalf2x16(bit.piece).y;
+        putMesh(mesh, sees, tree.key, far, larger, foot, turn);
     }
     return;
 #endif
@@ -140,6 +179,8 @@ void main() {
     // as one another within some hundredths, and each tree turns at a distance of its own.
     const float kSmall = 16.0; // pixels
     float tall = extent / (far * push.pixel);
-    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0), near, push.bounces);
+    // Light that leaks through a simpler crown from within shows where the eye is under it, not from afar.
+    uint simpler = push.bounces + (far > 25.0 * larger ? 1u : 0u) + (far > 70.0 * larger ? 1u : 0u);
+    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0), near, simpler);
 }
 #endif

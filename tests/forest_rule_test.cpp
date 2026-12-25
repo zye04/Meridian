@@ -174,7 +174,7 @@ TEST_CASE("forest rule: a place without a survey grows its own forest, and needs
   const std::filesystem::path place = meadow.root / "content/places/wood.json";
   meadow.write("content/places/wood.json", R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}], "habitat": {"treeline": 400},
     "trees": {"species": [{"layer": 100, "tree": "tree.fir"}]}})");
-  const std::string tree = R"({"id": "tree.fir", "shapes": [{"model": "a.gltf"}], "origin": {"from": "own", "licence": "own"})", life = R"(, "life": {"strength": 9, "tall": [[-500, 20], [0, 5]], "sizes": [0.2, 1]}})";
+  const std::string tree = R"({"id": "tree.fir", "model": "a.tree", "shapes": [{"name": "one"}], "origin": {"from": "own", "licence": "own"})", life = R"(, "life": {"strength": 9, "tall": [[-500, 20], [0, 5]], "sizes": [0.2, 1]}})";
   const auto land = Land::open(place, meadow.root / "assets", meadow.root / "cooked");
   meadow.write("content/trees/fir.json", tree + "}");
   CHECK_THROWS_WITH(Forest::open(land, place), doctest::Contains("life"));

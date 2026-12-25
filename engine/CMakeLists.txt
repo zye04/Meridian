@@ -233,7 +233,7 @@ add_library(meridian STATIC
     src/core/frame_stats.cpp
     src/post/eye.cpp
     src/post/grade.cpp
-    src/geometry/model.cpp src/geometry/stray.cpp src/geometry/far_shape.cpp src/geometry/kind_shape.cpp src/geometry/leaf_width.cpp
+    src/geometry/model.cpp src/geometry/stray.cpp src/geometry/tree_model.cpp src/geometry/far_shape.cpp src/geometry/kind_shape.cpp src/geometry/leaf_width.cpp
     src/renderer/pipeline_registry.cpp
     src/renderer/renderer_clouds.cpp
     src/renderer/renderer_cloud_volume.cpp

@@ -6,6 +6,9 @@
 #include <meridian/geometry/model.h>
 
 #include <cmath>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <span>
 #include <utility>
 #include <vector>
@@ -136,4 +139,28 @@ TEST_CASE("leaf width: of blades and of round leaves") {
     strip({0.05f * static_cast<float>(i), 0, 0}, {0.01f, 0, 0}, {0, 0.02f, 0}, 1);
   }
   CHECK(leafWidth(mesh, places, look) == doctest::Approx(0.02f).epsilon(0.02));
+}
+
+TEST_CASE("model: made tangents follow glTF: green in a normal map is up in the picture") {
+  using namespace meridian;
+  // A square that faces +z with its picture upright on it: v grows downwards, as glTF has it.
+  const std::filesystem::path folder = std::filesystem::temp_directory_path() / "meridian-tangents";
+  std::filesystem::create_directories(folder);
+  const std::vector<float> floats{0, 0, 0, 1, 0, 0, 1, 1, 0, 0, 1, 0, /* normals */ 0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, /* places in the picture */ 0, 1, 1, 1, 1, 0, 0, 0};
+  const std::vector<uint32_t> indices{0, 1, 2, 0, 2, 3};
+  std::ofstream(folder / "square.bin", std::ios::binary)
+      .write(reinterpret_cast<const char *>(floats.data()), static_cast<std::streamsize>(floats.size() * 4))
+      .write(reinterpret_cast<const char *>(indices.data()), static_cast<std::streamsize>(indices.size() * 4));
+  std::ofstream(folder / "square.gltf") << R"({"asset": {"version": "2.0"}, "buffers": [{"uri": "square.bin", "byteLength": 152}],
+    "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 48}, {"buffer": 0, "byteOffset": 48, "byteLength": 48}, {"buffer": 0, "byteOffset": 96, "byteLength": 32}, {"buffer": 0, "byteOffset": 128, "byteLength": 24}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 0]}, {"bufferView": 1, "componentType": 5126, "count": 4, "type": "VEC3"},
+      {"bufferView": 2, "componentType": 5126, "count": 4, "type": "VEC2"}, {"bufferView": 3, "componentType": 5125, "count": 6, "type": "SCALAR"}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2}, "indices": 3}]}], "nodes": [{"mesh": 0}], "scenes": [{"nodes": [0]}], "scene": 0})";
+  const Model model = readGltf(folder / "square.gltf");
+  REQUIRE(model.meshes.size() == 1);
+  for (const Vertex &v : model.meshes[0].vertices) {
+    const Vec3 along{v.tangent[0], v.tangent[1], v.tangent[2]};
+    CHECK(along.x == doctest::Approx(1.0f));
+    CHECK((cross(v.normal, along) * v.tangent[3]).y == doctest::Approx(1.0f));
+  }
 }

@@ -23,9 +23,6 @@ struct StandTable {
   std::vector<GpuFarShape> fars = std::vector<GpuFarShape>(1); // 0: none
   std::vector<float> extents; // m at size 1
   bool add(Renderer::Impl &r, const GroundStand &kind, const Model &model, const std::string &file);
-  // The parts of kind `of`: every node of `model` is one, where it stands in it. No level, no look from
-  // afar: they are only for right before the eye. How many there are.
-  uint32_t addParts(Renderer::Impl &r, size_t of, const Model &model, const std::string &file);
 };
 
 struct LandStands {

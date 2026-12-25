@@ -7,6 +7,8 @@
 #include "vulkan_util.h"
 
 #include <meridian/core/log.h>
+#include <meridian/geometry/model.h>
+#include <meridian/geometry/tree_model.h>
 #include <meridian/math/half.h>
 
 #include <algorithm>
@@ -41,7 +43,66 @@ template <typename Done> void intoPatches(std::span<const TreeRecord *> trees, D
 
 } // namespace
 
-LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest_, std::vector<std::vector<Look>> looks_) : r(renderer), forest(std::move(forest_)), looks(std::move(looks_)) {
+uint32_t TreePieces::add(Renderer::Impl &r, const TreeModel &tree, uint32_t shape, const Model &model, uint32_t kind) {
+  const TreeModel::Shape &of = tree.shapes.at(shape);
+  Shape to;
+  to.firstPiece = static_cast<uint32_t>(pieces.size());
+  to.firstBit = static_cast<uint32_t>(bits.size());
+  to.far = of.pieces;
+  constexpr std::array<float, 12> kAsItIs{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0};
+  const auto bit = [&](uint32_t which, const std::array<float, 12> &rows, uint32_t piece) {
+    const uint32_t name = model.drawItems.at(which).mesh.index;
+    GpuMesh &mesh = r.meshes.at(name);
+    if (mesh.blas.handle == VK_NULL_HANDLE) {
+      mesh.blas = r.buildBlas(std::span(&name, 1));
+    }
+    if (name >= kStandMeshes || piece > 0xFFFF) {
+      throw std::runtime_error("too many meshes, or pieces of a tree, for what stands on the land");
+    }
+    GpuTreeBit &one = bits.emplace_back();
+    std::ranges::copy(rows, one.rows);
+    one.structure = mesh.blas.address;
+    one.customIndex = kStandBase + kind * kStandMeshes + name;
+    // As opacityCell() has it: cards are quads some decimetres wide.
+    const float leaf = mesh.micromap != VK_NULL_HANDLE ? 0.15f / static_cast<float>(1u << mesh.micromapUsage.subdivisionLevel) : 0.0f;
+    one.piece = piece | uint32_t{floatToHalf(leaf)} << 16;
+  };
+  for (uint32_t k = 0; k < of.pieces; ++k) {
+    const TreeModel::Piece &piece = tree.pieces[of.firstPiece + k];
+    GpuTreePiece &one = pieces.emplace_back();
+    one = {{piece.at.x, piece.at.y, piece.at.z}, piece.length, {piece.along.x, piece.along.y, piece.along.z}, piece.trunk};
+    bit(piece.mesh, kAsItIs, k);
+  }
+  for (uint32_t k = 0; k < of.pieces; ++k) {
+    const TreeModel::Piece &piece = tree.pieces[of.firstPiece + k];
+    if (piece.wood != TreeModel::kNone) {
+      bit(piece.wood, kAsItIs, k);
+    }
+    for (uint32_t i = 0; i < piece.parts; ++i) {
+      const TreeModel::Part &part = tree.parts[piece.firstPart + i];
+      bit(part.mesh, part.rows, k);
+    }
+  }
+  to.all = static_cast<uint32_t>(bits.size()) - to.firstBit;
+  shapes.push_back(to);
+  return static_cast<uint32_t>(shapes.size() - 1);
+}
+
+LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest_, std::vector<std::vector<Look>> looks_, TreePieces pieces_)
+    : r(renderer), forest(std::move(forest_)), looks(std::move(looks_)), pieces(std::move(pieces_)) {
+  const auto give = [&](const auto &list, Buffer &to) {
+    const VkDeviceSize bytes = std::max<VkDeviceSize>(list.size(), 1) * sizeof(list[0]);
+    to = r.createBuffer(bytes, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT, VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT, 16);
+    std::memcpy(to.mapped, list.data(), list.size() * sizeof(list[0]));
+    check(vmaFlushAllocation(r.allocator, to.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
+  };
+  give(pieces.pieces, pieceBuffer);
+  give(pieces.bits, bitBuffer);
+  std::vector<GpuTreeShape> table;
+  for (const TreePieces::Shape &shape : pieces.shapes) {
+    table.push_back({pieceBuffer.address + shape.firstPiece * sizeof(GpuTreePiece), bitBuffer.address + shape.firstBit * sizeof(GpuTreeBit), shape.far, shape.all});
+  }
+  give(table, shapeBuffer);
   uint32_t all = 0;
   for (const Forest::Cell cell : forest->cells()) {
     Cell &one = cells.emplace_back();
@@ -81,6 +142,9 @@ LandTrees::~LandTrees() {
   }
   threads.clear();
   r.destroyBuffer(trees);
+  r.destroyBuffer(pieceBuffer);
+  r.destroyBuffer(bitBuffer);
+  r.destroyBuffer(shapeBuffer);
   r.destroyBuffer(patches);
   r.destroyBuffer(found);
   destroyPipeline(r.device.device, find);
@@ -121,6 +185,9 @@ std::pair<float, float> LandTrees::sizeOf(const TreeRecord &tree) const {
   const TreeSpecies &species = forest->species()[tree.species];
   const Look &look = looks[tree.species][tree.shape];
   const float up = 0.01f * static_cast<float>(tree.height) / look.tall;
+  if (tree.state == TreeState::Dead) {
+    return {up, up}; // how wide a crown it would have, had it lived, says nothing about it
+  }
   return {up * std::clamp(0.01f * static_cast<float>(tree.width) / (look.wide * up), species.stretch[0], species.stretch[1]), up};
 }
 
@@ -179,7 +246,7 @@ void LandTrees::takeLoaded(bool all) {
         // The larger of the two, as land_trees.comp has it: where the two differ on what is near, a tree is a ghost.
         const auto [aside, up] = sizeOf(*tree);
         const Look &look = looks[tree->species][tree->shape];
-        known[cell.first + count] = {tree->x, tree->z, std::max(aside, up), look.parts};
+        known[cell.first + count] = {tree->x, tree->z, std::max(aside, up), look.pieces, look.wide * aside};
         to[count++] = packed(*tree);
         least = {std::min(least.x, tree->x), std::min(least.y, tree->y), std::min(least.z, tree->z)};
         most = {std::max(most.x, tree->x), std::max(most.y, tree->y), std::max(most.z, tree->z)};
@@ -232,33 +299,48 @@ void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t mo
   push.near = r.landSettings.treesNear;
   push.horizon = horizon;
   push.bounces = static_cast<uint32_t>(std::max(r.landSettings.treesBounce, 0));
-  // Those right before the eye, with all their needles: each a dispatch of its own, some thousand records.
-  // Which rays see one that way the shader says (partsSeen()), here only whether any might.
+  push.shapes = shapeBuffer.address;
+  push.pieces = r.landSettings.treesPieces;
+  // Those near the eye, bough by bough: each a dispatch of its own. Which rays see one that way the shader
+  // says (kindsNear()), here only whether any might.
   struct Near {
-    float away; // over its size
-    uint32_t tree, parts;
+    float away;  // over its size
+    float bough; // the same for the nearest of its boughs
+    uint32_t tree, pieces;
   };
   std::vector<Near> near;
-  constexpr float kLast = 1.5f; // times `push.near`: over what partsSeen() may add
-  constexpr size_t kMostNear = 24;
+  constexpr float kLast = 1.5f;       // times what is asked for: over what kindsNear() may add
+  constexpr size_t kMostNear = 192;   // trees: each is a dispatch
+  // Asked for, of all of them together. Of a whole tree only the boughs close by are drawn that way, some third of what is asked for.
+  const size_t kMostBits = r.stands->most * size_t{3} / 4;
   for (const Cell &cell : cells) {
     const Vec3 off = cell.middle - eye;
-    if (push.near <= 0.0f || !cell.there || cell.count == 0 || std::hypot(off.x, off.z) > cell.radius + push.near * 5.0f) {
+    if (push.pieces <= 0.0f || !cell.there || cell.count == 0 || std::hypot(off.x, off.z) > cell.radius + push.pieces * 5.0f) {
       continue;
     }
     for (uint32_t k = cell.first; k < cell.first + cell.count; ++k) {
       const Known &tree = known[k];
-      if (const float beside = std::hypot(tree.x - eye.x, tree.z - eye.z); tree.parts > 0 && beside < push.near * tree.larger * kLast) {
-        near.push_back({beside / tree.larger, k, tree.parts});
+      if (const float beside = std::hypot(tree.x - eye.x, tree.z - eye.z); beside < push.pieces * tree.larger * kLast) {
+        near.push_back({beside / tree.larger, (beside - 0.6f * tree.wide) / tree.larger, k, tree.pieces});
       }
     }
   }
-  if (near.size() > kMostNear) {
-    // Too many: only so far as there is room for all, for whole trees and parts alike. One that the shader
-    // took for near and that isn't drawn here would be missing for some of the rays, like a ghost.
-    std::ranges::nth_element(near, near.begin() + kMostNear, {}, &Near::away);
-    push.near = std::min(push.near, near[kMostNear].away / kLast);
-    near.resize(kMostNear);
+  // Too many: only so far as there is room for all, for whole trees and pieces alike. One that the shader
+  // took for near and that isn't drawn here would be missing for some of the rays, like a ghost.
+  std::ranges::sort(near, {}, &Near::away);
+  for (size_t k = 0, whole = 0, bits = 0; k < near.size(); ++k) {
+    const TreePieces::Shape &shape = pieces.shapes[near[k].pieces];
+    const bool all = near[k].bough < push.near * kLast;
+    if (all && whole + shape.all > kMostBits * 3 / 4) {
+      push.near = std::min(push.near, std::max(near[k].bough, 0.0f) / kLast); // this one and those behind it bough by bough only
+    }
+    const bool still = near[k].bough < push.near * kLast;
+    whole += still ? shape.all : 0;
+    bits += still ? shape.all : shape.far;
+    if (k >= kMostNear || bits > kMostBits) {
+      push.pieces = std::min(push.pieces, near[k].away / kLast);
+      near.resize(k);
+    }
   }
   push.trees = trees.address;
   push.patches = patches.address;
@@ -278,9 +360,10 @@ void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t mo
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, placeParts);
   for (const Near &one : near) {
     push.trees = trees.address + one.tree * sizeof(GpuTree);
-    push.count = one.parts;
+    const TreePieces::Shape &shape = pieces.shapes[one.pieces];
+    push.count = one.bough < push.near * kLast ? shape.all : shape.far;
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-    vkCmdDispatch(cmd, (one.parts + 63) / 64, 1, 1);
+    vkCmdDispatch(cmd, (push.count + 63) / 64, 1, 1);
   }
 }
 

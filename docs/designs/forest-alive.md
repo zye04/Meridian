@@ -44,8 +44,8 @@ knows no scene.
 **How a tree is kept** (today's one spruce takes 840 MiB; ten such are impossible):
 | Seen from | Drawn as |
 |---|---|
-| right before it (5.5 m) | the species' real branches, with every needle: some 20 meshes that all its shapes share, set some thousand times |
-| up to some 25 m | *pieces*: each bough as one, its branches as small pictures of themselves, needles, relief and all, on a dozen cards each |
+| up to 14 m | the species' real branches, with every needle: some 20 meshes that all its shapes share, set some thousand times |
+| up to 28 m | *pieces*: each bough as one, its branches as small pictures of themselves, needles, relief and all, on a dozen cards each |
 | further | all pieces in one mesh; then clumps (`far-levels.py`) |
 A piece knows where it leaves the trunk and how loose it is: what the wind turns. One file holds a species: `X.tree`, beside a glTF with the meshes (`geometry/tree_model.h`).
 

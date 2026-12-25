@@ -514,14 +514,18 @@ Model loadGltf(Renderer &renderer, const std::filesystem::path &path, bool keepM
   // Each glTF mesh may hold several primitives; upload each once and
   // instance it for every node that references the mesh.
   std::vector<MeshData> primitives = primitivesOf(asset);
+  std::vector<MaterialId> worn;
+  for (const fastgltf::Mesh &mesh : asset.meshes) {
+    for (const fastgltf::Primitive &primitive : mesh.primitives) {
+      worn.push_back(primitive.materialIndex ? materials[*primitive.materialIndex] : defaultMaterial);
+    }
+  }
+  const std::vector<MeshId> uploaded = renderer.uploadMeshes(primitives, worn);
   std::vector<std::vector<MeshId>> meshes(asset.meshes.size());
   size_t next = 0;
   for (size_t i = 0; i < asset.meshes.size(); ++i) {
-    for (const fastgltf::Primitive &primitive : asset.meshes[i].primitives) {
-      MaterialId material = primitive.materialIndex
-                                ? materials[*primitive.materialIndex]
-                                : defaultMaterial;
-      meshes[i].push_back(renderer.uploadMesh(primitives[next++], material));
+    for (size_t k = 0; k < asset.meshes[i].primitives.size(); ++k) {
+      meshes[i].push_back(uploaded[next++]);
     }
   }
 

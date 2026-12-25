@@ -1,7 +1,29 @@
 {
   "id": "tree.engelmann-spruce",
-  "shapes": [{"model": "trees/engelmann-spruce/open-12m.gltf", "parts": "trees/engelmann-spruce/open-12m-parts.gltf"}],
-  "levels": 7,
+  "model": "trees/engelmann-spruce/engelmann-spruce.tree",
+  "shapes": [
+    {"name": "little", "heights": [0, 3.5], "cold": [-1e9, -40]},
+    {"name": "young", "heights": [3.4, 7], "crowded": [0.0, 0.42], "cold": [-1e9, -40]},
+    {"name": "young, another", "heights": [3.2, 6.2], "crowded": [0.0, 0.42], "cold": [-1e9, -40]},
+    {"name": "young in the wood", "heights": [3.6, 8.1], "crowded": [0.30, 1.0], "cold": [-1e9, -40]},
+    {"name": "spire", "heights": [8, 16.2], "crowded": [0.0, 0.42]},
+    {"name": "spire, another", "heights": [7, 14.2], "crowded": [0.0, 0.42]},
+    {"name": "slim in the wood", "heights": [7.4, 16.2], "crowded": [0.30, 1.0]},
+    {"name": "slim, another", "heights": [8.6, 18.2], "crowded": [0.30, 1.0]},
+    {"name": "slim, a third", "heights": [6.8, 14.2], "crowded": [0.30, 1.0]},
+    {"name": "old", "heights": [14, 24.3], "crowded": [0.0, 0.42]},
+    {"name": "old, a third", "heights": [12.5, 21.6], "crowded": [0.0, 0.5]},
+    {"name": "old in the wood", "heights": [14.2, 40], "crowded": [0.30, 1.0]},
+    {"name": "old, another", "heights": [13, 40], "crowded": [0.30, 1.0]},
+    {"name": "two tops", "heights": [9.5, 18.9], "often": 0.35},
+    {"name": "broken", "heights": [11, 20], "often": 0.2},
+    {"name": "bent by the wind", "heights": [0, 5.7], "cold": [-90, 1e9], "often": 0.6},
+    {"name": "mat with tops", "heights": [0, 4.6], "cold": [-90, 1e9]},
+    {"name": "dead", "heights": [10, 40], "dead": true},
+    {"name": "dead, small", "heights": [0, 11.8], "dead": true},
+    {"name": "snag", "heights": [8.5, 40], "dead": true, "often": 0.7},
+    {"name": "stub", "heights": [8, 19], "dead": true, "often": 0.4}
+  ],
   "sunk": 0.12,
   "vary": 0.18,
   "life": {
@@ -9,12 +31,12 @@
     "thins": [102, 217], "strength": 3.56, "closed": 0.67, "patches": [0.41, 0.22, 0.26, 0.22], "huddle": 0.87,
     "tall": [[-582, 26.6], [-413, 22.3], [-309, 21.0], [-224, 19.1], [-146, 19.1], [-66, 19.1], [96, 17.2]],
     "sizes": [0.113, 0.185, 0.233, 0.302, 0.385, 0.467, 0.553, 0.647, 0.755, 0.899, 1.101],
-    "alike": 0.45, "crown": [1.422, 0.455], "crownVaries": 0.22
+    "alike": 0.45, "crown": [1.422, 0.455], "crownVaries": 0.22, "dead": [0.03, 0.08]
   },
   "origin": {
     "from": "own",
-    "name": "grown branch by branch with real needles; made by the trial of 24 December (meridian-research/trials/spruce)",
+    "name": "grown branch by branch with real needles; put together by tools/trees/make-species.py from tools/trees/species/engelmann-spruce.json",
     "licence": "ship-only",
-    "note": "wears Megascans spruce bark and colours measured from Megascans twigs (Fab Standard License); one tree for all ages for now (docs/designs/forest.md)"
+    "note": "wears Megascans spruce bark and colours measured from Megascans twigs (Fab Standard License)"
   }
 }

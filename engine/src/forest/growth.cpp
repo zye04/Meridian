@@ -166,6 +166,18 @@ std::vector<StandingTree> TreeGrowth::square(float west, float north, float wide
           tree.height = static_cast<uint16_t>(std::lround(std::clamp(100.0f * one.height, 1.0f, 65535.0f)));
           tree.width = static_cast<uint16_t>(std::lround(std::clamp(100.0f * one.width, 1.0f, 65535.0f)));
           tree.kind = one.species;
+          // How closed the wood is around it: what it looks like hangs on that, and whether it lives.
+          constexpr float kAround = 6.0f; // m
+          float crowded = 0.0f;
+          for (const auto &[dx, dz] : {std::pair{0.0f, 0.0f}, {kAround, 0.0f}, {-kAround, 0.0f}, {0.0f, kAround}, {0.0f, -kAround}}) {
+            for (const float cover : map_.at(one.x + dx, one.z + dz)) {
+              crowded += 0.2f * cover;
+            }
+          }
+          crowded = clamp01(crowded);
+          const TreeLife &life = lives_[one.species];
+          tree.crowded = static_cast<uint8_t>(std::lround(255.0f * crowded));
+          tree.dead = chance(one.key, 6) < std::lerp(life.dead[0], life.dead[1], crowded) ? 1 : 0;
         }
       }
     }

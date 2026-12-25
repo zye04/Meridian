@@ -581,7 +581,8 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
         float foot = mesh.boundsCenter.y - mesh.halfExtentY * (1.0 - 2.0 * more.z);
         hit.stalk = toWorld[1];
         hit.objectPosition = vec3(toWorld[3].x + toWorld[1].x * foot, objectPosition.y - foot, toWorld[3].z + toWorld[1].z * foot);
-        if (groundFinest > 0.0 && more.y == 0.0 && more.w == 0.0) { // a stone the camera sees
+        // A stone the camera sees. Not a tree: each length of its trunk would have the soil of its own foot on it.
+        if (groundFinest > 0.0 && more.y == 0.0 && more.w == 0.0 && Stands(pc.scene.radiance.land.kinds).v[kind].parts == 0u) {
             hit.soil = soilOn(hit.position, hit.normal, vec3(hit.objectPosition.x, toWorld[3].y + toWorld[1].y * foot, hit.objectPosition.z), length(toWorld[1]) * 2.0 * mesh.halfExtentX);
         }
         hit.part = (kind + 1u) | packHalf2x16(vec2(0.0, 2.0 * mesh.halfExtentY * length(toWorld[1]))); // and its height

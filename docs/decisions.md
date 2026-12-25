@@ -1250,3 +1250,23 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Trees are asked by patches of 64 first** (`land_tree_patches.comp`), on the graphics card: half a million questions a frame became some ten thousand.
 - **Bounced light meets the second level** of near trees, 668,000 triangles instead of 2.9 million.
 - **Tried:** bounced light on still lighter levels: as fast, but light leaks through them from within, and under the trees it was up to twice too light.
+
+## No two spruces alike, and dead ones among them (2026-12-25)
+
+- **Now** 21 shapes of one species: three ages in the open, three in company, some of each; at the treeline; with two tops; broken; dead with their twigs, long dead, stubs. Which one stands where follows
+  from its height, how closed the wood is around it, how near the treeline, and whether it lives (`TreeShape`). 3 of 100 stand dead in the open, 8 in the most closed wood.
+- **One species, one set of real branches** (`tools/trees/branches.py`): 15 living, 6 dead, set some thousand times in each tree. The tree itself is a list of matrices (`X.tree`, `geometry/tree_model.h`),
+  so 21 shapes take what one took before.
+- **Real needles out to 14 m** instead of 5.5: they are shared meshes and cost 0.4 ms more, and nothing that stands for them came close by the eye. Further off branches are small pictures of
+  themselves, needles as strokes with the chance that they cover a place: one border around the best covered made a leaf of every twig.
+- **Limits by work, not by number:** near trees share three quarters of the records there is room for; if they are too many, all of them alike are whole only from nearer on.
+- **Measured** on the walk through the dense forest: 88 fps and 74 (slowest 1 %), 90 and 77 before; trees cost 1.6 ms there, the owner's limit is 1.3. Not met yet.
+- **Thousands of small meshes load together** (`uploadMeshes()`, `buildBlases()`): one by one, each was waited for four times, and the start took some 35 seconds instead of 20.
+- **The owner, walking:** seams around the trunks, branches with stretched bark, dead ones that didn't look natural, needles without texture. The causes:
+  - every length of trunk was taken for a stone and had the soil of its own foot on it (`ray_hit.glsl`);
+  - a scanned bark isn't closed around: the tiles are, now, cut where the two sides differ least (`tools/trees/pictures.py`), and lie as large as the tree is thick;
+  - dead boughs were six-sided tubes cut off blunt. After photographs: thin to the end, with yearly knots and kinks and side twigs, splinters where they broke; the wood grey and split, not bark painted white;
+  - needles narrowed from the middle on, like grass, and their pale bands were a texel wide.
+- **Asked: supersampling?** Rays at full resolution (DLAA) take 19.9 ms instead of 10.8 and look the same on the ground. What is grainy there is what lies there, not how it is sampled: half of the grass's blades are 1 mm wide or less, a rendered
+  pixel is 3.3 mm wide at 2 m. The grass goes, for one with broad blades.
+- **Trap:** a mistake that made the boughs into barrels also made every measured mark better. Marks don't replace looking.

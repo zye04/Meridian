@@ -663,7 +663,7 @@ struct GpuStand {
   float blade = 0;    // how wide its blades and leaves are, m at size 1 (leafWidth())
   uint32_t layer = 0; // GroundStand::layer
   std::array<uint32_t, 2> covers{}; // PlantCoverMap::packed(); all 0: they don't matter to it
-  uint32_t parts = 0; // one more than the kind that holds its parts, for right before the eye (TreeShape::parts); 0: none
+  uint32_t parts = 0; // one more than its place among the GpuTreeShapes; 0: it is no tree
   uint32_t spare[3] = {};
 };
 static_assert(sizeof(GpuStand) == 208);
@@ -700,6 +700,28 @@ struct GpuTree {
   uint32_t key = 0;      // all of its chances come from it
 };
 static_assert(sizeof(GpuTree) == 24);
+// A tree right before the eye is set together: each bough moves as one. Must match land_trees.comp.
+struct GpuTreePiece {
+  float at[3] = {}; // where it is held, in its model
+  float length = 0;
+  float along[3] = {};
+  uint32_t trunk = 0;
+};
+static_assert(sizeof(GpuTreePiece) == 32);
+struct GpuTreeBit {
+  float rows[12] = {}; // where it stands in its model
+  VkDeviceAddress structure = 0;
+  uint32_t customIndex = 0;
+  uint32_t piece = 0; // of the shape's; and from bit 16 on GpuStandMesh::leaf, a half float
+};
+static_assert(sizeof(GpuTreeBit) == 64);
+// What a shape is made of. Behind each other: pieces as they are seen from some metres off; then what is there of
+// them right before the eye, wood and branches.
+struct GpuTreeShape {
+  VkDeviceAddress pieces = 0, bits = 0;
+  uint32_t far = 0, all = 0;
+};
+static_assert(sizeof(GpuTreeShape) == 24);
 // Trees that stand close together, asked for as one first. Must match land_trees.comp.
 struct GpuTreePatch {
   float x = 0, top = 0, z = 0; // the middle of their feet, and the highest of them
@@ -716,10 +738,11 @@ struct GpuTreePush {
   float eye[3] = {};
   uint32_t count = 0;
   float pixels = 1; // so many a tree has to be tall, or it isn't there
-  float near = 0;   // so near one is seen as its parts, m
+  float near = 0;   // so near a bough is seen with all its needles, m
   VkDeviceAddress horizon = 0; // LandHorizon; 0: what the land hides isn't left out
+  VkDeviceAddress shapes = 0;  // GpuTreeShapes
   uint32_t bounces = 0;        // the finest level that bounced light meets
-  uint32_t pad = 0;
+  float pieces = 0;            // so near a tree is seen as its pieces, m
 };
 // Must match land_horizon.comp.
 struct GpuHorizonPush {

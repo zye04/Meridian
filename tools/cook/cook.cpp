@@ -595,11 +595,11 @@ void cook(const std::filesystem::path &input, const std::filesystem::path &outpu
 }
 
 void cookTexture(const std::filesystem::path &input,
-                 const std::filesystem::path &output, Usage usage, int coverageChannel) {
+                 const std::filesystem::path &output, Usage usage, int coverageChannel, bool smaller) {
   basisu::basisu_encoder_init();
   basisu::job_pool jobPool(std::max(1u, std::thread::hardware_concurrency()));
   const std::vector<uint8_t> ktx2 =
-      encodeKtx2(decode(readFile(input)), usage, jobPool, coverageChannel);
+      encodeKtx2(decode(readFile(input)), usage, jobPool, coverageChannel, smaller);
   if (output.has_parent_path()) {
     std::filesystem::create_directories(output.parent_path());
   }
@@ -684,7 +684,9 @@ void printTextureStats(const std::filesystem::path &path) {
 int main(int argc, char **argv) {
   const std::map<std::string, Usage> usages = {
       {"color", Usage::Color}, {"data", Usage::Data}, {"normal", Usage::Normal},
-      {"opacity", Usage::Data}};
+      {"opacity", Usage::Data},
+      {"cutout", Usage::Color},   // a colour whose alpha says where there is something: it covers as much in every size
+      {"slopes", Usage::Normal}}; // a normal map of many small things, each with a slope of its own: no mean of them in a smaller size
   const bool texture = argc == 5 && std::strcmp(argv[1], "--texture") == 0 &&
                        usages.contains(argv[4]);
   if (argc >= 3 && std::strcmp(argv[1], "--stats") == 0) {
@@ -773,7 +775,7 @@ int main(int argc, char **argv) {
     std::fprintf(stderr,
                  "usage: meridian-cook <input.gltf|.glb> <output-dir>\n"
                  "       meridian-cook --texture <input.png|.jpg> <output.ktx2> "
-                 "<color|data|normal>\n"
+                 "<color|cutout|data|opacity|normal|slopes>\n"
                  "       meridian-cook --heightfield <in.f32> <width> <height> "
                  "<spacing> <out.height>\n"
                  "       meridian-cook --tree <in.gltf> <output-dir> --triangles <n> "
@@ -783,8 +785,8 @@ int main(int argc, char **argv) {
   }
   try {
     if (texture) {
-      cookTexture(argv[2], argv[3], usages.at(argv[4]),
-                  std::strcmp(argv[4], "opacity") == 0 ? 0 : -1);
+      const std::string usage = argv[4];
+      cookTexture(argv[2], argv[3], usages.at(usage), usage == "opacity" ? 0 : usage == "cutout" ? 3 : -1, usage != "slopes");
     } else {
       cook(argv[1], argv[2]);
     }
