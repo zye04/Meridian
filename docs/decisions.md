@@ -1339,5 +1339,7 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   come from by the winding, so the normal pointed away from the eye and was turned until it just faced it: every blade was lit as if seen from its edge, where all things mirror.
 - **Now** a model's triangles are turned to agree with their normals when it is loaded (`windAsNormals()`), whoever made it; both tools are mended too. Behind the line 1.2 times at 18:00, 1.06 at 13:00. The spruces near the
   eye lost a grey-green veil with it.
+- **The rest:** bounced light meets no plants beyond 14 m, so nothing hid the sky from them. The tuft's own leaf does now, by the density the sun's light already goes through (`throughTuft()`): 1.1 times at 18:00, 1.00 at
+  13:00. Free: 86 fps on foot in the meadow with it and without, two runs each. What neighbours hide of the sky is still missing.
 - **Turned down:** the light of the whole tuft instead of a blade's (`land.leaf-pixels`) was suspected twice: off, nothing changes in the shade.
 - **Trap:** the tools judge a level by diffuse light alone, whichever way a leaf looks. That can't find a wrong normal, nor too much shine.

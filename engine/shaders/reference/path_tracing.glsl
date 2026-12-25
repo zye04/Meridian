@@ -1174,6 +1174,15 @@ vec3 tracePath(vec3 origin, vec3 direction, uvec2 pixel, uint maxBounces, bool s
             }
         }
 #endif
+#ifdef SURFACE_FRAGMENT
+        // Bounced light meets no plants that far off. What the tuft itself hides of the sky is known from its leaf, as for the
+        // sun: there the ray meets another blade, and leaves that.
+        float gone;
+        if (tuft.share > 0.0 && hit.t > kPlantsBounce && random2(pixel, r + 3u).x > throughTuft(direction, gone)) {
+            throughput *= l.diffuse + l.transmitted;
+            direction = cosineDirection(vec3(0.0, 1.0, 0.0), random2(pixel, r + 2u));
+        }
+#endif
         if (!leaves(hit, direction, false, origin)) {
             // It meets the other side of the hollow, of the same stuff, and leaves that.
             throughput *= l.diffuse;
