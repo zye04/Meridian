@@ -786,7 +786,7 @@ float sunRayVisibility(vec3 origin, vec3 direction, bool coarse, uint mask) {
 vec3 sunAt(vec3 world) {
     vec3 p = atmospherePosition(world);
     float height = length(p);
-    return transmittanceToSun(height, dot(p / height, pc.scene.sunDirection)) * cloudShadow(world);
+    return sunlightAt(height, dot(p / height, pc.scene.sunDirection)) * cloudShadow(world);
 }
 
 // The sky along a ray that leaves the scene:

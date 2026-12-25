@@ -169,6 +169,15 @@ vec3 transmittanceToSun(float height, float sunZenithCos) {
     return spectrumToRgb(transmittanceSpectrum(height, sunZenithCos));
 }
 
+// What arrives of the sun at a place, against what leaves it: dimmed by the air, and sinking behind the
+// planet's edge as wide as it is. The table alone ends at that edge: below it, it goes on in deep red.
+vec3 sunlightAt(float height, float sunZenithCos) {
+    float bottom = pc.scene.atmosphere.bottomRadius;
+    float edge = -sqrt(max(1.0 - bottom * bottom / (height * height), 0.0));
+    return transmittanceToSun(height, max(sunZenithCos, edge + 1e-4)) *
+           smoothstep(-pc.scene.sunAngularRadius, pc.scene.sunAngularRadius, sunZenithCos - edge);
+}
+
 vec4 multipleScattering(vec3 position, float sunZenithCos) {
     AtmosphereParameters atmosphere = pc.scene.atmosphere;
     vec2 uv = clamp(vec2(sunZenithCos * 0.5 + 0.5,

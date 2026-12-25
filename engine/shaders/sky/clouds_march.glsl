@@ -375,11 +375,7 @@ CloudMarch marchVolume(vec3 direction, float tStart, float tEnd, float jitter, i
         if (abs(sampleT - litAt) > 25.0 + 0.01 * sampleT) {
             litAt = sampleT;
             float sampleRadius = bottomKm + max(world.y * 0.001, kPlanetRadiusOffset);
-            // The sun sinks behind the planet's edge as wide as it is.
-            float edge = -sqrt(max(1.0 - bottomKm * bottomKm / (sampleRadius * sampleRadius), 0.0));
-            float sunUp = dot(sun, up);
-            sunLight = transmittanceToSun(sampleRadius, max(sunUp, edge + 1e-4)) *
-                       smoothstep(-pc.scene.sunAngularRadius, pc.scene.sunAngularRadius, sunUp - edge);
+            sunLight = sunlightAt(sampleRadius, dot(sun, up));
             // Under higher layers: sunlight that came through still pointing its way,
             // and the rest of what came through from everywhere above, with what
             // they leave of the sky's.
@@ -671,8 +667,7 @@ CloudMarch cirrusLayer(vec3 direction, vec3 ambient) {
     float opacity = 1.0 - exp(-kCirrusOpacity * density * slant);
     vec3 sun = pc.scene.sunDirection;
     vec3 up = normalize(vec3(direction.x * t, radius + h + direction.y * t, direction.z * t));
-    vec3 sunLight = transmittanceToSun(pc.scene.atmosphere.bottomRadius + kCirrusAltitude * 0.001,
-                                       dot(sun, up));
+    vec3 sunLight = sunlightAt(pc.scene.atmosphere.bottomRadius + kCirrusAltitude * 0.001, dot(sun, up));
     float phase = mix(henyeyGreensteinPhase(kCirrusPhase, -dot(sun, direction)), 1.0 / (4.0 * kPi), 0.3);
     result.luminance = kAlbedo * (sunLight * phase + ambient / (2.0 * kPi)) * opacity;
     result.transmittance = 1.0 - opacity;
