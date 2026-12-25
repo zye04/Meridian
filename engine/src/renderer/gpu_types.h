@@ -826,11 +826,12 @@ struct GpuMadeSurface {
 };
 struct GpuGroundLayer {
   GpuMadeSurface scan;
-  float piece = 1, relief = 1, rockColour = 0, damp = 1, low = 0, spread = 1, ofBeds = 0, spare = 0;
+  float piece = 1, relief = 1, rockColour = 0, damp = 1, low = 0, spread = 1, ofBeds = 0, cushionHigh = 0;
   float steepness[4] = {}, debris[4] = {}, water[4] = {}, stream[4] = {}, altitude[4] = {};
   std::array<uint32_t, 2> covers{}; // as GpuStand's
+  float cushionWide = 0, middle = 0;
 };
-static_assert(sizeof(GpuGroundLayer) == 136);
+static_assert(sizeof(GpuGroundLayer) == 144);
 struct GpuLandMake {
   VkDeviceAddress beds = 0, loud = 0, causes = 0;
   uint32_t heightTexture = 0, heightLevels = 0;
@@ -847,13 +848,13 @@ struct GpuLandMake {
   float heightsSpacing = 1, minHeight = 0, heightScale = 1, bandBottom = 0, bandStep = 1;
   uint32_t bandCount = 0, layerCount = 0;
   float rockMean = 0, upright = 0;
-  GpuGroundLayer layers[8];
+  GpuGroundLayer layers[10];
   VkDeviceAddress kinds = 0; // GpuStand, all that stands on it
   uint32_t kindCount = 0, spare = 0;
   VkDeviceAddress fallen = 0; // GroundCover::fallenTexels()
   VkDeviceAddress cover = 0, coverTints = 0; // as GpuLandLook's
 };
-static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 8 * 136 + 40);
+static_assert(offsetof(GpuLandMake, layers) == 232 && sizeof(GpuLandMake) == 232 + 10 * 144 + 40);
 struct GpuLandJob {
   VkDeviceAddress scratch = 0, heights = 0, corners = 0, texels = 0;
   float x = 0, y = 0, cell = 0, spare = 0;

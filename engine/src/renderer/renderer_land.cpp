@@ -7,6 +7,7 @@
 #include "pipeline_registry.h"
 #include "land_stands.h"
 #include "land_trees.h"
+#include <meridian/forest/forest.h>
 #include "renderer_impl.h"
 
 #include <algorithm>
@@ -351,7 +352,10 @@ void LandStream::prepare() {
     causes = cover->causeTexels();
     fallen = cover->fallenTexels();
     if (r.landSettings.check && land.cooked() != nullptr) { // is what the store holds what this program would make?
-      const GroundCover fresh(land.heights(), land.recipe(), land.rock(), land.assets());
+      GroundCover fresh(land.heights(), land.recipe(), land.rock(), land.assets());
+      if (r.theForest) {
+        fresh.growUnder(land.heights(), underTrees(land, r.theForest->species(), r.theForest->standing()), nullptr);
+      }
       bool same = fresh.causeTexels() == causes && fresh.fallenTexels() == fallen && fresh.plants().texels() == cover->plants().texels() && fresh.farColours() == farColours && fresh.rock().loudTable() == rock->loudTable() && surfaceHalves(fresh.rock().worn()) == surfaceHalves(rock->worn());
       for (size_t l = 0; l < fresh.made().size(); ++l) {
         same = same && surfaceHalves(fresh.made()[l].scan) == surfaceHalves(cover->made()[l].scan);
@@ -526,10 +530,13 @@ void LandStream::makeGpuData() {
     to.scan = scans[i];
     to.piece = layer.recipe.piece;
     to.relief = layer.recipe.relief;
+    to.cushionWide = layer.recipe.cushions[0];
+    to.cushionHigh = layer.recipe.cushions[1];
     to.rockColour = layer.recipe.rockColour;
     to.ofBeds = layer.recipe.ofBeds;
     to.damp = layer.recipe.damp;
     to.low = layer.low;
+    to.middle = layer.middle;
     to.spread = layer.spread;
     std::ranges::copy(layer.recipe.steepness, to.steepness);
     std::ranges::copy(layer.recipe.debris, to.debris);

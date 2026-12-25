@@ -32,6 +32,7 @@ struct GroundLayer {
   std::string surface;      // a scan, beside the rock's recipe
   float piece = 0.85f;      // how large the pieces it is laid in are, m
   float relief = 1.0f;      // times the scan's own
+  std::array<float, 2> cushions{0.0f, 0.0f}; // it grows in cushions about so wide and so high, m, as moss does; 0: flat as the scan
   float rockColour = 0.0f;  // 1: it is the rock's rubble and has its colour
   float ofBeds = 0.0f;      // 1: wherever it lies, it has crumbled off the rock further up and has its colour
   float plants = 0.0f, light = 0.0f; // the share to take out of the scan (surface_scan.h)
@@ -147,13 +148,14 @@ public:
     SurfaceLevels scan;
     Vec3 mean;
     float low, spread; // of its heights, m
+    float middle;      // so high over `low` half of it lies, m
     std::array<float, PlantCoverMap::kMost> covers{}; // GroundLayer::covers by their number; all 0: none named
     bool grows() const { return !recipe.covers.empty(); }
   };
   const std::vector<Layer> &made() const { return layers_; }
 
 private:
-  static constexpr size_t kMost = 8;
+  static constexpr size_t kMost = 10;
   // How much of the ground each layer has where rock is `bare`; that last. Sums to 1.
   std::array<float, kMost + 1> shares(const Causes &causes, const PlantCoverMap::Here &plants, float bare, float x, float z, float cell) const;
   float bareAt(float steepness, float x, float z, float cell) const; // degrees, over some metres

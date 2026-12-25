@@ -23,13 +23,15 @@ struct GroundLayer {
     float low;
     float spread;
     float ofBeds;
-    float spare;
+    float cushionHigh; // m
     float steepness[4];
     float debris[4];
     float water[4];
     float stream[4];
     float altitude[4];
     uint covers[2]; // as a Stand's
+    float cushionWide; // m; 0: it doesn't grow in cushions
+    float middle;      // so high over `low` half of it lies, m
 };
 layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer LandMake {
     uvec2 beds;    // Floats, 8 a bed: bottom, thickness, back, thin, tint (3), 0
@@ -68,7 +70,7 @@ layout(buffer_reference, std430, buffer_reference_align = 8) readonly buffer Lan
     uint layerCount;
     float rockMean;     // RockFace::meanDepth()
     float upright;
-    GroundLayer layers[8];
+    GroundLayer layers[10];
     uvec2 kinds;        // Stands, all that stands on it
     uint kindCount;
     uint spare;
@@ -486,6 +488,22 @@ vec3 weathered(vec3 colour, vec2 p, float debris, float bare, float ofBeds) {
     return mix(colour, stone * (dot(colour, kLight) / max(dot(vec3(make.mean[0], make.mean[1], make.mean[2]), kLight), 1e-4)), much);
 }
 
+// cushionAt() in ground_cover.cpp
+float cushionAt(vec2 p, float wide, float cell) {
+    vec2 at = p / wide;
+    ivec2 i = ivec2(floor(at));
+    float high = 0.0;
+    for (int b = -1; b <= 1; ++b) {
+        for (int a = -1; a <= 1; ++a) {
+            uint id = mixKeys(uint(i.x + a), uint(i.y + b), 331u);
+            vec2 d = at - (vec2(i + ivec2(a, b)) + 0.15 + 0.7 * vec2(chance(id, 1u), chance(id, 2u)));
+            float reach = 0.55 + 0.4 * chance(id, 3u), q = max(1.0 - dot(d, d) / (reach * reach), 0.0);
+            high = max(high, (0.5 + 0.5 * chance(id, 4u)) * q * (1.5 - 0.5 * q));
+        }
+    }
+    return mix(high, 0.45, ramp(0.15, 0.5, cell / wide));
+}
+
 // GroundCover::at()
 GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     vec4 c = causesAt(p);
@@ -503,7 +521,7 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     }
     Cover plants = plantsAt(p);
     float rest = 1.0;
-    float share[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+    float share[10] = float[10](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
     for (int i = int(make.layerCount) - 1; i >= 0; --i) {
         float s = i == 0 ? 1.0 : within(make.layers[i].steepness, steepness) * within(make.layers[i].debris, debris) *
                                  within(make.layers[i].water, water) * within(make.layers[i].stream, stream) * within(make.layers[i].altitude, altitude) *
@@ -522,7 +540,15 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
     int count = 0;
     float best = -1e9;
     // The four that have most of the place: more never matter, and memory is short here.
-    float left[8] = share;
+    float left[10] = share;
+    // They meet on one level, that of all of them by their shares, and only grains rise over it: a clod among grass is no post.
+    float flat_ = 1e-4, level = 0.0, shared_ = 1e-4; // the most any has that doesn't grow in cushions; m
+    for (uint l = 0u; l < make.layerCount; ++l) {
+        flat_ = make.layers[l].cushionWide > 0.0 ? flat_ : max(flat_, share[l]);
+        level += share[l] * make.layers[l].middle * make.layers[l].relief;
+        shared_ += share[l];
+    }
+    level /= shared_;
     for (int turn_ = 0; turn_ < 4; ++turn_) {
         uint l = 0u;
         for (uint m = 1u; m < make.layerCount; ++m) {
@@ -552,6 +578,12 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
         }
         float metres = make.layers[l].scan.metres;
         vec3 wet = mix(1.0, make.layers[l].damp, c.z) * broad * ((make.layers[l].covers[0] | make.layers[l].covers[1]) == 0u ? vec3(1.0) : plants.tint);
+        float raised = 0.0, stands = 0.0; // m; and how much that lets it win: between cushions the others show
+        if (make.layers[l].cushionWide > 0.0) {
+            float cushion = cushionAt(p, make.layers[l].cushionWide, cell);
+            stands = 4.0 * (cushion - 0.45);
+            raised = cushion * make.layers[l].cushionHigh * ramp(-1.0, 3.0, 5.0 * log(share[l] / flat_) + stands); // they thin out towards what lies beside them
+        }
         for (int n = 0; n < 3; ++n) {
             if (near[n].x > near[0].x + 0.45) {
                 break;
@@ -562,8 +594,8 @@ GroundPoint groundAt(vec2 p, LandFrame f, float cell) {
             d += up * dot(d, up) * longer;
             vec4 t = surfaceAt(make.layers[l].scan, (vec2(chance(id, 4u), chance(id, 5u)) + 4.0) * metres + vec2(d.x * co - d.y * si, d.x * si + d.y * co), cell);
             float grain = clamp((t.w - make.layers[l].low) / make.layers[l].spread, -1.0, 6.0);
-            found[count] = vec4(t.rgb * wet, max(t.w - make.layers[l].low, 0.0) * make.layers[l].relief);
-            rank[count] = vec3(grain - 9.0 * (near[n].x - near[0].x) + 5.0 * log(share[l]), make.layers[l].rockColour, make.layers[l].ofBeds);
+            found[count] = vec4(t.rgb * wet, max(level + (max(t.w - make.layers[l].low, 0.0) - make.layers[l].middle) * make.layers[l].relief, 0.0) + raised);
+            rank[count] = vec3(grain - 9.0 * (near[n].x - near[0].x) + 5.0 * log(share[l]) + stands, make.layers[l].rockColour, make.layers[l].ofBeds);
             best = max(best, rank[count].x);
             ++count;
         }

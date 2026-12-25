@@ -1314,3 +1314,15 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 
 - So preset E isn't taken: as calm, but it loses more of what is 4 and 8 pixels wide, and slow movement with it.
 
+## Shrubs instead of moss, grass in small tufts (2026-12-25)
+
+- **Two faults seen in an evening picture:** moss under trees was a flat carpet; grass at the edge of a patch stood in rows with pale feet.
+- **The moss** was a scan of short turf: 7 mm of relief over two metres (the needles' scans have 18 and 32). A layer of the ground can grow in *cushions* now (`GroundLayer::cushions`: how wide, how high): domes side by side, each of
+  its own size, what lies beneath showing between them. Any flat scan can be moss, bog or tussocks so. The same on the processor and on the graphics card. Ten layers a place instead of eight.
+- **Then the owner:** "Do you think moss is the appropriate texture in this environment?" No. The survey of this very forest has low whortleberry on 37 % of its spruce woods' ground on average, and moss on a few per cent; ours had it the
+  other way round. Whortleberry leads now, as mats of small bushes; moss is left where it is wet and dark (`designs/plant-cover.md`, "Under trees"). The cushions stay, for places that have it.
+- **Soil on posts:** each scan lay on its own low points, so coarse soil stood three centimetres over turf, and a clod among grass was a little red pillar. Layers meet on one level now, that of all of them by their shares.
+- **`land.check` works again:** it compared with land that had no trees, since the ground knows them.
+- **The grass** scans are round pieces of turf, 0.6 m wide, set one centimetre deep: from the side their rim is a planted row. `make-plant.py` gives them an uneven rim (`outline`) and cuts small tufts out of them (`only`); they stand
+  deeper. Under trees it is nearly all small tufts now, in meadows they loosen the edges.
+

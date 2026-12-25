@@ -10,12 +10,16 @@ cover as much and send back and let through as much light; the engine takes a le
 PLANT.json: `model`: the plant as `meridian-cook` left it; `picture`: its colour with what is there in the alpha (.png); `shapes`: each of
 some of its nodes together (name, turned by degrees, x and z in m, how large); `blades`: how broad they are in each level, the first as it is, m; `long`: how many
 times as long as broad a blade or leaf is; `through`: the share of light
-that goes through a leaf; `tint`: times the picture's colour.
+that goes through a leaf; `tint`: times the picture's colour; `outline`: 0 to 1, how uneven a shape's rim gets, as blades there are left out;
+`least`: no level has fewer blades (14); `without`: a part of the picture (from u and v, to u and v) and the share of what
+has it that is left out, such as berries; `only`: for each shape, x, z and how wide, m: only the blades with their foot there, for a small tuft out of a large one.
 """
 import json, math, os, sys
 import numpy as np
 from PIL import Image
 from scipy import ndimage as nd
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import connected_components
 from scipy.spatial import cKDTree
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "trees"))
@@ -86,6 +90,31 @@ def strokes(p, face, uv, along, wide, long_, count, rng):
     return p[k], face[k], uv[k], along[k]
 
 
+def picked(P, U, I, only, outline, without, rng):
+    """The triangles of the blades that stay, blade by blade, and where the middle of their feet is."""
+    same, at = np.unique(np.round(P, 4), axis=0, return_inverse=True)
+    J = at.ravel()[I]
+    count, of = connected_components(coo_matrix((np.ones(2 * len(J)), (np.r_[J[:, 0], J[:, 1]], np.r_[J[:, 1], J[:, 2]])), (len(same), len(same))))
+    order = np.lexsort((same[:, 1], of))
+    foot = same[order[np.r_[True, np.diff(of[order]) > 0]]][:, [0, 2]]
+    keep = np.ones(count, bool)
+    if without:
+        (u0, v0, u1, v1), share = without
+        part, middle = of[J[:, 0]], U[I].mean(1) % 1
+        inside = (middle[:, 0] > u0) & (middle[:, 0] < u1) & (middle[:, 1] > v0) & (middle[:, 1] < v1)
+        keep &= ~((np.bincount(part, inside, count) > 0.5 * np.bincount(part, minlength=count)) & (rng.random(count) < share))
+    if only:
+        x, z, wide = only
+        keep &= rng.random(count) > np.clip((np.hypot(*(foot - [x, z]).T) / (0.5 * wide) - 0.6) / 0.6, 0, 1)
+    elif outline > 0:
+        away = foot - foot.mean(0)
+        angle, reach = np.arctan2(away[:, 1], away[:, 0]), np.percentile(np.hypot(*away.T), 97)
+        lobes = sum(s * np.sin(n * angle + rng.uniform(0, 2 * math.pi)) for n, s in ((2, 0.5), (3, 0.4), (5, 0.3), (8, 0.2)))
+        rim = reach * (1 - outline * (0.35 - 0.35 * lobes))
+        keep &= rng.random(count) > np.clip((np.hypot(*away.T) / rim - 0.75) / 0.4, 0, 1)
+    return I[keep[of[J[:, 0]]]], foot[keep].mean(0)
+
+
 def main():
     S = json.load(open(sys.argv[1]))
     out = sys.argv[2]
@@ -112,6 +141,7 @@ def main():
 
     whole = leaf(1, 1, True)
     rng = np.random.default_rng(4)
+    least = S.get("least", 14)
     for k, shape in enumerate(S["shapes"]):
         name, whole_shape, first = f"shape {k}", [], 0
         for one, turn, x, z, large in shape:
@@ -125,6 +155,11 @@ def main():
             whole_shape.append((P0 @ about.T * large + [x, 0, z], N0 @ about.T, U0, I0 + first))
             first += len(P0)
         P0, N0, U0, I0 = (np.concatenate(v) for v in zip(*whole_shape))
+        only, outline, without = S.get("only", [None] * len(S["shapes"]))[k], S.get("outline", 0), S.get("without")
+        if only or outline > 0 or without:
+            I0, middle = picked(P0, U0, I0, only, outline, without, rng)
+            stays, I0 = np.unique(I0, return_inverse=True)
+            P0, N0, U0, I0 = P0[stays] - [middle[0], 0, middle[1]], N0[stays], U0[stays], I0.reshape(-1, 3)
         W.mesh(name, P0, N0, U0, I0, whole)
         p, face, uv, along = points(P0[I0], N0[I0], U0[I0], there, way)
         a, b, c, d = squares(p, face, along, STEP * 1.18, STEP * 1.18)  # their taper taken into account
@@ -141,7 +176,7 @@ def main():
             long_ = min(S.get("long", 9) * wide, 0.16)
             count = 0.8 * len(p) * STEP**2 / (0.72 * wide * long_)
             for _ in range(3):  # as many as cover it at the width they are to have
-                n = int(np.clip(count, 14, 9000))
+                n = int(np.clip(count, least, 9000))
                 q, f, u, l = strokes(p, face, uv, along, wide, long_, n, rng)
                 size = 1.0
                 for _ in range(4):
@@ -149,7 +184,7 @@ def main():
                     tri = np.concatenate([np.stack([a, b, c], 1), np.stack([a, c, d], 1)])
                     got = judge(Things(tri), middle, reach, cell=0.004, rays=2000)
                     size *= (goal / got[:, 0].sum()) ** 0.8
-                if 0.88 < size < 1.15 or n == 14:
+                if 0.88 < size < 1.15 or n == least:
                     break
                 count = n * size
             count = n

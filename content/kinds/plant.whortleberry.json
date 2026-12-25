@@ -1,0 +1,32 @@
+{
+  "id": "plant.whortleberry",
+  "model": "lingonberry_wjhjahlqx/mats.gltf",
+  "levels": 4,
+  "blades": [
+    0.012,
+    0.025,
+    0.06,
+    0.13
+  ],
+  "size": [
+    0.75,
+    1.25
+  ],
+  "sunk": 0.06,
+  "upright": 0.75,
+  "tilt": 10,
+  "tint": [
+    1.12,
+    1.16,
+    0.9
+  ],
+  "vary": 0.15,
+  "sway": 0.2,
+  "uneven": 0.12,
+  "origin": {
+    "from": "fab",
+    "name": "Lingonberry",
+    "licence": "ship-only",
+    "note": "Megascans wjhjahlqx, small bushes together as low mats by tools/plants/make-plant.py; stands for grouse whortleberry (Vaccinium scoparium)"
+  }
+}

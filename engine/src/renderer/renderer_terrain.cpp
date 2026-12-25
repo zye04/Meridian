@@ -277,6 +277,7 @@ void Renderer::setLand(std::shared_ptr<const Land> land, std::shared_ptr<const F
   impl_->land.reset(); // the last land's tiles, which read it
   impl_->stands.reset();
   impl_->theLand = std::move(land);
+  impl_->theForest = forest;
   takeHeights(impl_->theLand->heights());
   if (!impl_->theLand->described()) {
     return;

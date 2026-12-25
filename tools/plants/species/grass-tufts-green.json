@@ -1,0 +1,11 @@
+{
+  "name": "grass-tufts-green",
+  "model": "../../../assets/grass_clumps_qmbr2/qmBr2_tier_1_nonUE.gltf",
+  "picture": "~/Projects/dev/meridian-research/materials/qmbr2/Textures/T_qmBr2_4K_B-O.png",
+  "shapes": [[["SM_qmBr2_VarA", 0, 0, 0, 1]], [["SM_qmBr2_VarA", 0, 0, 0, 0.9]], [["SM_qmBr2_VarB", 0, 0, 0, 1]], [["SM_qmBr2_VarB", 90, 0, 0, 0.85], ["SM_qmBr2_VarC", 0, 0, 0, 1]], [["SM_qmBr2_VarC", 0, 0, 0, 1]], [["SM_qmBr2_VarA", 200, 0, 0, 1.05]]],
+  "blades": [0.0037, 0.008, 0.018, 0.04],
+  "through": 0.375,
+  "throughTint": [0.95, 1.0, 0.8],
+  "only": [[0.05, 0.08, 0.13], [-0.14, -0.1, 0.2], [0.05, -0.05, 0.3], [-0.1, 0.1, 0.24], [0, 0, 0.36], [0.12, -0.15, 0.1]],
+  "least": 4
+}

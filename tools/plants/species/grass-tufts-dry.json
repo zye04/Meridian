@@ -1,0 +1,11 @@
+{
+  "name": "grass-tufts-dry",
+  "model": "../../../assets/grass_clumps_rbdoo/rbdoo_tier_1_nonUE.gltf",
+  "picture": "~/Projects/dev/meridian-research/materials/rbdoo/Textures/T_rbdoo_4K_B-O.png",
+  "shapes": [[["SM_rbdoo_VarA", 0, 0, 0, 1]], [["SM_rbdoo_VarA", 0, 0, 0, 0.9]], [["SM_rbdoo_VarB", 0, 0, 0, 1]], [["SM_rbdoo_VarB", 90, 0, 0, 0.85], ["SM_rbdoo_VarC", 0, 0, 0, 1]], [["SM_rbdoo_VarC", 0, 0, 0, 1]], [["SM_rbdoo_VarA", 200, 0, 0, 1.05]]],
+  "blades": [0.0035, 0.008, 0.018, 0.04],
+  "through": 0.375,
+  "throughTint": [0.95, 1.0, 0.8],
+  "only": [[0.05, 0.08, 0.13], [-0.14, -0.1, 0.2], [0.05, -0.05, 0.3], [-0.1, 0.1, 0.24], [0, 0, 0.36], [0.12, -0.15, 0.1]],
+  "least": 4
+}

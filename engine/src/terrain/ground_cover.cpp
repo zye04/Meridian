@@ -76,7 +76,7 @@ GroundCover::GroundCover(const Heightfield &land, const std::filesystem::path &p
 
 GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const RockRecipe &rock, const std::filesystem::path &scans, const CookStore *cooked) : recipe_(std::move(recipe)) {
   if (recipe_.layers.empty() || recipe_.layers.size() > kMost) {
-    throw std::runtime_error("a ground needs 1 to 8 layers");
+    throw std::runtime_error("a ground needs 1 to 10 layers");
   }
   const auto step = static_cast<uint32_t>(std::max(1.0f, std::round(2.0f / land.spacing)));
   width_ = land.width / step;
@@ -118,6 +118,7 @@ GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const Roc
     }
     std::ranges::sort(sorted);
     made.low = sorted[sorted.size() / 100];
+    made.middle = sorted[sorted.size() / 2] - made.low;
     made.spread = std::max(0.5f * (sorted[sorted.size() * 84 / 100] - sorted[sorted.size() * 16 / 100]), 1e-4f);
     made.scan = SurfaceLevels(std::move(scan.texels), scan.size, scan.metres);
     layers_.push_back(std::move(made));
@@ -367,6 +368,23 @@ float GroundCover::bareAt(float steepness, float x, float z, float cell) const {
   return smooth(recipe_.rockSteepness[0], recipe_.rockSteepness[1], steepness + 3.0f * layersTo(x, z, 0.17f, 302, 3, cell)); // its own relief makes the rim
 }
 
+// Domes side by side, each of its own size, the highest there seen: 1 on top of the largest, 0 in the creases where they
+// meet. Its mean from where they are too small to see. cushionAt() in land_make.glsl.
+static float cushionAt(float x, float z, float wide, float cell) {
+  const float u = x / wide, v = z / wide;
+  const int i = static_cast<int>(std::floor(u)), j = static_cast<int>(std::floor(v));
+  float high = 0.0f;
+  for (int b = -1; b <= 1; ++b) {
+    for (int a = -1; a <= 1; ++a) {
+      const uint32_t id = mixKeys(static_cast<uint32_t>(i + a), static_cast<uint32_t>(j + b), 331);
+      const float du = u - (static_cast<float>(i + a) + 0.15f + 0.7f * chance(id, 1)), dv = v - (static_cast<float>(j + b) + 0.15f + 0.7f * chance(id, 2));
+      const float reach = 0.55f + 0.4f * chance(id, 3), q = std::max(1.0f - (du * du + dv * dv) / (reach * reach), 0.0f);
+      high = std::max(high, (0.5f + 0.5f * chance(id, 4)) * q * (1.5f - 0.5f * q));
+    }
+  }
+  return std::lerp(high, 0.45f, smooth(0.15f, 0.5f, cell / wide));
+}
+
 std::array<float, GroundCover::kMost + 1> GroundCover::shares(const Causes &c, const PlantCoverMap::Here &plants, float bare, float x, float z, float cell) const {
   // Nothing on land ends along a line: tongues, then patches, then a ragged rim.
   const float tongues = layersTo(x, z, 0.026f, 301, 3, cell), patches = layersTo(x, z, 0.17f, 302, 3, cell), rim = layersTo(x, z, 1.3f, 303, 2, cell);
@@ -477,6 +495,15 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
   const float rises = std::hypot(frame.broadX, frame.broadZ), longer = std::min(std::sqrt(1.0f + rises * rises), 3.0f) - 1.0f, upX = frame.broadX / std::max(rises, 1e-4f), upZ = frame.broadZ / std::max(rises, 1e-4f);
   float best = -1e9f;
   std::array<float, kMost + 1> left = share;
+  // Coarse soil lies higher over its low points than turf over its own. They meet on one level, that of all of them by their
+  // shares, and only grains rise over it: a clod among grass is no post.
+  float flat = 1e-4f, level = 0.0f, shared = 1e-4f; // the most any has that doesn't grow in cushions; m
+  for (size_t l = 0; l < layers_.size(); ++l) {
+    flat = layers_[l].recipe.cushions[0] > 0.0f ? flat : std::max(flat, share[l]);
+    level += share[l] * layers_[l].middle * layers_[l].recipe.relief;
+    shared += share[l];
+  }
+  level /= shared;
   for (int n = 0; n < 4; ++n) { // the four that have most of the place, as in land_make.glsl
     const size_t l = static_cast<size_t>(std::max_element(left.begin(), left.begin() + static_cast<ptrdiff_t>(layers_.size())) - left.begin());
     if (left[l] < 0.02f) {
@@ -505,6 +532,12 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
       }
     }
     const float wet = std::lerp(1.0f, layer.recipe.damp, c.water) * broad;
+    float raised = 0.0f, stands = 0.0f; // m; and how much that lets it win: between cushions the others show
+    if (layer.recipe.cushions[0] > 0.0f) {
+      const float cushion = cushionAt(x, z, layer.recipe.cushions[0], cell);
+      stands = 4.0f * (cushion - 0.45f);
+      raised = cushion * layer.recipe.cushions[1] * smooth(-1.0f, 3.0f, 5.0f * std::log(share[l] / flat) + stands); // they thin out towards what lies beside them
+    }
     for (const Piece &p : near) {
       if (p.away > near[0].away + 0.45f) {
         continue; // no grain is high enough to win from there
@@ -514,14 +547,14 @@ GroundPoint GroundCover::at(float x, float z, const HeightLevels &heights, const
       const SurfaceTexel t = layer.scan.at((chance(id, 4) + 4.0f) * layer.scan.metres() + dx * co - dz * si, (chance(id, 5) + 4.0f) * layer.scan.metres() + dx * si + dz * co, cell);
       Candidate &out = all[count++];
       const float grain = std::clamp((t.height - layer.low) / layer.spread, -1.0f, 6.0f);
-      out.height = std::max(t.height - layer.low, 0.0f) * layer.recipe.relief;
+      out.height = std::max(level + (std::max(t.height - layer.low, 0.0f) - layer.middle) * layer.recipe.relief, 0.0f) + raised;
       out.colour = Vec3{t.r, t.g, t.b} * wet;
       if (layer.grows()) {
         out.colour = times(out.colour, plants.tint);
       }
       out.shade = layer.recipe.rockColour;
       out.ofBeds = layer.recipe.ofBeds;
-      out.score = grain - 9.0f * (p.away - near[0].away) + 5.0f * std::log(share[l]);
+      out.score = grain - 9.0f * (p.away - near[0].away) + 5.0f * std::log(share[l]) + stands;
       best = std::max(best, out.score);
     }
   }

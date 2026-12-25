@@ -184,3 +184,34 @@ TEST_CASE("around: what goes wrong in a thread is thrown where it is asked for")
   CHECK_THROWS_WITH(around.wait(who), "no such square");
   CHECK_THROWS_WITH(around.follow(who), "no such square");
 }
+
+TEST_CASE("ground: a layer in cushions rises as high as its place says, creases included, and lies flat from afar") {
+  test::Meadow meadow;
+  meadow.write("content/places/moss.json", R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface", "cushions": [0.3, 0.08]}]})");
+  const auto moss = Land::open(meadow.root / "content/places/moss.json", meadow.root / "assets");
+  const auto risen = [&](float x, float z, float cell) { // against the same ground without them
+    RockFace::Memory one, other;
+    const LandFrame frame = landFrame(moss->levels(), x, z, 0.0f);
+    return moss->cover().at(x, z, moss->levels(), frame, cell, one).height - meadow.land->cover().at(x, z, meadow.land->levels(), frame, cell, other).height;
+  };
+  float least = 1.0f, most = 0.0f, sum = 0.0f, steps = 0.0f, flat = 0.0f;
+  int count = 0;
+  for (float x = 3.0f; x < 9.0f; x += 0.047f) {
+    for (float z = 3.0f; z < 9.0f; z += 0.31f) {
+      const float here = risen(x, z, 0.004f);
+      least = std::min(least, here);
+      most = std::max(most, here);
+      sum += here;
+      steps = std::max(steps, std::abs(risen(x + 0.004f, z, 0.004f) - here));
+      flat = std::max(flat, std::abs(risen(x, z, 1.0f) - 0.45f * 0.08f));
+      ++count;
+    }
+  }
+  CHECK(least >= -1e-4f);
+  CHECK(least < 0.01f);
+  CHECK(most <= 0.0801f);
+  CHECK(most > 0.065f);
+  CHECK(sum / static_cast<float>(count) == doctest::Approx(0.45f * 0.08f).epsilon(0.25)); // the mean it has from afar
+  CHECK(steps < 0.006f); // no walls: 4 mm further on at most as much higher, and a little
+  CHECK(flat < 1e-4f);
+}

@@ -240,6 +240,7 @@ struct Renderer::Impl {
 
   // setLand's. The renderer only reads it, as everybody does.
   std::shared_ptr<const Land> theLand;
+  std::shared_ptr<const Forest> theForest; // that grows on it; none: it has no trees
   void startLand(); // its tiles, for the traced scene (renderer_land.cpp)
   const Heightfield &heights() const; // none before there is a land
   // The terrain shadow-height map (renderer_terrain_shadow.cpp), near and

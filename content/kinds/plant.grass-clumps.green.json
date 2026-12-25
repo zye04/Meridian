@@ -1,6 +1,6 @@
 {
   "id": "plant.grass-clumps.green",
-  "model": "grass_clumps_qmbr2/clumps.gltf",
+  "model": "grass_clumps_qmbr2/meadow.gltf",
   "levels": 5,
   "blades": [
     0.0037,
@@ -13,7 +13,7 @@
     0.8,
     1.45
   ],
-  "sunk": 0.04,
+  "sunk": 0.11,
   "upright": 0.75,
   "tilt": 10,
   "tint": [

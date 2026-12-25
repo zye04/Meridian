@@ -1,0 +1,11 @@
+{
+  "name": "whortleberry",
+  "model": "../../../assets/lingonberry_wjhjahlqx/wjhjahlqx_tier_1_nonUE.gltf",
+  "picture": "~/Projects/dev/meridian-research/materials/wjhjahlqx/Textures/T_wjhjahlqx_4K_B-O.png",
+  "shapes": [[["SM_wjhjahlqx_VarG", 0, 0, 0, 0.95], ["SM_wjhjahlqx_VarH", 80, 0.21, 0.08, 0.95], ["SM_wjhjahlqx_VarH", 200, -0.13, 0.2, 0.85], ["SM_wjhjahlqx_VarG", 140, -0.2, -0.12, 0.8], ["SM_wjhjahlqx_VarH", 310, 0.1, -0.21, 0.9]], [["SM_wjhjahlqx_VarH", 20, 0.02, 0.03, 1.0], ["SM_wjhjahlqx_VarH", 130, 0.2, -0.1, 0.9], ["SM_wjhjahlqx_VarG", 250, -0.17, 0.1, 0.85], ["SM_wjhjahlqx_VarH", 70, -0.06, -0.2, 0.8], ["SM_wjhjahlqx_VarH", 300, 0.13, 0.2, 0.75]], [["SM_wjhjahlqx_VarG", 60, 0.03, -0.02, 0.9], ["SM_wjhjahlqx_VarG", 190, 0.24, 0.12, 0.75], ["SM_wjhjahlqx_VarH", 280, -0.2, 0.06, 0.9], ["SM_wjhjahlqx_VarH", 10, -0.02, 0.23, 0.8]], [["SM_wjhjahlqx_VarG", 330, 0, 0, 0.85], ["SM_wjhjahlqx_VarH", 150, -0.18, -0.1, 0.95], ["SM_wjhjahlqx_VarC", 40, 0.17, 0.12, 0.8], ["SM_wjhjahlqx_VarH", 260, 0.13, -0.17, 0.85], ["SM_wjhjahlqx_VarH", 100, -0.1, 0.19, 0.8]]],
+  "blades": [0.012, 0.025, 0.06, 0.13],
+  "through": 0.3,
+  "throughTint": [0.95, 1.0, 0.8],
+  "long": 1.6,
+  "without": [[0.215, 0.0, 0.345, 0.295], 0.96]
+}
