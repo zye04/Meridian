@@ -1289,7 +1289,7 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   plants held still 0.67 was left (the old grass: 0.53). Each tuft shivered 2 to 5 times a second by a fixed share of its lean, in the faintest air, and on a sunny slope there is always some.
 - **Now** a tuft trembles only in what rushes through it (from 1 m/s, fully at 6, down where it stands); below that it leans and rises as the gusts go: 0.70 in calm air, and 0.78 instead of 1.75 in a wind of 4 m/s.
 - **Rule:** before anything is done against noise, the same picture with everything held still (`wind.plants=off`), and a map of where it changes.
-- **The denoiser's preset E** halves what is left at middle distance (0.79 to 0.34) for 6 % of its detail; nearer 1.66 to 1.32, measured before the change above. Still the owner's choice (`engine-structure.md`).
+- **The denoiser's preset E** halves what is left at middle distance (0.79 to 0.34) for 6 % of its detail; nearer 1.66 to 1.32, measured before the change above. Not taken in the end: "Calm while moving", below.
 
 ## Trees are causes, not discs (2026-12-25)
 
@@ -1297,3 +1297,20 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Now** a tree says how much it shades and sheds, and nothing about what lives under it. Four communities (needles, whortleberry, moss, thin grass) compete there with all others, on shade, litter and moisture
   (`docs/designs/plant-cover.md`, "Under trees"). `PlantCover::crowns` and `PlaceTree::under`, some hours old, are gone again.
 - **On colours:** they are data of a place, matched to one day's satellite picture, and no goal. Seasons and dryness are to change them from causes; nothing may be built that needs them to stay.
+
+## Calm while moving (2026-12-25)
+
+- **The owner** wants the picture "crispier", finds it hard to say what that is, and left the choice to me: "if you think it helps go for it".
+- **What it was:** what moves was *sharpened* (`path-tracing.motion-sharpness` 0.5). Things a pixel wide flicker as they move over the pixels, in the exact picture too, and sharpening made that stronger.
+- **Now** what moves is softened by 0.45 pixels (the setting at -0.45; `softened()` in tonemap.frag), what rests is as sharp as before. Measured on the research session's bench against exact pictures, at 90 degrees:
+
+| | Pixels that flicker: meadow turning, walking | Forest turning, walking | Real detail walking in the forest, 1, 2, 4, 8 pixels wide |
+|---|---|---|---|
+| sharpened by 0.5, before | 0.8, 6.4 % | 3.2, 8.3 % | 42, 78, 88, 92 % |
+| the denoiser's preset E | 0.5, 3.4 | 1.4, 4.9 | 28, 60, 73, 81 |
+| softened by 0.35 | 0.3, 4.5 | 1.8, 6.4 | 34, 70, 85, 92 |
+| **softened by 0.45** | **0.1, 3.5** | **1.0, 5.4** | **29, 65, 83, 91** |
+| softened by 0.55 | 0.1, 2.6 | 0.5, 4.6 | 24, 59, 81, 90 |
+
+- So preset E isn't taken: as calm, but it loses more of what is 4 and 8 pixels wide, and slow movement with it.
+

@@ -17,8 +17,8 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
 - The forest grows by its own rule (`designs/forest-rule.md`), but aspens have their places and no model yet. Trees further than 80 m stand still in the wind (`designs/forest-alive.md`). Closed woods are a third to a half too rare. Avalanche tracks
   carry trees (left out for now, the owner's word).
-- **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`research_notes/fine_detail_calm_and_crisp.md`). Two settings wait for the owner: the denoiser's preset E, and
-  `path-tracing.motion-sharpness` 0 instead of 0.5. The trembling of the new grass near one's feet is gone (decisions, "Grass that trembled").
+- **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`research_notes/fine_detail_calm_and_crisp.md`). Less since what moves is softened (decisions, "Calm while moving"):
+  still 3.5 % of the pixels walking in the meadow, 5.4 % in the forest. Most of what is left is light from needle to needle and trees against the sky.
 - **Moss under trees is a flat carpet**, and at the edge of a patch grass tufts stand in rows with pale feet (view -3678.0 1427.4 -1821.4, yaw 1.94, 18:18).
 - Meadows are one green sward: seed heads, herbs with broad leaves and flowers are missing.
 - **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed: 88 fps, slowest 1 % 74.

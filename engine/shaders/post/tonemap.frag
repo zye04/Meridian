@@ -68,18 +68,38 @@ vec3 nightSight(vec3 color) {
     return mix(color, kNight * min(scotopic / 2.47, 4.0 * xyz.y), rods);
 }
 
+// What is about a pixel wide flickers while it moves over the pixels, in the exact picture too: bright, then spread over two.
+// Softened by less than half a pixel it is calm, and what is wider than two stays (docs/decisions.md, "Calm while moving").
+// `wide`: the blur's deviation, in pixels. Averaged as bright as it is seen, or a glint would spread.
+vec3 softened(ivec2 pixel, float wide) {
+    ivec2 last = textureSize(resolved, 0) - 1;
+    float beside = exp(-0.5 / (wide * wide));
+    vec3 sum = vec3(0.0);
+    for (int y = -1; y <= 1; ++y) {
+        for (int x = -1; x <= 1; ++x) {
+            vec3 c = max(texelFetch(resolved, clamp(pixel + ivec2(x, y), ivec2(0), last), 0).rgb, 0.0);
+            sum += (x == 0 ? 1.0 : beside) * (y == 0 ? 1.0 : beside) * sqrt(c / (1.0 + c));
+        }
+    }
+    vec3 t = min(sum / ((1.0 + 2.0 * beside) * (1.0 + 2.0 * beside)), 0.9999);
+    return t * t / (1.0 - t * t);
+}
+
 // A picture made up from a smaller one lacks a quarter of its finest contrast, and moving a third
 // more, since it is made from earlier ones that were moved along. As much as is missing against the
 // reference tracer comes back here: contrast-adaptive sharpening (the cross of AMD's CAS, sharpen.comp), on the picture alone, never on what the
-// next one is made from.
+// next one is made from. Less than 0: softer by so many pixels instead.
 vec3 sharpened(ivec2 pixel) {
     vec3 color = texelFetch(resolved, pixel, 0).rgb;
-    if (max(post.motionSharpness, post.restSharpness) <= 0.0) {
+    if (post.motionSharpness == 0.0 && post.restSharpness == 0.0) {
         return color;
     }
     ivec2 size = textureSize(resolved, 0), render = textureSize(sceneMotion, 0);
     float moves = length(texelFetch(sceneMotion, ivec2((vec2(pixel) + 0.5) * vec2(render) / vec2(size)), 0).xy * vec2(render));
     float much = mix(post.restSharpness, post.motionSharpness, clamp(moves / 0.5, 0.0, 1.0));
+    if (much < -0.15) { // narrower than that it does nothing
+        return softened(pixel, -much);
+    }
     if (much <= 0.0) {
         return color;
     }

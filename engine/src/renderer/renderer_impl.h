@@ -151,7 +151,7 @@ struct Renderer::Impl {
   // The path tracer (renderer_path_tracing.cpp).
   uint32_t pathBounces = 4;
   uint32_t pathSamples = 1;
-  float pathCap = 16.0f, pathMotionSharpness = 0.5f, pathSharpness = 0.0f;
+  float pathCap = 16.0f, pathMotionSharpness = -0.45f, pathSharpness = 0.0f;
   bool pathMemory = true;
   // The radiance cache's keys, sums and means; made when first wanted.
   std::array<Buffer, 3> radianceCache;

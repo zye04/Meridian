@@ -555,7 +555,7 @@ struct RendererSettings {
   uint32_t pathBounces = 4;  // surfaces a path visits
   uint32_t pathSamples = 1;  // paths per render pixel and frame
   float pathCap = 16.0f;     // exposed luminance; 0: none
-  float pathMotionSharpness = 0.5f, pathSharpness = 0.0f; // moving and at rest: tonemap.frag
+  float pathMotionSharpness = -0.45f, pathSharpness = 0.0f; // moving and at rest, less than 0: softer: tonemap.frag
   bool pathMemory = true;    // paths end at the second surface where its light is known
   bool plantsMove = true; // in the wind
   bool jitter = true;     // each frame looks through other points of a pixel

@@ -52,14 +52,14 @@ void registerRendererSettings(Registry &r) {
       &S::jitter);
   add(r,
       {.key = "path-tracing.motion-sharpness",
-       .doc = "Gives a moving picture back the sharpness the denoiser takes from it; less of it the "
-              "closer it renders to full size. 0: off; more than 1 looks harsh.",
-       .range = Range{0.0f, 1.5f}},
+       .doc = "What moves over the screen. Less than 0: softened by so many pixels, which calms what is "
+              "finer than two. More: sharpened, which makes it flicker; more than 1 looks harsh.",
+       .range = Range{-1.0f, 1.5f}},
       &S::pathMotionSharpness);
   add(r,
       {.key = "path-tracing.sharpness",
-       .doc = "The same for a picture at rest, which loses less.",
-       .range = Range{0.0f, 1.5f}},
+       .doc = "The same for a picture at rest.",
+       .range = Range{-1.0f, 1.5f}},
       &S::pathSharpness);
 
   add(r,

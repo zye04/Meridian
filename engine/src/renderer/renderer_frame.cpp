@@ -1185,8 +1185,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.eye = impl_->eyeBuffer.address;
   if (impl_->aaSettings.rayReconstruction && !impl_->referencing) { // the less is made up, the less is missing
     const float madeUp = std::clamp(3.0f * (1.0f - static_cast<float>(impl_->renderExtent.height) / static_cast<float>(impl_->swapchain.extent.height)), 0.35f, 1.3f);
-    postConstants.motionSharpness = impl_->pathMotionSharpness * madeUp;
-    postConstants.restSharpness = impl_->pathSharpness * madeUp;
+    const auto given = [&](float sharpness) { return sharpness > 0.0f ? sharpness * madeUp : sharpness; }; // softer: in pixels as they are
+    postConstants.motionSharpness = given(impl_->pathMotionSharpness);
+    postConstants.restSharpness = given(impl_->pathSharpness);
   }
   postConstants.glare = meter.glare;
   postConstants.localFrom = meter.localFrom;
