@@ -232,6 +232,40 @@ bool StandTable::add(Renderer::Impl &r, const GroundStand &kind, const Model &mo
   return true;
 }
 
+uint32_t StandTable::addParts(Renderer::Impl &r, size_t of, const Model &model, const std::string &file) {
+  GpuStand to;
+  to.layer = stands[of].layer;
+  to.firstMesh = static_cast<uint32_t>(meshes.size());
+  for (const DrawItem &item : model.drawItems) {
+    GpuMesh &mesh = r.meshes.at(item.mesh.index);
+    if (mesh.blas.handle == VK_NULL_HANDLE) {
+      mesh.blas = r.buildBlas(std::span(&item.mesh.index, 1));
+    }
+    if (item.mesh.index >= kStandMeshes || stands.size() >= 255) {
+      throw std::runtime_error(file + ": too many meshes or kinds for what stands on the land");
+    }
+    GpuStandMesh &one = meshes.emplace_back();
+    for (size_t row = 0; row < 3; ++row) {
+      for (size_t column = 0; column < 4; ++column) {
+        one.rows[row][column] = item.transform.m[column][row];
+      }
+    }
+    one.structure = mesh.blas.address;
+    one.customIndex = kStandBase + static_cast<uint32_t>(stands.size()) * kStandMeshes + item.mesh.index;
+    ++to.meshCount;
+  }
+  if (to.meshCount == 0) {
+    throw std::runtime_error(file + ": a tree's parts, but there is nothing in it");
+  }
+  stands[of].parts = static_cast<uint32_t>(stands.size()) + 1;
+  stands.push_back(to);
+  tints.push_back(tints[2 * of]);
+  tints.push_back(tints[2 * of + 1]);
+  extents.push_back(extents[of]);
+  std::printf("  %s: %u parts of %zu shapes, for right before the eye\n", file.c_str(), to.meshCount, model.meshes.size());
+  return to.meshCount;
+}
+
 void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest) {
   const MemoryOwner owner("stands");
   Impl &r = *impl_;
@@ -290,6 +324,13 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
           throw std::runtime_error(file.string() + ": a tree's model holds one shape, in " + std::to_string(species.levels) + " levels");
         }
         its[shape] = {static_cast<int32_t>(table.stands.size() - 1), finest.high - finest.low, 2.0f * made_.wide, finest.low};
+        if (const std::filesystem::path parts = land.assets() / species.shapes[shape].parts; !species.shapes[shape].parts.empty()) {
+          if (std::filesystem::exists(parts)) {
+            its[shape].parts = table.addParts(r, table.stands.size() - 1, loadGltf(*this, parts, true), parts.string());
+          } else {
+            std::printf("Missing %s: %s is coarse right before the eye\n", parts.c_str(), species.id.c_str());
+          }
+        }
       }
     }
   }

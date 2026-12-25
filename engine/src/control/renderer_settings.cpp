@@ -93,6 +93,11 @@ void registerRendererSettings(Registry &r) {
        .doc = "So many pixels of the picture a tree has to be large, or it isn't there.",
        .range = Range{0.1, 20}},
       &S::land, &LandSettings::treesPixels);
+  add(r,
+      {.key = "land.trees-near",
+       .doc = "Nearer than this, a tree of its model's size is drawn with all its needles or leaves, m; 0: none is.",
+       .range = Range{0, 40}},
+      &S::land, &LandSettings::treesNear);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
   add(r,
       {.key = "land.wait",

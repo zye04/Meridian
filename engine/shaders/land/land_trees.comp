@@ -5,6 +5,7 @@
 #extension GL_EXT_nonuniform_qualifier : require
 // The trees of one cell of the forest (renderer_trees.cpp), into the traced scene. Where each stands
 // and how it looks was decided on the CPU (forest/forest.h): here only which of its levels is seen.
+// With PARTS: one tree right before the eye, all its needles there, as the branches it is set together from.
 layout(set = 0, binding = 1) uniform sampler2D textures[];
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
 #include "common.glsl"
@@ -32,21 +33,39 @@ layout(push_constant) uniform Push { // must match GpuTreePush
     vec3 eye;
     uint count;
     float pixels; // so many of the finished picture's a tree has to be tall, or it isn't there
+    float near;   // so near a tree of its model's size is seen as its parts, m; 0: never
 } push;
+
+// The kinds of rays that see a tree as its parts: each from its own distance on, none all at once.
+// `off`: from the eye to its foot. Beside it, or over and under it: how far it is to where it stands.
+uint partsSeen(uint key, vec3 off, float tall, float scale) {
+    float beside = length(vec3(off.x, max(max(-off.y - tall, off.y), 0.0), off.z));
+    uint kinds = 0u;
+    for (uint k = 0u; k < 4u; ++k) {
+        kinds |= beside < push.near * scale * exp2(0.2 * (float(k) - 1.5) + 0.3 * (chance(key, 13u) - 0.5)) ? 0x10u << k : 0u;
+    }
+    return kinds;
+}
 
 void main() {
     if (gl_GlobalInvocationID.x >= push.count) {
         return;
     }
     scene_ = StandScene(push.meshes, push.records, push.counter, push.most, push.pixel);
+#ifdef PARTS
+    Tree tree = push.trees.v[0];
+#else
     Tree tree = push.trees.v[gl_GlobalInvocationID.x];
+#endif
     Stand kind = push.stands.v[tree.kindTurn & 0xFFFFu];
     vec2 scale = unpackHalf2x16(tree.scale);
     float larger = max(scale.x, scale.y), extent = kind.extent * larger;
     vec3 foot = vec3(tree.x, tree.y, tree.z), off = foot - push.eye;
+#ifndef PARTS
     if (!matters(off, extent)) {
         return;
     }
+#endif
     float far = length(off);
     uint seen = seenBy(tree.key, far * push.pixels * push.pixel / extent);
     if (seen == 0u) {
@@ -54,9 +73,16 @@ void main() {
     }
     float yaw = 6.2831853 * float(tree.kindTurn >> 16u) / 65536.0;
     mat3 turn = mat3(scale.x * vec3(cos(yaw), 0.0, -sin(yaw)), vec3(0.0, scale.y, 0.0), scale.x * vec3(sin(yaw), 0.0, cos(yaw)));
+    uint near = push.near > 0.0 && kind.parts != 0u ? partsSeen(tree.key, off, extent, larger) : 0u;
+#ifdef PARTS
+    if (near != 0u) {
+        putMesh(push.meshes.v[push.stands.v[kind.parts - 1u].firstMesh + gl_GlobalInvocationID.x], near, tree.key, far, larger, foot, turn);
+    }
+    return;
+#endif
     // A tree of some pixels turns to its next level in one frame: the levels cover as much and are as light
     // as one another within some hundredths, and each tree turns at a distance of its own.
     const float kSmall = 16.0; // pixels
     float tall = extent / (far * push.pixel);
-    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0));
+    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0), near);
 }

@@ -41,10 +41,36 @@ bool matters(vec3 off, float extent) {
     return true;
 }
 
+// One mesh as a record that the rays of `mask` meet. False: there is no room for more.
+bool putMesh(StandMesh mesh, uint mask, uint key, float far, float scale, vec3 foot, mat3 turn) {
+    uint at = atomicAdd(scene_.counter.count, 1u);
+    if (at >= scene_.most) {
+        return false;
+    }
+    vec3 origin = foot;
+    mat3 own = transpose(mat3(mesh.rows[0].xyz, mesh.rows[1].xyz, mesh.rows[2].xyz)), linear = turn * own;
+    origin += turn * vec3(mesh.rows[0].w, mesh.rows[1].w, mesh.rows[2].w);
+    TlasInstance record;
+    for (int row = 0; row < 3; ++row) {
+        record.rows[row] = vec4(linear[0][row], linear[1][row], linear[2][row], origin[row]);
+    }
+    record.customIndexMask = (mesh.customIndex & 0xFFFFFFu) | (mask << 24);
+    // Its own number for as long as it stands (ray_hit.glsl: its shade). Where it is wouldn't do:
+    // wind and levels move that. Ray queries leave the offset alone. And faces are not culled.
+    // Where its leaves' opacity map is finer than a pixel, the GPU takes it as it is and asks no
+    // shader about what lies on an edge (VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT).
+    bool fine = mesh.leaf > 0.0 && mesh.leaf * scale < scene_.pixel * far;
+    record.sbtOffsetFlags = (fine ? 0x11000000u : 0x01000000u) | uint(chance(key, 12u) * 16777215.0);
+    record.blasAddress = mesh.structure;
+    scene_.records.v[at] = record;
+    return true;
+}
+
 // `seen`: by which rays (seenBy()). `scale`: the largest in `turn`, which takes its model into the
 // world about `foot`, where the model has its zero. `apart`: how far apart its kinds of rays turn to the
 // next level: 1 as a rule; 0, all at once, saves the second record and is for what is small in the picture.
-void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, vec3 foot, mat3 turn, float apart) {
+// `parts`: the kinds of rays that see its parts instead (land_trees.comp); bounced light always meets the whole.
+void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, vec3 foot, mat3 turn, float apart, uint parts) {
     // Each kind of rays sees the simplest level that strays by less than a fourth of a pixel: one
     // can't be told from the other there. The kinds turn to the next one a fourth of a doubling apart, so
     // that both are in the picture on the way, and none ever comes at once (as the land's tiles do).
@@ -64,9 +90,9 @@ void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, 
         }
         StandMesh mesh = scene_.meshes.v[first_ + l];
         uint mask = mesh.customIndex >> 24;
-        if (seen != kAllSee || kinds != kAllSee) {
+        if (seen != kAllSee || kinds != kAllSee || parts != 0u) {
             // Bounced light meets the simplest one, once all of it stands there.
-            mask = (seen & kinds) | (seen == kAllSee && l == last ? 0x08u : 0u); // kWholeMask
+            mask = (seen & kinds & ~parts) | (seen == kAllSee && l == last ? 0x08u : 0u); // kWholeMask
         }
         if (s.uneven > 0.0 && far > kPlantsBounce) {
             mask &= ~0x08u;
@@ -75,25 +101,8 @@ void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, 
         if (kinds == 0u || mask == 0u) {
             continue;
         }
-        uint at = atomicAdd(scene_.counter.count, 1u);
-        if (at >= scene_.most) {
+        if (!putMesh(mesh, mask, key, far, scale, foot, turn)) {
             return;
         }
-        vec3 origin = foot;
-        mat3 own = transpose(mat3(mesh.rows[0].xyz, mesh.rows[1].xyz, mesh.rows[2].xyz)), linear = turn * own;
-        origin += turn * vec3(mesh.rows[0].w, mesh.rows[1].w, mesh.rows[2].w);
-        TlasInstance record;
-        for (int row = 0; row < 3; ++row) {
-            record.rows[row] = vec4(linear[0][row], linear[1][row], linear[2][row], origin[row]);
-        }
-        record.customIndexMask = (mesh.customIndex & 0xFFFFFFu) | (mask << 24);
-        // Its own number for as long as it stands (ray_hit.glsl: its shade). Where it is wouldn't do:
-        // wind and levels move that. Ray queries leave the offset alone. And faces are not culled.
-        // Where its leaves' opacity map is finer than a pixel, the GPU takes it as it is and asks no
-        // shader about what lies on an edge (VK_GEOMETRY_INSTANCE_FORCE_OPACITY_MICROMAP_2_STATE_BIT).
-        bool fine = mesh.leaf > 0.0 && mesh.leaf * scale < scene_.pixel * far;
-        record.sbtOffsetFlags = (fine ? 0x11000000u : 0x01000000u) | uint(chance(key, 12u) * 16777215.0);
-        record.blasAddress = mesh.structure;
-        scene_.records.v[at] = record;
     }
 }

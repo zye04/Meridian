@@ -55,7 +55,8 @@ No engine code names a plant, a cover, a place or a climate. A steppe, a moor or
 | Loading | made in 1.8 s for 64 km2, once; 64 MB |
 | The owner's eye | waiting |
 
-Judged by eye, not measured: the tints, and which plant belongs to which cover. The weights of the axes were found on one alpine valley: another climate may want others, and then they become the
+The tints are measured (25 December): each cover sends back what the satellite saw on such ground on 8 September 2023, the day the rock's and rubble's colours are from. From above the greener half of our ground
+has green to red 1.01 (real 0.93) and blue to red 0.46 (0.54); before it was 1.07 and 0.42, darker, and trees sank into it. Judged by eye: which plant belongs to which cover. The weights of the axes were found on one alpine valley: another climate may want others, and then they become the
 place's data too.
 
 ## Not in it

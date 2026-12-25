@@ -1233,3 +1233,12 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Cause:** clouds are looked at block by block, each in its turn. A block last looked at while a surface hid the sky holds "no cloud", and was used as sky as soon as the surface had moved on.
 - **Choice:** a block with a pixel that was hidden last frame and shows sky now has its turn at once (`uncovered()` in `clouds_plan.comp`, as the high clouds already had it); and what was looked at against a
   surface no longer counts as sky (`clouds_resolve.comp`). No cost: 92 fps and 71 before and after.
+
+## Trees read against the ground, and hold up right before the eye (2026-12-25)
+
+- **The owner:** "make sure every lighter tree reads properly", "the green from the ground and the trees are very similar specifically at a distance", and of a close-up "the leaves look really bad and the
+  bark looks texturless is that intended??" All three were faults.
+- **Pale far trees:** found by drawing the whole valley with full trees (which costs only 0.7 ms more there). The tool that makes the lighter ones missed the shadows needles throw on one another.
+- **The ground too green:** rock and rubble have the colours of a satellite picture of 8 September, the meadows had those of my eye: 15 % too green, too dark, too saturated. Now the same day's.
+- **Blades for needles:** the finest level holds a ninth of them. The full tree of the study is in now, as parts, for the few trees within reach (`forest-rule.md`, "Right before the eye"); boughs wear the trunk's scanned bark.
+- **Trap: ghosts.** What decides on the processor and on the graphics card which trees are near must agree to the last one, in number and in size: one that only the shader takes for near is missing for some rays.

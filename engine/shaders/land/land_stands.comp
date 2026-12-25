@@ -134,5 +134,5 @@ void main() {
     vec3 right = normalize(cross(up, vec3(sin(yaw), 0.0, cos(yaw))));
     mat3 turn = scale * mat3(right, up, cross(right, up));
 
-    putThing(push.stands.v[kind], shape, key, seen, far, scale, foot - up * scale * (finest.low + s.sunk * high), turn, 1.0);
+    putThing(push.stands.v[kind], shape, key, seen, far, scale, foot - up * scale * (finest.low + s.sunk * high), turn, 1.0, 0u);
 }

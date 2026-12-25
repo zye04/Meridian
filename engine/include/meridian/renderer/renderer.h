@@ -513,6 +513,7 @@ struct LandSettings {
   bool stands = true; // the stones and plants on it
   bool trees = true;  // the forest
   float treesPixels = 1.0f; // so many of the picture's a tree has to be large, or it isn't there
+  float treesNear = 5.5f;   // nearer than this a tree is drawn with all its needles or leaves, m: from there on what stands for several is as thin as a pixel
   float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
   float standsSeen = 1.0f; // how far they are there and not painted, times as far as they are a few pixels large
   uint32_t memoryMb = 0; // of the GPU; 0: three eighths of what it has, if so much is free

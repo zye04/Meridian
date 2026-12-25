@@ -17,6 +17,7 @@ namespace meridian {
 struct TreeShape {
   std::string model;                          // a glTF; its meshes are one shape, ever simpler
   std::array<float, 2> heights{0.0f, 200.0f}; // of the trees it can stand for, m
+  std::string parts;                          // the same tree for right before one, with all its needles: a glTF whose nodes set a few branches many times. None: `model` alone
 };
 
 // How it lives: what a forest of it grows from (forest/stand_map.h, growth.h). tools/tree-survey/teach.py finds

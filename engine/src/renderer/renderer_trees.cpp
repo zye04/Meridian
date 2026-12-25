@@ -34,6 +34,8 @@ LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> for
   info.pPushConstantRanges = &push;
   check(vkCreatePipelineLayout(r.device.device, &info, nullptr, &layout), "vkCreatePipelineLayout");
   place = createComputePipeline(r.device.device, "land_trees.comp", layout);
+  placeParts = createComputePipeline(r.device.device, "land_tree_parts.comp", layout);
+  known.resize(all);
 }
 
 LandTrees::~LandTrees() {
@@ -43,6 +45,7 @@ LandTrees::~LandTrees() {
   threads.clear();
   r.destroyBuffer(trees);
   destroyPipeline(r.device.device, place);
+  destroyPipeline(r.device.device, placeParts);
   vkDestroyPipelineLayout(r.device.device, layout, nullptr);
 }
 
@@ -73,11 +76,18 @@ void LandTrees::startLoading(Vec3 eye) {
   }
 }
 
-GpuTree LandTrees::packed(const TreeRecord &tree) const {
+// Sideways and up, times its model's own.
+std::pair<float, float> LandTrees::sizeOf(const TreeRecord &tree) const {
   const TreeSpecies &species = forest->species()[tree.species];
   const Look &look = looks[tree.species][tree.shape];
   const float up = 0.01f * static_cast<float>(tree.height) / look.tall;
-  const float aside = up * std::clamp(0.01f * static_cast<float>(tree.width) / (look.wide * up), species.stretch[0], species.stretch[1]);
+  return {up * std::clamp(0.01f * static_cast<float>(tree.width) / (look.wide * up), species.stretch[0], species.stretch[1]), up};
+}
+
+GpuTree LandTrees::packed(const TreeRecord &tree) const {
+  const TreeSpecies &species = forest->species()[tree.species];
+  const Look &look = looks[tree.species][tree.shape];
+  const auto [aside, up] = sizeOf(tree);
   GpuTree to;
   to.at[0] = tree.x;
   to.at[1] = tree.y - look.low * up - species.sunk;
@@ -118,6 +128,9 @@ void LandTrees::takeLoaded(bool all) {
       if (tree.shape >= its.size() || its[tree.shape].kind < 0) { // no model yet, or none found
         continue;
       }
+      // The larger of the two, as land_trees.comp has it: where the two differ on what is near, a tree is a ghost.
+      const auto [aside, up] = sizeOf(tree);
+      known[cell.first + count] = {tree.x, tree.z, std::max(aside, up), its[tree.shape].parts};
       to[count++] = packed(tree);
       low = {std::min(low.x, tree.x), std::min(low.y, tree.y), std::min(low.z, tree.z)};
       high = {std::max(high.x, tree.x), std::max(high.y, tree.y), std::max(high.z, tree.z)};
@@ -149,6 +162,35 @@ void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t mo
   push.eye[1] = eye.y;
   push.eye[2] = eye.z;
   push.pixels = r.landSettings.treesPixels;
+  push.near = r.landSettings.treesNear;
+  // Those right before the eye, with all their needles: each a dispatch of its own, some thousand records.
+  // Which rays see one that way the shader says (partsSeen()), here only whether any might.
+  struct Near {
+    float away; // over its size
+    uint32_t tree, parts;
+  };
+  std::vector<Near> near;
+  constexpr float kLast = 1.5f; // times `push.near`: over what partsSeen() may add
+  constexpr size_t kMostNear = 24;
+  for (const Cell &cell : cells) {
+    const Vec3 off = cell.middle - eye;
+    if (push.near <= 0.0f || !cell.there || cell.count == 0 || std::hypot(off.x, off.z) > cell.radius + push.near * 5.0f) {
+      continue;
+    }
+    for (uint32_t k = cell.first; k < cell.first + cell.count; ++k) {
+      const Known &tree = known[k];
+      if (const float beside = std::hypot(tree.x - eye.x, tree.z - eye.z); tree.parts > 0 && beside < push.near * tree.larger * kLast) {
+        near.push_back({beside / tree.larger, k, tree.parts});
+      }
+    }
+  }
+  if (near.size() > kMostNear) {
+    // Too many: only so far as there is room for all, for whole trees and parts alike. One that the shader
+    // took for near and that isn't drawn here would be missing for some of the rays, like a ghost.
+    std::ranges::nth_element(near, near.begin() + kMostNear, {}, &Near::away);
+    push.near = std::min(push.near, near[kMostNear].away / kLast);
+    near.resize(kMostNear);
+  }
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, place);
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &r.materialSet, 0, nullptr);
   for (const Cell &cell : cells) {
@@ -166,6 +208,16 @@ void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t mo
     push.count = cell.count;
     vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
     vkCmdDispatch(cmd, (cell.count + 63) / 64, 1, 1);
+  }
+  if (near.empty()) {
+    return;
+  }
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, placeParts);
+  for (const Near &one : near) {
+    push.trees = trees.address + one.tree * sizeof(GpuTree);
+    push.count = one.parts;
+    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+    vkCmdDispatch(cmd, (one.parts + 63) / 64, 1, 1);
   }
 }
 

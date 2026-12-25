@@ -46,10 +46,16 @@ valley). So lighter versions for far away come first, and groups only if those d
 `tools/trees/far-levels.py` makes them for any tree: needles or leaves are gathered into clumps, one triangle each, that cover as much, face the light as they did and have a material of their own for
 the small shadows they lost. Against the finest spruce, from twelve sides and with the sun at three places:
 
-| | Triangles | Covers | Light |
+| | Triangles | Covers | Light, by the sun's place and of the sky |
 |---|---|---|---|
-| used until now, third and fourth | 137,732 and 17,787 | **1.15 and 1.51** | 0.86 and 0.82 |
-| now, third to seventh | 80,000, 12,000, 1,800, 260, 40 | 1.00 to 1.02 | 1.00 |
+| used at first, third and fourth | 137,732 and 17,787 | **1.15 and 1.51** | too dark where the sun is behind |
+| first try, third to seventh | 80,000 to 40 | 1.00 to 1.02 | **1.13 to 2.6: pale**, for the tool saw no shadow shorter than 6 cm, and needles shade one another over one or two |
+| now, third to seventh | 80,000, 12,000, 1,800, 260, 40 | 1.00 to 1.01 | 0.93 to 1.12; of the sky 0.99 to 1.00 |
+
+Held against a valley with every tree at full detail, in the game's own picture: they change it by 0.99 of what full trees do in one view, 0.89 to 0.99 in the other.
+
+**Right before the eye** a tree is drawn from its parts (`TreeShape::parts`): a few branches with all their needles, set thousands of times (2,323 for the spruce), and bark with relief. From 5.5 m on (times its size) what
+stands for several needles is as thin as a pixel, and the whole tree takes over, for each kind of ray at its own distance. 24 trees at most; where there are more the distance shrinks for all alike.
 
 So distant spruces were half as fat again as they should be. A tree of under 16 pixels turns to its next level in one frame: a quarter fewer things.
 
@@ -67,7 +73,7 @@ Taught on both squares, four forests of the same rule each (other chances), 24 D
 | Other mountains | a second land, only the place's numbers changed: treeless over its treeline, beside its aerial photo | Many Glacier, Montana (latitude 48.8, treeline 2,100 m): 1,062,453 trees, dense below and none over the treeline; by eye, not yet beside its photo | |
 | Same for all | a cell the same to the byte, in any order, from any thread | met (test) | |
 | Time | maps under 5 s once, all trees after that | 3 s, then 0.5 s for 826,000 trees | |
-| Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than before | 0.75 ms (92 fps; 99 without trees); **slowest 1 % at 71 fps, 80 without trees** | |
+| Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than before | open route 0.75 ms (92 fps, slowest 1 % 71; without trees 99 and 80). **Inside dense forest 2.7 ms: 80 fps, slowest 1 % 68**: 1.0 the near needles, 0.95 the list of things, 0.8 light | |
 | In motion | nothing found that pops, walking, turning, flying and in the second after a stop | walking and turning: no tree pops. Flying and stopping not looked at yet | |
 | The owner's eye | real beside ours: spot A, the distance, the air | waits | |
 

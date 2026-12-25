@@ -25,6 +25,7 @@ struct LandTrees {
     int32_t kind = -1;            // -1: its model is missing, and it stands nowhere
     float tall = 1.0f, wide = 1.0f; // m
     float low = 0.0f;             // its foot over the model's zero, m
+    uint32_t parts = 0;           // so many parts it is set together from right before the eye; 0: it isn't
   };
   LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest, std::vector<std::vector<Look>> looks);
   ~LandTrees();
@@ -46,13 +47,20 @@ private:
   };
   void startLoading(Vec3 eye);
   void takeLoaded(bool all);
+  std::pair<float, float> sizeOf(const TreeRecord &tree) const;
   GpuTree packed(const TreeRecord &tree) const;
 
   std::vector<std::vector<Look>> looks; // by species and shape
   std::vector<Cell> cells;
   Buffer trees; // GpuTree, room for all cells
+  struct Known { // of each tree, for the processor: reading `trees` is slow
+    float x = 0, z = 0;
+    float larger = 1; // times its model's size
+    uint32_t parts = 0; // Look::parts
+  };
+  std::vector<Known> known;
   VkPipelineLayout layout = VK_NULL_HANDLE;
-  VkPipeline place = VK_NULL_HANDLE;
+  VkPipeline place = VK_NULL_HANDLE, placeParts = VK_NULL_HANDLE;
 
   std::vector<uint32_t> order; // of `cells`: the nearest first
   std::atomic<uint32_t> next = 0;

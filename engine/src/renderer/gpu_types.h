@@ -663,8 +663,10 @@ struct GpuStand {
   float blade = 0;    // how wide its blades and leaves are, m at size 1 (leafWidth())
   uint32_t layer = 0; // GroundStand::layer
   std::array<uint32_t, 2> covers{}; // PlantCoverMap::packed(); all 0: they don't matter to it
+  uint32_t parts = 0; // one more than the kind that holds its parts, for right before the eye (TreeShape::parts); 0: none
+  uint32_t spare[3] = {};
 };
-static_assert(sizeof(GpuStand) == 192);
+static_assert(sizeof(GpuStand) == 208);
 struct GpuStandMesh {
   std::array<std::array<float, 4>, 3> rows{};
   VkDeviceAddress structure = 0;
@@ -705,7 +707,7 @@ struct GpuTreePush {
   float eye[3] = {};
   uint32_t count = 0;
   float pixels = 1; // so many a tree has to be tall, or it isn't there
-  uint32_t pad = 0;
+  float near = 0;   // so near one is seen as its parts, m
 };
 // Must match land_gusts.comp and stand_wind.glsl.
 constexpr uint32_t kGustCells = 256;
