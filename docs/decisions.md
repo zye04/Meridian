@@ -1367,3 +1367,14 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Now** 0.5: 0.63 stops, at 3 to 4 m 0.50 (exact 0.45). Standing still the grass near the feet changes by 1.13 of 255 a frame instead of 1.00. With 0.25 or 0 nothing more is gained near, and at 6 to 9 m it gets too harsh (0.36, exact 0.22).
 - **The rest was the ground's own colour:** turf as light as the grass on it, a green carpet. In the shade of a meadow lies soil and old litter: a third darker and browner now (the place's two turf layers, 0.050 0.041 0.024). By eye, not
   measured; the meadow from above was not held against the satellite's again.
+
+## Ground in the meadow that casts small shadows (2026-12-25)
+
+- **The owner,** on the darker soil above: better, but not what they meant: "the contact shadows and micro shadows dont feel as strong as i thought the path tracer and the realism we have would show".
+- **The tracer doesn't lose them.** The smallest dark places, against the exact tracer: grass 1.02 times as light, stones 1.04, forest floor under cloud 1.00, forest floor in the sun 1.17 (not explained yet). Without remembered light or
+  without the cap on bounced light it is no nearer. **The exact picture lacked them too:** the meadow's turf was a smooth sheet, bumps of 3 and 6 mm within 3 cm, where the forest floor has 12 and rocky ground 15.
+- **Now** crumbly soil with last year's stalks lying on it, 2.5 mm above it: bumps of 11 mm (`tools/ground/`). As exact as before (1.02 and 1.05), 85 fps in the meadow as before (one run). In a trial with duller stalks, standing still changed
+  0.65 of 255 a frame instead of 0.49.
+- **Tried and dropped:** two to three times the turf's own relief (the same soft shapes, only taller); Poly Haven's Forest Leaves 04 (broad leaves, blue and orange under our tint); soil and turf as two layers (a place's layers lie
+  beside each other, and the turf took nearly all of it), hence one ground made of both.
+- Seen when looking down; across the meadow it is slight.

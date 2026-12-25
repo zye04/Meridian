@@ -6,7 +6,7 @@ old trees and their downloads too; new ones are chosen one by one and must earn 
 | Folder | What |
 |---|---|
 | `terrain/` | the valley's heights |
-| `rock/` | scanned surfaces: cliff, scree, soil, sand, turf, needles, twigs |
+| `rock/` | scanned surfaces: cliff, scree, soil, sand, turf, needles, twigs. `meadow-soil-litter` is made of two: Poly Haven's Brown Mud Dry (CC0) under the stalks of `dried-grass-pjwhw0`, both kept as its sources |
 | `stones/` | stones of the cliff's rock, and river stones |
 | `bilberry_*`, `dead_shrubs_*`, `lingonberry_*` | low shrubs. `*_nonUE.gltf` is the whole scan, the others are made from it (`tools/plants/make-plant.py`) |
 | `polyhaven_grass/` | the low grass, green and dry: `scan.gltf` is Poly Haven's Grass Medium 02 (CC0), the others are made from it |
@@ -24,6 +24,7 @@ names doesn't belong here.
 # How plants and trees are made
 
 - **Spruces** are grown by us: `tools/trees/make-species.py tools/trees/species/engelmann-spruce.json OUTDIR` (some ten minutes), fallen wood with `fallen.py`; needles and bark are scans. Every tool says at its top how it is used.
+- **Ground of the meadow**: `tools/ground/polyhaven-ground.py brown_mud_dry 1.3 OUT.surface` fetches the soil, `tools/ground/lay-litter.py SOIL LITTER OUT.surface` lays old stalks on it.
 - **Low plants**: `tools/plants/make-plant.py tools/plants/species/NAME.json OUT.gltf` puts scans together and makes them for every distance. The scans' pictures are read from `~/Projects/dev/meridian-research/materials/`, those of the grass from `~/.cache/meridian-grass/`.
 - **Tall grass**: `tools/plants/blade-skins.py tools/plants/species/grass-skins.json ~/.cache/meridian-grass/skins.png` lays scanned blades and seed heads on one sheet, `tools/plants/grow-grass.py tools/plants/species/NAME.json OUTDIR` grows a plant that wears them.
 
