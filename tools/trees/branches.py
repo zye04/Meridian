@@ -203,9 +203,9 @@ def needles(mesh, rng, t, a, b, kind, sun, old, rows):
     I = []
     for j in range(m - 1):
         A, B = j * 8, (j + 1) * 8
-        I.append(np.stack([A + ring, A + nxt, B + nxt], -1).reshape(-1))
+        I.append(np.stack([A + ring, B + nxt, A + nxt], -1).reshape(-1))  # wound as they face
         if j < m - 2:  # the point is one corner
-            I.append(np.stack([A + ring, B + nxt, B + ring], -1).reshape(-1))
+            I.append(np.stack([A + ring, B + ring, B + nxt], -1).reshape(-1))
     I = np.concatenate(I)[None] + (np.arange(n) * m * 8)[:, None]
     mesh.add(V, N, uv, I)
 

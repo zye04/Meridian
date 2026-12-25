@@ -37,6 +37,10 @@ struct UvTransform {
 
 void applyUvTransform(MeshData &mesh, const UvTransform &transform);
 
+// Turns round every triangle that is wound against its own normals; how many there were. The rays take the side they
+// come from by the winding: with the normals against it, a surface would be lit as if seen from its edge.
+size_t windAsNormals(MeshData &mesh);
+
 // Loads a glTF 2.0 file (.gltf or .glb) and uploads its meshes, materials and
 // textures. Textures must be KTX2 (KHR_texture_basisu); PNG/JPEG sources are
 // converted by the asset cooker first. Missing tangents are generated with

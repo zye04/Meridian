@@ -190,6 +190,7 @@ MeshData loadPrimitive(const fastgltf::Asset &asset,
   const auto &indices = asset.accessors[*primitive.indicesAccessor];
   mesh.indices.resize(indices.count);
   fastgltf::copyFromAccessor<uint32_t>(asset, indices, mesh.indices.data());
+  windAsNormals(mesh); // (without normals they are all 0: nothing turns)
 
   if (const auto it = primitive.findAttribute("TANGENT");
       it != primitive.attributes.cend()) {
@@ -441,6 +442,18 @@ void applyUvTransform(MeshData &mesh, const UvTransform &t) {
     v.uvX = c * u + s * w + t.offset[0];
     v.uvY = -s * u + c * w + t.offset[1];
   }
+}
+
+size_t windAsNormals(MeshData &mesh) {
+  size_t turned = 0;
+  for (size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+    const Vertex &a = mesh.vertices[mesh.indices[i]], &b = mesh.vertices[mesh.indices[i + 1]], &c = mesh.vertices[mesh.indices[i + 2]];
+    if (dot(cross(b.position - a.position, c.position - a.position), a.normal + b.normal + c.normal) < 0.0f) {
+      std::swap(mesh.indices[i + 1], mesh.indices[i + 2]);
+      ++turned;
+    }
+  }
+  return turned;
 }
 
 Model loadGltf(Renderer &renderer, const std::filesystem::path &path, bool keepMeshes) {

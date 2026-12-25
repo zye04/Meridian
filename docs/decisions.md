@@ -1330,3 +1330,14 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **The grass** scans are round pieces of turf, 0.6 m wide, set one centimetre deep: from the side their rim is a planted row. `make-plant.py` gives them an uneven rim (`outline`) and cuts small tufts out of them (`only`); they stand
   deeper. Under trees it is nearly all small tufts now, in meadows they loosen the edges.
 
+## Far grass was pale in the shade: triangles wound against their normals (2026-12-25)
+
+- **The owner:** "the issue on the far grass needs fixing no doubt". In evening shade the meadow turned pale and mint from some 20 m on, in one line; at noon it was there too, weaker.
+- **Measured** against grass at its finest everywhere that also shades itself everywhere (two shader changes, linear light): behind the line 2.0 times too light at 18:00, 1.3 times at 13:00. What was too much was
+  nearly white: the sky, mirrored.
+- **Cause:** every simplified level of the grasses and berry shrubs (`make-plant.py`), and the needles of the living spruce branches (`branches.py`), had triangles wound the wrong way round. The rays take the side they
+  come from by the winding, so the normal pointed away from the eye and was turned until it just faced it: every blade was lit as if seen from its edge, where all things mirror.
+- **Now** a model's triangles are turned to agree with their normals when it is loaded (`windAsNormals()`), whoever made it; both tools are mended too. Behind the line 1.2 times at 18:00, 1.06 at 13:00. The spruces near the
+  eye lost a grey-green veil with it.
+- **Turned down:** the light of the whole tuft instead of a blade's (`land.leaf-pixels`) was suspected twice: off, nothing changes in the shade.
+- **Trap:** the tools judge a level by diffuse light alone, whichever way a leaf looks. That can't find a wrong normal, nor too much shine.

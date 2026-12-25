@@ -164,3 +164,23 @@ TEST_CASE("model: made tangents follow glTF: green in a normal map is up in the 
     CHECK((cross(v.normal, along) * v.tangent[3]).y == doctest::Approx(1.0f));
   }
 }
+
+TEST_CASE("model: triangles wound against their normals are turned round, the others stay") {
+  using namespace meridian;
+  MeshData mesh;
+  for (const Vec3 at : {Vec3{0, 0, 0}, Vec3{1, 0, 0}, Vec3{1, 1, 0}, Vec3{0, 1, 0}}) {
+    Vertex v;
+    v.position = at;
+    v.normal = {0, 0, 1};
+    mesh.vertices.push_back(v);
+  }
+  mesh.indices = {0, 1, 2, 0, 3, 2}; // the second one looks away
+  CHECK(windAsNormals(mesh) == 1);
+  CHECK(mesh.indices == std::vector<uint32_t>{0, 1, 2, 0, 2, 3});
+  CHECK(windAsNormals(mesh) == 0);
+  for (Vertex &v : mesh.vertices) {
+    v.normal = {}; // none given: nothing to go by
+  }
+  mesh.indices = {0, 2, 1};
+  CHECK(windAsNormals(mesh) == 0);
+}

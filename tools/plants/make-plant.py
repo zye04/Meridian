@@ -191,7 +191,7 @@ def main():
             less, text = marks(truth, judge(Things(tri), middle, reach, cell=0.0016), True)
             print(f"   {count} blades of {1000 * wide * size:.0f} mm: {text}", flush=True)
             V = np.stack([a, b, c, d], 1).reshape(-1, 3)
-            quad = np.arange(count)[:, None] * 4 + np.array([0, 1, 2, 0, 2, 3])
+            quad = np.arange(count)[:, None] * 4 + np.array([0, 2, 1, 0, 3, 2])  # wound as they face
             round_ = unit(np.repeat(f, 4, 0))
             W.mesh(f"{name} {wide}", V, round_, np.repeat(u, 4, 0), quad.reshape(-1, 3), leaf(*less, False))
     W.write(out)
