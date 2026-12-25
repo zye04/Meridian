@@ -107,6 +107,7 @@ struct Renderer::Impl {
   Mat4 previousViewProjection;
   Mat4 previousView;
   Vec3 previousCameraPosition;
+  float cameraMoves = 0.0f; // how much the camera's movement softens the picture (draw()), 0 to 1: at once, and going again in a quarter of a second
   // From setWeather; the history is copied to the frame's buffer in draw.
   GpuWind wind;
   GpuWind previousWind;
@@ -151,7 +152,7 @@ struct Renderer::Impl {
   // The path tracer (renderer_path_tracing.cpp).
   uint32_t pathBounces = 4;
   uint32_t pathSamples = 1;
-  float pathCap = 16.0f, pathMotionSharpness = -0.45f, pathSharpness = 0.0f;
+  float pathCap = 16.0f, pathMotionSharpness = -0.6f, pathSharpness = 0.0f;
   bool pathMemory = true;
   // The radiance cache's keys, sums and means; made when first wanted.
   std::array<Buffer, 3> radianceCache;

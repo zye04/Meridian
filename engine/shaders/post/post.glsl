@@ -83,7 +83,7 @@ layout(push_constant) uniform PostConstants {
     float localShadows;
     float glareFade;
     float nightSight;
-    float motionSharpness;
+    uint motionSharpness; // halves: how much; frames a second
     float restSharpness;
     EyeBuffer eye;
 } post;

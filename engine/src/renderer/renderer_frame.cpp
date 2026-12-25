@@ -1,5 +1,6 @@
 #include "land_stands.h"
 #include "renderer_impl.h"
+#include <meridian/math/half.h>
 #include "renderer_records.h"
 #include "pipeline_registry.h"
 
@@ -665,6 +666,25 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   SceneData scene;
   scene.viewProjection = jitteredProjection * view;
   scene.currentViewProjection = projection * view;
+  // What stops at once must not be sharp at once: that would be seen as a jerk. How fast things some 4 m off went over the screen
+  // because of the camera, in pixels a second (as in tonemap.frag).
+  float lingers = 0.0f;
+  if (impl_->historyValid) {
+    const Vec3 way = camera.position - impl_->previousCameraPosition;
+    float same = 0.0f; // the trace of the turn from the last view to this one: 1 + 2 cos
+    for (int a = 0; a < 3; ++a) {
+      for (int b = 0; b < 3; ++b) {
+        same += view.m[a][b] * impl_->previousView.m[a][b];
+      }
+    }
+    const float turn = std::acos(std::clamp(0.5f * (same - 1.0f), -1.0f, 1.0f));
+    const float speed = (turn + length(way) / 4.0f) * 0.5f * static_cast<float>(extent.width) * projection.m[0][0] / std::max(deltaSeconds, 1e-3f);
+    const float t = std::clamp((speed - 45.0f) / (270.0f - 45.0f), 0.0f, 1.0f), now = t * t * (3.0f - 2.0f * t);
+    impl_->cameraMoves = std::max(now, impl_->cameraMoves * std::exp(-deltaSeconds / 0.09f));
+    lingers = impl_->cameraMoves - now;
+  } else {
+    impl_->cameraMoves = 0.0f;
+  }
   if (!impl_->historyValid) {
     impl_->previousViewProjection = scene.currentViewProjection;
     impl_->previousView = view;
@@ -1185,9 +1205,9 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   postConstants.eye = impl_->eyeBuffer.address;
   if (impl_->aaSettings.rayReconstruction && !impl_->referencing) { // the less is made up, the less is missing
     const float madeUp = std::clamp(3.0f * (1.0f - static_cast<float>(impl_->renderExtent.height) / static_cast<float>(impl_->swapchain.extent.height)), 0.35f, 1.3f);
-    const auto given = [&](float sharpness) { return sharpness > 0.0f ? sharpness * madeUp : sharpness; }; // softer: in pixels as they are
-    postConstants.motionSharpness = given(impl_->pathMotionSharpness);
-    postConstants.restSharpness = given(impl_->pathSharpness);
+    const auto given = [&](float sharpness) { return sharpness > 0.0f ? sharpness * madeUp : sharpness; };
+    postConstants.motionSharpness = floatToHalf(given(impl_->pathMotionSharpness)) | uint32_t{floatToHalf(1.0f / std::clamp(deltaSeconds, 0.002f, 0.2f))} << 16;
+    postConstants.restSharpness = std::lerp(given(impl_->pathSharpness), given(impl_->pathMotionSharpness), lingers);
   }
   postConstants.glare = meter.glare;
   postConstants.localFrom = meter.localFrom;

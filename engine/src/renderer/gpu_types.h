@@ -983,7 +983,7 @@ struct PostConstants {
   float localShadows = 1;
   float glareFade = 0;
   float nightSight = 0;
-  float motionSharpness = 0; // tonemap.frag
+  uint32_t motionSharpness = 0; // tonemap.frag; halves: how much, and frames a second
   float restSharpness = 0;
   VkDeviceAddress eye = 0; // GpuEye
 };

@@ -52,8 +52,8 @@ void registerRendererSettings(Registry &r) {
       &S::jitter);
   add(r,
       {.key = "path-tracing.motion-sharpness",
-       .doc = "What moves over the screen. Less than 0: softened by so many pixels, which calms what is "
-              "finer than two. More: sharpened, which makes it flicker; more than 1 looks harsh.",
+       .doc = "What moves over the screen. Less than 0: softened, -1 the most, which calms what is finer "
+              "than two pixels. More: sharpened, which makes it flicker; more than 1 looks harsh.",
        .range = Range{-1.0f, 1.5f}},
       &S::pathMotionSharpness);
   add(r,

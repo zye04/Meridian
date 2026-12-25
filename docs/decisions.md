@@ -1302,16 +1302,20 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 
 - **The owner** wants the picture "crispier", finds it hard to say what that is, and left the choice to me: "if you think it helps go for it".
 - **What it was:** what moves was *sharpened* (`path-tracing.motion-sharpness` 0.5). Things a pixel wide flicker as they move over the pixels, in the exact picture too, and sharpening made that stronger.
-- **Now** what moves is softened by 0.45 pixels (the setting at -0.45; `softened()` in tonemap.frag), what rests is as sharp as before. Measured on the research session's bench against exact pictures, at 90 degrees:
+- **Now** what moves is softened (the setting at -0.6; `softened()` in tonemap.frag): each neighbour gives up to a thirteenth. By how fast it goes over the screen, from 45 to 270 pixels a second, so grass that sways slowly and all that rests
+  is as sharp as before, at any frame rate. After a stop the sharpness comes back over a quarter of a second (`cameraMoves`), not in one frame. Measured on the research session's bench against exact pictures, at 90 degrees:
 
 | | Pixels that flicker: meadow turning, walking | Forest turning, walking | Real detail walking in the forest, 1, 2, 4, 8 pixels wide |
 |---|---|---|---|
 | sharpened by 0.5, before | 0.8, 6.4 % | 3.2, 8.3 % | 42, 78, 88, 92 % |
 | the denoiser's preset E | 0.5, 3.4 | 1.4, 4.9 | 28, 60, 73, 81 |
-| softened by 0.35 | 0.3, 4.5 | 1.8, 6.4 | 34, 70, 85, 92 |
-| **softened by 0.45** | **0.1, 3.5** | **1.0, 5.4** | **29, 65, 83, 91** |
-| softened by 0.55 | 0.1, 2.6 | 0.5, 4.6 | 24, 59, 81, 90 |
+| softened by 0.35 pixels, by movement a frame | 0.3, 4.5 | 1.8, 6.4 | 34, 70, 85, 92 |
+| softened by 0.45 pixels, by movement a frame | 0.1, 3.5 | 1.0, 5.4 | 29, 65, 83, 91 |
+| **strength 0.6, by speed a second** | **0.1, 3.5** | **1.0, 5.8** | **32, 67, 84, 91** |
+| strength 1 (the quadratic B-spline), the same | 0.1, 2.8 | 0.6, 5.3 | 29, 65, 83, 91 |
+| softened by 0.55 pixels, by movement a frame | 0.1, 2.6 | 0.5, 4.6 | 24, 59, 81, 90 |
 
+- The speed limits, the weights instead of a width and the warning about the stop are the research session's. **Not seen in motion yet:** the second after a stop; it is built, no film of it was looked at.
 - So preset E isn't taken: as calm, but it loses more of what is 4 and 8 pixels wide, and slow movement with it.
 
 ## Shrubs instead of moss, grass in small tufts (2026-12-25)
