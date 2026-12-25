@@ -16,7 +16,7 @@
     {"name": "cushions and stones", "moisture": [-0.7, 1.0], "exposure": [2.1, 0.7], "strength": 1.05, "open": 0.36, "tint": [1.1, 1.02, 1.1]},
     {"name": "low shrub", "moisture": [1.25, 0.45], "exposure": [0.1, 0.7], "strength": 0.95, "open": 0.01, "tint": [0.46, 0.65, 0.52]},
     {"name": "needle bed", "moisture": [-1.0, 0.8], "exposure": [-0.5, 0.85], "strength": 1.0, "shade": [1.0, 0.4], "litter": [1.0, 0.3], "open": 0.02},
-    {"name": "whortleberry", "moisture": [0.5, 1.1], "exposure": [-0.5, 0.85], "strength": 1.35, "shade": [0.85, 0.42], "litter": [0.85, 0.42]},
+    {"name": "whortleberry", "moisture": [0.5, 0.9], "exposure": [-0.5, 0.85], "strength": 1.35, "shade": [0.8, 0.29], "litter": [0.8, 0.31]},
     {"name": "wood moss", "moisture": [2.3, 0.5], "exposure": [-0.7, 0.85], "strength": 0.3, "shade": [0.95, 0.3], "litter": [0.7, 0.45]},
     {"name": "thin grass under trees", "moisture": [0.1, 0.9], "exposure": [-0.5, 0.85], "strength": 1.0, "shade": [0.5, 0.22], "litter": [0.4, 0.22], "open": 0.03}
   ],
