@@ -2,6 +2,7 @@
 // frame land_stands.comp goes through the squares around the eye and writes a record for the
 // traced scene for each thing it finds there. Large things are seen from afar and small ones
 // from near, so that there are about as many everywhere.
+#include "land_horizon.h"
 #include "land_stands.h"
 #include "land_trees.h"
 #include "pipeline_registry.h"
@@ -26,6 +27,7 @@ LandStands::LandStands(Renderer::Impl &renderer) : r(renderer) {}
 
 LandStands::~LandStands() {
   trees.reset();
+  horizon.reset();
   for (Buffer *buffer : {&stands, &meshes, &tints, &fars, &counter, &gusts, &counted[0], &counted[1]}) {
     r.destroyBuffer(*buffer);
   }
@@ -380,6 +382,7 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
   made->makeLooseFrames();
   if (forest) {
     made->trees = std::make_unique<LandTrees>(r, std::move(forest), std::move(looks));
+    made->horizon = std::make_unique<LandHorizon>(r);
   }
   std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", made->table.size(), made->shapes.size());
   r.stands = std::move(made);
@@ -412,7 +415,9 @@ float LandStands::seen() const {
 }
 
 // What the camera sees, for land_stands.comp.
-void Renderer::Impl::LandView::look(const Camera &camera, float aspect, float height, float sunHigh) {
+void Renderer::Impl::LandView::look(const Camera &camera, float aspect, float height, Vec3 towardsLight) {
+  const float sunHigh = towardsLight.y;
+  light = towardsLight;
   const float tall = std::tan(0.5f * camera.fovY), wide = tall * aspect;
   pixel = 2.0f * tall / height;
   sidePixel = pixel / std::sqrt(1.0f + wide * wide);
@@ -455,6 +460,9 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
   vkCmdFillBuffer(cmd, r.tlasRecords.buffer, behind * kRecord, read * kRecord, 0);
   GpuStandView view;
   view.shadow = r.landView.shadow;
+  view.light[0] = r.landView.light.x;
+  view.light[1] = r.landView.light.y;
+  view.light[2] = r.landView.light.z;
   view.left = leftSquares(frameSlot);
   std::memcpy(view.sides, r.landView.sides.data(), sizeof(view.sides));
   vkCmdUpdateBuffer(cmd, counter.buffer, 0, sizeof(view), &view);
@@ -474,6 +482,9 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
     vkCmdDispatch(cmd, kGustCells / 8, kGustCells / 8, 1);
   }
   recordPress(cmd, frameSlot, turn, eye);
+  if (horizon && r.landSettings.horizon) {
+    horizon->record(cmd, eye);
+  }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
   bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, place);
@@ -513,7 +524,7 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
     vkCmdDispatch(cmd, (across + 7) / 8, (along + 7) / 8, 1);
   }
   if (trees && r.landSettings.trees) {
-    trees->record(cmd, r.tlasRecords.address + behind * kRecord, read, eye);
+    trees->record(cmd, r.tlasRecords.address + behind * kRecord, read, eye, horizon && r.landSettings.horizon ? horizon->address() : 0);
   }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
                 VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);

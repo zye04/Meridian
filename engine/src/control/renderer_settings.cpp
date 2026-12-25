@@ -88,6 +88,7 @@ void registerRendererSettings(Registry &r) {
        .range = Range{0, 20}},
       &S::land, &LandSettings::standsMs);
   add(r, {.key = "land.trees", .doc = "The forest."}, &S::land, &LandSettings::trees);
+  add(r, {.key = "land.horizon", .doc = "Trees that the land hides are left out. The picture is the same without; for tests."}, &S::land, &LandSettings::horizon);
   add(r,
       {.key = "land.trees-pixels",
        .doc = "So many pixels of the picture a tree has to be large, or it isn't there.",
@@ -98,6 +99,11 @@ void registerRendererSettings(Registry &r) {
        .doc = "Nearer than this, a tree of its model's size is drawn with all its needles or leaves, m; 0: none is.",
        .range = Range{0, 40}},
       &S::land, &LandSettings::treesNear);
+  add(r,
+      {.key = "land.trees-bounce",
+       .doc = "The finest level of a tree that bounced light meets, 0 the finest there is.",
+       .range = Range{0, 8}},
+      &S::land, &LandSettings::treesBounce);
   add(r, {.key = "land.grey", .doc = "The terrain in plain grey, to judge its shape."}, &S::land, &LandSettings::grey);
   add(r,
       {.key = "land.wait",

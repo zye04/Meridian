@@ -496,6 +496,7 @@ private:
   friend struct SceneRecords;
   friend struct StandTable;
   friend struct LandTrees;
+  friend struct LandHorizon;
   friend struct LandStands; // renderer_land.cpp
   struct Impl;
   std::unique_ptr<Impl> impl_;
@@ -513,6 +514,8 @@ struct LandSettings {
   bool stands = true; // the stones and plants on it
   bool trees = true;  // the forest
   float treesPixels = 1.0f; // so many of the picture's a tree has to be large, or it isn't there
+  int treesBounce = 1;      // the finest level of a tree that bounced light meets. Coarser ones cover as much from outside, but light leaks through them from within: the darkest places under trees were 1.5 to 2 times too light
+  bool horizon = true;      // what the land hides of the forest is left out
   float treesNear = 5.5f;   // nearer than this a tree is drawn with all its needles or leaves, m: from there on what stands for several is as thin as a pixel
   float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
   float standsSeen = 1.0f; // how far they are there and not painted, times as far as they are a few pixels large

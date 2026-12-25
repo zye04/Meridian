@@ -146,7 +146,7 @@ void LandTrees::takeLoaded(bool all) {
   }
 }
 
-void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye) {
+void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye, VkDeviceAddress horizon) {
   if (order.empty() && !cells.empty()) {
     startLoading(eye);
   }
@@ -163,6 +163,8 @@ void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t mo
   push.eye[2] = eye.z;
   push.pixels = r.landSettings.treesPixels;
   push.near = r.landSettings.treesNear;
+  push.horizon = horizon;
+  push.bounces = static_cast<uint32_t>(std::max(r.landSettings.treesBounce, 0));
   // Those right before the eye, with all their needles: each a dispatch of its own, some thousand records.
   // Which rays see one that way the shader says (partsSeen()), here only whether any might.
   struct Near {

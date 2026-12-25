@@ -31,8 +31,8 @@ struct LandTrees {
   ~LandTrees();
 
   // Into the traced scene, beside what the rule puts there: the same records, the same counter.
-  // Between its caller's barriers.
-  void record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye);
+  // Between its caller's barriers. `horizon`: LandHorizon::address(); 0: what the land hides isn't left out.
+  void record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye, VkDeviceAddress horizon);
 
   Renderer::Impl &r;
   std::shared_ptr<const Forest> forest;

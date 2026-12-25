@@ -669,13 +669,15 @@ struct Renderer::Impl {
   struct LandView {
     float pixel = 0.001f, sidePixel = 0.001f; // a pixel of the finished picture over its distance, in the middle and at the side
     float shadow = 1.0f; // times as long as the thing
+    Vec3 light{0.0f, 1.0f, 0.0f}; // the way to what throws it
     std::array<std::array<float, 4>, 4> sides{};
     std::array<std::array<float, 2>, 17> around{}; // directions on the land from one side of the view to the other
-    void look(const Camera &camera, float aspect, float height, float sunHigh);
+    void look(const Camera &camera, float aspect, float height, Vec3 towardsLight);
   } landView;
   bool landLeft = false; // it was still in the last one's TLAS
   bool beginLand(GpuRadianceCache &scene, uint32_t rockMaterial);
-  void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera, float sunHigh);
+  // `towardsLight`: the way to the sun, or the moon at night.
+  void recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera, Vec3 towardsLight);
   uint32_t copyLandRecords(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t behind);
   VkDeviceAddress landMake() const;
   // What stands on it, and what has left it (land_stands.h).

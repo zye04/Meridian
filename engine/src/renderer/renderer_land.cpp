@@ -1403,9 +1403,9 @@ bool Renderer::Impl::beginLand(GpuRadianceCache &scene, uint32_t rockMaterial) {
   return landOn;
 }
 
-void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera, float sunHigh) {
+void Renderer::Impl::recordLand(VkCommandBuffer cmd, uint32_t frameSlot, const Camera &camera, Vec3 towardsLight) {
   landEye = camera.position;
-  landView.look(camera, static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height), static_cast<float>(swapchain.extent.height), sunHigh);
+  landView.look(camera, static_cast<float>(swapchain.extent.width) / static_cast<float>(swapchain.extent.height), static_cast<float>(swapchain.extent.height), towardsLight);
   if (!landOn) {
     return;
   }

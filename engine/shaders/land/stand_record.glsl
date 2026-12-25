@@ -13,6 +13,7 @@ layout(buffer_reference, std430, buffer_reference_align = 4) buffer Counter { //
     float shadow; // a thing's shadow is up to so many times as long as the thing
     uvec2 left;   // LeftSquares; 0: nothing has left the land
     vec4 sides[4]; // the view's, from the eye, pointing inwards
+    vec4 light;    // the way to the sun, or the moon: where shadows come from
 };
 
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer LeftSquares { // must match GpuLeftSquare
@@ -28,10 +29,13 @@ struct StandScene {
 };
 StandScene scene_;
 
+// So near that the light around the eye meets it, seen or not.
+bool lights(vec3 off, float extent) { return dot(off, off) <= (kPlantsBounce + 20.0 * extent) * (kPlantsBounce + 20.0 * extent); }
+
 // Whether the eye can see a thing so large there, or its shadow, or the light around the eye meets it.
 bool matters(vec3 off, float extent) {
     float around = extent * (1.5 + scene_.counter.shadow);
-    if (dot(off, off) > (kPlantsBounce + 20.0 * extent) * (kPlantsBounce + 20.0 * extent)) {
+    if (!lights(off, extent)) {
         for (int k = 0; k < 4; ++k) {
             if (dot(off, scene_.counter.sides[k].xyz) < -around) {
                 return false;
@@ -70,7 +74,9 @@ bool putMesh(StandMesh mesh, uint mask, uint key, float far, float scale, vec3 f
 // world about `foot`, where the model has its zero. `apart`: how far apart its kinds of rays turn to the
 // next level: 1 as a rule; 0, all at once, saves the second record and is for what is small in the picture.
 // `parts`: the kinds of rays that see its parts instead (land_trees.comp); bounced light always meets the whole.
-void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, vec3 foot, mat3 turn, float apart, uint parts) {
+// `least`: the finest level that bounced light meets: where that is as dense from within as the finest one, its
+// rays needn't find their way through millions of triangles.
+void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, vec3 foot, mat3 turn, float apart, uint parts, uint least) {
     // Each kind of rays sees the simplest level that strays by less than a fourth of a pixel: one
     // can't be told from the other there. The kinds turn to the next one a fourth of a doubling apart, so
     // that both are in the picture on the way, and none ever comes at once (as the land's tiles do).
@@ -83,6 +89,7 @@ void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, 
         }
         last = max(last, level[k]);
     }
+    uint bounces = max(last, min(least, s.levels - 1u));
     for (uint l = level[0]; l <= last; ++l) {
         uint kinds = 0u; // that see this level
         for (uint k = 0u; k < 4u; ++k) {
@@ -90,19 +97,22 @@ void putThing(Stand s, uint shape, uint key, uint seen, float far, float scale, 
         }
         StandMesh mesh = scene_.meshes.v[first_ + l];
         uint mask = mesh.customIndex >> 24;
-        if (seen != kAllSee || kinds != kAllSee || parts != 0u) {
+        if (seen != kAllSee || kinds != kAllSee || parts != 0u || bounces != last) {
             // Bounced light meets the simplest one, once all of it stands there.
-            mask = (seen & kinds & ~parts) | (seen == kAllSee && l == last ? 0x08u : 0u); // kWholeMask
+            mask = (seen & kinds & ~parts) | (seen == kAllSee && l == bounces ? 0x08u : 0u); // kWholeMask
         }
         if (s.uneven > 0.0 && far > kPlantsBounce) {
             mask &= ~0x08u;
         }
-        mask |= seen == kAllSee && l == last ? kStandMask : 0u;
+        mask |= seen == kAllSee && l == bounces ? kStandMask : 0u;
         if (kinds == 0u || mask == 0u) {
             continue;
         }
         if (!putMesh(mesh, mask, key, far, scale, foot, turn)) {
             return;
         }
+    }
+    if (bounces != last && seen == kAllSee) {
+        putMesh(scene_.meshes.v[first_ + bounces], 0x08u | kStandMask, key, far, scale, foot, turn);
     }
 }

@@ -1,0 +1,41 @@
+#version 460
+#extension GL_GOOGLE_include_directive : require
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_nonuniform_qualifier : require
+// How high the land stands around the eye, for land_horizon.glsl: one invocation looks one way, from
+// near to far. The land is taken lower than it is, by what its levels of detail, its stones and the
+// planet's curve may make of it: what this hides is hidden.
+layout(set = 0, binding = 1) uniform sampler2D textures[];
+#define MERIDIAN_CUSTOM_PUSH_CONSTANTS
+#include "common.glsl"
+#include "land_make.glsl"
+#include "land_horizon.glsl"
+
+layout(local_size_x = 32) in;
+
+layout(push_constant) uniform Push { // must match GpuHorizonPush
+    LandMake make;
+    Horizon horizon;
+    vec3 eye;
+} push;
+
+const float kLower = 1.5, kLowerByDistance = 0.0015; // m, and a metre
+const float kPlanet = 6371000.0;                     // m
+
+void main() {
+    make = push.make;
+    uint direction = gl_GlobalInvocationID.x;
+    float turn = ((float(direction) + 0.5) / float(kHorizonDirections) - 0.5) * kHorizonTurn, most = -1e9;
+    vec2 to = vec2(sin(turn), -cos(turn));
+    vec2 half_ = 0.5 * make.heightsSpacing * vec2(make.heightsWidth, make.heightsHeight);
+    for (uint ring = 0u; ring < kHorizonRings; ++ring) {
+        float d = horizonDistance(float(ring));
+        vec2 at = push.eye.xz + to * d;
+        if (all(lessThan(abs(at), half_))) { // off the map there is none
+            float land = landRise(at, 0.0).x - kLower - kLowerByDistance * d - d * d / (2.0 * kPlanet);
+            most = max(most, (land - push.eye.y) / d);
+        }
+        push.horizon.v[direction * kHorizonRings + ring] = most;
+    }
+}

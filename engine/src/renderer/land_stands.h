@@ -40,6 +40,7 @@ struct LandStands {
   Renderer::Impl &r;
   std::vector<GroundStand> kinds; // the rule's; the forest's come after them in the tables
   std::unique_ptr<struct LandTrees> trees; // none: a place without
+  std::unique_ptr<struct LandHorizon> horizon; // what the land hides of them
   std::vector<float> extents; // of each kind, m at size 1
   std::vector<GpuStand> table; // as `stands` and `meshes` have them
   std::vector<GpuStandMesh> shapes;

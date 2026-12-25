@@ -11,6 +11,7 @@ layout(set = 0, binding = 1) uniform sampler2D textures[];
 #include "common.glsl"
 #include "land_make.glsl"
 #include "stand_record.glsl"
+#include "land_horizon.glsl"
 
 layout(local_size_x = 64) in;
 
@@ -34,6 +35,8 @@ layout(push_constant) uniform Push { // must match GpuTreePush
     uint count;
     float pixels; // so many of the finished picture's a tree has to be tall, or it isn't there
     float near;   // so near a tree of its model's size is seen as its parts, m; 0: never
+    uvec2 horizon; // Horizon; 0: what the land hides isn't left out
+    uint bounces;  // the finest level that bounced light meets
 } push;
 
 // The kinds of rays that see a tree as its parts: each from its own distance on, none all at once.
@@ -66,6 +69,10 @@ void main() {
         return;
     }
 #endif
+    // `extent` is its height, or its width where that is more.
+    if (push.horizon != uvec2(0u) && !lights(off, extent) && landHidesThing(Horizon(push.horizon), off, extent, 2.0 * kind.wide * scale.x, scene_.counter.light.xyz, scene_.counter.shadow)) {
+        return;
+    }
     float far = length(off);
     uint seen = seenBy(tree.key, far * push.pixels * push.pixel / extent);
     if (seen == 0u) {
@@ -84,5 +91,5 @@ void main() {
     // as one another within some hundredths, and each tree turns at a distance of its own.
     const float kSmall = 16.0; // pixels
     float tall = extent / (far * push.pixel);
-    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0), near);
+    putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0), near, push.bounces);
 }

@@ -708,6 +708,15 @@ struct GpuTreePush {
   uint32_t count = 0;
   float pixels = 1; // so many a tree has to be tall, or it isn't there
   float near = 0;   // so near one is seen as its parts, m
+  VkDeviceAddress horizon = 0; // LandHorizon; 0: what the land hides isn't left out
+  uint32_t bounces = 0;        // the finest level that bounced light meets
+  uint32_t pad = 0;
+};
+// Must match land_horizon.comp.
+struct GpuHorizonPush {
+  VkDeviceAddress make = 0, horizon = 0;
+  float eye[3] = {};
+  uint32_t pad = 0;
 };
 // Must match land_gusts.comp and stand_wind.glsl.
 constexpr uint32_t kGustCells = 256;
@@ -738,8 +747,9 @@ struct GpuStandView {
   float shadow = 1; // a thing's shadow is up to so many times as long as the thing
   VkDeviceAddress left = 0; // GpuLeftSquare: where nothing stands any more; 0: nowhere
   float sides[4][4] = {}; // the view's, from the eye, pointing inwards
+  float light[4] = {0, 1, 0, 0}; // the way to the sun, or the moon: where shadows come from
 };
-static_assert(sizeof(GpuStandView) == 80);
+static_assert(sizeof(GpuStandView) == 96);
 // A square whose stone has left it. The first of a table is its head: `layer`, what to mask the hash
 // of a square with. Must match LeftSquares in land_stands.comp.
 struct GpuLeftSquare {

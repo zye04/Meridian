@@ -783,7 +783,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
     }
     impl_->instancesDirty = false;
   }
-  impl_->recordLand(cmd, frameSlot, camera, light.direction.y);
+  impl_->recordLand(cmd, frameSlot, camera, light.direction);
   endPass("land");
   if (impl_->landOn || impl_->landLeft) {
     impl_->buildTlas(cmd, frame);
