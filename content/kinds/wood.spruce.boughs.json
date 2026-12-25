@@ -1,0 +1,19 @@
+{
+  "id": "wood.spruce.boughs",
+  "model": "trees/engelmann-spruce/engelmann-spruce_boughs.gltf",
+  "levels": 2,
+  "size": [
+    0.7,
+    1.3
+  ],
+  "sunk": 0.04,
+  "upright": 0.0,
+  "tilt": 3,
+  "vary": 0.2,
+  "origin": {
+    "from": "own",
+    "name": "Fallen spruce boughs",
+    "licence": "ship-only",
+    "note": "made by tools/trees/fallen.py from the spruce's own wood; its bark is a Megascans scan (Fab Standard License)"
+  }
+}

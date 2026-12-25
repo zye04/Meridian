@@ -20,7 +20,7 @@ std::shared_ptr<const Land> Land::open(const std::filesystem::path &file, const 
     land->cooked_.emplace(cooked);
   }
   const Land *self = land.get(); // it outlives the thread: cover_ is let go first, and waits
-  land->cover_ = std::async(std::launch::async, [self] { return std::make_shared<const GroundCover>(self->heights_, self->recipe(), self->rock(), self->assets_, self->cooked()); }).share();
+  land->cover_ = std::async(std::launch::async, [self] { return std::make_shared<GroundCover>(self->heights_, self->recipe(), self->rock(), self->assets_, self->cooked()); }).share();
   return land;
 }
 
@@ -42,6 +42,13 @@ const RockRecipe &Land::rock() const {
 const GroundCover &Land::cover() const {
   MERIDIAN_ASSERT(cover_.valid(), "asked what lies on land that has no description");
   return *cover_.get();
+}
+
+void Land::growUnder(std::span<const UnderTrees> under) const {
+  if (!under.empty()) {
+    MERIDIAN_ASSERT(cover_.valid(), "trees on land that has no description");
+    cover_.get()->growUnder(heights_, under, cooked());
+  }
 }
 
 } // namespace meridian

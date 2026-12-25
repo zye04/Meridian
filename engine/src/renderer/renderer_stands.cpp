@@ -193,7 +193,10 @@ bool StandTable::add(Renderer::Impl &r, const GroundStand &kind, const Model &mo
       fars.push_back(packed(shapes.back()));
       extent += std::max({most.x - least.x, (most.y - least.y) * (1.0f - kind.sunk), most.z - least.z});
     } else {
-      one.stray = std::max(strayFrom(finest, standing(data), data.indices), meshes[meshes.size() - 2].stray); // never less than the one before
+      // Levels are chosen where they stray less than a quarter of a pixel (stand_record.glsl): blades as wide as four of
+      // those are as wide as the pixel. Never less than the one before.
+      const float stray = kind.blades.empty() ? strayFrom(finest, standing(data), data.indices) : 0.22f * kind.blades.at(to.meshCount % to.levels);
+      one.stray = std::max(stray, meshes[meshes.size() - 2].stray);
     }
     one.far = static_cast<uint32_t>(fars.size() - 1) * (sizeof(GpuFarShape) / 4);
     ++to.meshCount;
@@ -266,6 +269,7 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
       table.stands.back().stones = static_cast<uint32_t>(of - made->kinds.begin()) + 1;
     }
     table.stands.back().covers = PlantCoverMap::packed(PlantCoverMap::sharesOf(land.recipe().covers, kind.covers, kind.name));
+    table.stands.back().buried = PlantCoverMap::packed(PlantCoverMap::sharesOf(land.recipe().covers, kind.buried, kind.name));
     made->kinds.push_back(kind);
   }
   // The forest's shapes, each a kind of its own.

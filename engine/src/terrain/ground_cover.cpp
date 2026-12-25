@@ -130,6 +130,10 @@ GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const Roc
   }
 }
 
+void GroundCover::growUnder(const Heightfield &land, std::span<const UnderTrees> under, const CookStore *cooked) {
+  plants_ = PlantCoverMap(recipe_.covers, recipe_.habitat, land, water_, width_, height_, spacing_, cooked, under);
+}
+
 // flow(), or what it once made of the same land and the same recipe. Count kFlowVersion up with
 // every change to what flow() or the steepness makes: the store can't know.
 void GroundCover::flowOnce(const Heightfield &land, const std::vector<float> &heights, const CookStore *cooked) {

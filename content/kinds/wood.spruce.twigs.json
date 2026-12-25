@@ -1,0 +1,19 @@
+{
+  "id": "wood.spruce.twigs",
+  "model": "trees/engelmann-spruce/engelmann-spruce_twigs.gltf",
+  "levels": 2,
+  "size": [
+    0.7,
+    1.5
+  ],
+  "sunk": 0.05,
+  "upright": 0.0,
+  "tilt": 6,
+  "vary": 0.2,
+  "origin": {
+    "from": "own",
+    "name": "Fallen spruce twigs",
+    "licence": "ship-only",
+    "note": "made by tools/trees/fallen.py from the spruce's own wood; its bark is a Megascans scan (Fab Standard License)"
+  }
+}

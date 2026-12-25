@@ -1,0 +1,20 @@
+{
+  "id": "wood.spruce.logs",
+  "model": "trees/engelmann-spruce/engelmann-spruce_logs.gltf",
+  "levels": 2,
+  "size": [
+    0.7,
+    1.35
+  ],
+  "sunk": 0.12,
+  "upright": 0.0,
+  "tilt": 1,
+  "vary": 0.15,
+  "solid": true,
+  "origin": {
+    "from": "own",
+    "name": "Fallen spruce trunks",
+    "licence": "ship-only",
+    "note": "made by tools/trees/fallen.py from the spruce's own wood; its bark is a Megascans scan (Fab Standard License)"
+  }
+}

@@ -27,6 +27,14 @@ struct PlantCover {
   float strength = 1.0f;                     // against the others where all do equally well
   std::array<float, 3> tint{1.0f, 1.0f, 1.0f}; // times the colour of all that grows in it
   float open = 0.0f;                         // the share of the soil that it leaves bare, on average
+  float crowns = 0.0f;                       // it lives under trees and nowhere else: so far from wholly under crowns (0 to 1) it still does well. 0: trees don't matter to it
+};
+
+// Where trees stand whose needles, leaves and shade make room for one of a place's covers: how much of the ground
+// is under their crowns, 0 to 255, laid out as the map.
+struct UnderTrees {
+  std::string cover;
+  std::vector<uint8_t> share;
 };
 
 // What a place's climate makes of its land.
@@ -52,13 +60,15 @@ public:
     Vec3 tint{1.0f, 1.0f, 1.0f};
     // How much grows here of what belongs to them like that.
     float times(const std::array<float, kMost> &shares) const;
+    float shareOf(const std::array<float, kMost> &shares) const; // the same, open soil counted in
   };
 
   PlantCoverMap() = default; // none: it matters to nobody
   // `water`: how much gathers, 0 to 1, row by row from the north-west, `spacing` metres apart. Throws
   // if there are too many covers or two of one name.
+  // A cover that lives under trees grows nowhere unless `under` says where they are.
   PlantCoverMap(std::vector<PlantCover> covers, const Habitat &habitat, const Heightfield &land, std::span<const float> water, uint32_t width, uint32_t height, float spacing,
-                const CookStore *cooked = nullptr);
+                const CookStore *cooked = nullptr, std::span<const UnderTrees> under = {});
 
   explicit operator bool() const { return !covers_.empty(); }
   const std::vector<PlantCover> &covers() const { return covers_; }

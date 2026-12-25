@@ -52,6 +52,7 @@ struct GroundStand {
   std::string models;       // a glTF, beside this file
   std::vector<int> only;    // which of its meshes; none: all
   int levels = 1;           // so many of them in a row are one shape, ever simpler
+  std::vector<float> blades; // how wide the blades of each level are, m at size 1: a level stands in once a pixel is about as wide. None: a level does as soon as it can't be told from the finest
   float every = 1.0f;       // the squares' width, m
   float often = 1.0f;       // the share of them that has one, where everything suits it
   std::array<float, 2> size{1.0f, 1.0f}; // times the model's own; most are small
@@ -70,6 +71,7 @@ struct GroundStand {
   bool ofRock = false;      // it is of the land's rock: what is finer than its own picture shows comes from the rock's scan
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
   CoverShares covers; // as a layer's
+  CoverShares buried; // the share of it that lies hidden under what these covers shed: stones under needles
 };
 
 struct GroundRecipe {
@@ -120,6 +122,8 @@ public:
   GroundPoint at(float x, float z, const HeightLevels &heights, const LandFrame &frame, float cell, RockFace::Memory &memory) const;
   std::array<float, 2> rockSteepness() const { return recipe_.rockSteepness; }
   const PlantCoverMap &plants() const { return plants_; }
+  // Now that the trees are known: what lives under them grows there. Before anybody asks what lies where.
+  void growUnder(const Heightfield &land, std::span<const UnderTrees> under, const CookStore *cooked);
   Vec3 weathered(Vec3 colour, float x, float z, float debris, float bare, float ofBeds) const;
   Vec3 fallen(float x, float z) const; // the colour of the rubble there: of the rock it broke from, further up
 

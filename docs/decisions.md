@@ -1270,3 +1270,14 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Asked: supersampling?** Rays at full resolution (DLAA) take 19.9 ms instead of 10.8 and look the same on the ground. What is grainy there is what lies there, not how it is sampled: where a ray hits the grass its blades are 2.0 to 2.4 mm wide
   (median), a rendered pixel is 3.3 mm wide at 2 m and 8.4 mm at 5 m. The grass goes, for one with broad blades.
 - **Trap:** a mistake that made the boughs into barrels also made every measured mark better. Marks don't replace looking.
+
+## The ground knows the trees, and meadows are closed (2026-12-25)
+
+- **The owner:** the ground "is not as detailed as i would want", "i want to swapp our current "grass" assets because they are quite noisy". Six new scans and plants, chosen together (Quixel).
+- **What lives under trees is one more plant community** (`PlantCover::crowns`): the forest tells the land how much of each place lies under crowns, once, when it has grown (`Land::growUnder()`), and a place says
+  which community lives under which tree. Layers and plants answer to it as to any other, so grass gives way there by itself, near and far, with nothing new on the graphics card.
+- **Under spruces** now: brown needles and twigs (two scans), few stones (`buried`: litter hides them), low berry shrubs, and fallen twigs, boughs and logs made of the spruce's own wood (`tools/trees/fallen.py`).
+- **Plants for every distance** (`tools/plants/make-plant.py`): each level has fewer and broader blades, laid along the real ones, that cover as much (within 1 to 4 %) and shine as much. The engine takes a level
+  once a pixel is as wide as its blades (`blades`). The old grasses were drawn blade by blade out to a hundred metres.
+- **Meadows are closed now**, three times as much leaf as before, at the same cost: 10.2 ms in the meadow.
+- **Colours** as they were matched to the satellite's picture of 8 September: compared from the air in three views before and after, then the tints taken down by the difference.

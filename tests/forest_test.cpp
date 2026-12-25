@@ -166,6 +166,26 @@ TEST_CASE("forest: a tree looks as its height, its wood, its cold and its death 
   CHECK(std::ranges::all_of(cold.cell({0, 0}), [](const TreeRecord &tree) { return tree.species != 0 || tree.shape >= 3; }));
 }
 
+TEST_CASE("forest: under the crowns, and there alone, lives what its place says") {
+  Wood wood;
+  std::string place = R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}],
+    "covers": [{"name": "meadow"}, {"name": "needles", "strength": 4, "crowns": 0.3}],
+    "trees": {"survey": "here.trees", "species": [{"layer": 100, "tree": "tree.fir", "surveyed": "needles", "under": "needles"}, {"layer": 101, "tree": "tree.birch", "surveyed": "leaves"}]}})";
+  wood.write("content/places/floor.json", place);
+  const auto land = Land::open(wood.root / "content/places/floor.json", wood.root / "assets");
+  const std::vector<StandingTree> trees{{.x = 10, .z = 20, .height = 1500, .width = 600, .kind = 0}, {.x = -30, .z = -40, .height = 1500, .width = 600, .kind = 1}, {.x = 60, .z = 20, .height = 90, .width = 60, .kind = 0}};
+  const std::vector<UnderTrees> under = underTrees(*land, trees);
+  REQUIRE(under.size() == 1);
+  CHECK(under[0].cover == "needles");
+  CHECK(land->cover().plants().at(10, 20).of[1] == 0.0f); // nobody has said so yet
+  land->growUnder(under);
+  const PlantCoverMap &plants = land->cover().plants();
+  CHECK(plants.at(10, 20).of[1] > 0.8f);
+  CHECK(plants.at(10, 28).of[1] < 0.05f);
+  CHECK(plants.at(-30, -40).of[1] < 0.05f); // a birch: as beside it
+  CHECK(plants.at(60, 20).of[1] < 0.3f);    // too young for a floor of its own
+}
+
 TEST_CASE("forest: two trees with one name, or one nobody knows, are errors") {
   Wood wood;
   wood.survey.trees.push_back(wood.survey.trees.front());

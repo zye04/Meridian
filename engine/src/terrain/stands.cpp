@@ -30,6 +30,7 @@ Stands::Stands(std::shared_ptr<const Land> land, std::vector<float> wide) : land
     const auto of = kind.by.empty() ? kinds.end() : std::ranges::find(kinds, kind.by, &GroundStand::name);
     by_.push_back(of == kinds.end() ? kNone : static_cast<size_t>(of - kinds.begin()));
     covers_.push_back(cover_.plants().sharesOf(kind.covers, kind.name));
+    buried_.push_back(cover_.plants().sharesOf(kind.buried, kind.name));
   }
   const Heightfield &heights = land_->heights();
   halfX_ = 0.5f * heights.spacing * static_cast<float>(heights.width) - 2.0f;
@@ -56,6 +57,9 @@ float Stands::share(size_t kind, float x, float z, float land) const {
                suits(k.water, c.water + (0.08f * tongues + 0.05f * patches)) * suits(k.stream, c.stream + (0.10f * patches + 0.06f * rim)) * suits(k.altitude, land + 60.0f * tongues);
   if (much > 0.0f && !k.covers.empty()) {
     much *= cover_.plants().at(x, z).times(covers_[kind]);
+  }
+  if (much > 0.0f && !k.buried.empty()) {
+    much *= 1.0f - cover_.plants().at(x, z).shareOf(buried_[kind]);
   }
   if (much > 0.0f && k.clump[1] > 0.0f) {
     much *= std::lerp(1.0f, smooth(-0.05f, 0.35f, layersTo(x, z, 1.0f / k.clump[0], 7100u + static_cast<uint32_t>(k.layer), 3, 0.0f)), k.clump[1]);

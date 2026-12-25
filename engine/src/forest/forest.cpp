@@ -98,10 +98,46 @@ std::shared_ptr<const Forest> Forest::open(std::shared_ptr<const Land> land, con
   }
   const auto start = std::chrono::steady_clock::now();
   std::vector<StandingTree> standing = trees.survey.empty() ? grownTrees(*land, species) : surveyedTrees(readTreeSurvey(land->assets() / trees.survey), trees);
+  land->growUnder(underTrees(*land, standing));
   auto forest = std::make_shared<const Forest>(std::move(land), std::move(species), std::move(standing));
   log(LogLevel::Info, "forest", "%zu trees %s, in %zu cells, %.2f s", forest->trees_.size(), trees.survey.empty() ? "grew" : "surveyed", forest->spans_.size(),
       std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
   return forest;
+}
+
+std::vector<UnderTrees> underTrees(const Land &land, std::span<const StandingTree> trees) {
+  const GroundCover &ground = land.cover();
+  const uint32_t width = ground.farWidth(), height = ground.farHeight();
+  const float spacing = ground.farSpacing();
+  std::vector<UnderTrees> all;
+  std::vector<int> of; // of each species, its number in `all`
+  for (const PlaceTree &tree : land.place().trees->species) {
+    auto found = std::ranges::find(all, tree.under, &UnderTrees::cover);
+    if (!tree.under.empty() && found == all.end()) {
+      all.push_back({tree.under, std::vector<uint8_t>(size_t{width} * height)});
+      found = all.end() - 1;
+    }
+    of.push_back(tree.under.empty() ? -1 : static_cast<int>(found - all.begin()));
+  }
+  for (const StandingTree &tree : trees) {
+    if (of[tree.kind] < 0) {
+      continue;
+    }
+    std::vector<uint8_t> &share = all[static_cast<size_t>(of[tree.kind])].share;
+    // What falls from a crown lies as wide as it and somewhat further, thickest by the trunk; a small tree hasn't
+    // stood long enough for much.
+    const float reach = 0.6f * 0.01f * static_cast<float>(tree.width) + 0.5f, most = 0.85f * std::clamp(0.01f * static_cast<float>(tree.height) / 8.0f, 0.1f, 1.0f);
+    const float u = tree.x / spacing + 0.5f * static_cast<float>(width) - 0.5f, v = tree.z / spacing + 0.5f * static_cast<float>(height) - 0.5f, wide = reach / spacing + 0.7f;
+    for (int j = std::max(static_cast<int>(std::ceil(v - wide)), 0); j <= std::min(static_cast<int>(v + wide), static_cast<int>(height) - 1); ++j) {
+      for (int i = std::max(static_cast<int>(std::ceil(u - wide)), 0); i <= std::min(static_cast<int>(u + wide), static_cast<int>(width) - 1); ++i) {
+        const float away = std::hypot(static_cast<float>(i) - u, static_cast<float>(j) - v) / wide;
+        const float falls = most * std::max(1.0f - away * away, 0.0f);
+        uint8_t &there = share[static_cast<size_t>(j) * width + static_cast<size_t>(i)];
+        there = static_cast<uint8_t>(std::lround(255.0f - (255.0f - static_cast<float>(there)) * (1.0f - falls))); // under two crowns lies more
+      }
+    }
+  }
+  return all;
 }
 
 std::vector<StandingTree> surveyedTrees(const TreeSurvey &survey, const PlaceTrees &place) {

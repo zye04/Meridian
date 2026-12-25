@@ -1,0 +1,9 @@
+{
+  "name": "grass-clumps-green",
+  "model": "../../../assets/grass_clumps_qmbr2/qmBr2_tier_1_nonUE.gltf",
+  "picture": "~/Projects/dev/meridian-research/materials/qmbr2/Textures/T_qmBr2_4K_B-O.png",
+  "shapes": [[["SM_qmBr2_VarA", 0, 0, 0, 1], ["SM_qmBr2_VarB", 70, 0.08, -0.1, 0.9]], [["SM_qmBr2_VarA", 120, 0, 0.03, 0.95], ["SM_qmBr2_VarC", 10, -0.1, 0.08, 1]], [["SM_qmBr2_VarA", 230, 0.03, 0, 0.8], ["SM_qmBr2_VarA", 60, -0.06, 0.05, 0.72]], [["SM_qmBr2_VarB", 0, 0, 0, 1], ["SM_qmBr2_VarC", 140, 0.05, 0.05, 0.95], ["SM_qmBr2_VarB", 200, -0.08, 0.02, 0.85]]],
+  "blades": [0.0037, 0.008, 0.018, 0.045, 0.11],
+  "through": 0.375,
+  "throughTint": [0.95, 1.0, 0.8]
+}

@@ -14,34 +14,39 @@
     {"name": "late snow sedge", "moisture": [0.7, 0.8], "exposure": [0.9, 0.8], "strength": 1.0, "open": 0.03, "tint": [0.63, 0.77, 0.74]},
     {"name": "high dry grass", "moisture": [-0.6, 0.8], "exposure": [1.0, 0.7], "strength": 1.0, "open": 0.10, "tint": [1.18, 1.17, 1.28]},
     {"name": "cushions and stones", "moisture": [-0.7, 1.0], "exposure": [2.1, 0.7], "strength": 1.05, "open": 0.36, "tint": [1.1, 1.02, 1.1]},
-    {"name": "low shrub", "moisture": [1.25, 0.45], "exposure": [0.1, 0.7], "strength": 0.95, "open": 0.01, "tint": [0.46, 0.65, 0.52]}
+    {"name": "low shrub", "moisture": [1.25, 0.45], "exposure": [0.1, 0.7], "strength": 0.95, "open": 0.01, "tint": [0.46, 0.65, 0.52]},
+    {"name": "spruce floor", "moisture": [0, 9], "exposure": [0, 9], "strength": 4.0, "crowns": 0.3}
   ],
   "layers": [
     {"surface": "rock/canyon-rocky-ground-vbolffeg.surface", "piece": 0.9, "light": 1.0, "damp": 0.8, "ofBeds": 1.0, "colour": [0.174, 0.102, 0.070]},
     {"surface": "rock/dry-soil-ground-umsndibcw.surface", "piece": 0.95, "relief": 0.8, "damp": 0.45, "ofBeds": 0.5, "steepness": [-2, -1, 20, 56], "debris": [-2, -1, 0.15, 0.6], "altitude": [-2, -1, 1500, 2000], "colour": [0.168, 0.105, 0.076], "light": 1.0},
-    {"surface": "rock/mossy-grass-vh3ncgfg.surface", "piece": 1.2, "relief": 1.0, "light": 0.5, "damp": 0.85, "colour": [0.080, 0.068, 0.034], "steepness": [-2, -1, 20, 74], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.2, 0.45], "debris": [-2, -1, 0.18, 0.9], "covers": {"lush herbs": 1, "moist grass": 1, "late snow sedge": 1, "low shrub": 1, "dry grass": 0.6, "high dry grass": 0.5, "cushions and stones": 0.15}},
+    {"surface": "rock/mossy-grass-vh3ncgfg.surface", "piece": 1.2, "relief": 1.0, "light": 0.5, "damp": 0.85, "colour": [0.080, 0.068, 0.034], "steepness": [-2, -1, 20, 74], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.2, 0.45], "debris": [-2, -1, 0.18, 0.9], "covers": {"lush herbs": 0.45, "moist grass": 0.2, "low shrub": 0.6}},
+    {"surface": "rock/dried-grass-pjwhw0.surface", "piece": 0.9, "relief": 1.6, "light": 0.6, "damp": 0.85, "colour": [0.080, 0.068, 0.034], "steepness": [-2, -1, 20, 74], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.2, 0.45], "debris": [-2, -1, 0.18, 0.9], "covers": {"moist grass": 0.75, "late snow sedge": 1, "dry grass": 0.75, "high dry grass": 0.6, "cushions and stones": 0.2, "lush herbs": 0.6, "low shrub": 0.4}},
+    {"surface": "rock/forest-twigs-vmhkbiqg.surface", "piece": 1.4, "relief": 1.0, "light": 0.8, "damp": 0.8, "colour": [0.085, 0.072, 0.046], "steepness": [-2, -1, 28, 60], "stream": [-2, -1, 0.2, 0.45], "debris": [-2, -1, 0.3, 0.9], "covers": {"spruce floor": 1}},
+    {"surface": "rock/forest-needles-ubyjceikw.surface", "piece": 1.1, "relief": 1.0, "light": 0.5, "damp": 0.8, "colour": [0.070, 0.054, 0.038], "steepness": [-2, -1, 28, 60], "stream": [-2, -1, 0.2, 0.45], "debris": [-2, -1, 0.25, 0.8], "covers": {"spruce floor": 0.72}},
     {"surface": "rock/rocky-ground-vjdqcba.surface", "piece": 0.8, "ofBeds": 1.0, "plants": 1.0, "damp": 0.85, "debris": [0.3, 0.55, 8, 9], "steepness": [8, 16, 44, 54], "light": 1.0, "colour": [0.200, 0.117, 0.080]},
     {"surface": "rock/wet-sand-rldapzp0.surface", "piece": 0.3, "relief": 1.0, "light": 0.6, "damp": 0.9, "colour": [0.105, 0.08, 0.058], "steepness": [-2, -1, 28, 38], "stream": [0.18, 0.5, 9, 10]}
   ],
   "stands": [
     {"layer": 0, "kind": "stone.red-beds.block", "every": 6.5, "often": 0.7, "clump": [40, 0.75], "steepness": [-2, -1, 36, 44], "debris": [0.2, 0.6, 9, 10]},
-    {"layer": 1, "kind": "stone.red-beds.rubble", "every": 1.25, "often": 0.8, "clump": [13, 0.75], "by": "stone.red-beds.block", "beside": 2.2, "steepness": [-2, -1, 38, 46], "debris": [0.15, 0.55, 9, 10]},
-    {"layer": 2, "kind": "stone.red-beds.gravel", "every": 0.4, "often": 0.85, "clump": [4, 0.7], "by": "stone.red-beds.block", "beside": 2.5, "steepness": [-2, -1, 40, 48], "debris": [0.1, 0.5, 9, 10]},
+    {"layer": 1, "kind": "stone.red-beds.rubble", "every": 1.25, "often": 0.8, "clump": [13, 0.75], "by": "stone.red-beds.block", "beside": 2.2, "steepness": [-2, -1, 38, 46], "debris": [0.15, 0.55, 9, 10], "buried": {"spruce floor": 0.7}},
+    {"layer": 2, "kind": "stone.red-beds.gravel", "every": 0.4, "often": 0.85, "clump": [4, 0.7], "by": "stone.red-beds.block", "beside": 2.5, "steepness": [-2, -1, 40, 48], "debris": [0.1, 0.5, 9, 10], "buried": {"spruce floor": 0.85}},
     {"layer": 3, "kind": "stone.river.pebble", "every": 0.085, "often": 1.0, "clump": [1.2, 0.3], "steepness": [-2, -1, 24, 34], "stream": [0.12, 0.45, 9, 10]},
     {"layer": 4, "kind": "stone.river.cobble", "every": 0.27, "often": 0.95, "clump": [3.0, 0.45], "steepness": [-2, -1, 24, 34], "stream": [0.1, 0.45, 9, 10]},
     {"layer": 5, "kind": "stone.river.boulder", "every": 1.6, "often": 0.5, "clump": [9, 0.7], "steepness": [-2, -1, 24, 34], "stream": [0.1, 0.4, 9, 10]},
-    {"layer": 6, "kind": "stone.red-beds.grit", "every": 0.15, "often": 0.75, "clump": [2.5, 0.6], "by": "stone.red-beds.block", "beside": 1.0, "steepness": [-2, -1, 40, 48], "water": [-2, -1, 0.35, 0.6], "stream": [-2, -1, 0.3, 0.5]},
-    {"layer": 7, "kind": "plant.tundra-grass.mat", "every": 0.42, "often": 0.95, "clump": [2.2, 0.35], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.15, 0.4], "covers": {"lush herbs": 0.3, "moist grass": 0.8, "late snow sedge": 1, "high dry grass": 0.9, "cushions and stones": 0.4}},
-    {"layer": 8, "kind": "plant.wild-grass.mat", "every": 0.4, "often": 0.9, "clump": [5, 0.6], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 50], "debris": [-2, -1, 0.15, 0.85], "water": [0.3, 0.55, 9, 10], "stream": [-2, -1, 0.25, 0.5], "covers": {"lush herbs": 1, "moist grass": 0.7, "low shrub": 0.5}},
-    {"layer": 9, "kind": "plant.wild-grass.turf", "every": 0.33, "often": 0.9, "clump": [3.1, 0.25], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.15, 0.4], "covers": {"lush herbs": 0.7, "moist grass": 1, "dry grass": 0.5}},
-    {"layer": 10, "kind": "plant.tundra-grass.tall", "every": 0.9, "often": 0.6, "clump": [4, 0.85], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.3, 0.5], "covers": {"moist grass": 0.5, "late snow sedge": 0.6, "dry grass": 0.6}},
-    {"layer": 11, "kind": "plant.wild-grass.tuft", "every": 1.1, "often": 0.55, "clump": [7, 0.8], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.3, 1.0], "water": [-2, -1, 9, 10], "stream": [-2, -1, 0.4, 0.6], "covers": {"dry grass": 1, "high dry grass": 0.7, "moist grass": 0.3}},
+    {"layer": 6, "kind": "stone.red-beds.grit", "every": 0.15, "often": 0.75, "clump": [2.5, 0.6], "by": "stone.red-beds.block", "beside": 1.0, "steepness": [-2, -1, 40, 48], "water": [-2, -1, 0.35, 0.6], "stream": [-2, -1, 0.3, 0.5], "buried": {"spruce floor": 0.95}},
+    {"layer": 14, "kind": "plant.grass-clumps.green", "every": 0.42, "often": 1.0, "clump": [3, 0.2], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.15, 0.4], "covers": {"lush herbs": 1, "moist grass": 0.85, "low shrub": 0.5, "late snow sedge": 0.35, "dry grass": 0.15}},
+    {"layer": 15, "kind": "plant.grass-clumps.dry", "every": 0.42, "often": 1.0, "clump": [4, 0.3], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [-0.2, -0.02, 9, 10], "stream": [-2, -1, 0.15, 0.4], "covers": {"moist grass": 0.45, "dry grass": 0.8, "late snow sedge": 0.9, "high dry grass": 0.75, "cushions and stones": 0.3, "lush herbs": 0.15}},
+    {"layer": 16, "kind": "plant.lingonberry", "every": 0.38, "often": 0.7, "clump": [5, 0.85], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [-2, -1, 9, 10], "stream": [-2, -1, 0.15, 0.4], "covers": {"spruce floor": 0.45, "low shrub": 0.7}},
+    {"layer": 17, "kind": "wood.spruce.twigs", "every": 0.6, "often": 0.75, "clump": [3, 0.6], "steepness": [-2, -1, 40, 55], "debris": [-2, -1, 0.3, 0.9], "stream": [-2, -1, 0.15, 0.4], "covers": {"spruce floor": 1}},
+    {"layer": 18, "kind": "wood.spruce.boughs", "every": 2.4, "often": 0.6, "clump": [8, 0.6], "steepness": [-2, -1, 32, 45], "debris": [-2, -1, 0.3, 0.9], "stream": [-2, -1, 0.15, 0.4], "covers": {"spruce floor": 1}},
+    {"layer": 19, "kind": "wood.spruce.logs", "every": 13, "often": 0.8, "clump": [60, 0.4], "steepness": [-2, -1, 24, 34], "debris": [-2, -1, 0.3, 0.9], "stream": [-2, -1, 0.15, 0.4], "covers": {"spruce floor": 1}},
     {"layer": 12, "kind": "plant.bilberry", "every": 0.8, "often": 0.7, "clump": [16, 0.96], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 18, 66], "debris": [-2, -1, 0.15, 0.85], "water": [0.15, 0.4, 9, 10], "stream": [-2, -1, 0.1, 0.3], "covers": {"low shrub": 1, "lush herbs": 0.3, "late snow sedge": 0.2}},
     {"layer": 13, "kind": "plant.dead-shrub", "every": 3.6, "often": 0.35, "clump": [25, 0.6], "by": "stone.red-beds.block", "beside": 0.8, "steepness": [-2, -1, 32, 40], "debris": [-2, -1, 0.6, 0.9], "stream": [-2, -1, 0.5, 0.7], "covers": {"dry grass": 0.7, "high dry grass": 0.4}}
   ],
   "trees": {
     "species": [
-      {"layer": 100, "tree": "tree.engelmann-spruce"},
+      {"layer": 100, "tree": "tree.engelmann-spruce", "under": "spruce floor"},
       {"layer": 101, "tree": "tree.quaking-aspen"}
     ]
   }

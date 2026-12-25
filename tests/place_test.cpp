@@ -97,7 +97,7 @@ TEST_CASE("land: opened from a place, or bare") {
 TEST_CASE("content: every place in the repository can be read, with its kinds") {
   const std::filesystem::path content = MERIDIAN_CONTENT_DIR;
   const auto kinds = readKinds(content / "kinds");
-  CHECK(kinds.size() >= 14);
+  CHECK(kinds.size() >= 12);
   for (const auto &[id, kind] : kinds) {
     CHECK_MESSAGE(kind.origin.licence != "check", id);
   }

@@ -1,0 +1,10 @@
+{
+  "name": "lingonberry",
+  "model": "../../../assets/lingonberry_wjhjahlqx/wjhjahlqx_tier_1_nonUE.gltf",
+  "picture": "~/Projects/dev/meridian-research/materials/wjhjahlqx/Textures/T_wjhjahlqx_4K_B-O.png",
+  "shapes": [[["SM_wjhjahlqx_VarA", 0, 0, 0, 1]], [["SM_wjhjahlqx_VarD", 0, 0, 0, 1]], [["SM_wjhjahlqx_VarF", 0, 0, 0, 1]], [["SM_wjhjahlqx_VarH", 0, 0, 0, 1]]],
+  "blades": [0.012, 0.025, 0.06, 0.13],
+  "through": 0.3,
+  "throughTint": [0.95, 1.0, 0.8],
+  "long": 1.6
+}

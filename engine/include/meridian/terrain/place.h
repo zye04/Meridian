@@ -36,6 +36,7 @@ struct Kind {
   std::string model;            // a glTF. Each of its meshes is a shape of it
   std::vector<int> only;        // which of them; none: all
   int levels = 1;               // so many of them in a row are one shape, ever simpler
+  std::vector<float> blades;    // GroundStand::blades
   bool solid = false;           // stops who walks into it
   // As in GroundStand.
   std::array<float, 2> size{1.0f, 1.0f};
@@ -56,6 +57,7 @@ struct PlaceStand {
   float beside = 0.0f;
   CauseRange steepness = kAnyCause, debris = kAnyCause, water = kAnyCause, stream = kAnyCause, altitude = kAnyCause;
   CoverShares covers; // the plant covers it belongs to
+  CoverShares buried; // GroundStand::buried
 };
 
 // Which trees a place has (forest/forest.h). Their layers are numbers of the place's like all others.
@@ -63,6 +65,7 @@ struct PlaceTree {
   int layer = -1;
   std::string tree;     // content/trees
   std::string surveyed; // only with a survey: what that calls it, such as "needles"
+  std::string under;    // which of the place's covers lives under it (PlantCover::crowns); none: the same as beside it
 };
 struct PlaceTrees {
   std::string survey;  // surveys/X.trees in the assets: these trees and no others. None: they grow by what their species like (forest/stand_map.h)

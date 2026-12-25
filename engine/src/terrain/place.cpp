@@ -78,6 +78,10 @@ GroundRecipe groundOf(const Place &place, const std::map<std::string, Kind> &kin
     stand.models = what.model;
     stand.only = what.only;
     stand.levels = what.levels;
+    stand.blades = what.blades;
+    if (!what.blades.empty() && (what.blades.size() != static_cast<size_t>(what.levels) || !std::ranges::is_sorted(what.blades) || !(what.blades.front() > 0.0f))) {
+      throw std::runtime_error(what.id + ": \"blades\" has one width for each of its \"levels\", from narrow to broad");
+    }
     stand.solid = what.solid;
     stand.every = where.every;
     stand.often = where.often;
@@ -99,6 +103,7 @@ GroundRecipe groundOf(const Place &place, const std::map<std::string, Kind> &kin
     stand.stream = where.stream;
     stand.altitude = where.altitude;
     stand.covers = where.covers;
+    stand.buried = where.buried;
   }
   checkLayers(recipe.stands, place.name, place.trees);
   return recipe;

@@ -97,6 +97,28 @@ TEST_CASE("plant cover: a spot is shared among all, uneven, and always the same"
   CHECK(std::sqrt(squares / count - mean * mean) > 0.25); // patches, not a mixture of both everywhere
 }
 
+TEST_CASE("plant cover: what lives under trees grows there and nowhere else") {
+  const Heightfield land = level();
+  const std::vector<PlantCover> covers{kTwo[0], kTwo[1], {.name = "needles", .moisture = {0, 9}, .exposure = {0, 9}, .strength = 4.0f, .crowns = 0.3f}};
+  constexpr uint32_t kSide = 256;
+  const std::vector<float> water(size_t{kSide} * kSide, 0.3f);
+  std::vector<UnderTrees> under{{"needles", std::vector<uint8_t>(water.size())}};
+  for (uint32_t j = kSide / 2; j < kSide; ++j) { // the south lies under crowns, more and more
+    for (uint32_t i = 0; i < kSide; ++i) {
+      under[0].share[size_t{j} * kSide + i] = static_cast<uint8_t>(j < kSide / 2 + 40 ? 60 : 255);
+    }
+  }
+  const auto of = [&](std::span<const UnderTrees> trees) { return PlantCoverMap(covers, {}, land, water, kSide, kSide, 2.0f, nullptr, trees); };
+  const PlantCoverMap wood = of(under), bare = of({});
+  CHECK(much(wood, 2, 100, 240) > 0.9f);
+  CHECK(much(wood, 2, 10, 70) < 0.1f); // the edge of a crown isn't a forest floor
+  CHECK(much(wood, 2, -240, -10) == 0.0f);
+  CHECK(much(bare, 2, -240, 240) == 0.0f);
+  CHECK(much(bare, 0, -240, -10) == doctest::Approx(much(wood, 0, -240, -10))); // and nothing else changed
+  under[0].cover = "lush"; // it doesn't live under trees
+  CHECK_THROWS_WITH(of(under), doctest::Contains("lush"));
+}
+
 TEST_CASE("plant cover: none, one, and mistakes") {
   const Heightfield land = ridge();
   const PlantCoverMap none;

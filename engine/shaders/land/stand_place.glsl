@@ -45,7 +45,8 @@ struct Stand { // must match GpuStand
     uint layer;      // its permanent number: what stands where hangs on it, not on its place in the list
     uint covers[2];  // how much it belongs to each plant cover, 8 bits each; all 0: they don't matter to it
     uint parts;      // one more than its place among the TreeShapes (land_trees.comp); 0: it is no tree
-    uint spare[3];
+    uint buried[2];  // as `covers`: the share of it that lies hidden there, under what they shed
+    uint spare;
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 
@@ -184,6 +185,9 @@ float standShare(Stands kinds, uint kind, vec2 p, vec4 causes, Cover cover, floa
                  suits(kinds.v[kind].stream, causes.w) * suits(kinds.v[kind].altitude, altitude);
     if (much > 0.0) {
         much *= coverTimes(cover, kinds.v[kind].covers[0], kinds.v[kind].covers[1]);
+    }
+    if (much > 0.0 && (kinds.v[kind].buried[0] | kinds.v[kind].buried[1]) != 0u) {
+        much *= 1.0 - dot(cover.first, unpackUnorm4x8(kinds.v[kind].buried[0])) - dot(cover.second, unpackUnorm4x8(kinds.v[kind].buried[1]));
     }
     if (!grouped) {
         return much * mix(1.0, 0.45, kinds.v[kind].clumped);

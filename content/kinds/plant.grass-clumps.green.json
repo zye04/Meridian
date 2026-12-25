@@ -1,0 +1,33 @@
+{
+  "id": "plant.grass-clumps.green",
+  "model": "grass_clumps_qmbr2/clumps.gltf",
+  "levels": 5,
+  "blades": [
+    0.0037,
+    0.008,
+    0.018,
+    0.045,
+    0.11
+  ],
+  "size": [
+    0.8,
+    1.45
+  ],
+  "sunk": 0.04,
+  "upright": 0.75,
+  "tilt": 10,
+  "tint": [
+    1.07,
+    1.03,
+    1.1
+  ],
+  "vary": 0.15,
+  "sway": 0.8,
+  "uneven": 0.16,
+  "origin": {
+    "from": "fab",
+    "name": "Grass clumps",
+    "licence": "ship-only",
+    "note": "Megascans qmbr2, put together and made for every distance by tools/plants/make-plant.py"
+  }
+}

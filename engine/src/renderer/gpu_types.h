@@ -664,7 +664,8 @@ struct GpuStand {
   uint32_t layer = 0; // GroundStand::layer
   std::array<uint32_t, 2> covers{}; // PlantCoverMap::packed(); all 0: they don't matter to it
   uint32_t parts = 0; // one more than its place among the GpuTreeShapes; 0: it is no tree
-  uint32_t spare[3] = {};
+  std::array<uint32_t, 2> buried{}; // as `covers`: the share of it that lies hidden there
+  uint32_t spare = 0;
 };
 static_assert(sizeof(GpuStand) == 208);
 struct GpuStandMesh {
