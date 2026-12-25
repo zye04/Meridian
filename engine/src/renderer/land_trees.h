@@ -30,6 +30,8 @@ struct LandTrees {
   LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest, std::vector<std::vector<Look>> looks);
   ~LandTrees();
 
+  // Before its caller's first barrier, which is for what is copied.
+  void begin(VkCommandBuffer cmd, Vec3 eye);
   // Into the traced scene, beside what the rule puts there: the same records, the same counter.
   // Between its caller's barriers. `horizon`: LandHorizon::address(); 0: what the land hides isn't left out.
   void record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye, VkDeviceAddress horizon);
@@ -41,6 +43,7 @@ private:
   struct Cell {
     Forest::Cell cell;
     uint32_t first = 0, count = 0; // in `trees`
+    uint32_t firstPatch = 0; // in `patches`
     Vec3 middle;                   // of the trees in it
     float radius = 0.0f;           // up to their tops, m
     bool there = false;
@@ -53,6 +56,9 @@ private:
   std::vector<std::vector<Look>> looks; // by species and shape
   std::vector<Cell> cells;
   Buffer trees; // GpuTree, room for all cells
+  Buffer patches; // GpuTreePatch: of each cell as many as there may be, those that aren't empty
+  Buffer found;   // which of them matter in this frame, behind a dispatch of as many groups
+  uint32_t patchCount = 0;
   struct Known { // of each tree, for the processor: reading `trees` is slow
     float x = 0, z = 0;
     float larger = 1; // times its model's size
@@ -60,7 +66,7 @@ private:
   };
   std::vector<Known> known;
   VkPipelineLayout layout = VK_NULL_HANDLE;
-  VkPipeline place = VK_NULL_HANDLE, placeParts = VK_NULL_HANDLE;
+  VkPipeline find = VK_NULL_HANDLE, place = VK_NULL_HANDLE, placeParts = VK_NULL_HANDLE;
 
   std::vector<uint32_t> order; // of `cells`: the nearest first
   std::atomic<uint32_t> next = 0;

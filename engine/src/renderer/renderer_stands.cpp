@@ -467,6 +467,9 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
   std::memcpy(view.sides, r.landView.sides.data(), sizeof(view.sides));
   vkCmdUpdateBuffer(cmd, counter.buffer, 0, sizeof(view), &view);
   beginPress(cmd, eye);
+  if (trees && r.landSettings.trees) {
+    trees->begin(cmd, eye);
+  }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
   const uint32_t turn = static_cast<uint32_t>((r.frameNumber - r.cutFrame) & 1); // as scene.frameIndex goes

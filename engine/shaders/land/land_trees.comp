@@ -3,8 +3,9 @@
 #extension GL_EXT_buffer_reference : require
 #extension GL_EXT_buffer_reference_uvec2 : require
 #extension GL_EXT_nonuniform_qualifier : require
-// The trees of one cell of the forest (renderer_trees.cpp), into the traced scene. Where each stands
-// and how it looks was decided on the CPU (forest/forest.h): here only which of its levels is seen.
+// The forest's trees (renderer_trees.cpp), into the traced scene. Where each stands and how it looks was
+// decided on the CPU (forest/forest.h): here only which of its levels is seen. They come in patches of 64 at
+// most; with PATCHES this says which of those can matter at all, and only their trees are asked one by one.
 // With PARTS: one tree right before the eye, all its needles there, as the branches it is set together from.
 layout(set = 0, binding = 1) uniform sampler2D textures[];
 #define MERIDIAN_CUSTOM_PUSH_CONSTANTS
@@ -22,17 +23,31 @@ struct Tree { // must match GpuTree
     uint key;        // all of its chances come from it
 };
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Trees { Tree v[]; };
+struct Patch { // must match GpuTreePatch
+    float x, top, z; // the middle of its trees' feet, and the highest of them
+    float bottom;    // the lowest
+    float radius;    // of the circle around their feet, m
+    float tall;      // the most of any, or its width where that is more, m
+    uint first, count;
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer Patches { Patch v[]; };
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Found { // the patches that matter: a dispatch of them, one a group
+    uint groups, one, one_, spare;
+    uint v[];
+};
 
 layout(push_constant) uniform Push { // must match GpuTreePush
     Stands stands;
     StandMeshes meshes;
     Records records;
     Counter counter;
-    Trees trees; // the cell's
+    Trees trees; // all; PARTS: from the one on
+    Patches patches;
+    Found found;
     float pixel;
     uint most;
     vec3 eye;
-    uint count;
+    uint count;   // of the patches; PARTS: of the tree's parts
     float pixels; // so many of the finished picture's a tree has to be tall, or it isn't there
     float near;   // so near a tree of its model's size is seen as its parts, m; 0: never
     uvec2 horizon; // Horizon; 0: what the land hides isn't left out
@@ -50,15 +65,49 @@ uint partsSeen(uint key, vec3 off, float tall, float scale) {
     return kinds;
 }
 
+#ifdef PATCHES
 void main() {
     if (gl_GlobalInvocationID.x >= push.count) {
         return;
     }
+    Patch p = push.patches.v[gl_GlobalInvocationID.x];
+    if (p.count == 0u) { // not grown yet
+        return;
+    }
+    scene_ = StandScene(push.meshes, push.records, push.counter, push.most, push.pixel);
+    // As for one tree below, for all of them at once.
+    vec3 off = vec3(p.x, p.top, p.z) - push.eye, middle = vec3(off.x, 0.5 * (p.top + p.bottom) - push.eye.y, off.z);
+    float radius = length(vec2(p.radius, 0.5 * (p.top - p.bottom)));
+    if (length(middle) - radius > kPlantsBounce + 20.0 * p.tall) {
+        float around = radius + p.tall * (1.5 + push.counter.shadow);
+        for (int k = 0; k < 4; ++k) {
+            if (dot(middle, push.counter.sides[k].xyz) < -around) {
+                return;
+            }
+        }
+        if (push.horizon != uvec2(0u) && landHidesThing(Horizon(push.horizon), off, p.tall, 2.0 * p.radius + p.tall, push.counter.light.xyz, push.counter.shadow)) {
+            return;
+        }
+    }
+    push.found.v[atomicAdd(push.found.groups, 1u)] = gl_GlobalInvocationID.x;
+}
+#else
+void main() {
+#ifdef PARTS
+    if (gl_GlobalInvocationID.x >= push.count) {
+        return;
+    }
+#else
+    Patch p = push.patches.v[push.found.v[gl_WorkGroupID.x]];
+    if (gl_LocalInvocationID.x >= p.count) {
+        return;
+    }
+#endif
     scene_ = StandScene(push.meshes, push.records, push.counter, push.most, push.pixel);
 #ifdef PARTS
     Tree tree = push.trees.v[0];
 #else
-    Tree tree = push.trees.v[gl_GlobalInvocationID.x];
+    Tree tree = push.trees.v[p.first + gl_LocalInvocationID.x];
 #endif
     Stand kind = push.stands.v[tree.kindTurn & 0xFFFFu];
     vec2 scale = unpackHalf2x16(tree.scale);
@@ -93,3 +142,4 @@ void main() {
     float tall = extent / (far * push.pixel);
     putThing(kind, 0u, tree.key, seen, far, larger, foot, turn, clamp(tall / kSmall - 1.0, 0.0, 1.0), near, push.bounces);
 }
+#endif

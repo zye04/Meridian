@@ -1242,3 +1242,11 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **The ground too green:** rock and rubble have the colours of a satellite picture of 8 September, the meadows had those of my eye: 15 % too green, too dark, too saturated. Now the same day's.
 - **Blades for needles:** the finest level holds a ninth of them. The full tree of the study is in now, as parts, for the few trees within reach (`forest-rule.md`, "Right before the eye"); boughs wear the trunk's scanned bark.
 - **Trap: ghosts.** What decides on the processor and on the graphics card which trees are near must agree to the last one, in number and in size: one that only the shader takes for near is missing for some rays.
+
+## The forest at 90 fps inside too (2026-12-25)
+
+- **Measured first, twice.** The design said the list of things was the cost; it was a third of it. One run with settings switched by `--run-at` gives each part's price from a single start.
+- **What the land hides is left out** (`land_horizon.comp`): 68 to 93 % of the trees in view. Any vendor, no memory. Nothing visible is missing in ten views, night and low sun among them.
+- **Trees are asked by patches of 64 first** (`land_tree_patches.comp`), on the graphics card: half a million questions a frame became some ten thousand.
+- **Bounced light meets the second level** of near trees, 668,000 triangles instead of 2.9 million.
+- **Tried:** bounced light on still lighter levels: as fast, but light leaks through them from within, and under the trees it was up to twice too light.

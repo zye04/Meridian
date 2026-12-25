@@ -146,6 +146,7 @@ add_shader(land_tile.comp land_corners.comp CORNERS)
 add_shader(land_tile.comp land_texels.comp FINISH)
 add_shader(land_tile.comp land_growth.comp STANDS)
 add_shader(land_trees.comp land_tree_parts.comp PARTS)
+add_shader(land_trees.comp land_tree_patches.comp PATCHES)
 add_shader(clouds_march.comp clouds_march_grown.comp CLOUDS_GROWN)
 add_shader(sky_capture.comp sky_capture_grown.comp CLOUDS_GROWN)
 # Light is remembered with grown clouds only (Renderer::Impl::radianceCacheNow).

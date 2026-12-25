@@ -6,12 +6,40 @@
 #include "pipeline_registry.h"
 #include "vulkan_util.h"
 
+#include <meridian/core/log.h>
 #include <meridian/math/half.h>
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <span>
 
 namespace meridian {
+
+namespace {
+
+constexpr uint32_t kInPatch = 64; // trees, as many as a group of land_trees.comp has invocations
+
+uint32_t mostPatches(uint32_t trees) { return 2 * (trees / kInPatch) + 1; }
+
+// Halves trees by the way they are spread most, at a whole number of patches, until each half is one patch.
+template <typename Done> void intoPatches(std::span<const TreeRecord *> trees, Done &&done) {
+  if (trees.size() <= kInPatch) {
+    if (!trees.empty()) {
+      done(trees);
+    }
+    return;
+  }
+  const auto [west, east] = std::ranges::minmax(trees, {}, &TreeRecord::x);
+  const auto [north, south] = std::ranges::minmax(trees, {}, &TreeRecord::z);
+  const float TreeRecord::*const along = east->x - west->x > south->z - north->z ? &TreeRecord::x : &TreeRecord::z;
+  const size_t half = (trees.size() / kInPatch + 1) / 2 * kInPatch;
+  std::ranges::nth_element(trees, trees.begin() + static_cast<std::ptrdiff_t>(half), {}, along);
+  intoPatches(trees.first(half), done);
+  intoPatches(trees.subspan(half), done);
+}
+
+} // namespace
 
 LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest_, std::vector<std::vector<Look>> looks_) : r(renderer), forest(std::move(forest_)), looks(std::move(looks_)) {
   uint32_t all = 0;
@@ -19,12 +47,20 @@ LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> for
     Cell &one = cells.emplace_back();
     one.cell = cell;
     one.first = all;
+    one.firstPatch = patchCount;
     one.count = forest->count(cell);
     all += one.count;
+    patchCount += mostPatches(one.count);
   }
   missing = static_cast<uint32_t>(cells.size());
   trees = r.createBuffer(std::max<VkDeviceSize>(all, 1) * sizeof(GpuTree), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
                          VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT, 16);
+  patches = r.createBuffer(std::max<VkDeviceSize>(patchCount, 1) * sizeof(GpuTreePatch), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
+                           VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT | VMA_ALLOCATION_CREATE_MAPPED_BIT, 16);
+  std::memset(patches.mapped, 0, std::max<size_t>(patchCount, 1) * sizeof(GpuTreePatch)); // all empty
+  check(vmaFlushAllocation(r.allocator, patches.allocation, 0, VK_WHOLE_SIZE), "vmaFlushAllocation");
+  found = r.createBuffer(16 + VkDeviceSize{patchCount} * sizeof(uint32_t),
+                         VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT, 0);
   const VkPushConstantRange push{VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(GpuTreePush)};
   VkPipelineLayoutCreateInfo info{};
   info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
@@ -33,6 +69,7 @@ LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> for
   info.pushConstantRangeCount = 1;
   info.pPushConstantRanges = &push;
   check(vkCreatePipelineLayout(r.device.device, &info, nullptr, &layout), "vkCreatePipelineLayout");
+  find = createComputePipeline(r.device.device, "land_tree_patches.comp", layout);
   place = createComputePipeline(r.device.device, "land_trees.comp", layout);
   placeParts = createComputePipeline(r.device.device, "land_tree_parts.comp", layout);
   known.resize(all);
@@ -44,6 +81,9 @@ LandTrees::~LandTrees() {
   }
   threads.clear();
   r.destroyBuffer(trees);
+  r.destroyBuffer(patches);
+  r.destroyBuffer(found);
+  destroyPipeline(r.device.device, find);
   destroyPipeline(r.device.device, place);
   destroyPipeline(r.device.device, placeParts);
   vkDestroyPipelineLayout(r.device.device, layout, nullptr);
@@ -120,22 +160,44 @@ void LandTrees::takeLoaded(bool all) {
   for (const auto &[k, records] : done) {
     Cell &cell = cells[k];
     auto *const to = static_cast<GpuTree *>(trees.mapped) + cell.first;
-    uint32_t count = 0;
-    Vec3 low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
-    float reach = 0.0f;
+    std::vector<const TreeRecord *> drawn;
     for (const TreeRecord &tree : records) {
       const std::vector<Look> &its = looks[tree.species];
-      if (tree.shape >= its.size() || its[tree.shape].kind < 0) { // no model yet, or none found
-        continue;
+      if (tree.shape < its.size() && its[tree.shape].kind >= 0) { // else it has no model yet, or none was found
+        drawn.push_back(&tree);
       }
-      // The larger of the two, as land_trees.comp has it: where the two differ on what is near, a tree is a ghost.
-      const auto [aside, up] = sizeOf(tree);
-      known[cell.first + count] = {tree.x, tree.z, std::max(aside, up), its[tree.shape].parts};
-      to[count++] = packed(tree);
-      low = {std::min(low.x, tree.x), std::min(low.y, tree.y), std::min(low.z, tree.z)};
-      high = {std::max(high.x, tree.x), std::max(high.y, tree.y), std::max(high.z, tree.z)};
-      reach = std::max(reach, 0.01f * static_cast<float>(std::max(tree.height, tree.width)));
     }
+    uint32_t count = 0, patch = 0;
+    Vec3 low{INFINITY, INFINITY, INFINITY}, high{-INFINITY, -INFINITY, -INFINITY};
+    float reach = 0.0f;
+    intoPatches(std::span(drawn), [&](std::span<const TreeRecord *> some) {
+      GpuTreePatch of;
+      of.first = cell.first + count;
+      of.count = static_cast<uint32_t>(some.size());
+      Vec3 least{INFINITY, INFINITY, INFINITY}, most{-INFINITY, -INFINITY, -INFINITY};
+      for (const TreeRecord *tree : some) {
+        // The larger of the two, as land_trees.comp has it: where the two differ on what is near, a tree is a ghost.
+        const auto [aside, up] = sizeOf(*tree);
+        const Look &look = looks[tree->species][tree->shape];
+        known[cell.first + count] = {tree->x, tree->z, std::max(aside, up), look.parts};
+        to[count++] = packed(*tree);
+        least = {std::min(least.x, tree->x), std::min(least.y, tree->y), std::min(least.z, tree->z)};
+        most = {std::max(most.x, tree->x), std::max(most.y, tree->y), std::max(most.z, tree->z)};
+        of.tall = std::max(of.tall, std::max(aside, up) * std::max(look.tall, look.wide));
+      }
+      const Vec3 middle = (least + most) * 0.5f;
+      of.x = middle.x;
+      of.z = middle.z;
+      of.top = most.y;
+      of.bottom = least.y - 1.0f; // their models begin a little under their feet
+      of.radius = 0.5f * std::hypot(most.x - least.x, most.z - least.z);
+      static_cast<GpuTreePatch *>(patches.mapped)[cell.firstPatch + patch++] = of;
+      low = {std::min(low.x, least.x), std::min(low.y, least.y), std::min(low.z, least.z)};
+      high = {std::max(high.x, most.x), std::max(high.y, most.y), std::max(high.z, most.z)};
+      reach = std::max(reach, of.tall);
+    });
+    MERIDIAN_ASSERT(patch <= mostPatches(cell.count), "more patches of trees than there is room for");
+    check(vmaFlushAllocation(r.allocator, patches.allocation, cell.firstPatch * sizeof(GpuTreePatch), patch * sizeof(GpuTreePatch)), "vmaFlushAllocation");
     cell.count = count;
     cell.middle = (low + high) * 0.5f;
     cell.radius = count > 0 ? 0.5f * length(high - low) + reach : 0.0f;
@@ -146,11 +208,16 @@ void LandTrees::takeLoaded(bool all) {
   }
 }
 
-void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye, VkDeviceAddress horizon) {
+void LandTrees::begin(VkCommandBuffer cmd, Vec3 eye) {
   if (order.empty() && !cells.empty()) {
     startLoading(eye);
   }
   takeLoaded(r.landSettings.wait);
+  constexpr std::array<uint32_t, 4> kNone{0, 1, 1, 0};
+  vkCmdUpdateBuffer(cmd, found.buffer, 0, sizeof(kNone), kNone.data());
+}
+
+void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye, VkDeviceAddress horizon) {
   GpuTreePush push;
   push.stands = r.stands->stands.address;
   push.meshes = r.stands->meshes.address;
@@ -193,24 +260,18 @@ void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t mo
     push.near = std::min(push.near, near[kMostNear].away / kLast);
     near.resize(kMostNear);
   }
-  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, place);
+  push.trees = trees.address;
+  push.patches = patches.address;
+  push.found = found.address;
+  push.count = patchCount;
   vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, layout, 0, 1, &r.materialSet, 0, nullptr);
-  for (const Cell &cell : cells) {
-    if (!cell.there || cell.count == 0) {
-      continue;
-    }
-    // As matters() in stand_record.glsl has it for a single one, for all of them together.
-    const Vec3 off = cell.middle - eye;
-    const float around = cell.radius * (1.5f + r.landView.shadow);
-    const bool seen = std::ranges::all_of(r.landView.sides, [&](const auto &side) { return off.x * side[0] + off.y * side[1] + off.z * side[2] >= -around; });
-    if (!seen && length(off) > 14.0f + 21.0f * cell.radius) {
-      continue;
-    }
-    push.trees = trees.address + cell.first * sizeof(GpuTree);
-    push.count = cell.count;
-    vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
-    vkCmdDispatch(cmd, (cell.count + 63) / 64, 1, 1);
-  }
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, find);
+  vkCmdPushConstants(cmd, layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof(push), &push);
+  vkCmdDispatch(cmd, (patchCount + 63) / 64, 1, 1);
+  memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT | VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
+                VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_READ_BIT);
+  bindPipeline(cmd, VK_PIPELINE_BIND_POINT_COMPUTE, place);
+  vkCmdDispatchIndirect(cmd, found.buffer, 0);
   if (near.empty()) {
     return;
   }

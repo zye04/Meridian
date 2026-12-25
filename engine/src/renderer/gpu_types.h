@@ -692,7 +692,7 @@ struct GpuStandPush {
   uint32_t turn = 0; // whose frame of them
   float time = 0;    // the wind's
 };
-// A tree of the forest and what goes through a cell of them. Must match land_trees.comp.
+// A tree of the forest and what goes through them. Must match land_trees.comp.
 struct GpuTree {
   float at[3] = {};      // where its model has its zero
   uint32_t scale = 0;    // sideways and up, times its model's own (half floats)
@@ -700,8 +700,17 @@ struct GpuTree {
   uint32_t key = 0;      // all of its chances come from it
 };
 static_assert(sizeof(GpuTree) == 24);
+// Trees that stand close together, asked for as one first. Must match land_trees.comp.
+struct GpuTreePatch {
+  float x = 0, top = 0, z = 0; // the middle of their feet, and the highest of them
+  float bottom = 0;            // the lowest
+  float radius = 0;            // of the circle around their feet, m
+  float tall = 0;              // the most of any, or its width where that is more, m
+  uint32_t first = 0, count = 0;
+};
+static_assert(sizeof(GpuTreePatch) == 32);
 struct GpuTreePush {
-  VkDeviceAddress stands = 0, meshes = 0, records = 0, counter = 0, trees = 0;
+  VkDeviceAddress stands = 0, meshes = 0, records = 0, counter = 0, trees = 0, patches = 0, found = 0;
   float pixel = 0;   // its width over its distance
   uint32_t most = 0; // records there is room for
   float eye[3] = {};

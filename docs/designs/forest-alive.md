@@ -19,11 +19,14 @@ places: behind ridges, over the edge of a slope); in that forest 214,000 are in 
 - **Bounced light meets light trees**: from the 12,000-triangle level on, whose cover and light are the full tree's.
 - **Right before the eye, by the bough**: only what is near of a tree is drawn with all needles, not all 18 m of it.
 
-| Marks | |
-|---|---|
-| Picture | the same surface in every pixel with and without the horizon, to the bit, in ten views |
-| In motion | nothing appears behind a ridge as one walks or flies over it |
-| Speed | trees at most 1.3 ms inside dense forest too; 90 fps there; slowest 1 % within 10 % of what it is without trees |
+| Marks | | Where it stands (25 December) |
+|---|---|---|
+| Picture | the same surface in every pixel with and without the horizon, in ten views (noon, low sun, morning, night) | met: nothing missing; 21 to 1,489 of 1.6 million pixels differ by some centimetres within a tree, where needles that touch are met in another order |
+| In motion | nothing appears behind a ridge as one walks or flies over it | walked, not flown yet |
+| Speed | trees at most 1.3 ms inside dense forest too; 90 fps there; slowest 1 % within 10 % of what it is without trees | 1.33 ms (was 2.7); 90 fps (was 80); 77 (was 68; without trees 85) |
+
+What each part brought, standing in dense forest: horizon 385,000 things to 83,000, 0.6 ms; bounced light on lighter trees 0.95 ms; asking patches of 64 trees before trees 0.4 ms. **Bounced light must not meet the
+far levels**: they cover as much from outside, but from within light leaks through them, and the darkest places were 1.5 to 2 times too light.
 
 ## 2. Varied: no two alike
 
@@ -37,6 +40,14 @@ places: behind ridges, over the edge of a slope); in that forest 214,000 are in 
 **The capability**: a species has *shapes*, and each says for which trees it stands: how tall, how closed the wood is around it, how near the treeline, alive or dead. The forest's rule already knows all four
 at every tree. Shapes of one species share their branches, so ten cost little more than one. The grower (`tools/trees/`) takes a tree's life as numbers (years, light from the sides, lean, what broke) and
 knows no scene.
+
+**How a tree is kept** (today's one spruce takes 840 MiB; ten such are impossible):
+| Seen from | Drawn as |
+|---|---|
+| right before it (5.5 m) | the species' real branches, with every needle: some 20 meshes that all its shapes share, set some thousand times |
+| up to some 25 m | *pieces*: each bough as one, its branches as small pictures of themselves, needles, relief and all, on a dozen cards each |
+| further | all pieces in one mesh; then clumps (`far-levels.py`) |
+A piece knows where it leaves the trunk and how loose it is: what the wind turns. One file holds a species: `X.tree`, beside a glTF with the meshes (`geometry/tree_model.h`).
 
 | Marks | |
 |---|---|
