@@ -20,7 +20,8 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`research_notes/fine_detail_calm_and_crisp.md`). Less since what moves is softened (decisions, "Calm while moving"):
   still 3.5 % of the pixels walking in the meadow, 5.4 % in the forest. Most of what is left is light from needle to needle and trees against the sky.
 - Meadows are one green sward: seed heads, herbs with broad leaves and flowers are missing.
-- **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed: 88 fps, slowest 1 % 74.
+- **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed. On foot there 78 to 86 fps (25 December, 90 degrees, a card shared with other work), slowest 1 % 62 to 71; 90 are wanted. The shrubs and small tufts cost 0.36 ms of it.
+- **The second after a stop** has not been filmed since what moves is softened (decisions, "Calm while moving").
 - The trial spruces are as bright as they should be (measured again 24 December: a stand covering 80 % and more sends back 0.40 to 0.48 of a meadow's light, by satellite 0.34
   to 0.53, and the exact tracer agrees with the played one within 3 %). The 0.12 noted before was a mistake: it had picked the shadows between the trees.
 - At `--fov 50` all grass was gone in one view (2636.5 1041.2 -1866.5, pitch 0.10).
