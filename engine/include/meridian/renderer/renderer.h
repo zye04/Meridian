@@ -260,7 +260,7 @@ struct Effects {
   int cloudCells = 2;               // weather cells 4096 m / 2^N (N 0..3): more, smaller clouds
   // How much of the clouds' sun shadow surfaces and the sky irradiance take, 0..1; the clouds' own
   // self-shadow keeps all of it.
-  float cloudShadowStrength = 0.6f;
+  float cloudShadowStrength = 1.0f;
   // Scales the distance surfaces read the aerial perspective at, 0..4: below 1 less haze
   // between the camera and the ground, the sky unchanged; 0 = none.
   float aerialDistanceScale = 1.0f;

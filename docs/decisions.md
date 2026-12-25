@@ -1378,3 +1378,8 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Tried and dropped:** two to three times the turf's own relief (the same soft shapes, only taller); Poly Haven's Forest Leaves 04 (broad leaves, blue and orange under our tint); soil and turf as two layers (a place's layers lie
   beside each other, and the turf took nearly all of it), hence one ground made of both.
 - Seen when looking down; across the meadow it is slight.
+
+## Cloud shadows at full strength (2026-12-25)
+
+- **The owner,** on pictures of both: "I want the more realistic option". `Effects::cloudShadowStrength` 0.6 -> 1: 0.6 let 40 % of the sun through every cloud, matched to another engine's pictures for the first renderer.
+- Seen since: clouds lay real shadow on the mountains, and under a closed cover trees throw no sun shadows any more. **Fault it brings out:** under overcast the exposure rises and the sky goes nearly white (`open.md`).

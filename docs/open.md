@@ -19,6 +19,8 @@ the commit that mends it.
   carry trees (left out for now, the owner's word).
 - **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`meridian-research/research_notes/fine_detail_calm_and_crisp.md`). Less since what moves is softened (decisions, "Calm while moving"):
   still 3.5 % of the pixels walking in the meadow, 5.4 % in the forest. Most of what is left is light from needle to needle and trees against the sky.
+- Under an overcast sky the exposure rises and the sky goes nearly white, its structure lost (since cloud shadows are at full strength).
+- Forest floor in the sun: its smallest shadows are 1.17 times as light as the exact tracer's; cause unknown. In the meadow 1.02 to 1.05.
 - Meadows have two grasses and seed heads now; herbs with broad leaves and flowers are missing. The soil between the tufts is dark since 25 December; the meadow from above has not been held against the satellite since.
 - In evening shade grass beyond some 25 m is 14 to 19 % too light (decisions, "Another grass").
 - **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed. On foot there 78 to 86 fps (25 December, 90 degrees, a card shared with other work), slowest 1 % 62 to 71; 90 are wanted. The shrubs and small tufts cost 0.36 ms of it.
