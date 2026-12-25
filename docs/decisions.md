@@ -1211,7 +1211,7 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 
 - **The owner:** "the forest should grow by itself", an engine capability and not a tweak for this valley; avalanches left out for now.
 - **Now** (`designs/forest-rule.md`): the land's causes, each with a name; species that compete for every 4 m, open ground among them; trees out of that map, the larger first. All that is particular to a
-  species is its text file, with heights counted from the place's treeline, so it is at home on any mountain. 725,000 trees on 64 km2 in half a second, 3 s the first time.
+  species is its text file, with heights counted from the place's treeline, so it is at home on any mountain. 826,000 trees on 64 km2 in half a second, 3 s the first time.
 - **The numbers are learned, not chosen:** `tools/tree-survey/teach.py` from surveyed squares, `compare.py` holds what grew against what stands there. Four forests of one rule are judged, or luck
   passes for a fault. The third square stays unopened until the marks are met.
 - **What made it look like a forest** was not the numbers of trees, which were right early: that stands close or stay open, that a lone seedling in grass dies, that young ones huddle.

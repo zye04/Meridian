@@ -39,7 +39,7 @@ Studied on the survey's tiles 3130 and 3230 (2 km2), each time taught on one and
 No engine code names a tree, a mountain or snow.
 
 ## The far forest
-The rule grows 725,000 trees on the 64 km2, half of them spruces; before there were 40,724. The plan was to draw far ones in groups, for fear of the traced scene's list. Measured, the list is cheap
+The rule grows 826,000 trees on the 64 km2, 499,000 of them spruces (aspens have no model yet and are not drawn); before there were 40,724. The plan was to draw far ones in groups, for fear of the traced scene's list. Measured, the list is cheap
 (127,000 things: 0.3 ms). What costs is each far tree's own weight: 17,787 triangles for one that is three pixels tall, which bounced light has to cross (2.9 to 4.8 ms where one looks out over the
 valley). So lighter versions for far away come first, and groups only if those don't do.
 
@@ -66,7 +66,7 @@ Taught on both squares, four forests of the same rule each (other chances), 24 D
 | 3128, never opened | all of the above | waits until the bold ones are met | |
 | Other mountains | a second land, only the place's numbers changed: treeless over its treeline, beside its aerial photo | Many Glacier, Montana (latitude 48.8, treeline 2,100 m): 1,062,453 trees, dense below and none over the treeline; by eye, not yet beside its photo | |
 | Same for all | a cell the same to the byte, in any order, from any thread | met (test) | |
-| Time | maps under 5 s once, all trees after that | 3 s, then 0.5 s for 725,000 trees | |
+| Time | maps under 5 s once, all trees after that | 3 s, then 0.5 s for 826,000 trees | |
 | Speed | all trees at most 1.3 ms on the forest route at 110 degrees; slowest 1 % no worse than before | 0.75 ms (92 fps; 99 without trees); **slowest 1 % at 71 fps, 80 without trees** | |
 | In motion | nothing found that pops, walking, turning, flying and in the second after a stop | walking and turning: no tree pops. Flying and stopping not looked at yet | |
 | The owner's eye | real beside ours: spot A, the distance, the air | waits | |
