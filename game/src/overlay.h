@@ -21,7 +21,7 @@ struct Look {
   float sunAzimuthDegrees = 0.0f;
   float sunElevationDegrees = 0.0f;
   Haze haze = Haze::Clear;
-  float fovDegrees = 70.0f; // horizontal
+  float fovDegrees = 90.0f; // horizontal
   meridian::Bloom bloom;
   meridian::Effects effects;
 };

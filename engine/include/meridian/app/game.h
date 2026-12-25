@@ -63,7 +63,7 @@ public:
   // Once per frame before the draw, with app.clock already stepped.
   virtual void update(App &app) = 0;
   virtual const Lighting &lighting() const = 0;
-  virtual float horizontalFovDegrees() const { return 70.0f; }
+  virtual float horizontalFovDegrees() const { return 90.0f; }
   // The effects under the settings registry's, for those not in it yet.
   virtual Effects effects() const { return {}; }
   // The land a walking camera follows, or none.

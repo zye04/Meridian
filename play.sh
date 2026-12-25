@@ -14,7 +14,6 @@ done
 
 exec flock /tmp/meridian-gpu.lock "./build-release/game/$program" \
   --dlss-mode quality \
-  --fov 110 \
   --hour 15.5 \
   --day-length 48 \
   "$@"

@@ -2,7 +2,7 @@
 """Is the land the same shape at every level of detail? One pose, the land made so many times coarser
 (land.coarser), and how far each picture's surface lies from the next one's, in pixels of the finished picture.
 
-  python3 -I tools/land-levels.py DIR VIEW... [--fov 110] [--width 2560] [--most 1.0]
+  python3 -I tools/land-levels.py DIR VIEW... [--fov 90] [--width 2560] [--most 1.0]
 
 DIR holds what --capture-views with --capture-surfaces wrote: VIEW-1.png, VIEW-1-depth.pfm, VIEW-2..., the number
 being land.coarser. Each is held against the next larger one. From 1 to 2 every tile changes once: what a doubling of the
@@ -103,7 +103,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("folder", type=Path)
     parser.add_argument("views", nargs="+")
-    parser.add_argument("--fov", type=float, default=110)
+    parser.add_argument("--fov", type=float, default=90)
     parser.add_argument("--width", type=int, default=2560)
     parser.add_argument("--most", type=float, default=1.0)
     args = parser.parse_args()

@@ -20,7 +20,7 @@ show, the failures too.
 ## When something is done
 
 1. It is right in the picture: standing still, in flight, turning and **in the second after a stop**; at noon and at a low
-   sun; from eye height and from the air; at 110 degrees, 2560x1440, DLSS Quality.
+   sun; from eye height and from the air; at 90 degrees (what the owner plays since 25 December 2026; 110 before), 2560x1440, DLSS Quality.
 2. It holds up next to a photograph of such a place.
 3. All unit tests pass, and `tools/scene-check.sh` shows that nothing else moved, or what did and why.
 4. Its cost is measured moving, before and after.

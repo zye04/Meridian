@@ -33,7 +33,7 @@
 | `--weather clear\|fair\|scattered\|broken\|overcast\|storm`, `--weather-front SECONDS` | the weather; blending to overcast |
 | `--wind SPEED[,FROM[,GUSTS]]`, `--wind-source X,Y,Z,RADIUS,OUTWARD[,SWIRL]` | wind |
 | `--skies FILE.json`, `--cloud-volume PATH` | which clouds there are (default `content/skies.json`); one series everywhere |
-| `--haze clear\|clean\|fair\|summer\|summer-hazy`, `--fov DEGREES`, `--bloom INTENSITY SCATTER`, `--grade FILE` | the look |
+| `--haze clear\|clean\|fair\|summer\|summer-hazy`, `--fov DEGREES` (across; 90 unless said), `--bloom INTENSITY SCATTER`, `--grade FILE` | the look |
 | `--effects name=value,...` | single effects: `bloom`, `exposure-shade`, `aerial-distance`, `taa-stable`, `cloud-*` |
 | `--dlss-mode dlaa\|quality\|balanced\|performance`, `--rr-preset D\|E\|F`, `--rr on\|off`, `--aa dlss\|taa`, `--render-scale S` | denoiser and upscaler |
 | `--set KEY=VALUE`, `--settings FILE.json`, `--list-settings [text\|json\|markdown]` | any setting; the list is always up to date |
