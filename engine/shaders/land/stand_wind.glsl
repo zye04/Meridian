@@ -74,8 +74,10 @@ vec2 standLean(Gusts gusts, uint turn, float time, vec2 foot, float height, floa
     float phase = dot(foot, vec2(3.7, 5.1)), beat = 1.7 / sqrt(max(height, 0.1) * 2.5);
     float shiver = sin(6.2831853 * fract(round(beat * kWindTimePeriod) / kWindTimePeriod * time + phase)) +
                    0.6 * sin(6.2831853 * fract(round(2.3 * beat * kWindTimePeriod) / kWindTimePeriod * time + 1.7 * phase));
+    // In a light air a tuft leans and rises slowly, as the gusts go: only what rushes through it makes it tremble.
+    shiver *= smoothstep(1.0, 6.0, speed);
     vec2 along = v / max(speed, 1e-3);
-    return along * bend * (1.0 + 0.16 * shiver) + vec2(-along.y, along.x) * bend * 0.10 * sin(6.2831853 * fract(round(0.7 * beat * kWindTimePeriod) / kWindTimePeriod * time + 2.9 * phase));
+    return along * bend * (1.0 + 0.16 * shiver) + vec2(-along.y, along.x) * bend * 0.10 * smoothstep(0.0, 4.0, speed) * sin(6.2831853 * fract(round(0.7 * beat * kWindTimePeriod) / kWindTimePeriod * time + 2.9 * phase));
 }
 
 #endif

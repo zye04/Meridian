@@ -1281,3 +1281,12 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   once a pixel is as wide as its blades (`blades`). The old grasses were drawn blade by blade out to a hundred metres.
 - **Meadows are closed now**, three times as much leaf as before, at the same cost: 10.2 ms in the meadow.
 - **Colours** as they were matched to the satellite's picture of 8 September: compared from the air in three views before and after, then the tints taken down by the difference.
+
+## Grass that trembled, taken for noise (2026-12-25)
+
+- **The owner** finds the ground noisy. After the swap the new grass measured worse near the feet than the old: 1.70 of 255 a frame step against 0.97, standing still.
+- **It wasn't noise.** Six settings against noise (light of the whole tuft sooner, broader blades sooner, one bounce) changed nothing. A map of where it flickers showed whole blades, several pixels wide; with the
+  plants held still 0.67 was left (the old grass: 0.53). Each tuft shivered 2 to 5 times a second by a fixed share of its lean, in the faintest air, and on a sunny slope there is always some.
+- **Now** a tuft trembles only in what rushes through it (from 1 m/s, fully at 6, down where it stands); below that it leans and rises as the gusts go: 0.70 in calm air, and 0.78 instead of 1.75 in a wind of 4 m/s.
+- **Rule:** before anything is done against noise, the same picture with everything held still (`wind.plants=off`), and a map of where it changes.
+- **The denoiser's preset E** halves what is left at middle distance (0.79 to 0.34) for 6 % of its detail; nearer 1.66 to 1.32, measured before the change above. Still the owner's choice (`engine-structure.md`).
