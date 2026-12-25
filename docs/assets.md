@@ -11,7 +11,6 @@ old trees and their downloads too; new ones are chosen one by one and must earn 
 | `bilberry_*`, `dead_shrubs_*`, `lingonberry_*` | low shrubs. `*_nonUE.gltf` is the whole scan, the others are made from it (`tools/plants/make-plant.py`) |
 | `polyhaven_grass/` | the low grass, green and dry: `scan.gltf` is Poly Haven's Grass Medium 02 (CC0), the others are made from it |
 | `mountain_brome/` | the tall grass over it, grown by us in Poly Haven's blades and seed heads (`tools/plants/grow-grass.py`) |
-| `grass_clumps_*` | the grass before, from Quixel: named by nothing any more, kept until the owner has walked through the new one |
 | `trees/engelmann-spruce/` | our own spruce: 21 shapes and its fallen wood (`tools/trees/`) |
 | `surveys/` | real trees of the valley, counted from laser heights: a yardstick, no place uses them |
 | `clouds/` | links to the grown clouds in `~/.cache/meridian-clouds` (`tools/clouds/README.md`) |
