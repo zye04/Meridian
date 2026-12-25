@@ -1,6 +1,6 @@
 # The forest: fast, varied, alive (2026-12-25)
 
-Status: **being built.** The owner, of three things named as not good yet (speed in dense forest, every spruce the same tree, no wind): "Adress the point that you said arent good yet, it needs to be
+Status: **all three parts are in, in a first version (25 December)**; what was not checked says so under each part. The owner, of three things named as not good yet (speed in dense forest, every spruce the same tree, no wind): "Adress the point that you said arent good yet, it needs to be
 properly implemented and researched." Continues `forest-rule.md`. What is judgement and not measured says so.
 
 ## 1. Fast: nothing is carried that nobody can see
@@ -89,14 +89,14 @@ denoiser is told exactly.
 - Cost: nothing that can be measured (10.56 ms with it and without, three times each in one run). `land.trees-wind` sets its strength.
 - **Open:** trees further than 80 m stand still, for the table of gusts ends there (96 m). In 4 m/s that is less than a pixel, in 9 m/s a top would swing by some 3.
 
-| Marks | |
-|---|---|
-| Sway | own frequency within 20 % of the measured relation, 3 to 25 m tall |
-| Joints | no bough leaves its trunk by more than a millimetre |
-| Motion | what the denoiser is told against what moved: within a tenth of a pixel |
-| Calm | with no wind the scene is the same as without the feature, to the bit |
-| Look | beside a film of real spruces in such wind |
-| Speed | at most 0.3 ms |
+| Marks | | Where it stands (25 December) |
+|---|---|---|
+| Sway | own frequency within 20 % of the measured relation, 3 to 25 m tall | by construction; the relation's numbers are from memory (above) |
+| Joints | no bough leaves its trunk by more than a millimetre | by construction, tested for the length a bough stands on; not measured in the traced scene |
+| Motion | what the denoiser is told against what moved: within a tenth of a pixel | within some hundredths of the movement (above); not shown to a tenth of a pixel everywhere |
+| Calm | with no wind the scene is the same as without the feature, to the bit | **not checked** |
+| Look | beside a film of real spruces in such wind | **not done**; no film of ours was looked at either, only single pictures |
+| Speed | at most 0.3 ms | met |
 
 ## Order
 Speed, then shapes, then wind: each committed when its marks are measured, with what isn't met written here.

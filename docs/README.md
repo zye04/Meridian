@@ -10,8 +10,8 @@ Start here. A page is true or it goes: whoever changes something corrects its pa
 | [cli.md](cli.md) | Playing, keys, start flags, settings, pictures and measurements |
 | [open.md](open.md) | What is known to be missing or wrong |
 | [decisions.md](decisions.md) | Why things are as they are, newest last. Search it before trying something again |
-| [assets.md](assets.md) | How trees get from Unreal or USD files into `assets/` |
-| [designs/](designs/) | The plans behind what is being built: engine structure, sky, terrain and ground, settings |
+| [assets.md](assets.md) | What lies in `assets/`, and how plants and trees are made or brought in |
+| [designs/](designs/) | The plans behind what is being built, with their marks and where each stands: engine structure, sky, terrain and ground, plant cover, forest, eye, settings |
 | [../content/README.md](../content/README.md) | Places, kinds and rocks as text: what the world is made of |
 | [../tools/clouds/README.md](../tools/clouds/README.md) | How the clouds are grown |
 

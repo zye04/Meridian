@@ -1,7 +1,7 @@
 # What is known to be missing or wrong
 
-Not ranked yet: the ranking comes from the picture test (the same views and flights at several hours, next to photographs),
-which is the next piece of work. Remove a line in the commit that mends it.
+Not ranked. A test of the same views and flights at several hours next to photographs, which would rank it, has not been done. Remove a line in
+the commit that mends it.
 
 ## In the picture
 
@@ -17,10 +17,12 @@ which is the next piece of work. Remove a line in the commit that mends it.
 - Beyond the 8 km of the map there is no land. In clear mountain air its end shows as a hard blue line, like a sea: ranges behind ranges are missing.
 - The forest grows by its own rule (`designs/forest-rule.md`), but aspens have their places and no model yet. Trees further than 80 m stand still in the wind (`designs/forest-alive.md`). Closed woods are a third to a half too rare. Avalanche tracks
   carry trees (left out for now, the owner's word).
-- **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`research_notes/fine_detail_calm_and_crisp.md`). Less since what moves is softened (decisions, "Calm while moving"):
+- **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`meridian-research/research_notes/fine_detail_calm_and_crisp.md`). Less since what moves is softened (decisions, "Calm while moving"):
   still 3.5 % of the pixels walking in the meadow, 5.4 % in the forest. Most of what is left is light from needle to needle and trees against the sky.
 - Meadows are one green sward: seed heads, herbs with broad leaves and flowers are missing.
 - **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed. On foot there 78 to 86 fps (25 December, 90 degrees, a card shared with other work), slowest 1 % 62 to 71; 90 are wanted. The shrubs and small tufts cost 0.36 ms of it.
+- **Wind in the trees was judged by single pictures and numbers only**: no film of it was looked at, nor held beside one of real trees (`designs/forest-alive.md`, marks).
+- **The strict build and `tools/scene-check.sh` have not been run** since 24 December; much of the ground, the plants and the trees has changed since on purpose.
 - **The second after a stop** has not been filmed since what moves is softened (decisions, "Calm while moving").
 - The trial spruces are as bright as they should be (measured again 24 December: a stand covering 80 % and more sends back 0.40 to 0.48 of a meadow's light, by satellite 0.34
   to 0.53, and the exact tracer agrees with the played one within 3 %). The 0.12 noted before was a mistake: it had picked the shadows between the trees.

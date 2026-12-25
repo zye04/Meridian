@@ -6,9 +6,11 @@ old trees and their downloads too; new ones are chosen one by one and must earn 
 | Folder | What |
 |---|---|
 | `terrain/` | the valley's heights |
-| `rock/` | scanned surfaces: cliff, scree, soil, sand, moss |
+| `rock/` | scanned surfaces: cliff, scree, soil, sand, turf, needles, twigs |
 | `stones/` | stones of the cliff's rock, and river stones |
-| `bilberry_*`, `dead_shrubs_*`, `tundra_grass_*`, `wild_grass_*` | plants. `*_nonUE.gltf` is the whole scan, the others are cut from it |
+| `bilberry_*`, `dead_shrubs_*`, `grass_clumps_*`, `lingonberry_*` | plants. `*_nonUE.gltf` is the whole scan, the others are made from it (`tools/plants/make-plant.py`) |
+| `trees/engelmann-spruce/` | our own spruce: 21 shapes and its fallen wood (`tools/trees/`) |
+| `surveys/` | real trees of the valley, counted from laser heights: a yardstick, no place uses them |
 | `clouds/` | links to the grown clouds in `~/.cache/meridian-clouds` (`tools/clouds/README.md`) |
 | `cooked/` | what the game made from all this to start faster; may be deleted, it is made again |
 | `scale-test/` | a figure of 1.80 m, to judge sizes: `--lone-tree scale-test/person.gltf X Z` |
@@ -16,9 +18,14 @@ old trees and their downloads too; new ones are chosen one by one and must earn 
 Where each came from, and its licence, stands in its file in `content/kinds/` and `content/places/`. An asset that no file there
 names doesn't belong here.
 
-# How trees get in
+# How plants and trees are made
 
-There are none at the moment. This is what we know about the two ways a tree model becomes one the engine reads (glTF with KTX2
+- **Spruces** are grown by us: `tools/trees/make-species.py tools/trees/species/engelmann-spruce.json OUTDIR` (some ten minutes), fallen wood with `fallen.py`; needles and bark are scans. Every tool says at its top how it is used.
+- **Low plants**: `tools/plants/make-plant.py tools/plants/species/NAME.json OUT.gltf` puts scans together and makes them for every distance. The scans' pictures are read from `~/Projects/dev/meridian-research/materials/`.
+
+# How bought trees would get in
+
+None are in use. This is what we know about the two ways a tree model becomes one the engine reads (glTF with KTX2
 textures): from Unreal's Megascans packs (`tools/unreal/`), and from USD files (`tools/usd2gltf/`). The packs' licences may allow
 them in Unreal only: check first.
 
