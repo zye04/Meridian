@@ -11,7 +11,7 @@ first). A clump has no needles that shade each other, so it would be too light: 
 and lets through so much less.
 
 Prints the marks of docs/designs/forest.md: what a level covers and how light it is against that mesh, seen from
-eight sides, from 45 degrees above and straight from above, with the sun behind the eye, beside it and in front. Needs a C compiler.
+ten sides, some from above, with the sun behind the eye, beside it and in front, and by the light of the sky. Needs a C compiler.
 """
 import argparse, copy, ctypes, json, math, os, subprocess, tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -74,38 +74,52 @@ class Eye:
 
 
 THROUGH = 0.35  # what a needle or leaf lets through against what it sends back
+SKY = 0.5       # how much the light of the whole sky counts beside the sun's: by day a fifth of it, in shade all of it
+FINE = 0.007    # m a pixel. Needles shade one another over a centimetre or two: seen coarser, the full tree is too light
 
 
-def judge(lib, tri, centre, reach, cell=0.03):
-    """For each side: the area covered (m2), and with the sun behind the eye, beside and in front what a white tree sends back and lets through (m2)."""
+def suns():
+    """Where light comes from: the sun at eight places round about and at two heights, and the sky in as many pieces."""
+    at = lambda turn, up: np.array([math.sin(turn) * math.cos(up), math.sin(up), math.cos(turn) * math.cos(up)])
+    return [at(k * math.pi / 4 + 0.2, 0.75 if k % 2 else 0.4) for k in range(8)], [at(k * 2.4, math.asin((k + 0.5) / 12)) for k in range(12)]
+
+
+def judge(lib, tri, centre, reach, cell=FINE):
+    """Seen from ten sides, the light on what is seen, of the sun behind the eye, beside, in front, and of the sky: rows of
+    (area covered, sent back x 4, let through x 4) in m2 of a white tree."""
     tri = tri - centre
     normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
     normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-20)
     n = int(2 * reach / cell)
+    sun, sky = suns()
+    with ThreadPoolExecutor(5) as some:  # the C part lets others run
+        lights = list(some.map(lambda d: (Eye(lib, d, reach, cell),) + Eye(lib, d, reach, cell).look(tri), sun + sky))
+    sides = [(math.sin(a), 0, math.cos(a)) for a in np.arange(6) * math.pi / 3] + [(math.sin(a), 0.8, math.cos(a)) for a in (0.4, 2.5, 4.6)] + [(0, 1, 0.001)]
 
     def one(side):
         depth, which = Eye(lib, side, reach, cell).look(tri)
-        seen = which >= 0
-        at = np.argwhere(seen)
+        at = np.argwhere(which >= 0)
+        area = len(at) * cell**2
+        at = at[np.random.default_rng(1).choice(len(at), min(len(at), 150000), replace=False)]
+        own = which[at[:, 0], at[:, 1]]
         eye = frame(np.asarray(side, float))
-        place = np.c_[(at[:, 1] + 0.5 - n / 2), (at[:, 0] + 0.5 - n / 2), depth[seen]] * cell @ eye
-        facing = normal[which[seen]]
-        facing = facing * np.sign(facing @ eye[2])[:, None]
-        light = []
-        for turn in (0.5, 1.6, 2.7):
-            a = math.atan2(side[0], side[2]) + turn
-            sun = np.array([math.sin(a) * 0.75, 0.66, math.cos(a) * 0.75])
-            sun /= np.linalg.norm(sun)
-            from_sun = Eye(lib, sun, reach, cell)
-            first, _ = from_sun.look(tri)
-            q = from_sun.pixels(place + facing * 0.02)
+        place = np.c_[(at[:, 1] + 0.5 - n / 2), (at[:, 0] + 0.5 - n / 2), depth[at[:, 0], at[:, 1]]] * cell @ eye
+        facing = normal[own] * np.sign(normal[own] @ eye[2])[:, None]
+        out = np.zeros((2, 4))
+        for k, (d, (from_there, first, nearest)) in enumerate(zip(sun + sky, lights)):
+            q = from_there.pixels(place)
             i, j = q[:, 0].astype(int).clip(0, n - 1), q[:, 1].astype(int).clip(0, n - 1)
-            falls = (first[j, i] < q[:, 2] + 0.06 / cell) * (facing @ sun)
-            light += [np.maximum(falls, 0).sum() * cell**2, np.maximum(-falls, 0).sum() * cell**2]
-        return [seen.sum() * cell**2] + light
+            falls = ((nearest[j, i] == own) | (first[j, i] < q[:, 2] + 1.5)) * (facing @ d)
+            if k < len(sun):
+                level = d[[0, 2]] / np.linalg.norm(d[[0, 2]]) @ (np.asarray(side)[[0, 2]] / max(np.linalg.norm(np.asarray(side)[[0, 2]]), 1e-9))
+                where = 0 if level > 0.5 else 2 if level < -0.5 else 1
+            else:
+                where = 3
+            out[:, where] += np.maximum(falls, 0).mean(), np.maximum(-falls, 0).mean()
+        out /= np.array([sum(1 for d in sun if (0 if (l := d[[0, 2]] / np.linalg.norm(d[[0, 2]]) @ (np.asarray(side)[[0, 2]] / max(np.linalg.norm(np.asarray(side)[[0, 2]]), 1e-9))) > 0.5 else 2 if l < -0.5 else 1) == w) or 1 for w in range(3)] + [len(sky)])
+        return np.r_[area, area * out[0], area * out[1]]
 
-    sides = [(math.sin(a), 0, math.cos(a)) for a in np.arange(8) * math.pi / 4] + [(math.sin(a), 1, math.cos(a)) for a in (0.4, 2.5, 4.6)] + [(0, 1, 0.001)]
-    with ThreadPoolExecutor(6) as some:  # the C part lets others run
+    with ThreadPoolExecutor(5) as some:
         return np.array(list(some.map(one, sides)))
 
 
@@ -164,7 +178,7 @@ def read(G, blob, mesh):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser()
-    a.add_argument("tree"), a.add_argument("out"), a.add_argument("triangles", type=int, nargs="+"), a.add_argument("--from", type=int, dest="source"), a.add_argument("--truth", type=int, default=0), a.add_argument("--keep", type=int)
+    a.add_argument("tree"), a.add_argument("out"), a.add_argument("triangles", type=int, nargs="+"), a.add_argument("--from", type=int, dest="source"), a.add_argument("--truth", type=int, default=0), a.add_argument("--keep", type=int), a.add_argument("--only-new", action="store_true", help="don't judge the levels it has")
     a = a.parse_args()
     G = json.load(open(a.tree))
     blob = open(os.path.join(os.path.dirname(a.tree), G["buffers"][0]["uri"]), "rb").read()
@@ -178,19 +192,20 @@ if __name__ == "__main__":
     few = ((0, 0, 1), (1, 0, 0), (0.7, 0, 0.7), (0.7, 0, -0.7), (0.5, 1, 0.5), (0, 1, 0.001))
     covered = lambda t: sum(np.count_nonzero(Eye(lib, side, reach, 0.04).look(t - centre)[1] >= 0) for side in few)
     goal = covered(finest)
-    back, on = lambda t: t[:, 1::2].sum(0), lambda t: t[:, 2::2].sum(0)  # by the sun's place
+    weight = np.array([1, 1, 1, SKY])
+    back, on = lambda t: t[:, 1:5].sum(0), lambda t: t[:, 5:9].sum(0)
 
     def marks(name, t, own=None):
         """`own`: whether it gets a material of its own; returns what that has to send back and let through."""
         got = judge(lib, t, centre, reach)
-        less = (back(truth).sum() / back(got).sum(), on(truth).sum() / on(got).sum()) if own else (1.0, 1.0)
+        less = ((weight * back(truth)).sum() / (weight * back(got)).sum(), (weight * on(truth)).sum() / (weight * on(got)).sum()) if own else (1.0, 1.0)
         cover, each = got[:, 0].sum() / truth[:, 0].sum(), got[:, 0] / truth[:, 0]
         light = (less[0] * back(got) + less[1] * THROUGH * on(got)) / (back(truth) + THROUGH * on(truth)) / cover
-        print(f"{name}: {len(t)} triangles, covers {cover:.3f} (by side {each.min():.2f} to {each.max():.2f}), light {light.mean():.3f} (sun behind the eye, beside, in front: {light[0]:.2f} {light[1]:.2f} {light[2]:.2f})" + (f"; sends back {less[0]:.2f}, lets through {less[1]:.2f}" if own else ""), flush=True)
+        print(f"{name}: {len(t)} triangles, covers {cover:.3f} (by side {each.min():.2f} to {each.max():.2f}), light with the sun behind the eye, beside, in front: {light[0]:.2f} {light[1]:.2f} {light[2]:.2f}, of the sky {light[3]:.2f}" + (f"; sends back {less[0]:.2f}, lets through {less[1]:.2f}" if own else ""), flush=True)
         return less
 
     for k in range(len(G["meshes"])):
-        if k != a.truth:
+        if k != a.truth and not a.only_new:
             marks(f"mesh {k}, as it was", read(G, blob, k)[0])
     tri, uv = read(G, blob, source)
     made = []
