@@ -1,0 +1,51 @@
+{
+ "name": "mountain-brome",
+ "note": "A leafy tall grass of mountain meadows, like Bromus marginatus, late in summer: stalks 0.5 to 1.1 m with leaves up their length. Shape and counts by eye; blades and heads are scans (Poly Haven, grass_medium_01 and _02, CC0).",
+ "seeds": [3, 8, 21, 34, 55, 89, 144],
+ "dry": [0.12, 0.7],
+ "foot": [0.05, 0.14],
+ "bunches": [2, 6],
+ "skins": "~/.cache/meridian-grass/skins",
+ "blades": [0.007, 0.014, 0.028, 0.06],
+ "keep": [1, 0.45, 0.2, 0.09],
+ "strands": {
+  "leaf": {
+   "count": [90, 190],
+   "long": [0.11, 0.33],
+   "wide": [0.0052, 0.0105],
+   "lean": [3, 34],
+   "droop": [15, 105],
+   "twist": 60,
+   "wild": 1.3,
+   "kink": 0.2,
+   "colours": ["green", "dry"]
+  },
+  "old": {
+   "count": [50, 110],
+   "long": [0.1, 0.28],
+   "wide": [0.0042, 0.0085],
+   "lean": [35, 80],
+   "droop": [10, 75],
+   "twist": 90,
+   "wild": 2.2,
+   "kink": 0.4,
+   "spills": 0.5,
+   "colours": ["dead"]
+  }
+ },
+ "stalks": {
+  "count": [6, 18],
+  "long": [0.3, 0.7],
+  "wide": 0.0036,
+  "fallen": 0.1,
+  "bare": 0.2,
+  "lean": [2, 24],
+  "droop": [5, 38],
+  "nod": 0.45,
+  "head": [0.09, 0.16],
+  "leaves": [1, 4],
+  "colours": ["green", "dry"]
+ },
+ "through": 0.32,
+ "roughness": 0.6
+}

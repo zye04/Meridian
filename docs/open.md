@@ -19,7 +19,8 @@ the commit that mends it.
   carry trees (left out for now, the owner's word).
 - **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`meridian-research/research_notes/fine_detail_calm_and_crisp.md`). Less since what moves is softened (decisions, "Calm while moving"):
   still 3.5 % of the pixels walking in the meadow, 5.4 % in the forest. Most of what is left is light from needle to needle and trees against the sky.
-- Meadows are one green sward: seed heads, herbs with broad leaves and flowers are missing.
+- Meadows have two grasses and seed heads now; herbs with broad leaves and flowers are missing, and between the tufts the ground still shows as flat green.
+- In evening shade grass beyond some 25 m is 14 to 19 % too light (decisions, "Another grass").
 - **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed. On foot there 78 to 86 fps (25 December, 90 degrees, a card shared with other work), slowest 1 % 62 to 71; 90 are wanted. The shrubs and small tufts cost 0.36 ms of it.
 - **Wind in the trees was judged by single pictures and numbers only**: no film of it was looked at, nor held beside one of real trees (`designs/forest-alive.md`, marks).
 - **The strict build and `tools/scene-check.sh` have not been run** since 24 December; much of the ground, the plants and the trees has changed since on purpose.

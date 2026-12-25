@@ -1,32 +1,32 @@
 {
   "id": "plant.grass-tufts.dry",
-  "model": "grass_clumps_rbdoo/tufts.gltf",
+  "model": "polyhaven_grass/tufts-dry.gltf",
   "levels": 4,
   "blades": [
-    0.0035,
-    0.008,
-    0.018,
-    0.04
+    0.0036,
+    0.01,
+    0.022,
+    0.05
   ],
   "size": [
-    0.95,
-    1.8
+    0.8,
+    1.3
   ],
-  "sunk": 0.13,
-  "upright": 0.75,
-  "tilt": 16,
+  "sunk": 0.04,
+  "upright": 0.5,
+  "tilt": 14,
   "tint": [
-    1.6,
-    1.58,
-    1.56
+    0.703,
+    0.725,
+    0.663
   ],
-  "vary": 0.15,
+  "vary": 0.12,
   "sway": 0.8,
   "uneven": 0.16,
   "origin": {
-    "from": "fab",
-    "name": "Grass clumps",
-    "licence": "ship-only",
-    "note": "Megascans rbdoo, put together and made for every distance by tools/plants/make-plant.py: small tufts out of the large ones"
+    "from": "polyhaven",
+    "name": "Grass Medium 02",
+    "licence": "cc0",
+    "note": "put together and made for every distance by tools/plants/make-plant.py"
   }
 }

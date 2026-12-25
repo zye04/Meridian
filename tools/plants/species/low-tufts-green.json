@@ -1,0 +1,37 @@
+{
+ "name": "low-tufts-green",
+ "model": "../../../assets/polyhaven_grass/scan.gltf",
+ "picture": "~/.cache/meridian-grass/grass_medium_02/textures/color.png",
+ "shapes": [
+  [
+   ["grass_medium_02_c", 1, 0.031, 0.038, 1.664]
+  ],
+  [
+   ["grass_medium_02_b", 48, -0.018, -0.003, 1.5],
+   ["grass_medium_02_a", 135, -0.0, -0.04, 1.697]
+  ],
+  [
+   ["grass_medium_02_d", 291, -0.0, 0.027, 1.55]
+  ],
+  [
+   ["grass_medium_02_c", 118, -0.01, -0.021, 1.411],
+   ["grass_medium_02_b", 53, -0.001, -0.0, 1.262]
+  ],
+  [
+   ["grass_medium_02_e", 100, -0.003, -0.027, 1.63]
+  ],
+  [
+   ["grass_medium_02_b", 26, 0.038, 0.02, 1.249],
+   ["grass_medium_02_c", 223, -0.017, -0.033, 1.402]
+  ]
+ ],
+ "tall": 0.6,
+ "blades": [0.0036, 0.01, 0.022, 0.05],
+ "through": 0.36,
+ "throughTint": [0.95, 1, 0.8],
+ "least": 4,
+ "without": [
+  [0.449, 0.05, 0.64, 0.81],
+  0.85
+ ]
+}

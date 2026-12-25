@@ -1343,3 +1343,18 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
   13:00. Free: 86 fps on foot in the meadow with it and without, two runs each. What neighbours hide of the sky is still missing.
 - **Turned down:** the light of the whole tuft instead of a blade's (`land.leaf-pixels`) was suspected twice: off, nothing changes in the shade.
 - **Trap:** the tools judge a level by diffuse light alone, whichever way a leaf looks. That can't find a wrong normal, nor too much shine.
+
+## Another grass (2026-12-25)
+
+- **The owner:** remove the Quixel grass entirely and use Poly Haven's. Of the first try, a fescue grown and painted by us: "a bit to perfect and thin", "round bloobs" at mid distance, "i dont think its photorealistic enough to match the other
+  assets". Between the versions of the new one: "Go with the one you believe is more realistic".
+- **Now** the low grass, green and dry, is Poly Haven's Grass Medium 02 (CC0), set together into patches a metre wide (`tools/plants/make-plant.py`). Over it stands a taller one with leaves up its stalks and seed heads: grown by us
+  (`tools/plants/grow-grass.py`), and dressed in the scans' own blades and heads (`blade-skins.py`), as the spruces wear scanned needles and bark.
+- **Colours** as the meadow had them, matched by what the game prints of each kind when it starts.
+- **Thick and low:** the scans' blades are as broad as Quixel's (half of the leaf under 2.3 mm; Quixel 2.6 and 2.9). They are used 1.5 times as large, and half as tall (`tall`), so that the blades are broad and the meadow isn't high.
+- **Turned down:** painted blades, however well shaped; Grass Medium 01, which stood as dark rosettes.
+- **Trap: a scan's black background.** The picture halved for the distance mixed it into the blades: near grass was too dark, with a light band behind it in the evening. What lies around a blade has to have the blade's colour. After that the
+  light is within 2 % of the exact one up to 25 m; beyond, 14 to 19 % too much.
+- **Trap: a plant is set by its lowest point.** Stalks that hung below their foot lifted whole tufts off the ground.
+- **Speed,** on foot, one run each: meadow 86 fps, slope 90, with things painted on the land from 0.6 times as far on (`land.seen`); 82 and 86 with 1. The grass before: 85 and 91 with 1. **Fewer, larger patches alone saved nothing:** what is
+  larger is there from further off, so there were as many. The wanted 90 is still not held in the meadow.

@@ -11,7 +11,7 @@ PLANT.json: `model`: the plant as `meridian-cook` left it; `picture`: its colour
 some of its nodes together (name, turned by degrees, x and z in m, how large); `blades`: how broad they are in each level, the first as it is, m; `long`: how many
 times as long as broad a blade or leaf is; `through`: the share of light
 that goes through a leaf; `tint`: times the picture's colour; `outline`: 0 to 1, how uneven a shape's rim gets, as blades there are left out;
-`least`: no level has fewer blades (14); `without`: a part of the picture (from u and v, to u and v) and the share of what
+`tall`: times as tall, its blades staying as broad (1); `least`: no level has fewer blades (14); `without`: a part of the picture (from u and v, to u and v) and the share of what
 has it that is left out, such as berries; `only`: for each shape, x, z and how wide, m: only the blades with their foot there, for a small tuft out of a large one.
 """
 import json, math, os, sys
@@ -150,6 +150,7 @@ def main():
             P0, N0, U0 = (accessor(G, blob, prim["attributes"][a]) for a in ("POSITION", "NORMAL", "TEXCOORD_0"))
             I0 = accessor(G, blob, prim["indices"]).reshape(-1, 3).astype(int)
             P0 = P0 - [0.5 * (P0[:, 0].min() + P0[:, 0].max()), 0, 0.5 * (P0[:, 2].min() + P0[:, 2].max())]
+            P0, N0 = P0 * [1, S.get("tall", 1), 1], unit(N0 / [1, S.get("tall", 1), 1])
             c, d = math.cos(math.radians(turn)), math.sin(math.radians(turn))
             about = np.array([[c, 0, d], [0, 1, 0], [-d, 0, c]])
             whole_shape.append((P0 @ about.T * large + [x, 0, z], N0 @ about.T, U0, I0 + first))

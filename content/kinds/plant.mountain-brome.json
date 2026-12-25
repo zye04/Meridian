@@ -1,0 +1,32 @@
+{
+  "id": "plant.mountain-brome",
+  "model": "mountain_brome/mountain-brome.gltf",
+  "levels": 4,
+  "blades": [
+    0.007,
+    0.014,
+    0.028,
+    0.06
+  ],
+  "size": [
+    0.7,
+    1.15
+  ],
+  "sunk": 0.02,
+  "upright": 0.5,
+  "tilt": 14,
+  "vary": 0.1,
+  "sway": 1.0,
+  "uneven": 0.14,
+  "origin": {
+    "from": "own",
+    "name": "A tall leafy grass, like mountain brome",
+    "licence": "own",
+    "note": "grown by tools/plants/grow-grass.py; its blades and heads are Poly Haven's scans Grass Medium 01 and 02 (CC0)"
+  },
+  "tint": [
+    0.72,
+    0.86,
+    0.62
+  ]
+}

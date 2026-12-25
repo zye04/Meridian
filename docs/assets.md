@@ -8,7 +8,10 @@ old trees and their downloads too; new ones are chosen one by one and must earn 
 | `terrain/` | the valley's heights |
 | `rock/` | scanned surfaces: cliff, scree, soil, sand, turf, needles, twigs |
 | `stones/` | stones of the cliff's rock, and river stones |
-| `bilberry_*`, `dead_shrubs_*`, `grass_clumps_*`, `lingonberry_*` | plants. `*_nonUE.gltf` is the whole scan, the others are made from it (`tools/plants/make-plant.py`) |
+| `bilberry_*`, `dead_shrubs_*`, `lingonberry_*` | low shrubs. `*_nonUE.gltf` is the whole scan, the others are made from it (`tools/plants/make-plant.py`) |
+| `polyhaven_grass/` | the low grass, green and dry: `scan.gltf` is Poly Haven's Grass Medium 02 (CC0), the others are made from it |
+| `mountain_brome/` | the tall grass over it, grown by us in Poly Haven's blades and seed heads (`tools/plants/grow-grass.py`) |
+| `grass_clumps_*` | the grass before, from Quixel: named by nothing any more, kept until the owner has walked through the new one |
 | `trees/engelmann-spruce/` | our own spruce: 21 shapes and its fallen wood (`tools/trees/`) |
 | `surveys/` | real trees of the valley, counted from laser heights: a yardstick, no place uses them |
 | `clouds/` | links to the grown clouds in `~/.cache/meridian-clouds` (`tools/clouds/README.md`) |
@@ -21,7 +24,8 @@ names doesn't belong here.
 # How plants and trees are made
 
 - **Spruces** are grown by us: `tools/trees/make-species.py tools/trees/species/engelmann-spruce.json OUTDIR` (some ten minutes), fallen wood with `fallen.py`; needles and bark are scans. Every tool says at its top how it is used.
-- **Low plants**: `tools/plants/make-plant.py tools/plants/species/NAME.json OUT.gltf` puts scans together and makes them for every distance. The scans' pictures are read from `~/Projects/dev/meridian-research/materials/`.
+- **Low plants**: `tools/plants/make-plant.py tools/plants/species/NAME.json OUT.gltf` puts scans together and makes them for every distance. The scans' pictures are read from `~/Projects/dev/meridian-research/materials/`, those of the grass from `~/.cache/meridian-grass/`.
+- **Tall grass**: `tools/plants/blade-skins.py tools/plants/species/grass-skins.json ~/.cache/meridian-grass/skins.png` lays scanned blades and seed heads on one sheet, `tools/plants/grow-grass.py tools/plants/species/NAME.json OUTDIR` grows a plant that wears them.
 
 # How bought trees would get in
 

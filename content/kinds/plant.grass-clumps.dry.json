@@ -1,33 +1,33 @@
 {
   "id": "plant.grass-clumps.dry",
-  "model": "grass_clumps_rbdoo/meadow.gltf",
+  "model": "polyhaven_grass/meadow-dry.gltf",
   "levels": 5,
   "blades": [
-    0.0035,
-    0.008,
-    0.018,
-    0.045,
-    0.11
+    0.0036,
+    0.01,
+    0.022,
+    0.05,
+    0.12
   ],
   "size": [
-    0.8,
-    1.45
+    0.85,
+    1.25
   ],
-  "sunk": 0.11,
-  "upright": 0.75,
-  "tilt": 10,
+  "sunk": 0.04,
+  "upright": 0.25,
+  "tilt": 6,
   "tint": [
-    1.6,
-    1.58,
-    1.56
+    0.765,
+    0.818,
+    0.688
   ],
-  "vary": 0.15,
+  "vary": 0.12,
   "sway": 0.8,
   "uneven": 0.16,
   "origin": {
-    "from": "fab",
-    "name": "Grass clumps",
-    "licence": "ship-only",
-    "note": "Megascans rbdoo, put together and made for every distance by tools/plants/make-plant.py"
+    "from": "polyhaven",
+    "name": "Grass Medium 02",
+    "licence": "cc0",
+    "note": "put together and made for every distance by tools/plants/make-plant.py"
   }
 }

@@ -1,0 +1,54 @@
+[
+ {
+  "alpha": "~/.cache/meridian-grass/grass_medium_02/alpha.png",
+  "colour": [
+   "~/.cache/meridian-grass/grass_medium_02/textures/grass_medium_02_diff_4k.jpg",
+   "~/.cache/meridian-grass/grass_medium_02/dry.img"
+  ],
+  "groups": [
+   "green",
+   "dry"
+  ],
+  "blades": [
+   [600, 660, 1240, 3990],
+   [2740, 690, 3400, 3665],
+   [1468, 940, 1675, 2985],
+   [3510, 600, 3860, 4090],
+   [1150, 3765, 3185, 3970, 1]
+  ]
+ },
+ {
+  "alpha": "~/.cache/meridian-grass/grass_medium_02/alpha.png",
+  "colour": [
+   "~/.cache/meridian-grass/grass_medium_02/textures/grass_medium_02_diff_4k.jpg"
+  ],
+  "groups": [
+   "dead"
+  ],
+  "blades": [
+   [1840, 220, 2515, 3130],
+   [3250, 1060, 3490, 2545],
+   [2250, 1825, 2595, 3300]
+  ]
+ },
+ {
+  "alpha": "~/.cache/meridian-grass/grass_medium_01/alpha.png",
+  "colour": [
+   "~/.cache/meridian-grass/grass_medium_01/textures/grass_medium_01_diff_4k.jpg"
+  ],
+  "groups": [
+   "green"
+  ],
+  "heads": [
+   [1944, 1248, 2379, 2464],
+   [2783, 1144, 2880, 2290],
+   [3856, 910, 4078, 2282],
+   [3359, 23, 3751, 687],
+   [3774, 46, 4051, 866]
+  ],
+  "without": [
+   [2345, 1502, 2389, 1612],
+   [3941, 1831, 4105, 1912]
+  ]
+ }
+]

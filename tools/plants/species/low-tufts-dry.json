@@ -1,0 +1,33 @@
+{
+ "name": "low-tufts-dry",
+ "model": "../../../assets/polyhaven_grass/scan.gltf",
+ "picture": "~/.cache/meridian-grass/grass_medium_02/textures/color.png",
+ "shapes": [
+  [
+   ["grass_medium_02_c", 91, -0.026, -0.01, 1.467]
+  ],
+  [
+   ["grass_medium_02_b", 31, 0.032, -0.031, 1.638],
+   ["grass_medium_02_a", 236, -0.026, 0.041, 1.348]
+  ],
+  [
+   ["grass_medium_02_d", 226, 0.005, 0.045, 1.168]
+  ],
+  [
+   ["grass_medium_02_c", 336, -0.003, 0.049, 1.364],
+   ["grass_medium_02_a", 193, 0.018, -0.032, 1.669]
+  ],
+  [
+   ["grass_medium_02_e", 319, -0.022, 0.007, 1.367]
+  ],
+  [
+   ["grass_medium_02_b", 227, -0.046, 0.005, 1.494],
+   ["grass_medium_02_c", 163, 0.03, -0.023, 1.444]
+  ]
+ ],
+ "tall": 0.58,
+ "blades": [0.0036, 0.01, 0.022, 0.05],
+ "through": 0.36,
+ "throughTint": [0.95, 1, 0.8],
+ "least": 4
+}
