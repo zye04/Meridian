@@ -19,6 +19,7 @@ which is the next piece of work. Remove a line in the commit that mends it.
   carry trees (left out for now, the owner's word).
 - **Fine things flicker** while one moves: not noise but what is thinner than two pixels (`research_notes/fine_detail_calm_and_crisp.md`). Two settings wait for the owner: the denoiser's preset E, and
   `path-tracing.motion-sharpness` 0 instead of 0.5. The trembling of the new grass near one's feet is gone (decisions, "Grass that trembled").
+- **Moss under trees is a flat carpet**, and at the edge of a patch grass tufts stand in rows with pale feet (view -3678.0 1427.4 -1821.4, yaw 1.94, 18:18).
 - Meadows are one green sward: seed heads, herbs with broad leaves and flowers are missing.
 - **Trees cost 1.6 ms in the densest wood**, 1.3 are allowed: 88 fps, slowest 1 % 74.
 - The trial spruces are as bright as they should be (measured again 24 December: a stand covering 80 % and more sends back 0.40 to 0.48 of a meadow's light, by satellite 0.34
