@@ -1358,3 +1358,12 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Trap: a plant is set by its lowest point.** Stalks that hung below their foot lifted whole tufts off the ground.
 - **Speed,** on foot, one run each: meadow 86 fps, slope 90, with things painted on the land from 0.6 times as far on (`land.seen`); 82 and 86 with 1. The grass before: 85 and 91 with 1. **Fewer, larger patches alone saved nothing:** what is
   larger is there from further off, so there were as many. The wanted 90 is still not held in the meadow.
+
+## Shadow at the foot of the grass (2026-12-25)
+
+- **The owner:** "the environment is lacking contact shadows ... more of the ground/grass shadows would be darker".
+- **Measured** against the exact tracer, grass 1.5 to 2.5 m away: light and dark within it spread 0.56 stops, in the exact picture 0.62. Lost was the light and dark of single blades: thinner than a pixel, they had the light of their whole
+  tuft (`land.leaf-pixels` 1, set for a grass with thinner blades). The eye's lifting of shade (`eye.dark-kept`) changes next to nothing there, and the deepest shadows were as dark as the exact ones.
+- **Now** 0.5: 0.63 stops, at 3 to 4 m 0.50 (exact 0.45). Standing still the grass near the feet changes by 1.13 of 255 a frame instead of 1.00. With 0.25 or 0 nothing more is gained near, and at 6 to 9 m it gets too harsh (0.36, exact 0.22).
+- **The rest was the ground's own colour:** turf as light as the grass on it, a green carpet. In the shade of a meadow lies soil and old litter: a third darker and browner now (the place's two turf layers, 0.050 0.041 0.024). By eye, not
+  measured; the meadow from above was not held against the satellite's again.

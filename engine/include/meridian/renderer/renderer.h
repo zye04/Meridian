@@ -512,7 +512,7 @@ struct LandSettings {
   bool wait = false; // each frame waits until all of it is there: for pictures
   bool check = false; // compares what the GPU makes with the CPU's, and says so at the end
   float budgetMs = 1.0f; // of the GPU, a frame
-  float leafPixels = 1.0f; // blades and leaves thinner than so many have the light of their whole tuft; 0: each its own
+  float leafPixels = 0.5f; // blades and leaves thinner than so many have the light of their whole tuft; 0: each its own
   bool relief = true; // what is seen and what lies in shadow is as fine as the texels, not as the triangles
   bool stands = true; // the stones and plants on it
   bool trees = true;  // the forest
