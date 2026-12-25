@@ -52,6 +52,8 @@ struct TreeSpecies {
   std::array<float, 3> tint{1.0f, 1.0f, 1.0f};
   float vary = 0.0f;                         // from one to the next, times its brightness
   float sway = 0.0f;                         // how easily the wind bends it
+  float shades = 0.6f;                       // how much of the light is lost under a grown one, 0 to 1: needles more than leaves
+  float sheds = 0.3f;                        // how thick lies what it has shed, 0 to 1: needles lie for decades, leaves for a year or two
   Origin origin;
 };
 

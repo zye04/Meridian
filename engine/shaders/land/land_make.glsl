@@ -344,7 +344,7 @@ vec4 causesAt(vec2 xz) { // steepness in degrees, debris, water, stream
     return sum;
 }
 
-Cover plantsAt(vec2 xz) { return coverAt(make.cover, make.coverTints, uvec2(make.causesWidth, make.causesHeight), make.causesSpacing, xz); }
+Cover plantsAt(vec2 xz) { return coverAt(make.cover, make.coverTints, uvec2(make.causesWidth, make.causesHeight), make.causesSpacing, coverRagged(xz)); }
 
 vec4 splineWeights(float t) {
     float a = 1.0 - t;

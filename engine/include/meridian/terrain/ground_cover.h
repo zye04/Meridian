@@ -123,7 +123,7 @@ public:
   std::array<float, 2> rockSteepness() const { return recipe_.rockSteepness; }
   const PlantCoverMap &plants() const { return plants_; }
   // Now that the trees are known: what lives under them grows there. Before anybody asks what lies where.
-  void growUnder(const Heightfield &land, std::span<const UnderTrees> under, const CookStore *cooked);
+  void growUnder(const Heightfield &land, const UnderTrees &under, const CookStore *cooked);
   Vec3 weathered(Vec3 colour, float x, float z, float debris, float bare, float ofBeds) const;
   Vec3 fallen(float x, float z) const; // the colour of the rubble there: of the rock it broke from, further up
 

@@ -6,6 +6,7 @@
 #include <meridian/terrain/solid_ground.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -141,6 +142,83 @@ void writeTrees(const std::filesystem::path &place, const std::filesystem::path 
   all.trees = forest->standing();
   writeTreeSurvey(all, out);
   std::printf("%zu trees\n", all.trees.size());
+}
+
+void writeCovers(const std::filesystem::path &place, const std::filesystem::path &assets, float x, float z, float metres, const std::filesystem::path &out) {
+  const std::shared_ptr<const Land> land = Land::open(place, assets, assets / "cooked");
+  const std::shared_ptr<const Forest> forest = Forest::open(land, place);
+  const PlantCoverMap &plants = land->cover().plants();
+  constexpr int kSide = 1000;
+  const float pixel = metres / kSide, west = x - 0.5f * metres, north = z - 0.5f * metres;
+  const auto colourOf = [](size_t cover) { // far apart in hue, whatever they are called
+    const float hue = 6.2831853f * std::fmod(0.31f + 0.381966f * static_cast<float>(cover), 1.0f), light = cover % 2 == 0 ? 0.62f : 0.45f;
+    return Vec3{light + 0.35f * std::cos(hue), light + 0.35f * std::cos(hue - 2.0944f), light + 0.35f * std::cos(hue + 2.0944f)};
+  };
+  std::vector<Vec3> picture(size_t{kSide} * kSide);
+  std::array<double, PlantCoverMap::kMost> sum{}, open{};
+  double opens = 0;
+  constexpr float kFar = 12.0f; // m from any tree: what lives there doesn't live under one
+  std::vector<uint8_t> wooded(picture.size());
+  if (forest) {
+    const int reach = static_cast<int>(kFar / pixel);
+    for (const StandingTree &tree : forest->standing()) {
+      if (forest->species()[tree.kind].model.empty()) {
+        continue;
+      }
+      const int u = static_cast<int>((tree.x - west) / pixel), v = static_cast<int>((tree.z - north) / pixel);
+      for (int j = std::max(v - reach, 0); j <= std::min(v + reach, kSide - 1) && u > -reach && u < kSide + reach; ++j) {
+        const int half = static_cast<int>(std::sqrt(static_cast<float>(reach * reach - (j - v) * (j - v)))), from = std::max(u - half, 0), to = std::min(u + half, kSide - 1);
+        if (to >= from) {
+          std::fill_n(wooded.begin() + j * kSide + from, to - from + 1, uint8_t{1});
+        }
+      }
+    }
+  }
+  for (int j = 0; j < kSide; ++j) {
+    for (int i = 0; i < kSide; ++i) {
+      const PlantCoverMap::Here here = plants.at(west + (static_cast<float>(i) + 0.5f) * pixel, north + (static_cast<float>(j) + 0.5f) * pixel);
+      Vec3 colour{};
+      for (size_t c = 0; c < plants.covers().size(); ++c) {
+        colour = colour + colourOf(c) * here.of[c];
+        sum[c] += here.of[c];
+      }
+      if (wooded[static_cast<size_t>(j) * kSide + static_cast<size_t>(i)] == 0) {
+        ++opens;
+        for (size_t c = 0; c < plants.covers().size(); ++c) {
+          open[c] += here.of[c];
+        }
+      }
+      picture[static_cast<size_t>(j) * kSide + static_cast<size_t>(i)] = colour * (1.0f - 0.6f * here.open);
+    }
+  }
+  if (forest) {
+    const float dot = std::max(0.2f / pixel, 1.0f);
+    for (const StandingTree &tree : forest->standing()) {
+      if (forest->species()[tree.kind].model.empty()) {
+        continue;
+      }
+      const float u = (tree.x - west) / pixel, v = (tree.z - north) / pixel;
+      for (int j = std::max(static_cast<int>(v - dot), 0); j <= std::min(static_cast<int>(v + dot), kSide - 1) && u > -dot && u < kSide + dot; ++j) {
+        for (int i = std::max(static_cast<int>(u - dot), 0); i <= std::min(static_cast<int>(u + dot), kSide - 1); ++i) {
+          picture[static_cast<size_t>(j) * kSide + static_cast<size_t>(i)] = {};
+        }
+      }
+    }
+  }
+  std::ofstream file(out, std::ios::binary);
+  file << "P6\n" << kSide << " " << kSide << "\n255\n";
+  for (const Vec3 &colour : picture) {
+    for (const float part : {colour.x, colour.y, colour.z}) {
+      file.put(static_cast<char>(std::lround(255.0f * std::clamp(part, 0.0f, 1.0f))));
+    }
+  }
+  if (!file.flush()) {
+    throw std::runtime_error("can't write " + out.string());
+  }
+  for (size_t c = 0; c < plants.covers().size(); ++c) {
+    const Vec3 colour = colourOf(c) * 255.0f;
+    std::printf("%5.1f %%  %5.1f %% where no tree is near  %-28s (%.0f, %.0f, %.0f)\n", 100.0 * sum[c] / (double{kSide} * kSide), 100.0 * open[c] / std::max(opens, 1.0), plants.covers()[c].name.c_str(), colour.x, colour.y, colour.z);
+  }
 }
 
 void writeTreeCauses(const std::filesystem::path &place, const std::filesystem::path &assets, const std::filesystem::path &out) {

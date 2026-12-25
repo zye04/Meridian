@@ -43,7 +43,7 @@ struct Stand { // must match GpuStand
     float squares;   // the mean of their sizes squared
     float blade;     // how wide its blades and leaves are, m at size 1
     uint layer;      // its permanent number: what stands where hangs on it, not on its place in the list
-    uint covers[2];  // how much it belongs to each plant cover, 8 bits each; all 0: they don't matter to it
+    uint covers[2];  // how much it belongs to each plant cover, 4 bits each; all 0: they don't matter to it
     uint parts;      // one more than its place among the TreeShapes (land_trees.comp); 0: it is no tree
     uint buried[2];  // as `covers`: the share of it that lies hidden there, under what they shed
     float bends;     // a tree: how easily it does so in the wind
@@ -70,16 +70,22 @@ struct Standing {
     vec2 at;
 };
 
-// What grows at a place (PlantCoverMap::Here, plant_cover.cpp): how much there is of each cover, the
-// share of open soil, the tint of all that grows there.
+// What grows at a place (PlantCoverMap::Here, plant_cover.cpp): how much there is of the covers that
+// meet there, eight at most, the share of open soil, the tint of all that grows there.
 struct Cover {
-    vec4 first, second; // of the first four, of the next four
+    uint which;         // of the place's covers, 4 bits each
+    vec4 first, second; // how much there is of the first four of them, of the next four
     float open;
     vec3 tint;
 };
-const Cover kNoCover = Cover(vec4(0.0), vec4(0.0), 0.0, vec3(1.0));
+const Cover kNoCover = Cover(0u, vec4(0.0), vec4(0.0), 0.0, vec3(1.0));
 layout(buffer_reference, std430, buffer_reference_align = 4) readonly buffer CoverTexels { uint v[]; };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer CoverTints { vec4 v[]; };
+// Where two covers meet is no line that cells of 2 m can draw: it has tongues of some metres and a ragged rim. So the
+// place is looked up beside itself. Must match PlantCoverMap::at().
+vec2 coverRagged(vec2 p) {
+    return p + 2.6 * vec2(noise(p * 0.21, 9501u), noise(p * 0.21, 9502u)) + 0.8 * vec2(noise(p * 0.83, 9503u), noise(p * 0.83, 9504u));
+}
 // `map`, `tints`: 0: the place has none. Must match PlantCoverMap::at().
 Cover coverAt(uvec2 map, uvec2 tints, uvec2 size, float spacing, vec2 p) {
     if (map == uvec2(0u)) {
@@ -88,24 +94,36 @@ Cover coverAt(uvec2 map, uvec2 tints, uvec2 size, float spacing, vec2 p) {
     vec2 at = clamp(p / spacing + 0.5 * vec2(size) - 0.5, vec2(0.0), vec2(size) - 1.001);
     uvec2 corner = uvec2(at);
     vec2 f = at - vec2(corner);
-    float of[8] = float[8](0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    Cover here = Cover(vec4(0.0), vec4(0.0), 0.0, vec3(0.0));
+    Cover here = Cover(0u, vec4(0.0), vec4(0.0), 0.0, vec3(0.0));
     for (uint n = 0u; n < 4u; ++n) {
         uint t = CoverTexels(map).v[(corner.y + (n >> 1u)) * size.x + corner.x + (n & 1u)];
         float weight = ((n & 1u) == 0u ? 1.0 - f.x : f.x) * ((n >> 1u) == 0u ? 1.0 - f.y : f.y), share = float(t >> 8u & 255u) / 255.0;
-        uint a = t & 7u, b = t >> 4u & 7u;
-        of[a] += weight * share;
-        of[b] += weight * (1.0 - share);
+        uint a = t & 15u, b = t >> 4u & 15u;
+        here.which |= (t & 255u) << (8u * n);
+        if (n < 2u) {
+            here.first[2u * n] = weight * share;
+            here.first[2u * n + 1u] = weight * (1.0 - share);
+        } else {
+            here.second[2u * n - 4u] = weight * share;
+            here.second[2u * n - 3u] = weight * (1.0 - share);
+        }
         here.open += weight * float(t >> 16u & 255u) / 255.0;
         here.tint += weight * (share * CoverTints(tints).v[a].rgb + (1.0 - share) * CoverTints(tints).v[b].rgb);
     }
-    here.first = vec4(of[0], of[1], of[2], of[3]);
-    here.second = vec4(of[4], of[5], of[6], of[7]);
     return here;
+}
+// PlantCoverMap::Here::shareOf().
+float coverShare(Cover here, uint first, uint second) {
+    float sum = 0.0;
+    for (uint n = 0u; n < 8u; ++n) {
+        uint c = here.which >> (4u * n) & 15u;
+        sum += (n < 4u ? here.first[n] : here.second[n - 4u]) * float((c < 8u ? first : second) >> (4u * (c & 7u)) & 15u);
+    }
+    return sum / 15.0;
 }
 // How much of what belongs to them like that grows there; `covers` all 0: they don't matter to it.
 float coverTimes(Cover here, uint first, uint second) {
-    return (first | second) == 0u ? 1.0 : (dot(here.first, unpackUnorm4x8(first)) + dot(here.second, unpackUnorm4x8(second))) * (1.0 - here.open);
+    return (first | second) == 0u ? 1.0 : coverShare(here, first, second) * (1.0 - here.open);
 }
 
 float suits(float range[4], float value) { return ramp(range[0], range[1], value) * (1.0 - ramp(range[2], range[3], value)); }
@@ -187,7 +205,7 @@ float standShare(Stands kinds, uint kind, vec2 p, vec4 causes, Cover cover, floa
         much *= coverTimes(cover, kinds.v[kind].covers[0], kinds.v[kind].covers[1]);
     }
     if (much > 0.0 && (kinds.v[kind].buried[0] | kinds.v[kind].buried[1]) != 0u) {
-        much *= 1.0 - dot(cover.first, unpackUnorm4x8(kinds.v[kind].buried[0])) - dot(cover.second, unpackUnorm4x8(kinds.v[kind].buried[1]));
+        much *= 1.0 - coverShare(cover, kinds.v[kind].buried[0], kinds.v[kind].buried[1]);
     }
     if (!grouped) {
         return much * mix(1.0, 0.45, kinds.v[kind].clumped);

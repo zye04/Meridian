@@ -97,26 +97,29 @@ TEST_CASE("plant cover: a spot is shared among all, uneven, and always the same"
   CHECK(std::sqrt(squares / count - mean * mean) > 0.25); // patches, not a mixture of both everywhere
 }
 
-TEST_CASE("plant cover: what lives under trees grows there and nowhere else") {
+TEST_CASE("plant cover: what trees shed and shade is a cause like the others") {
   const Heightfield land = level();
-  const std::vector<PlantCover> covers{kTwo[0], kTwo[1], {.name = "needles", .moisture = {0, 9}, .exposure = {0, 9}, .strength = 4.0f, .crowns = 0.3f}};
+  std::vector<PlantCover> covers{kTwo[0], kTwo[1], {.name = "needles", .moisture = {0, 9}, .exposure = {0, 9}, .shade = {0.9f, 0.4f}, .litter = {1.0f, 0.3f}},
+                                 {.name = "moss", .moisture = {0, 9}, .exposure = {0, 9}, .shade = {0.9f, 0.4f}, .litter = {0.1f, 0.3f}}};
   constexpr uint32_t kSide = 256;
   const std::vector<float> water(size_t{kSide} * kSide, 0.3f);
-  std::vector<UnderTrees> under{{"needles", std::vector<uint8_t>(water.size())}};
-  for (uint32_t j = kSide / 2; j < kSide; ++j) { // the south lies under crowns, more and more
+  UnderTrees under{std::vector<uint8_t>(water.size()), std::vector<uint8_t>(water.size())};
+  for (uint32_t j = kSide / 2; j < kSide; ++j) { // the south lies in the shade, its east under needles too
     for (uint32_t i = 0; i < kSide; ++i) {
-      under[0].share[size_t{j} * kSide + i] = static_cast<uint8_t>(j < kSide / 2 + 40 ? 60 : 255);
+      under.shade[size_t{j} * kSide + i] = 240;
+      under.litter[size_t{j} * kSide + i] = i < kSide / 2 ? 0 : 255;
     }
   }
-  const auto of = [&](std::span<const UnderTrees> trees) { return PlantCoverMap(covers, {}, land, water, kSide, kSide, 2.0f, nullptr, trees); };
+  const auto of = [&](const UnderTrees &trees) { return PlantCoverMap(covers, {}, land, water, kSide, kSide, 2.0f, nullptr, trees); };
   const PlantCoverMap wood = of(under), bare = of({});
-  CHECK(much(wood, 2, 100, 240) > 0.9f);
-  CHECK(much(wood, 2, 10, 70) < 0.1f); // the edge of a crown isn't a forest floor
-  CHECK(much(wood, 2, -240, -10) == 0.0f);
-  CHECK(much(bare, 2, -240, 240) == 0.0f);
-  CHECK(much(bare, 0, -240, -10) == doctest::Approx(much(wood, 0, -240, -10))); // and nothing else changed
-  under[0].cover = "lush"; // it doesn't live under trees
-  CHECK_THROWS_WITH(of(under), doctest::Contains("lush"));
+  const auto share = [&](const PlantCoverMap &map, size_t cover, float x, float z) { return map.at(x, z).of[cover]; };
+  CHECK(share(wood, 2, 100, 100) > 0.9f);
+  CHECK(share(wood, 3, -100, 100) > 0.9f);
+  CHECK(share(wood, 2, 100, -100) < 0.01f); // in the open neither
+  CHECK(share(bare, 2, 100, 100) + share(bare, 3, 100, 100) < 0.01f);
+  CHECK(much(bare, 0, -240, -10) == doctest::Approx(much(wood, 0, -240, -10))); // and nothing else changed there
+  under.litter.pop_back();
+  CHECK_THROWS_WITH(of(under), doctest::Contains("laid out"));
 }
 
 TEST_CASE("plant cover: none, one, and mistakes") {
@@ -126,7 +129,7 @@ TEST_CASE("plant cover: none, one, and mistakes") {
   CHECK(none.at(3, 4).tint.x == 1.0f);
   const PlantCoverMap one = map({kTwo[0]}, land);
   CHECK(one.at(10, 20).of[0] == doctest::Approx(1.0f));
-  CHECK(one.sharesOf({{"lush", 0.5f}}, "grass")[0] == doctest::Approx(0.5f).epsilon(0.005)); // in 256 steps, as the GPU has it
+  CHECK(one.sharesOf({{"lush", 0.5f}}, "grass")[0] == doctest::Approx(8.0f / 15.0f)); // in fifteenths, as the GPU has them // in 256 steps, as the GPU has it
   CHECK_THROWS_WITH(one.sharesOf({{"lusch", 1.0f}}, "grass"), doctest::Contains("grass"));
   CHECK_THROWS(map({kTwo[0], kTwo[0]}, land));
   CHECK_THROWS(map(std::vector<PlantCover>(9, kTwo[0]), land));

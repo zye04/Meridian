@@ -1274,7 +1274,7 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 ## The ground knows the trees, and meadows are closed (2026-12-25)
 
 - **The owner:** the ground "is not as detailed as i would want", "i want to swapp our current "grass" assets because they are quite noisy". Six new scans and plants, chosen together (Quixel).
-- **What lives under trees is one more plant community** (`PlantCover::crowns`): the forest tells the land how much of each place lies under crowns, once, when it has grown (`Land::growUnder()`), and a place says
+- **What lives under trees is one more plant community** (at first `PlantCover::crowns`; soon replaced: "Trees are causes, not discs", below): the forest tells the land once, when it has grown (`Land::growUnder()`), and at first a place said
   which community lives under which tree. Layers and plants answer to it as to any other, so grass gives way there by itself, near and far, with nothing new on the graphics card.
 - **Under spruces** now: brown needles and twigs (two scans), few stones (`buried`: litter hides them), low berry shrubs, and fallen twigs, boughs and logs made of the spruce's own wood (`tools/trees/fallen.py`).
 - **Plants for every distance** (`tools/plants/make-plant.py`): each level has fewer and broader blades, laid along the real ones, that cover as much (within 1 to 4 %) and shine as much. The engine takes a level
@@ -1290,3 +1290,10 @@ The owner, on a project that felt messy: "Just get rid of old stale and unnecess
 - **Now** a tuft trembles only in what rushes through it (from 1 m/s, fully at 6, down where it stands); below that it leans and rises as the gusts go: 0.70 in calm air, and 0.78 instead of 1.75 in a wind of 4 m/s.
 - **Rule:** before anything is done against noise, the same picture with everything held still (`wind.plants=off`), and a map of where it changes.
 - **The denoiser's preset E** halves what is left at middle distance (0.79 to 0.34) for 6 % of its detail; nearer 1.66 to 1.32, measured before the change above. Still the owner's choice (`engine-structure.md`).
+
+## Trees are causes, not discs (2026-12-25)
+
+- **The owner:** the ground under the trees "is a bit to uniform and round it should and must feel natural"; "Dont get attached to the colours", "i want our engine to be dynamic and super flexible".
+- **Now** a tree says how much it shades and sheds, and nothing about what lives under it. Four communities (needles, whortleberry, moss, thin grass) compete there with all others, on shade, litter and moisture
+  (`docs/designs/plant-cover.md`, "Under trees"). `PlantCover::crowns` and `PlaceTree::under`, some hours old, are gone again.
+- **On colours:** they are data of a place, matched to one day's satellite picture, and no goal. Seasons and dryness are to change them from causes; nothing may be built that needs them to stay.

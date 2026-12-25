@@ -24,7 +24,7 @@ and temperature (Cordonnier and others 2017; Gain and others 2017) and is the ne
    (cold and wind: altitude against the place's treeline, ridges). The sun over a day comes from the place's latitude.
 2. **Communities compete.** A place lists its covers: where on the two axes each does best, how far it stands other ground, how strong it is, what tint it gives to all that grows in it, how
    much soil it leaves open. Patches of the measured sizes shift the axes; the best suited takes a spot, with the second beside it at the edges.
-3. **One map**, cooked, 2 m a cell, 32 bits: first and second cover, the first's share, open ground. `GroundCover` owns it.
+3. **One map**, cooked, 2 m a cell, 32 bits: first and second cover (of 16), the first's share, open ground. `GroundCover` owns it.
 4. **Surfaces and plants belong to covers**: `"covers": {"lush": 1, "dry": 0.3}`. None named: it doesn't matter to them, as for stones. A place without covers is as before, to the last bit.
 5. Near things, the painted distance, physics and what comes later (sound, animals, footprints) read the same map.
 
@@ -59,9 +59,32 @@ The tints are measured (25 December): each cover sends back what the satellite s
 has green to red 1.01 (real 0.93) and blue to red 0.46 (0.54); before it was 1.07 and 0.42, darker, and trees sank into it. Judged by eye: which plant belongs to which cover. The weights of the axes were found on one alpine valley: another climate may want others, and then they become the
 place's data too.
 
+## Under trees (25 December)
+**The fault.** The owner: the ground under the trees "is a bit to uniform and round it should and must feel natural". Every tree laid the same disc of one community, thinning out evenly from its trunk.
+
+**What is there in nature**
+- In this very forest (White River National Forest: Hoffman and Alexander 1983) ground cover "varies from sparse to luxuriant"; low whortleberry covers up to 60 % where it is at home, with "considerable variability"; in
+  spruce and fir woods of the Rocky Mountains litter covers 25 to 40 % and more, moss and lichen 3 to 35 % (USNVC).
+- Single conifers in meadows (Haugo and Halpern 2010): the older the tree, the less meadow is left; under a third of them, young ones, there is *more* of it than beside them. Under old ones the change is sharp.
+- Litter thins out from its tree as a power of e (Ferrari and Sugita 1996), further downwind (Staelens and others 2003; Blaydes and others 2023 for pine needles).
+
+**The rule.** Trees are two causes more, *shade* and *litter*, and communities compete on them as on the others. The forest works both out once (`underTrees()`), from each tree's kind (`shades`, `sheds`), age, crown, the
+prevailing wind, the slope and the summer's sun: litter in lobes, not circles, further to the lee and downhill, nearly none under young trees; shade to the north. Sums, so neighbours grow together.
+A dead tree lets the light through and its needles lie on. No place says any more what lives under which tree: aspens, with light shade and leaves that rot, get another floor by themselves.
+- 16 communities a place instead of 8, shares in fifteenths. Four of them live under these trees: needle bed, whortleberry, wood moss, thin grass.
+- Where two meet the map is looked up beside itself, by up to a metre and a half in tongues and decimetres in a ragged rim (`coverRagged()`): cells of 2 m can't draw an edge.
+- `meridian-cook --covers PLACE ASSETS X Z METRES OUT.ppm` draws who grows where in some seconds, with the trunks, and says how much there is of each.
+- **Result:** within 12 m of no tree one can see there is 0.0 % of any of the four (four areas, 200 to 600 m wide); in 120 m of dry wood 43 % needles, 8 % whortleberry, 6 % moss,
+  3 % thin grass; by the stream nearly all of it is moss. **Whortleberry is still rarer** than where the survey calls it at home (up to 60 %). The owner, on the pair of pictures: "I like the now more". On foot through the dense wood 86 fps and 71 (slowest 1 %) against 82 and 69 before, one run each, 90 degrees, wind in the trees included.
+- **By judgement, not measured:** where on shade and litter each community does best, how far litter reaches, how strong the drifts are.
+- What has its place but no model yet (aspens) does nothing to the ground. At first it did: brown patches far from any tree that one could see. When they come, their fallen wood has to be theirs, not the spruce's.
+- **Trap:** a community that doesn't mind an axis (`[0, 9]`) wins wherever the others are past their best, far from any tree.
+
 ## Not in it
 Bushes and herbs with their own models (the communities will want them); streams' banks; snow that lies late as snow; animals' paths and burrows; the seasons, which would be another tint.
 
 ## Sources
+Hoffman and Alexander 1983, Forest vegetation of the White River National Forest in western Colorado, USDA RM-249. Haugo and Halpern 2010, Botany 88, 488-499. Ferrari and Sugita 1996 and Staelens and others 2003 as quoted by
+Blaydes, Cannon and Aubrey 2023, Fire Ecology 19, doi 10.1186/s42408-023-00209-z. USNVC G219, CEGL000344.
 Wieder and others 2017, JGR Biogeosciences, doi 10.1002/2016JG003704. Jay and others 2023, JGR Biogeosciences, doi 10.1029/2023JG007664. Cordonnier and others 2017, ACM TOG 36(4), HAL
 hal-01518967. USDA NAIP 2019 and USGS 3DEP heights, public domain.

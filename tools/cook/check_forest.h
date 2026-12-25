@@ -16,6 +16,9 @@ void writeTrees(const std::filesystem::path &place, const std::filesystem::path 
 
 // The causes trees live by (forest/causes.h) as a file, for tools/tree-survey/teach.py, which finds the
 // numbers of a species file: "MTCS", u32 width, height, how many, f32 spacing, then the maps one after the other.
+// A map from above, `metres` wide around a place: a colour for each plant community where it is (mixed where two are), bare
+// soil darker, a black dot for every trunk. And how much of it each has. For whoever writes a place, and to see a rule's shapes.
+void writeCovers(const std::filesystem::path &place, const std::filesystem::path &assets, float x, float z, float metres, const std::filesystem::path &out);
 void writeTreeCauses(const std::filesystem::path &place, const std::filesystem::path &assets, const std::filesystem::path &out);
 
 } // namespace meridian::cook

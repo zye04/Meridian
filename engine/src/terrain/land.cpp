@@ -44,8 +44,8 @@ const GroundCover &Land::cover() const {
   return *cover_.get();
 }
 
-void Land::growUnder(std::span<const UnderTrees> under) const {
-  if (!under.empty()) {
+void Land::growUnder(const UnderTrees &under) const {
+  if (!under.shade.empty()) {
     MERIDIAN_ASSERT(cover_.valid(), "trees on land that has no description");
     cover_.get()->growUnder(heights_, under, cooked());
   }

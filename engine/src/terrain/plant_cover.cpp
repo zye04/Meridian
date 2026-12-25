@@ -94,32 +94,28 @@ PlantCoverMap::Axes PlantCoverMap::axes(const HeightLevels &heights, const Habit
 }
 
 PlantCoverMap::PlantCoverMap(std::vector<PlantCover> covers, const Habitat &habitat, const Heightfield &land, std::span<const float> water, uint32_t width, uint32_t height, float spacing,
-                             const CookStore *cooked, std::span<const UnderTrees> under)
+                             const CookStore *cooked, const UnderTrees &under)
     : covers_(std::move(covers)), width_(width), height_(height), spacing_(spacing) {
   if (covers_.empty()) {
     return;
   }
   if (covers_.size() > kMost) {
-    throw std::runtime_error("a place has at most 8 covers");
+    throw std::runtime_error("a place has at most 16 covers");
   }
   for (size_t i = 0; i < covers_.size(); ++i) {
     const PlantCover &one = covers_[i];
-    if (one.name.empty() || !(one.moisture[1] > 0.0f) || !(one.exposure[1] > 0.0f) || !(one.strength > 0.0f)) {
+    if (one.name.empty() || !(one.moisture[1] > 0.0f) || !(one.exposure[1] > 0.0f) || !(one.shade[1] > 0.0f) || !(one.litter[1] > 0.0f) || !(one.strength > 0.0f)) {
       throw std::runtime_error("a cover needs a \"name\", and widths and a strength over 0: " + one.name);
     }
     if (std::ranges::count(covers_, one.name, &PlantCover::name) > 1) {
       throw std::runtime_error("two covers are called " + one.name);
     }
   }
-  std::array<const uint8_t *, kMost> crowns{};
-  for (const UnderTrees &one : under) {
-    const auto of = std::ranges::find(covers_, one.cover, &PlantCover::name);
-    if (of == covers_.end() || !(of->crowns > 0.0f) || one.share.size() != size_t{width} * height) {
-      throw std::runtime_error("trees have the cover \"" + one.cover + "\" under them, which the place doesn't have, or not as one with \"crowns\"");
-    }
-    crowns[static_cast<size_t>(of - covers_.begin())] = one.share.data();
+  const bool trees = !under.shade.empty() || !under.litter.empty();
+  if (trees && (under.shade.size() != size_t{width} * height || under.litter.size() != under.shade.size())) {
+    throw std::runtime_error("what trees do to the ground isn't laid out as the map of what grows there");
   }
-  constexpr uint32_t kVersion = 3; // count it up with every change to what is made below
+  constexpr uint32_t kVersion = 4; // count it up with every change to what is made below
   CookKey key("land-plant-cover", kVersion);
   if (cooked != nullptr) {
     key.add(land.width).add(land.height).add(land.spacing).add(land.minHeight).add(land.heightScale).add(std::span<const uint16_t>(land.samples));
@@ -128,13 +124,11 @@ PlantCoverMap::PlantCoverMap(std::vector<PlantCover> covers, const Habitat &habi
       key.add(number);
     }
     for (const PlantCover &one : covers_) {
-      for (const float number : {one.moisture[0], one.moisture[1], one.exposure[0], one.exposure[1], one.strength, one.open, one.crowns}) {
+      for (const float number : {one.moisture[0], one.moisture[1], one.exposure[0], one.exposure[1], one.shade[0], one.shade[1], one.litter[0], one.litter[1], one.strength, one.open}) {
         key.add(number);
       }
     }
-    for (const UnderTrees &one : under) {
-      key.add(one.cover).add(std::span<const uint8_t>(one.share));
-    }
+    key.add(std::span<const uint8_t>(under.shade)).add(std::span<const uint8_t>(under.litter));
     if (const auto found = cooked->read(key); found && found->size() == size_t{width} * height * sizeof(uint32_t)) {
       texels_.resize(size_t{width} * height);
       std::memcpy(texels_.data(), found->data(), found->size());
@@ -150,6 +144,14 @@ PlantCoverMap::PlantCoverMap(std::vector<PlantCover> covers, const Habitat &habi
       const float x = (static_cast<float>(i) - 0.5f * static_cast<float>(width) + 0.5f) * spacing, z = (static_cast<float>(j) - 0.5f * static_cast<float>(height) + 0.5f) * spacing;
       const Axes shape = axesOf(heights, habitat, sun, water[k], x, z);
       const float moisture = shape.moisture + habitat.patches * patches(x, z, 9101), exposure = shape.exposure + 0.65f * habitat.patches * patches(x, z, 9201);
+      // Litter lies in drifts and hollows, and light falls through gaps: most uneven where there is some of it.
+      float shade = 0.0f, litter = 0.0f;
+      if (trees) {
+        shade = static_cast<float>(under.shade[k]) / 255.0f;
+        litter = static_cast<float>(under.litter[k]) / 255.0f;
+        shade = clamp01(shade + 2.4f * habitat.patches * shade * (1.0f - shade) * noise(x / 7.0f, z / 7.0f, 9601));
+        litter = clamp01(litter + 3.0f * habitat.patches * litter * (1.0f - litter) * (0.6f * noise(x / 4.3f, z / 4.3f, 9602) + 0.6f * noise(x / 12.0f, z / 12.0f, 9603)));
+      }
       // How well each does here; the best takes most of the spot, and all of it where it is far ahead.
       std::array<float, kMost> does{};
       float best = -1e9f;
@@ -157,9 +159,7 @@ PlantCoverMap::PlantCoverMap(std::vector<PlantCover> covers, const Habitat &habi
         const PlantCover &one = covers_[c];
         does[c] = std::log(one.strength) - 0.5f * squared((moisture - one.moisture[0]) / one.moisture[1]) - 0.5f * squared((exposure - one.exposure[0]) / one.exposure[1]) +
                   0.3f * noise(x / 5.0f, z / 5.0f, 9401 + static_cast<uint32_t>(c));
-        if (one.crowns > 0.0f) {
-          does[c] = crowns[c] == nullptr || crowns[c][k] == 0 ? -1e6f : does[c] - 0.5f * squared((1.0f - static_cast<float>(crowns[c][k]) / 255.0f) / one.crowns);
-        }
+        does[c] -= 0.5f * squared((shade - one.shade[0]) / one.shade[1]) + 0.5f * squared((litter - one.litter[0]) / one.litter[1]);
         best = std::max(best, does[c]);
       }
       float sum = 0.0f, open = 0.0f;
@@ -190,7 +190,7 @@ PlantCoverMap::PlantCoverMap(std::vector<PlantCover> covers, const Habitat &habi
 std::array<uint32_t, 2> PlantCoverMap::packed(const std::array<float, kMost> &shares) {
   std::array<uint32_t, 2> to{};
   for (size_t c = 0; c < kMost; ++c) {
-    to[c / 4] |= static_cast<uint32_t>(std::lround(shares[c] * 255.0f)) << (8 * (c % 4));
+    to[c / 8] |= static_cast<uint32_t>(std::lround(shares[c] * 15.0f)) << (4 * (c % 8));
   }
   return to;
 }
@@ -205,12 +205,15 @@ float PlantCoverMap::Here::shareOf(const std::array<float, kMost> &shares) const
   return sum;
 }
 
-// coverAt() in stand_place.glsl.
+// plantsAt() in land_make.glsl: coverRagged() and coverAt() in stand_place.glsl.
 PlantCoverMap::Here PlantCoverMap::at(float x, float z) const {
   Here here;
   if (covers_.empty()) {
     return here;
   }
+  const float asideX = 2.6f * noise(x * 0.21f, z * 0.21f, 9501) + 0.8f * noise(x * 0.83f, z * 0.83f, 9503), asideZ = 2.6f * noise(x * 0.21f, z * 0.21f, 9502) + 0.8f * noise(x * 0.83f, z * 0.83f, 9504);
+  x += asideX;
+  z += asideZ;
   const float u = std::clamp(x / spacing_ + 0.5f * static_cast<float>(width_) - 0.5f, 0.0f, static_cast<float>(width_) - 1.001f);
   const float v = std::clamp(z / spacing_ + 0.5f * static_cast<float>(height_) - 0.5f, 0.0f, static_cast<float>(height_) - 1.001f);
   const auto i = static_cast<size_t>(u), j = static_cast<size_t>(v);
@@ -235,7 +238,7 @@ std::array<float, PlantCoverMap::kMost> PlantCoverMap::sharesOf(const std::vecto
     if (of == covers.end() || covers.size() > kMost) {
       throw std::runtime_error(whose + " belongs to the cover \"" + name + "\", which its place doesn't have");
     }
-    shares[static_cast<size_t>(of - covers.begin())] = std::round(clamp01(share) * 255.0f) / 255.0f; // as the GPU has it
+    shares[static_cast<size_t>(of - covers.begin())] = std::round(clamp01(share) * 15.0f) / 15.0f; // as the GPU has it
   }
   return shares;
 }

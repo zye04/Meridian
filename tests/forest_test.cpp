@@ -13,6 +13,7 @@
 #include <map>
 #include <random>
 #include <set>
+#include <numeric>
 #include <string>
 #include <vector>
 
@@ -166,24 +167,56 @@ TEST_CASE("forest: a tree looks as its height, its wood, its cold and its death 
   CHECK(std::ranges::all_of(cold.cell({0, 0}), [](const TreeRecord &tree) { return tree.species != 0 || tree.shape >= 3; }));
 }
 
-TEST_CASE("forest: under the crowns, and there alone, lives what its place says") {
+TEST_CASE("forest: what trees do to the ground hangs on their kind, their age, the wind and the sun, and is no disc") {
   Wood wood;
-  std::string place = R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}],
-    "covers": [{"name": "meadow"}, {"name": "needles", "strength": 4, "crowns": 0.3}],
-    "trees": {"survey": "here.trees", "species": [{"layer": 100, "tree": "tree.fir", "surveyed": "needles", "under": "needles"}, {"layer": 101, "tree": "tree.birch", "surveyed": "leaves"}]}})";
-  wood.write("content/places/floor.json", place);
+  wood.write("content/places/floor.json", R"({"name": "here", "heights": "here.height", "rock": "plain.json", "layers": [{"surface": "flat.surface"}],
+    "habitat": {"latitude": 45, "wind": [270, 1]},
+    "covers": [{"name": "meadow"}, {"name": "needles", "strength": 2, "moisture": [0, 9], "exposure": [0, 9], "shade": [0.9, 0.5], "litter": [1, 0.3]}],
+    "trees": {"survey": "here.trees", "species": [{"layer": 100, "tree": "tree.fir", "surveyed": "needles"}, {"layer": 101, "tree": "tree.birch", "surveyed": "leaves"}]}})");
   const auto land = Land::open(wood.root / "content/places/floor.json", wood.root / "assets");
-  const std::vector<StandingTree> trees{{.x = 10, .z = 20, .height = 1500, .width = 600, .kind = 0}, {.x = -30, .z = -40, .height = 1500, .width = 600, .kind = 1}, {.x = 60, .z = 20, .height = 90, .width = 60, .kind = 0}};
-  const std::vector<UnderTrees> under = underTrees(*land, trees);
-  REQUIRE(under.size() == 1);
-  CHECK(under[0].cover == "needles");
-  CHECK(land->cover().plants().at(10, 20).of[1] == 0.0f); // nobody has said so yet
-  land->growUnder(under);
-  const PlantCoverMap &plants = land->cover().plants();
-  CHECK(plants.at(10, 20).of[1] > 0.8f);
-  CHECK(plants.at(10, 28).of[1] < 0.05f);
-  CHECK(plants.at(-30, -40).of[1] < 0.05f); // a birch: as beside it
-  CHECK(plants.at(60, 20).of[1] < 0.3f);    // too young for a floor of its own
+  std::vector<TreeSpecies> kinds{species("tree.fir"), species("tree.birch")};
+  kinds[0].shades = 0.9f;
+  kinds[0].sheds = 1.0f;
+  kinds[1].shades = 0.4f;
+  kinds[1].sheds = 0.1f;
+  const auto one = [&](float x, float z, uint16_t height, uint16_t kind, uint8_t dead = 0) {
+    const std::vector<StandingTree> trees{{.x = x, .z = z, .height = height, .width = 600, .kind = kind, .dead = dead}};
+    return underTrees(*land, kinds, trees);
+  };
+  const uint32_t width = land->cover().farWidth(), height = land->cover().farHeight();
+  const float cell = land->cover().farSpacing();
+  const auto at = [&](const std::vector<uint8_t> &map, float x, float z) {
+    return static_cast<int>(map[static_cast<size_t>(z / cell + 0.5f * static_cast<float>(height)) * width + static_cast<size_t>(x / cell + 0.5f * static_cast<float>(width))]);
+  };
+  const auto sum = [](const std::vector<uint8_t> &map) { return std::accumulate(map.begin(), map.end(), 0.0); };
+  const UnderTrees fir = one(1, 1, 1500, 0);
+  CHECK(at(fir.litter, 1, 1) > 200);
+  CHECK(at(fir.litter, 25, 25) == 0);
+  double east = 0, west = 0, north = 0, south = 0;
+  for (float a = -20; a <= 20; a += cell) {
+    for (float b = cell; b <= 20; b += cell) {
+      east += at(fir.litter, 1 + b, 1 + a);
+      west += at(fir.litter, 1 - b, 1 + a);
+      north += at(fir.shade, 1 + a, 1 - b);
+      south += at(fir.shade, 1 + a, 1 + b);
+    }
+  }
+  CHECK(east > 1.1 * west);   // the wind blows from there
+  CHECK(north > 1.2 * south); // the sun stands in the south
+  CHECK(sum(one(1, 1, 300, 0).litter) < 0.3 * sum(fir.litter));      // too young for a floor of its own
+  CHECK(sum(one(1, 1, 1500, 1).litter) < 0.3 * sum(fir.litter));     // a birch
+  CHECK(sum(one(1, 1, 1500, 0, 1).shade) < 0.3 * sum(fir.shade));    // a dead one: light, and still its needles
+  CHECK(sum(one(1, 1, 1500, 0, 1).litter) > 0.4 * sum(fir.litter));
+  CHECK(underTrees(*land, kinds, {}).shade.empty());
+  std::vector<TreeSpecies> unseen = kinds;
+  unseen[0].model.clear(); // it has its place, but nobody sees it
+  const std::vector<StandingTree> there{{.x = 1, .z = 1, .height = 1500, .width = 600, .kind = 0}};
+  CHECK(sum(underTrees(*land, unseen, there).litter) == 0);
+
+  CHECK(land->cover().plants().at(1, 1).of[1] < 0.05f); // nobody has said so yet
+  land->growUnder(fir);
+  CHECK(land->cover().plants().at(1, 0).of[1] > 0.6f);
+  CHECK(land->cover().plants().at(25, 25).of[1] < 0.05f);
 }
 
 TEST_CASE("forest: two trees with one name, or one nobody knows, are errors") {

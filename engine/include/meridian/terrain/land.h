@@ -40,9 +40,9 @@ public:
   const std::filesystem::path &assets() const { return assets_; }
   // What lies where. It is worked out beside everything else that loads: this waits for it.
   const GroundCover &cover() const;
-  // The one thing that is learnt later: where trees stand, and what lives under them. Their forest says so, once, when it
+  // The one thing that is learnt later: where trees stand, and what they do to the ground. Their forest says so, once, when it
   // has grown (Forest::open()) and before anybody else asks for the cover.
-  void growUnder(std::span<const UnderTrees> under) const;
+  void growUnder(const UnderTrees &under) const;
   const CookStore *cooked() const { return cooked_ ? &*cooked_ : nullptr; }
 
 private:

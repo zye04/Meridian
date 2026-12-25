@@ -130,7 +130,7 @@ GroundCover::GroundCover(const Heightfield &land, GroundRecipe recipe, const Roc
   }
 }
 
-void GroundCover::growUnder(const Heightfield &land, std::span<const UnderTrees> under, const CookStore *cooked) {
+void GroundCover::growUnder(const Heightfield &land, const UnderTrees &under, const CookStore *cooked) {
   plants_ = PlantCoverMap(recipe_.covers, recipe_.habitat, land, water_, width_, height_, spacing_, cooked, under);
 }
 

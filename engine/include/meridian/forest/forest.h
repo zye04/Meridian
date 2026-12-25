@@ -72,8 +72,9 @@ private:
 
 // A survey's trees as a place's: `species` says what the survey calls each. What has no name here is left out.
 std::vector<StandingTree> surveyedTrees(const TreeSurvey &survey, const PlaceTrees &species);
-// How much of the ground lies under the crowns of those that another community lives under (PlaceTree::under).
-std::vector<UnderTrees> underTrees(const Land &land, std::span<const StandingTree> trees);
+// What they do to the ground, for the communities that compete for it (PlantCover::shade, litter). `species` as the place lists them;
+// those without a model do nothing.
+UnderTrees underTrees(const Land &land, std::span<const TreeSpecies> species, std::span<const StandingTree> trees);
 // All trees that grow in a place by themselves. On all threads.
 std::vector<StandingTree> grownTrees(const Land &land, std::span<const TreeSpecies> species);
 

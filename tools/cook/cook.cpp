@@ -716,6 +716,15 @@ int main(int argc, char **argv) {
       return 1;
     }
   }
+  if (argc == 8 && std::strcmp(argv[1], "--covers") == 0) { // place, assets, x, z, metres, output
+    try {
+      meridian::cook::writeCovers(argv[2], argv[3], std::strtof(argv[4], nullptr), std::strtof(argv[5], nullptr), std::strtof(argv[6], nullptr), argv[7]);
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "error: %s\n", error.what());
+      return 1;
+    }
+    return 0;
+  }
   if (argc == 5 && (std::strcmp(argv[1], "--tree-causes") == 0 || std::strcmp(argv[1], "--trees") == 0)) { // place, assets, output
     try {
       (std::strcmp(argv[1], "--trees") == 0 ? meridian::cook::writeTrees : meridian::cook::writeTreeCauses)(argv[2], argv[3], argv[4]);
