@@ -523,7 +523,7 @@ struct LandSettings {
   float treesWind = 1.0f;    // times what the wind does to trees; 0: they stand still
   float treesPieces = 28.0f; // nearer than this a tree is drawn bough by bough, m
   float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
-  float standsSeen = 1.0f; // how far they are there and not painted, times as far as they are a few pixels large
+  float standsSeen = 0.6f; // how far they are there and not painted, times as far as they are a few pixels large
   uint32_t memoryMb = 0; // of the GPU; 0: three eighths of what it has, if so much is free
   float coarser = 1.0f;  // all of it so many times coarser: to hold one level against the next
   bool operator==(const LandSettings &) const = default;

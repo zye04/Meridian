@@ -83,7 +83,7 @@ void registerRendererSettings(Registry &r) {
   add(r,
       {.key = "land.seen",
        .doc = "How far off stones and plants are there and not painted on the land. 1: until they are "
-              "five pixels large.",
+              "five pixels large. 0.6: the same to the eye in the meadow, and 0.4 ms less on an RTX 4080.",
        .range = Range{0.02, 3}},
       &S::land, &LandSettings::standsSeen);
   add(r,
