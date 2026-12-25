@@ -6,6 +6,7 @@
 // is room.
 #include "pipeline_registry.h"
 #include "land_stands.h"
+#include "land_trees.h"
 #include "renderer_impl.h"
 
 #include <algorithm>
@@ -433,6 +434,7 @@ void LandStream::makeGpuData() {
     lookData.shapes = r.stands->meshes.address;
     lookData.fars = r.stands->fars.address;
     lookData.gusts = r.stands->gusts.address;
+    lookData.moves = r.stands->trees ? r.stands->trees->moved() : 0;
   }
   wear = giveAll(wearTexels);
   lookData.wear = wear.address;

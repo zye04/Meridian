@@ -32,6 +32,7 @@ struct RayHit {
     uint part;        // of a moving plant, or 0
     vec3 objectPosition;
     vec3 stalk;  // what stands on the land: its axis, one metre of its own long; its foot is in objectPosition (x, height over it, z)
+    uint tree;   // of a tree: one more than its record in the traced scene; objectPosition is then seen from that record's zero, in the world's directions
     vec4 soil;   // what lies on it, and how much of it that hides
     bool ground; // a tile of the land's soil
     uint tile;   // of the land, and 1; 0: none, or not looked at closely
@@ -466,6 +467,7 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
     hit.soil = vec4(0.0);
     hit.ground = false;
     hit.tile = 0u;
+    hit.tree = 0u;
     hit.t = tMax;
     rayQueryEXT query;
     rayQueryInitializeEXT(query, accelerationStructureEXT(pc.scene.tlas), LEAF_RAY_FLAGS | landSides(),
@@ -586,6 +588,10 @@ RayHit traceClosest(vec3 origin, vec3 direction, float tMax, uint mask) {
             hit.soil = soilOn(hit.position, hit.normal, vec3(hit.objectPosition.x, toWorld[3].y + toWorld[1].y * foot, hit.objectPosition.z), length(toWorld[1]) * 2.0 * mesh.halfExtentX);
         }
         hit.part = (kind + 1u) | packHalf2x16(vec2(0.0, 2.0 * mesh.halfExtentY * length(toWorld[1]))); // and its height
+        if (more.y == 0.0 && more.w == 0.0 && pc.scene.radiance.land.moves != uvec2(0u) && Stands(pc.scene.radiance.land.kinds).v[kind].parts != 0u) {
+            hit.tree = rayQueryGetIntersectionInstanceIdEXT(query, true) + 1u;
+            hit.objectPosition = hit.position - toWorld[3];
+        }
         LooseThings loose = pc.scene.radiance.loose;
         if (uvec2(loose) != uvec2(0u)) {
             uint which = rayQueryGetIntersectionInstanceIdEXT(query, true) - loose.first;

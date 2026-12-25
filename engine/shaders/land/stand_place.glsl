@@ -46,7 +46,7 @@ struct Stand { // must match GpuStand
     uint covers[2];  // how much it belongs to each plant cover, 8 bits each; all 0: they don't matter to it
     uint parts;      // one more than its place among the TreeShapes (land_trees.comp); 0: it is no tree
     uint buried[2];  // as `covers`: the share of it that lies hidden there, under what they shed
-    uint spare;
+    float bends;     // a tree: how easily it does so in the wind
 };
 layout(buffer_reference, std430, buffer_reference_align = 16) readonly buffer Stands { Stand v[]; };
 

@@ -74,6 +74,21 @@ that. Its boughs have their own, faster sway, which takes the trunk's away (damp
 - Near, every bough turns about where it leaves the trunk, and carries its twigs, which stir on their own.
 - One function of the wind there, the tree's own number and time; nothing is remembered, and any frame can ask for the one before.
 
+**Built** (`tree_wind.glsl`, 25 December): the trunk is a rod held at its foot and pulled at its top; its straight lengths go on where the last one ends, and a bough is carried by
+the very length it stands on (`TreeModel::trunkAt()`), so nothing can part. It turns about its own foot: it gives way to
+the wind by how much it stands across, and shakes about once a second, short ones faster. Right before the eye each spray shivers a little. By the distance where a tree is one piece
+again its curve has become a straight lean and its boughs are still: nothing jumps there. Every record says how it has moved since the last frame (`tree_moves.glsl`), so the
+denoiser is told exactly.
+- Swings a second: 0.09 + 5.2 / height. From 0.09 + 3.4 x width / height² (cm, m; Moore and Maguire's line for 602 conifers, **quoted from memory, not found in print again**; its form and that it holds for conifers are in
+  Jackson and others 2019, R² 0.77) with a trunk 1/65 of its height wide. A bare beam of that wood would give 4.7 instead of 3.4, and a measured white spruce swung 0.4 times a second: both fit.
+- How far: the top of a 20 m spruce leans 6 cm in a wind of 4 m/s and swings by some 5 more, 28 and 21 cm at 9 m/s, 0.9 and 0.6 m in a storm; measured crowns of such trees move by centimetres in 4 to 8 m/s. Bare trees
+  a third of it. The first try leaned twice as far, and stood its boughs up to 9 mm beside their trunk: found by calculation, not in a picture.
+- **Trap:** the wind of the frame before was read after it had been overwritten with this frame's. The denoiser was told that nothing moved, and all needles near the eye were smeared.
+- Motion, checked on two frames in a storm without jitter (`path-tracing.jitter=off`): the told motion was multiplied by 0 to 3, and the first frame's colours fit the second's best at 1.00 times where trees move 3 to 6
+  pixels (0.99 in the middle of 8 places), at 1.03 for 6 to 20 (3 places only). Under 3 pixels the best is 0.92 to 0.94: needles thinner than a pixel pull the fit towards no motion.
+- Cost: nothing that can be measured (10.56 ms with it and without, three times each in one run). `land.trees-wind` sets its strength.
+- **Open:** trees further than 80 m stand still, for the table of gusts ends there (96 m). In 4 m/s that is less than a pixel, in 9 m/s a top would swing by some 3.
+
 | Marks | |
 |---|---|
 | Sway | own frequency within 20 % of the measured relation, 3 to 25 m tall |

@@ -39,6 +39,8 @@ struct TreeModel {
     uint32_t mesh = 0;
     uint32_t piece = 0;
   };
+  // From and to which height the straight length of trunk goes that a piece is, or stands on (or the nearest to it).
+  std::array<float, 2> trunkAt(const Shape &shape, const Piece &piece) const;
   std::vector<Shape> shapes;
   std::vector<Piece> pieces;
   std::vector<Part> parts;

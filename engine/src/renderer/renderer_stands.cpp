@@ -330,13 +330,14 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
       kind.upright = 1.0f;
       kind.tint = species.tint;
       kind.vary = species.vary;
-      kind.sway = 0.0f; // no wind in the trees yet (docs/designs/forest-alive.md)
+      kind.sway = 0.0f; // it isn't grass: tree_wind.glsl
       if (!table.add(r, kind, model, file.string())) {
         throw std::runtime_error(file.string() + ": its meshes aren't in the glTF beside it");
       }
       const auto number = static_cast<uint32_t>(table.stands.size() - 1);
       const uint32_t set = pieces.add(r, tree, static_cast<uint32_t>(one), model, number);
       table.stands.back().parts = set + 1;
+      table.stands.back().bends = species.sway * (species.shapes[shape].dead ? 0.35f : 1.0f); // bare wood catches little wind
       its[shape] = {static_cast<int32_t>(number), made_.tall, made_.wide, made_.low, set};
     }
     log(LogLevel::Info, "forest", "%s: %zu meshes loaded in %.2f s, their ray structures in %.2f s, its shapes in %.2f s", species.id.c_str(), model.drawItems.size(), loaded, built - loaded, since() - built);
@@ -386,7 +387,7 @@ void Renderer::makeStands(const Land &land, std::shared_ptr<const Forest> forest
   made->extents = std::move(table.extents);
   made->makeLooseFrames();
   if (forest) {
-    made->trees = std::make_unique<LandTrees>(r, std::move(forest), std::move(looks), std::move(pieces));
+    made->trees = std::make_unique<LandTrees>(r, std::move(forest), std::move(looks), std::move(pieces), made->most);
     made->horizon = std::make_unique<LandHorizon>(r);
   }
   std::printf("Land: %zu kinds of things stand on it, %zu shapes\n", made->table.size(), made->shapes.size());
@@ -474,6 +475,7 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
   beginPress(cmd, eye);
   if (trees && r.landSettings.trees) {
     trees->begin(cmd, eye);
+    trees->blow(cmd, behind, static_cast<uint32_t>((r.frameNumber - r.cutFrame) & 1));
   }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_CLEAR_BIT | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT,
                 VK_ACCESS_2_SHADER_STORAGE_READ_BIT | VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT);
@@ -535,7 +537,7 @@ uint32_t LandStands::record(VkCommandBuffer cmd, uint32_t frameSlot, uint32_t be
     trees->record(cmd, r.tlasRecords.address + behind * kRecord, read, eye, horizon && r.landSettings.horizon ? horizon->address() : 0);
   }
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT, VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT,
-                VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
+                VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR | VK_PIPELINE_STAGE_2_COPY_BIT | VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT | VK_ACCESS_2_TRANSFER_READ_BIT);
   const VkBufferCopy copy{0, 0, 16};
   vkCmdCopyBuffer(cmd, counter.buffer, counted[frameSlot].buffer, 1, &copy);
   memoryBarrier(cmd, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_2_HOST_BIT, VK_ACCESS_2_HOST_READ_BIT);

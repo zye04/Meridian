@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
 
 namespace meridian {
@@ -61,6 +62,26 @@ TreeModel readTreeModel(const std::filesystem::path &path) {
     throw wrong("broken");
   }
   return model;
+}
+
+std::array<float, 2> TreeModel::trunkAt(const Shape &shape, const Piece &piece) const {
+  const auto ends = [](const Piece &p) { return std::array<float, 2>{p.at.y, p.at.y + p.along.y * p.length}; };
+  if (piece.trunk != 0) {
+    return ends(piece);
+  }
+  std::array<float, 2> best{};
+  float off = std::numeric_limits<float>::max();
+  for (uint32_t k = 0; k < shape.pieces; ++k) {
+    const Piece &other = pieces.at(shape.firstPiece + k);
+    if (other.trunk != 0) {
+      const std::array<float, 2> of = ends(other);
+      if (const float away = std::max({of[0] - piece.at.y, piece.at.y - of[1], 0.0f}); away < off) {
+        off = away;
+        best = of;
+      }
+    }
+  }
+  return best;
 }
 
 } // namespace meridian

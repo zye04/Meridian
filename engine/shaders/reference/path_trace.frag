@@ -31,6 +31,7 @@ uint pathSample = 0u;
 #define PATH_FRAME (pc.scene.frameIndex * 8u + pathSample)
 #include "path_tracing.glsl"
 #include "stand_wind.glsl"
+#include "tree_moves.glsl"
 #define DEBUG_ID
 #define DEBUG_ID_CONSTANTS_ONLY
 #include "debug_id.glsl"

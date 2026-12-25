@@ -31,6 +31,9 @@ vec3 ownMotion(PathStart start) {
         vec3 own = (now[0].xyz * from.x + now[1].xyz * from.y + now[2].xyz * from.z) / dot(now[0].xyz, now[0].xyz); // turned and scaled alike all round
         return start.relative - vec3(dot(before[0], vec4(own, 1.0)), dot(before[1], vec4(own, 1.0)), dot(before[2], vec4(own, 1.0)));
     }
+    if (!start.terrain && start.instance == kStandInstance && start.tree != 0u) {
+        return -moveBack(Moves(pc.scene.radiance.land.moves), start.tree - 1u, start.objectPosition);
+    }
     if (!start.terrain && start.instance == kStandInstance) {
         LandLook land = pc.scene.radiance.land;
         if (start.part == 0u || start.objectPosition.y <= 0.0) {

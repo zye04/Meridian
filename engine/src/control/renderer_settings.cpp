@@ -46,6 +46,11 @@ void registerRendererSettings(Registry &r) {
       &S::pathMemory);
 
   add(r,
+      {.key = "path-tracing.jitter",
+       .doc = "Every frame looks through other points of its pixels. Off: to hold two frames against "
+              "each other."},
+      &S::jitter);
+  add(r,
       {.key = "path-tracing.motion-sharpness",
        .doc = "Gives a moving picture back the sharpness the denoiser takes from it; less of it the "
               "closer it renders to full size. 0: off; more than 1 looks harsh.",
@@ -104,6 +109,11 @@ void registerRendererSettings(Registry &r) {
        .doc = "Nearer than this, a tree of its model's size is drawn bough by bough, m; 0: none is.",
        .range = Range{0, 60}},
       &S::land, &LandSettings::treesPieces);
+  add(r,
+      {.key = "land.trees-wind",
+       .doc = "Times what the wind does to trees; 0: they stand still.",
+       .range = Range{0, 4}},
+      &S::land, &LandSettings::treesWind);
   add(r,
       {.key = "land.trees-bounce",
        .doc = "The finest level of a tree that bounced light meets, 0 the finest there is.",

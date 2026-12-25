@@ -57,3 +57,22 @@ TEST_CASE("tree model: a file that is broken, cut short or of another version is
   CHECK_THROWS_WITH(readTreeModel(written(species(1, 99))), doctest::Contains("broken")); // a branch of a piece that isn't there
   CHECK_THROWS(readTreeModel("/nowhere/fir.tree"));
 }
+
+TEST_CASE("tree model: a bough knows the length of trunk that carries it, so that wind can't part them") {
+  TreeModel model;
+  const auto piece = [&](float x, float y, float up, float length, uint32_t trunk) { model.pieces.push_back({{x, y, 0}, length, {0, up, 0}, trunk}); };
+  piece(5, 0, 1, 9, 1); // of another tree
+  piece(0, 0, 1, 1.5f, 1);
+  piece(0, 1.5f, 1, 1.5f, 1);
+  piece(0.1f, 2.0f, 0.2f, 1, 0);
+  piece(0.1f, 0.4f, 0.2f, 1, 0);
+  piece(0, 3.4f, 1, 1, 0); // over the last length: the top's own shoots
+  TreeModel::Shape shape;
+  shape.firstPiece = 1;
+  shape.pieces = 5;
+  using Ends = std::array<float, 2>;
+  CHECK(model.trunkAt(shape, model.pieces[2]) == Ends{1.5f, 3.0f});
+  CHECK(model.trunkAt(shape, model.pieces[3]) == Ends{1.5f, 3.0f});
+  CHECK(model.trunkAt(shape, model.pieces[4]) == Ends{0.0f, 1.5f});
+  CHECK(model.trunkAt(shape, model.pieces[5]) == Ends{1.5f, 3.0f});
+}

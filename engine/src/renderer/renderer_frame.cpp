@@ -349,6 +349,7 @@ void Renderer::setSettings(const RendererSettings &next) {
   impl_->pathSharpness = next.pathSharpness;
   impl_->pathMemory = next.pathMemory;
   impl_->plantsMove = next.plantsMove;
+  impl_->jitter = next.jitter;
   impl_->plantWind = next.plantWind;
   impl_->landSettings = next.land;
   impl_->exposure = next.exposure;
@@ -369,6 +370,7 @@ RendererSettings Renderer::settings() const {
   s.eye = impl_->eye;
   s.screen = impl_->screen;
   s.plantsMove = impl_->plantsMove;
+  s.jitter = impl_->jitter;
   s.plantWind = impl_->plantWind;
   s.land = impl_->landSettings;
   s.exposure = impl_->exposure;
@@ -649,8 +651,8 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
       jitterPhaseCount(render, display, impl_->aaSettings.rayReconstruction);
   const uint32_t phase =
       static_cast<uint32_t>((impl_->frameNumber - impl_->cutFrame) % phases) + 1;
-  const float jitterX = halton(phase, 2) - 0.5f;
-  const float jitterY = halton(phase, 3) - 0.5f;
+  const float jitterX = impl_->jitter ? halton(phase, 2) - 0.5f : 0.0f;
+  const float jitterY = impl_->jitter ? halton(phase, 3) - 0.5f : 0.0f;
 
   // Camera-relative: the matrices leave out the translation (see
   // SceneBuffer in common.glsl).
@@ -718,6 +720,7 @@ void Renderer::draw(const Camera &camera, const Lighting &lighting,
   impl_->updateWind(frame, lighting.sunDirection);
   scene.wind = impl_->wind;
   scene.previousWind = impl_->previousWind;
+  impl_->windBefore = impl_->previousWind.time;
   impl_->previousWind = impl_->wind;
   scene.weather = impl_->weather;
   scene.radiance = impl_->radianceCacheNow();

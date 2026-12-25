@@ -42,7 +42,8 @@ struct LandTrees {
     float low = 0.0f;             // its foot over the model's zero, m
     uint32_t pieces = 0;          // in TreePieces::shapes
   };
-  LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest, std::vector<std::vector<Look>> looks, TreePieces pieces);
+  // `room`: for so many records of all that stands on the land.
+  LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest, std::vector<std::vector<Look>> looks, TreePieces pieces, uint32_t room);
   ~LandTrees();
 
   // Before its caller's first barrier, which is for what is copied.
@@ -50,6 +51,9 @@ struct LandTrees {
   // Into the traced scene, beside what the rule puts there: the same records, the same counter.
   // Between its caller's barriers. `horizon`: LandHorizon::address(); 0: what the land hides isn't left out.
   void record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye, VkDeviceAddress horizon);
+  // This frame's wind, and with which of the traced scene's records those of what stands on the land begin. As begin(), before any dispatch.
+  void blow(VkCommandBuffer cmd, uint32_t behind, uint32_t turn);
+  VkDeviceAddress moved() const { return moves.address; } // tree_moves.glsl
 
   Renderer::Impl &r;
   std::shared_ptr<const Forest> forest;
@@ -72,6 +76,8 @@ private:
   std::vector<Cell> cells;
   TreePieces pieces;
   Buffer pieceBuffer, bitBuffer, shapeBuffer; // the same, for the shader
+  Buffer air;   // GpuTreeWind
+  Buffer moves; // tree_moves.glsl: room for as many as there is for records
   Buffer trees; // GpuTree, room for all cells
   Buffer patches; // GpuTreePatch: of each cell as many as there may be, those that aren't empty
   Buffer found;   // which of them matter in this frame, behind a dispatch of as many groups

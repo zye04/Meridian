@@ -1,6 +1,8 @@
 // What stands on the land, as records of the traced scene: shared by those who say where something
 // stands (land_stands.comp by rule, land_trees.comp from records). They fill in `scene_` first.
 
+#include "tree_moves.glsl"
+
 struct TlasInstance {
     vec4 rows[3];
     uint customIndexMask;
@@ -28,6 +30,10 @@ struct StandScene {
     float pixel; // its width over its distance
 };
 StandScene scene_;
+bool moves_ = false;   // whether what is put there next has a before (Moves)
+Moves movesTo_;
+vec3 footBefore_;      // `foot` and `turn` of a frame ago
+mat3 turnBefore_;
 
 // So near that the light around the eye meets it, seen or not.
 bool lights(vec3 off, float extent) { return dot(off, off) <= (kPlantsBounce + 20.0 * extent) * (kPlantsBounce + 20.0 * extent); }
@@ -67,6 +73,11 @@ bool putMesh(StandMesh mesh, uint mask, uint key, float far, float scale, vec3 f
     record.sbtOffsetFlags = (fine ? 0x11000000u : 0x01000000u) | uint(chance(key, 12u) * 16777215.0);
     record.blasAddress = mesh.structure;
     scene_.records.v[at] = record;
+    if (moves_) {
+        vec3 inside = vec3(mesh.rows[0].w, mesh.rows[1].w, mesh.rows[2].w), way = footBefore_ + turnBefore_ * inside - origin;
+        mat3 change = turnBefore_ * inverse(turn) - mat3(1.0);
+        putMove(movesTo_, at, change, way);
+    }
     return true;
 }
 

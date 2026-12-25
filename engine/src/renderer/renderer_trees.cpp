@@ -70,7 +70,8 @@ uint32_t TreePieces::add(Renderer::Impl &r, const TreeModel &tree, uint32_t shap
   for (uint32_t k = 0; k < of.pieces; ++k) {
     const TreeModel::Piece &piece = tree.pieces[of.firstPiece + k];
     GpuTreePiece &one = pieces.emplace_back();
-    one = {{piece.at.x, piece.at.y, piece.at.z}, piece.length, {piece.along.x, piece.along.y, piece.along.z}, piece.trunk};
+    const auto [low, high] = tree.trunkAt(of, piece);
+    one = {{piece.at.x, piece.at.y, piece.at.z}, piece.length, {piece.along.x, piece.along.y, piece.along.z}, piece.trunk, low, high};
     bit(piece.mesh, kAsItIs, k);
   }
   for (uint32_t k = 0; k < of.pieces; ++k) {
@@ -88,7 +89,7 @@ uint32_t TreePieces::add(Renderer::Impl &r, const TreeModel &tree, uint32_t shap
   return static_cast<uint32_t>(shapes.size() - 1);
 }
 
-LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest_, std::vector<std::vector<Look>> looks_, TreePieces pieces_)
+LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> forest_, std::vector<std::vector<Look>> looks_, TreePieces pieces_, uint32_t room)
     : r(renderer), forest(std::move(forest_)), looks(std::move(looks_)), pieces(std::move(pieces_)) {
   const auto give = [&](const auto &list, Buffer &to) {
     const VkDeviceSize bytes = std::max<VkDeviceSize>(list.size(), 1) * sizeof(list[0]);
@@ -103,6 +104,9 @@ LandTrees::LandTrees(Renderer::Impl &renderer, std::shared_ptr<const Forest> for
     table.push_back({pieceBuffer.address + shape.firstPiece * sizeof(GpuTreePiece), bitBuffer.address + shape.firstBit * sizeof(GpuTreeBit), shape.far, shape.all});
   }
   give(table, shapeBuffer);
+  constexpr VkBufferUsageFlags kWritten = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
+  air = r.createBuffer(sizeof(GpuTreeWind), kWritten, 0, 16);
+  moves = r.createBuffer(8 * (1 + 3 * VkDeviceSize{room}), kWritten, 0, 16); // tree_moves.glsl
   uint32_t all = 0;
   for (const Forest::Cell cell : forest->cells()) {
     Cell &one = cells.emplace_back();
@@ -145,6 +149,8 @@ LandTrees::~LandTrees() {
   r.destroyBuffer(pieceBuffer);
   r.destroyBuffer(bitBuffer);
   r.destroyBuffer(shapeBuffer);
+  r.destroyBuffer(air);
+  r.destroyBuffer(moves);
   r.destroyBuffer(patches);
   r.destroyBuffer(found);
   destroyPipeline(r.device.device, find);
@@ -284,6 +290,18 @@ void LandTrees::begin(VkCommandBuffer cmd, Vec3 eye) {
   vkCmdUpdateBuffer(cmd, found.buffer, 0, sizeof(kNone), kNone.data());
 }
 
+void LandTrees::blow(VkCommandBuffer cmd, uint32_t behind, uint32_t turn) {
+  GpuTreeWind now;
+  now.gusts = r.stands->gusts.address;
+  now.time = r.wind.time;
+  now.before = r.windBefore;
+  now.turn = turn;
+  now.strength = r.landSettings.treesWind * r.plantsSway();
+  vkCmdUpdateBuffer(cmd, air.buffer, 0, sizeof(now), &now);
+  const std::array<uint32_t, 2> first{behind, 0};
+  vkCmdUpdateBuffer(cmd, moves.buffer, 0, sizeof(first), first.data());
+}
+
 void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t most, Vec3 eye, VkDeviceAddress horizon) {
   GpuTreePush push;
   push.stands = r.stands->stands.address;
@@ -300,6 +318,8 @@ void LandTrees::record(VkCommandBuffer cmd, VkDeviceAddress records, uint32_t mo
   push.horizon = horizon;
   push.bounces = static_cast<uint32_t>(std::max(r.landSettings.treesBounce, 0));
   push.shapes = shapeBuffer.address;
+  push.air = air.address;
+  push.moves = moves.address;
   push.pieces = r.landSettings.treesPieces;
   // Those near the eye, bough by bough: each a dispatch of its own. Which rays see one that way the shader
   // says (kindsNear()), here only whether any might.

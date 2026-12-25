@@ -520,6 +520,7 @@ struct LandSettings {
   int treesBounce = 1;       // the finest level of a tree that bounced light meets. Clumps cover as much from outside, but light leaks through them from within: the darkest places under trees were 1.5 to 2 times too light
   bool horizon = true;      // what the land hides of the forest is left out
   float treesNear = 14.0f;    // nearer than this a bough is drawn with all its needles or leaves, m; further off its branches are small pictures of themselves
+  float treesWind = 1.0f;    // times what the wind does to trees; 0: they stand still
   float treesPieces = 28.0f; // nearer than this a tree is drawn bough by bough, m
   float standsMs = 2.5f;   // of the GPU, a frame, for putting them into the traced scene; 0: whatever it takes
   float standsSeen = 1.0f; // how far they are there and not painted, times as far as they are a few pixels large
@@ -557,6 +558,7 @@ struct RendererSettings {
   float pathMotionSharpness = 0.5f, pathSharpness = 0.0f; // moving and at rest: tonemap.frag
   bool pathMemory = true;    // paths end at the second surface where its light is known
   bool plantsMove = true; // in the wind
+  bool jitter = true;     // each frame looks through other points of a pixel
   float plantWind = 1.0f; // times the weather's wind speed
   LandSettings land;
   Exposure exposure;

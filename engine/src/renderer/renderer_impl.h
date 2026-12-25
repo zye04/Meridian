@@ -110,6 +110,7 @@ struct Renderer::Impl {
   // From setWeather; the history is copied to the frame's buffer in draw.
   GpuWind wind;
   GpuWind previousWind;
+  float windBefore = 0.0f; // the wind's clock a frame ago: previousWind is this frame's by the time the traced scene is built
   // What shapes it (setLand, setWindSources), its GPU copy
   // and last frame's.
   WindField windField;
@@ -664,6 +665,7 @@ struct Renderer::Impl {
   VkPipelineLayout debugLayout = VK_NULL_HANDLE;
   VkPipeline debugPipeline = VK_NULL_HANDLE;
   bool plantsMove = true;
+  bool jitter = true;
   float plantWind = 1.0f; // RendererSettings
   // The land near the eye, made as it is needed (renderer_land.cpp).
   std::shared_ptr<LandStream> land;

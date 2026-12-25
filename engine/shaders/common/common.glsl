@@ -510,6 +510,7 @@ layout(buffer_reference, std430) readonly buffer LandLook { // must match GpuLan
     LandColours fallen; // the rubble's colour, of the rock it broke from (GroundCover::fallenTexels())
     uvec2 cover;        // CoverTexels, as LandMake's
     uvec2 coverTints;
+    uvec2 moves;        // Moves (tree_moves.glsl): how trees have moved since the last frame; 0: there are none
 };
 // What has left the land and moves by itself, by its place in the traced scene (renderer_loose.cpp).
 struct LooseThing {

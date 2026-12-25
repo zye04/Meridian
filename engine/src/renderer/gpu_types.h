@@ -639,8 +639,9 @@ struct GpuLandLook {
   uint32_t spare3 = 0;
   VkDeviceAddress fallen = 0; // GroundCover::fallenTexels()
   VkDeviceAddress cover = 0, coverTints = 0; // PlantCoverMap::texels(), four floats a cover; 0: none
+  VkDeviceAddress moves = 0; // LandTrees::moves; 0: no trees
 };
-static_assert(sizeof(GpuLandLook) == 224);
+static_assert(sizeof(GpuLandLook) == 232);
 // FarShape (far_shape.h) in 44 numbers. Must match farOf() in path_tracing.glsl.
 struct GpuFarShape {
   std::array<uint32_t, 4> head{};    // two halves each: radius, tall; upward, through; above, beside; thinned for either
@@ -665,7 +666,7 @@ struct GpuStand {
   std::array<uint32_t, 2> covers{}; // PlantCoverMap::packed(); all 0: they don't matter to it
   uint32_t parts = 0; // one more than its place among the GpuTreeShapes; 0: it is no tree
   std::array<uint32_t, 2> buried{}; // as `covers`: the share of it that lies hidden there
-  uint32_t spare = 0;
+  float bends = 0; // a tree: how easily it does so in the wind (TreeSpecies::sway)
 };
 static_assert(sizeof(GpuStand) == 208);
 struct GpuStandMesh {
@@ -707,8 +708,9 @@ struct GpuTreePiece {
   float length = 0;
   float along[3] = {};
   uint32_t trunk = 0;
+  float low = 0, high = 0; // the straight length of trunk it is or stands on: from and to which height of its model
 };
-static_assert(sizeof(GpuTreePiece) == 32);
+static_assert(sizeof(GpuTreePiece) == 40);
 struct GpuTreeBit {
   float rows[12] = {}; // where it stands in its model
   VkDeviceAddress structure = 0;
@@ -744,7 +746,20 @@ struct GpuTreePush {
   VkDeviceAddress shapes = 0;  // GpuTreeShapes
   uint32_t bounces = 0;        // the finest level that bounced light meets
   float pieces = 0;            // so near a tree is seen as its pieces, m
+  VkDeviceAddress air = 0;     // GpuTreeWind
+  VkDeviceAddress moves = 0;   // LandTrees::moves
 };
+static_assert(sizeof(GpuTreePush) <= 128);
+// The trees' wind. Must match tree_wind.glsl.
+struct GpuTreeWind {
+  VkDeviceAddress gusts = 0;
+  float time = 0, before = 0; // now, and a frame ago
+  uint32_t turn = 0;          // whose frame of the gusts is now
+  float strength = 0;         // 0: nothing moves
+  float reach = 80;           // m: further off none does
+  uint32_t pad = 0;
+};
+static_assert(sizeof(GpuTreeWind) == 32);
 // Must match land_horizon.comp.
 struct GpuHorizonPush {
   VkDeviceAddress make = 0, horizon = 0;
