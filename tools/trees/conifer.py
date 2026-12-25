@@ -45,8 +45,8 @@ class Piece:
 class Tube:
     """Wood along a line, to be made as fine as it is needed. Broken wood ends in splinters."""
 
-    def __init__(s, line, radius, upto, broken=False, tile=0, seed=0):
-        s.line, s.radius, s.upto, s.broken, s.tile, s.seed = line, radius, upto, broken, tile, seed
+    def __init__(s, line, radius, upto, broken=False, tile=0, seed=0, torn=False):
+        s.line, s.radius, s.upto, s.broken, s.tile, s.seed, s.torn = line, radius, upto, broken, tile, seed, torn  # `torn`: broken at its foot too
         s.girth = 2 * math.pi * float(radius(np.array([0.3 * upto]))[0])
 
     def mesh(s, sides, every):
@@ -60,15 +60,22 @@ class Tube:
         end = r[-1]
         far = np.array([0.6, 1.5, 2.6]) * end * (1.4 if s.broken else 0.7)
         x, r = np.r_[0.0, x, s.upto + far], np.r_[0.0, r, end * np.array([0.86, 0.5, 0.0])]  # closed at both ends: the first shows where a bough hangs steeply
+        if s.torn:
+            a = r[1]
+            x, r = np.r_[np.array([-0.5, -0.85, -0.45]) * a, x[1:]], np.r_[0.0, 0.45 * a, 0.84 * a, r[1:]]
         ph = np.linspace(-math.pi, math.pi, sides + 1)
-        p, t, up, right = s.line.at(np.minimum(x, s.line.length - 1e-4))
-        p = p + t * np.maximum(x - (s.line.length - 1e-4), 0)[:, None]
+        p, t, up, right = s.line.at(np.clip(x, 0, s.line.length - 1e-4))
+        p = p + t * (np.maximum(x - (s.line.length - 1e-4), 0) + np.minimum(x, 0))[:, None]
         d = np.cos(ph)[None, :, None] * up[:, None] + np.sin(ph)[None, :, None] * right[:, None]
         out = d * r[:, None, None]
         if s.broken:  # some fibres held longer than others
             jag = g.normal(0, 0.9 * end, sides + 1)
             jag[-1] = jag[0]
             out[-3:-1] += t[-3:-1, None] * jag[None, :, None] * np.array([0.6, 1.0])[:, None, None]
+        if s.torn:
+            jag = g.normal(0, 0.55 * r[3], sides + 1)
+            jag[-1] = jag[0]
+            out[1:3] += t[1:3, None] * jag[None, :, None] * np.array([1.0, 0.7])[:, None, None]
         P = p[:, None] + out
         a = np.arange(len(x) - 1)[:, None] * (sides + 1) + np.arange(sides)[None]
         b = a + sides + 1

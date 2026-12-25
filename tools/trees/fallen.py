@@ -74,7 +74,7 @@ def log(g, length, radius, stubs):
     bend = 0.012 * length * np.sin(math.pi * t + g.uniform(-0.4, 0.4))
     line = Line(np.stack([bend, 0 * t, t * length], -1))
     wood = lambda x: radius * (1 - 0.42 * np.asarray(x) / length) + 0.35 * radius * np.exp(-np.asarray(x) / (1.6 * radius))
-    out = [(Tube(line, wood, 0.985 * length, True, 0, int(g.integers(1 << 30))), wear.TRUNK)]
+    out = [(Tube(line, wood, 0.985 * length, True, 0, int(g.integers(1 << 30)), torn=True), wear.TRUNK)]
     for _ in range(stubs):
         x, turn = g.uniform(0.08, 0.95) * length, g.uniform(-2.2, 2.2)
         p, along, up, right = line.at(np.array([x]))
@@ -90,7 +90,8 @@ def log(g, length, radius, stubs):
 def main():
     S = json.load(open(sys.argv[1]))
     out, name, g = sys.argv[2], S["name"], np.random.default_rng(41)
-    wood = lambda W, sheet_: {"name": sheet_, "pbrMetallicRoughness": {"baseColorTexture": W.picture(f"{name}_{sheet_}.ktx2"), "metallicRoughnessTexture": W.picture(f"{name}_{sheet_}_orm.ktx2"), "metallicFactor": 0, "roughnessFactor": 1}, "normalTexture": W.picture(f"{name}_{sheet_}_normal.ktx2")}
+    # What lies on damp ground is darker than what stands in the sun and the wind.
+    wood = lambda W, sheet_, times: {"name": sheet_, "pbrMetallicRoughness": {"baseColorFactor": [round(c * times, 3) for c in (1.0, 0.94, 0.86)] + [1], "baseColorTexture": W.picture(f"{name}_{sheet_}.ktx2"), "metallicRoughnessTexture": W.picture(f"{name}_{sheet_}_orm.ktx2"), "metallicFactor": 0, "roughnessFactor": 1}, "normalTexture": W.picture(f"{name}_{sheet_}_normal.ktx2")}
     # Twigs: as they hung, but on the ground.
     W = Writer()
     W.materials.append({"name": "twigs", "doubleSided": True, "pbrMetallicRoughness": {"baseColorTexture": W.picture(f"{name}_twig.ktx2"), "baseColorFactor": [0.45, 0.45, 0.45, 1], "metallicRoughnessTexture": W.picture(f"{name}_twig_orm.ktx2"), "metallicFactor": 0, "roughnessFactor": 1}})
@@ -111,7 +112,7 @@ def main():
     print("twigs", len(W.meshes), len(W.blob) >> 10, "KiB")
     for what, shapes in (("boughs", [bough(g, l) for l in (0.8, 1.1, 1.4, 1.9)]), ("logs", [log(g, *l) for l in ((4.2, 0.11, 9), (6.5, 0.15, 14), (3.0, 0.17, 5), (8.5, 0.13, 20))])):
         W = Writer()
-        W.materials += [wood(W, "bare"), wood(W, "bark")]
+        W.materials += [wood(W, "bare", 0.42 if what == "boughs" else 0.62), wood(W, "bark", 0.95)]
         for k, tubes in enumerate(shapes):
             for level, (sides, every) in enumerate(((22, 0.05), (8, 0.35)) if what == "logs" else ((9, 0.03), (5, 0.15))):
                 p, n, u, i = together(tubes if level == 0 or what == "logs" else tubes[:1] + tubes[1::2], sides, every)
